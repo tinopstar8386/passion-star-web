@@ -3,8 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -21,61 +19,21 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Aram Mayhem")]
 [assembly: AssemblyProduct("Aram Mayhem")]
-[assembly: AssemblyDescription("Aram Mayhem Desktop Assistant")]
+[assembly: AssemblyDescription("Aram Mayhem - PeakBuild ARAM Advisor")]
 [assembly: AssemblyCompany("Passion Star")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
-namespace PassionMayhemDesktop
+namespace AramMayhemDesktop
 {
     internal static class NativeMethods
     {
-        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-        public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
-
-        public const uint SWP_NOSIZE = 0x0001;
-        public const uint SWP_NOMOVE = 0x0002;
-        public const uint SWP_NOACTIVATE = 0x0010;
-        public const uint SWP_SHOWWINDOW = 0x0040;
-
-        public const int SW_HIDE = 0;
         public const int SW_SHOW = 5;
         public const int SW_RESTORE = 9;
-        public const int SW_SHOWNOACTIVATE = 4;
-
         public const int WM_CLOSE = 0x0010;
         public const int WM_SETICON = 0x0080;
-        public const int WM_HOTKEY = 0x0312;
-
         public const int ICON_SMALL = 0;
         public const int ICON_BIG = 1;
-
-        public const int GWL_EXSTYLE = -20;
-        public const int WS_EX_TRANSPARENT = 0x00000020;
-        public const int WS_EX_TOOLWINDOW = 0x00000080;
-        public const int WS_EX_LAYERED = 0x00080000;
-        public const int WS_EX_NOACTIVATE = 0x08000000;
-
-        public const uint MOD_ALT = 0x0001;
-        public const uint MOD_CONTROL = 0x0002;
-        public const uint MOD_SHIFT = 0x0004;
-        public const uint MOD_NOREPEAT = 0x4000;
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct RECT
-        {
-            public int Left;
-            public int Top;
-            public int Right;
-            public int Bottom;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct POINT
-        {
-            public int X;
-            public int Y;
-        }
 
         public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -100,24 +58,6 @@ namespace PassionMayhemDesktop
         [DllImport("user32.dll")]
         public static extern IntPtr GetForegroundWindow();
 
-        [DllImport("user32.dll")]
-        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-
-        [DllImport("user32.dll")]
-        public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-
-        [DllImport("user32.dll")]
-        public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-
-        [DllImport("user32.dll")]
-        public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
-
-        [DllImport("user32.dll")]
-        public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
-
-        [DllImport("user32.dll")]
-        public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
-
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
@@ -134,12 +74,6 @@ namespace PassionMayhemDesktop
         public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 
         [DllImport("user32.dll")]
-        public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-
-        [DllImport("user32.dll")]
-        public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-
-        [DllImport("user32.dll")]
         public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")]
@@ -147,30 +81,6 @@ namespace PassionMayhemDesktop
 
         [DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();
-
-        [DllImport("user32.dll")]
-        public static extern short GetAsyncKeyState(int vKey);
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr GetDC(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-        [DllImport("gdi32.dll")]
-        public static extern int SetStretchBltMode(IntPtr hdc, int mode);
-
-        [DllImport("gdi32.dll")]
-        public static extern bool StretchBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSrc, int xSrc, int ySrc, int wSrc, int hSrc, uint rop);
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
-
-        [DllImport("user32.dll")]
-        public static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
-
-        [DllImport("user32.dll")]
-        public static extern bool ReleaseCapture();
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern IntPtr BeginUpdateResource(string pFileName, bool bDeleteExistingResources);
@@ -180,20 +90,6 @@ namespace PassionMayhemDesktop
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool EndUpdateResource(IntPtr hUpdate, bool fDiscard);
-
-        public const int GWL_STYLE = -16;
-        public const int WS_CAPTION = 0x00C00000;
-        public const int WS_THICKFRAME = 0x00040000;
-        public const int WS_MINIMIZEBOX = 0x00020000;
-        public const int WS_MAXIMIZEBOX = 0x00010000;
-        public const int WS_SYSMENU = 0x00080000;
-        public const int WS_CHILD = 0x40000000;
-        public const int WS_POPUP = unchecked((int)0x80000000);
-        public const int WM_NCLBUTTONDOWN = 0x00A1;
-        public const int HTCAPTION = 2;
-
-        public const uint SRCCOPY = 0x00CC0020;
-        public const int COLORONCOLOR = 3;
     }
 
     internal static class PeBrandPatcher
@@ -211,9 +107,9 @@ namespace PassionMayhemDesktop
             using (BinaryWriter bw = new BinaryWriter(ms))
             {
                 string valNull = (val ?? "") + "\0";
-                bw.Write((ushort)0); // placeholder wLength
-                bw.Write((ushort)valNull.Length); // wValueLength in WCHARs
-                bw.Write((ushort)1); // wType = 1 (text)
+                bw.Write((ushort)0);
+                bw.Write((ushort)valNull.Length);
+                bw.Write((ushort)1);
                 WriteAlignedWordString(ms, key);
                 byte[] vBytes = Encoding.Unicode.GetBytes(valNull);
                 ms.Write(vBytes, 0, vBytes.Length);
@@ -275,11 +171,11 @@ namespace PassionMayhemDesktop
                 using (BinaryWriter vbw = new BinaryWriter(vms))
                 {
                     vbw.Write((ushort)0);
-                    vbw.Write((ushort)4); // wValueLength = 4 bytes
-                    vbw.Write((ushort)0); // wType = 0 (binary)
+                    vbw.Write((ushort)4);
+                    vbw.Write((ushort)0);
                     WriteAlignedWordString(vms, "Translation");
-                    vbw.Write((ushort)0x0409); // US English
-                    vbw.Write((ushort)0x04B0); // Unicode
+                    vbw.Write((ushort)0x0409);
+                    vbw.Write((ushort)0x04B0);
                     byte[] vChild = vms.ToArray();
                     BitConverter.GetBytes((ushort)vChild.Length).CopyTo(vChild, 0);
                     ms.Write(vChild, 0, vChild.Length);
@@ -296,35 +192,34 @@ namespace PassionMayhemDesktop
             using (MemoryStream ms = new MemoryStream())
             using (BinaryWriter bw = new BinaryWriter(ms))
             {
-                bw.Write((ushort)0); // placeholder wLength
-                bw.Write((ushort)52); // sizeof(VS_FIXEDFILEINFO)
-                bw.Write((ushort)0); // wType = 0 (binary)
+                bw.Write((ushort)0);
+                bw.Write((ushort)52);
+                bw.Write((ushort)0);
                 WriteAlignedWordString(ms, "VS_VERSION_INFO");
 
-                // VS_FIXEDFILEINFO (52 bytes)
-                bw.Write((uint)0xFEEF04BD); // dwSignature
-                bw.Write((uint)0x00010000); // dwStrucVersion
-                bw.Write((uint)0x00010000); // dwFileVersionMS
-                bw.Write((uint)0x00000000); // dwFileVersionLS
-                bw.Write((uint)0x00010000); // dwProductVersionMS
-                bw.Write((uint)0x00000000); // dwProductVersionLS
-                bw.Write((uint)0x0000003F); // dwFileFlagsMask
-                bw.Write((uint)0x00000000); // dwFileFlags
-                bw.Write((uint)0x00040004); // VOS_NT_WINDOWS32
-                bw.Write((uint)0x00000001); // VFT_APP
-                bw.Write((uint)0x00000000); // dwFileSubtype
-                bw.Write((uint)0x00000000); // dwFileDateMS
-                bw.Write((uint)0x00000000); // dwFileDateLS
+                bw.Write((uint)0xFEEF04BD);
+                bw.Write((uint)0x00010000);
+                bw.Write((uint)0x00020000);
+                bw.Write((uint)0x00000000);
+                bw.Write((uint)0x00020000);
+                bw.Write((uint)0x00000000);
+                bw.Write((uint)0x0000003F);
+                bw.Write((uint)0x00000000);
+                bw.Write((uint)0x00040004);
+                bw.Write((uint)0x00000001);
+                bw.Write((uint)0x00000000);
+                bw.Write((uint)0x00000000);
+                bw.Write((uint)0x00000000);
 
                 Dictionary<string, string> fields = new Dictionary<string, string>();
                 fields["CompanyName"] = "Passion Star";
                 fields["FileDescription"] = fileDesc;
-                fields["FileVersion"] = "1.0.0.0";
+                fields["FileVersion"] = "2.0.0.0";
                 fields["InternalName"] = "AramMayhem";
                 fields["LegalCopyright"] = "Passion Star";
                 fields["OriginalFilename"] = exeFileName;
                 fields["ProductName"] = productName;
-                fields["ProductVersion"] = "1.0.0.0";
+                fields["ProductVersion"] = "2.0.0.0";
 
                 byte[] sfi = BuildStringFileInfo(fields);
                 ms.Write(sfi, 0, sfi.Length);
@@ -356,9 +251,9 @@ namespace PassionMayhemDesktop
                     using (MemoryStream grpMs = new MemoryStream())
                     using (BinaryWriter grpBw = new BinaryWriter(grpMs))
                     {
-                        grpBw.Write(BitConverter.ToUInt16(icoData, 0)); // idReserved
-                        grpBw.Write(BitConverter.ToUInt16(icoData, 2)); // idType
-                        grpBw.Write(count); // idCount
+                        grpBw.Write(BitConverter.ToUInt16(icoData, 0));
+                        grpBw.Write(BitConverter.ToUInt16(icoData, 2));
+                        grpBw.Write(count);
 
                         for (int i = 0; i < count; i++)
                         {
@@ -372,7 +267,7 @@ namespace PassionMayhemDesktop
                             NativeMethods.UpdateResource(hUpdate, new IntPtr(3), new IntPtr(i + 1), 1033, frame, imgSize);
 
                             grpMs.Write(icoData, entryOff, 12);
-                            grpBw.Write((ushort)(i + 1)); // nID matches RT_ICON #1..#N
+                            grpBw.Write((ushort)(i + 1));
                         }
 
                         byte[] grpBytes = grpMs.ToArray();
@@ -389,664 +284,40 @@ namespace PassionMayhemDesktop
                 }
                 return commit;
             }
-            catch { return false; }
-        }
-    }
-
-    internal sealed class MinimapConfigModel
-    {
-        public double scale = 1.0;
-        public int sizePx = 221;
-        public int offsetX = 14;
-        public int offsetY = 13;
-        public bool flipped = false;
-        public bool autoDetect = true;
-        public bool calibrateMode = false;
-        public bool showMinimapOverlay = false;
-        public bool showHudOverlay = true;
-        public bool autoWatchPixels = false;
-        public int gameWidth = 1920;
-        public int gameHeight = 1080;
-        public string detectedSource = "disabled";
-    }
-
-    internal sealed class CandidateCardOverlayModel
-    {
-        public int slot = 0;
-        public string nameVi = "";
-        public string tier = "A";
-        public string metaRank = "";
-        public int score = 0;
-        public double winRate = 0.0;
-        public bool isBest = false;
-        public string reason = "";
-    }
-
-    internal sealed class AdvisorSummaryModel
-    {
-        public string champName = "Vi";
-        public string champTier = "S";
-        public string bestAugment = "";
-        public int bestScore = 0;
-        public string nextItemsText = "";
-        public string chosenAugmentsText = "";
-        public string recommendedAugmentsText = "";
-        public string tacticalNote = "";
-        public List<CandidateCardOverlayModel> candidateCards = new List<CandidateCardOverlayModel>();
-    }
-
-    internal static class NativeWinRtOcrEngine
-    {
-        private static readonly object initLock = new object();
-        private static bool initialized = false;
-        private static bool available = false;
-        private static object ocrEngine = null;
-        private static Type ocrResultType = null;
-        private static Type bmpDecoderType = null;
-        private static Type softBmpType = null;
-        private static MethodInfo asRasMethod = null;
-        private static MethodInfo createDecMethod = null;
-        private static MethodInfo getSbMethod = null;
-        private static MethodInfo recogMethod = null;
-        private static MethodInfo asTaskMethod = null;
-        private static PropertyInfo linesProp = null;
-        private static PropertyInfo lineTextProp = null;
-        private static PropertyInfo wordsProp = null;
-        private static PropertyInfo rectProp = null;
-
-        private static bool EnsureInit()
-        {
-            if (initialized) return available;
-            lock (initLock)
+            catch
             {
-                if (initialized) return available;
-                initialized = true;
-                try
-                {
-                    Assembly wrAsm = Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
-                    Type ocrEngineType = Type.GetType("Windows.Media.Ocr.OcrEngine, Windows.Media, ContentType=WindowsRuntime");
-                    ocrResultType = Type.GetType("Windows.Media.Ocr.OcrResult, Windows.Media, ContentType=WindowsRuntime");
-                    bmpDecoderType = Type.GetType("Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType=WindowsRuntime");
-                    softBmpType = Type.GetType("Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics, ContentType=WindowsRuntime");
-                    if (ocrEngineType == null || ocrResultType == null || bmpDecoderType == null || softBmpType == null) return false;
-
-                    MethodInfo tryCreate = ocrEngineType.GetMethod("TryCreateFromUserProfileLanguages", BindingFlags.Public | BindingFlags.Static);
-                    if (tryCreate == null) return false;
-                    ocrEngine = tryCreate.Invoke(null, null);
-                    if (ocrEngine == null) return false;
-
-                    Type streamExt = wrAsm.GetType("System.IO.WindowsRuntimeStreamExtensions");
-                    Type asyncExt = wrAsm.GetType("System.WindowsRuntimeSystemExtensions");
-                    if (streamExt == null || asyncExt == null) return false;
-
-                    asRasMethod = streamExt.GetMethod("AsRandomAccessStream", new Type[] { typeof(Stream) });
-                    foreach (MethodInfo m in bmpDecoderType.GetMethods(BindingFlags.Public | BindingFlags.Static))
-                    {
-                        if (m.Name == "CreateAsync" && m.GetParameters().Length == 1) { createDecMethod = m; break; }
-                    }
-                    getSbMethod = bmpDecoderType.GetMethod("GetSoftwareBitmapAsync", Type.EmptyTypes);
-                    recogMethod = ocrEngineType.GetMethod("RecognizeAsync");
-                    foreach (MethodInfo m in asyncExt.GetMethods(BindingFlags.Public | BindingFlags.Static))
-                    {
-                        if (m.Name == "AsTask" && m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 1 && m.GetParameters().Length == 1)
-                        {
-                            if (m.GetParameters()[0].ParameterType.Name.StartsWith("IAsyncOperation"))
-                            {
-                                asTaskMethod = m;
-                                break;
-                            }
-                        }
-                    }
-
-                    linesProp = ocrResultType.GetProperty("Lines");
-                    Type ocrLineType = Type.GetType("Windows.Media.Ocr.OcrLine, Windows.Media, ContentType=WindowsRuntime");
-                    Type ocrWordType = Type.GetType("Windows.Media.Ocr.OcrWord, Windows.Media, ContentType=WindowsRuntime");
-                    if (ocrLineType != null)
-                    {
-                        lineTextProp = ocrLineType.GetProperty("Text");
-                        wordsProp = ocrLineType.GetProperty("Words");
-                    }
-                    if (ocrWordType != null) rectProp = ocrWordType.GetProperty("BoundingRect");
-
-                    available = (asRasMethod != null && createDecMethod != null && getSbMethod != null && recogMethod != null && asTaskMethod != null && linesProp != null);
-                }
-                catch { available = false; }
-                return available;
-            }
-        }
-
-        private static object AwaitWinRT(object asyncOp, Type resultType)
-        {
-            MethodInfo generic = asTaskMethod.MakeGenericMethod(resultType);
-            object task = generic.Invoke(null, new object[] { asyncOp });
-            task.GetType().GetMethod("Wait", Type.EmptyTypes).Invoke(task, null);
-            return task.GetType().GetProperty("Result").GetValue(task, null);
-        }
-
-        public static string[] RecognizeStackedCards(Bitmap stackedBmp, int bandHeight)
-        {
-            string[] cards = new string[] { "", "", "" };
-            if (stackedBmp == null || bandHeight <= 0 || !EnsureInit()) return cards;
-
-            try
-            {
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    stackedBmp.Save(ms, ImageFormat.Bmp);
-                    ms.Position = 0;
-                    object ras = asRasMethod.Invoke(null, new object[] { ms });
-                    object dec = AwaitWinRT(createDecMethod.Invoke(null, new object[] { ras }), bmpDecoderType);
-                    object sb = AwaitWinRT(getSbMethod.Invoke(dec, null), softBmpType);
-                    object res = AwaitWinRT(recogMethod.Invoke(ocrEngine, new object[] { sb }), ocrResultType);
-                    if (res == null) return cards;
-
-                    StringBuilder[] builders = new StringBuilder[] { new StringBuilder(), new StringBuilder(), new StringBuilder() };
-                    IEnumerable lines = linesProp.GetValue(res, null) as IEnumerable;
-                    if (lines != null)
-                    {
-                        foreach (object line in lines)
-                        {
-                            string txt = lineTextProp != null ? Convert.ToString(lineTextProp.GetValue(line, null)) : "";
-                            if (string.IsNullOrWhiteSpace(txt)) continue;
-
-                            double yPos = 0.0;
-                            if (wordsProp != null && rectProp != null)
-                            {
-                                IEnumerable words = wordsProp.GetValue(line, null) as IEnumerable;
-                                if (words != null)
-                                {
-                                    foreach (object w in words)
-                                    {
-                                        object rect = rectProp.GetValue(w, null);
-                                        if (rect != null)
-                                        {
-                                            PropertyInfo yp = rect.GetType().GetProperty("Y");
-                                            if (yp != null) { yPos = Convert.ToDouble(yp.GetValue(rect, null)); break; }
-                                        }
-                                    }
-                                }
-                            }
-                            int idx = Math.Max(0, Math.Min(2, (int)(yPos / bandHeight)));
-                            if (builders[idx].Length > 0) builders[idx].Append('\n');
-                            builders[idx].Append(txt.Trim());
-                        }
-                    }
-
-                    for (int i = 0; i < 3; i++) cards[i] = builders[i].ToString();
-                }
-            }
-            catch { }
-            return cards;
-        }
-    }
-
-    internal sealed class AugmentCardsOverlayForm : Form
-    {
-        private static readonly Color KEY_COLOR = Color.FromArgb(1, 2, 3);
-        private List<CandidateCardOverlayModel> cards = new List<CandidateCardOverlayModel>();
-
-        public AugmentCardsOverlayForm()
-        {
-            FormBorderStyle = FormBorderStyle.None;
-            ShowInTaskbar = false;
-            TopMost = true;
-            StartPosition = FormStartPosition.Manual;
-            BackColor = KEY_COLOR;
-            TransparencyKey = KEY_COLOR;
-            DoubleBuffered = true;
-            Width = 1000;
-            Height = 44;
-        }
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                cp.ExStyle |= NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_LAYERED | NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TRANSPARENT;
-                return cp;
-            }
-        }
-
-        protected override bool ShowWithoutActivation { get { return true; } }
-
-        public void UpdateCards(List<CandidateCardOverlayModel> list, Rectangle gameBounds)
-        {
-            cards = list ?? new List<CandidateCardOverlayModel>();
-            int ox = gameBounds.Left + (int)Math.Round(gameBounds.Width * 0.14);
-            int oy = gameBounds.Top + (int)Math.Round(gameBounds.Height * 0.132);
-            int ow = Math.Max(640, (int)Math.Round(gameBounds.Width * 0.72));
-            int oh = 44;
-            if (Left != ox || Top != oy || Width != ow || Height != oh)
-            {
-                SetBounds(ox, oy, ow, oh);
-            }
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            if (cards == null || cards.Count == 0) return;
-
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-
-            // Three compact pills right above the 3 augment cards, showing score + detected name
-            double[] centers = new double[] { 0.180, 0.500, 0.820 };
-            int cardW = 228;
-            int cardH = 36;
-
-            using (Font fBadge = new Font("Segoe UI", 8.2f, FontStyle.Bold))
-            {
-                StringFormat sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-                for (int i = 0; i < cards.Count; i++)
-                {
-                    CandidateCardOverlayModel c = cards[i];
-                    if (c.slot < 0 || c.slot > 2 || string.IsNullOrEmpty(c.nameVi)) continue;
-
-                    int cx = (int)Math.Round(Width * centers[c.slot]);
-                    int rx = Math.Max(2, Math.Min(Width - cardW - 2, cx - cardW / 2));
-                    int ry = 4;
-
-                    Color bgCol = c.isBest ? Color.FromArgb(242, 11, 24, 40) : Color.FromArgb(228, 11, 15, 23);
-                    Color borderCol = c.isBest ? Color.FromArgb(255, 56, 189, 248) : Color.FromArgb(195, 71, 85, 105);
-
-                    using (SolidBrush bg = new SolidBrush(bgCol))
-                    using (Pen pen = new Pen(borderCol, c.isBest ? 2.0f : 1.2f))
-                    {
-                        g.FillRectangle(bg, rx, ry, cardW, cardH);
-                        g.DrawRectangle(pen, rx, ry, cardW - 1, cardH - 1);
-                    }
-
-                    string label = c.isBest
-                        ? string.Format("★ CHỌN • {0}đ • {1}", c.score, c.nameVi)
-                        : string.Format("#{0} • {1}đ • {2}", c.slot + 1, c.score, c.nameVi);
-                    Color tagCol = c.isBest ? Color.FromArgb(255, 56, 189, 248) : Color.FromArgb(255, 203, 213, 225);
-                    using (SolidBrush bTag = new SolidBrush(tagCol))
-                    {
-                        g.DrawString(label, fBadge, bTag, new RectangleF(rx + 8, ry + 10, cardW - 16, 18), sf);
-                    }
-                }
-            }
-        }
-    }
-
-    internal sealed class BlitzDesktopShellForm : Form
-    {
-        private readonly MayhemControllerForm controller;
-        private readonly Panel titleBar;
-        private readonly Label lblTitle;
-        private readonly Label lblLiveStatus;
-        private readonly Button btnPinTop;
-        private readonly Button btnMin;
-        private readonly Button btnMax;
-        private readonly Button btnClose;
-        private readonly Panel hostPanel;
-
-        private IntPtr embeddedHwnd = IntPtr.Zero;
-        private int chromeTitlebarTrim = 33;
-        private bool topPinned = false;
-
-        public BlitzDesktopShellForm(MayhemControllerForm ownerController, Icon appIcon)
-        {
-            controller = ownerController;
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterScreen;
-            Width = 1420;
-            Height = 860;
-            MinimumSize = new Size(1080, 700);
-            BackColor = Color.FromArgb(11, 15, 23);
-            Text = "Aram Mayhem";
-            if (appIcon != null) Icon = appIcon;
-
-            titleBar = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 34,
-                BackColor = Color.FromArgb(9, 13, 21)
-            };
-
-            lblTitle = new Label
-            {
-                Text = "  ◆ ARAM MAYHEM",
-                ForeColor = Color.FromArgb(56, 189, 248),
-                Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
-                AutoSize = false,
-                Width = 180,
-                Height = 34,
-                Left = 6,
-                Top = 0,
-                TextAlign = ContentAlignment.MiddleLeft
-            };
-
-            lblLiveStatus = new Label
-            {
-                Text = "● Chờ Liên Minh Huyền Thoại...",
-                ForeColor = Color.FromArgb(148, 163, 184),
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                AutoSize = false,
-                Width = 360,
-                Height = 34,
-                Left = 190,
-                Top = 0,
-                TextAlign = ContentAlignment.MiddleLeft
-            };
-
-            btnClose = MakeCaptionBtn("✕", 42, Color.FromArgb(248, 113, 113));
-            btnMax = MakeCaptionBtn("□", 40, Color.FromArgb(203, 213, 225));
-            btnMin = MakeCaptionBtn("—", 40, Color.FromArgb(203, 213, 225));
-            btnPinTop = MakeCaptionBtn("Ghim", 46, Color.FromArgb(148, 163, 184));
-
-            btnClose.Click += delegate { Close(); };
-            btnMax.Click += delegate
-            {
-                WindowState = (WindowState == FormWindowState.Maximized) ? FormWindowState.Normal : FormWindowState.Maximized;
-                SyncEmbeddedBounds();
-            };
-            btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
-            btnPinTop.Click += delegate
-            {
-                topPinned = !topPinned;
-                TopMost = topPinned;
-                btnPinTop.ForeColor = topPinned ? Color.FromArgb(36, 232, 204) : Color.FromArgb(148, 163, 184);
-            };
-
-            MouseEventHandler dragHandler = delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left)
-                {
-                    if (e.Clicks >= 2)
-                    {
-                        WindowState = (WindowState == FormWindowState.Maximized) ? FormWindowState.Normal : FormWindowState.Maximized;
-                        SyncEmbeddedBounds();
-                    }
-                    else
-                    {
-                        NativeMethods.ReleaseCapture();
-                        NativeMethods.SendMessage(Handle, NativeMethods.WM_NCLBUTTONDOWN, new IntPtr(NativeMethods.HTCAPTION), IntPtr.Zero);
-                    }
-                }
-            };
-            titleBar.MouseDown += dragHandler;
-            lblTitle.MouseDown += dragHandler;
-            lblLiveStatus.MouseDown += dragHandler;
-
-            titleBar.Controls.Add(lblTitle);
-            titleBar.Controls.Add(lblLiveStatus);
-            titleBar.Controls.Add(btnPinTop);
-            titleBar.Controls.Add(btnMin);
-            titleBar.Controls.Add(btnMax);
-            titleBar.Controls.Add(btnClose);
-
-            hostPanel = new Panel
-            {
-                Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(12, 14, 19)
-            };
-
-            Controls.Add(hostPanel);
-            Controls.Add(titleBar);
-
-            Resize += delegate
-            {
-                LayoutTitleButtons();
-                SyncEmbeddedBounds();
-            };
-            FormClosing += delegate(object s, FormClosingEventArgs e)
-            {
-                controller.NotifyShellClosing(e.CloseReason);
-            };
-
-            LayoutTitleButtons();
-        }
-
-        private static Button MakeCaptionBtn(string txt, int width, Color fg)
-        {
-            Button b = new Button
-            {
-                Text = txt,
-                Width = width,
-                Height = 34,
-                Top = 0,
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(9, 11, 16),
-                ForeColor = fg,
-                Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
-                Cursor = Cursors.Hand,
-                TabStop = false
-            };
-            b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(28, 34, 48);
-            return b;
-        }
-
-        private void LayoutTitleButtons()
-        {
-            int right = Width;
-            btnClose.Left = right - btnClose.Width;
-            btnMax.Left = btnClose.Left - btnMax.Width;
-            btnMin.Left = btnMax.Left - btnMin.Width;
-            btnPinTop.Left = btnMin.Left - btnPinTop.Width;
-        }
-
-        public void SetLiveStatus(string text, bool active)
-        {
-            if (IsDisposed) return;
-            if (lblLiveStatus.Text != text) lblLiveStatus.Text = text;
-            lblLiveStatus.ForeColor = active ? Color.FromArgb(36, 232, 204) : Color.FromArgb(148, 163, 184);
-        }
-
-        public void SetChromeTrimHeight(int trimPx)
-        {
-            if (trimPx >= 0 && trimPx <= 80 && trimPx != chromeTitlebarTrim)
-            {
-                chromeTitlebarTrim = trimPx;
-                SyncEmbeddedBounds();
-            }
-        }
-
-        public bool EmbedWindow(IntPtr childHwnd)
-        {
-            if (childHwnd == IntPtr.Zero || !NativeMethods.IsWindow(childHwnd)) return false;
-            if (embeddedHwnd == childHwnd) return true;
-            try
-            {
-                int style = NativeMethods.GetWindowLong(childHwnd, NativeMethods.GWL_STYLE);
-                int cleanStyle = (style & ~(NativeMethods.WS_CAPTION | NativeMethods.WS_THICKFRAME | NativeMethods.WS_MINIMIZEBOX | NativeMethods.WS_MAXIMIZEBOX | NativeMethods.WS_SYSMENU | NativeMethods.WS_POPUP)) | NativeMethods.WS_CHILD;
-                NativeMethods.SetWindowLong(childHwnd, NativeMethods.GWL_STYLE, cleanStyle);
-                NativeMethods.SetParent(childHwnd, hostPanel.Handle);
-                embeddedHwnd = childHwnd;
-                SyncEmbeddedBounds();
-                return true;
-            }
-            catch { return false; }
-        }
-
-        public void SyncEmbeddedBounds()
-        {
-            if (embeddedHwnd != IntPtr.Zero && NativeMethods.IsWindow(embeddedHwnd) && hostPanel.Width > 50 && hostPanel.Height > 50)
-            {
-                int trim = chromeTitlebarTrim;
-                NativeMethods.MoveWindow(embeddedHwnd, 0, -trim, hostPanel.Width, hostPanel.Height + trim, true);
-            }
-        }
-    }
-
-    internal sealed class HudOverlayForm : Form
-    {
-        private readonly MayhemControllerForm owner;
-        private AdvisorSummaryModel summary = new AdvisorSummaryModel();
-        private bool offerOpen = false;
-        private bool isDragging = false;
-        private bool userMoved = false;
-        private Point dragStartScreen;
-        private Point dragStartLoc;
-
-        public bool UserMoved { get { return userMoved; } }
-
-        public HudOverlayForm(MayhemControllerForm ownerForm)
-        {
-            owner = ownerForm;
-            FormBorderStyle = FormBorderStyle.None;
-            ShowInTaskbar = false;
-            TopMost = true;
-            StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(11, 15, 23);
-            Opacity = 0.92;
-            Width = 248;
-            Height = 72;
-            Left = 18;
-            Top = 44;
-            DoubleBuffered = true;
-
-            MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left)
-                {
-                    isDragging = true;
-                    dragStartScreen = Control.MousePosition;
-                    dragStartLoc = Location;
-                }
-            };
-            MouseMove += delegate
-            {
-                if (isDragging)
-                {
-                    Point cur = Control.MousePosition;
-                    Left = dragStartLoc.X + (cur.X - dragStartScreen.X);
-                    Top = dragStartLoc.Y + (cur.Y - dragStartScreen.Y);
-                    userMoved = true;
-                }
-            };
-            MouseUp += delegate { isDragging = false; };
-        }
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                cp.ExStyle |= NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE;
-                return cp;
-            }
-        }
-
-        protected override bool ShowWithoutActivation { get { return true; } }
-
-        public void UpdateData(AdvisorSummaryModel sum, bool isOfferOpen)
-        {
-            summary = sum;
-            offerOpen = isOfferOpen;
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-
-            using (Pen borderPen = new Pen(Color.FromArgb(200, 56, 189, 248), 1.3f))
-            {
-                g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
-            }
-
-            using (Font fTitle = new Font("Segoe UI", 8.8f, FontStyle.Bold))
-            using (Font fCyan = new Font("Segoe UI", 8.2f, FontStyle.Bold))
-            using (Font fBody = new Font("Segoe UI", 8.0f, FontStyle.Regular))
-            using (SolidBrush brGold = new SolidBrush(Color.FromArgb(253, 230, 138)))
-            using (SolidBrush brCyan = new SolidBrush(Color.FromArgb(56, 189, 248)))
-            using (SolidBrush brWhite = new SolidBrush(Color.FromArgb(226, 232, 240)))
-            {
-                StringFormat sfEllipsis = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-
-                g.DrawString(string.Format("◆ {0} • Hạng {1}", summary.champName, summary.champTier), fTitle, brGold, new RectangleF(9, 7, Width - 18, 18), sfEllipsis);
-
-                string line2;
-                if (offerOpen && !string.IsNullOrEmpty(summary.bestAugment))
-                {
-                    line2 = string.Format("★ Khuyên lấy: {0} ({1}đ)", summary.bestAugment, summary.bestScore);
-                }
-                else if (!string.IsNullOrEmpty(summary.recommendedAugmentsText))
-                {
-                    line2 = "★ Đề xuất: " + summary.recommendedAugmentsText;
-                }
-                else if (!string.IsNullOrEmpty(summary.bestAugment))
-                {
-                    line2 = string.Format("★ Đề xuất: {0} ({1}đ)", summary.bestAugment, summary.bestScore);
-                }
-                else
-                {
-                    line2 = "★ Đề xuất: Đang đồng bộ lõi...";
-                }
-                g.DrawString(line2, fCyan, brCyan, new RectangleF(9, 27, Width - 18, 17), sfEllipsis);
-
-                string itemsLine = string.IsNullOrEmpty(summary.nextItemsText)
-                    ? "🛒 Đồ: Đang đồng bộ..."
-                    : "🛒 Đồ: " + summary.nextItemsText;
-                g.DrawString(itemsLine, fBody, brWhite, new RectangleF(9, 46, Width - 18, 18), sfEllipsis);
+                return false;
             }
         }
     }
 
     internal sealed class MayhemControllerForm : Form
     {
-        private const int HK_TOGGLE_APP = 101;
-        private const int HK_TOGGLE_OVERLAY = 102;
-        private const int HK_SCAN_AUGMENTS = 104;
-        private const int HK_SCAN_COMBAT = 105;
-
-        private const string WAKE_EVENT_NAME = "Local\\PassionStar_Mayhem_Desktop_Wakeup_Event";
+        public const string MUTEX_NAME = "Local\\AramMayhem_SingleInstance_v1";
+        public const string WAKE_EVENT_NAME = "Local\\AramMayhem_WakeEvent_v1";
 
         private readonly string appDir;
         private readonly string aramDir;
         private readonly string iconPath;
         private readonly int serverPort;
         private readonly string baseUrl;
-        private readonly JavaScriptSerializer json = new JavaScriptSerializer();
+        private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
 
         private Process nodeProcess;
         private EmbeddedMayhemHttpServer fallbackServer;
         private Process browserProcess;
         private IntPtr appHwnd = IntPtr.Zero;
         private DateTime launchTimeUtc = DateTime.UtcNow;
-
-        private bool isHiddenToTray = false;
-        private bool isShuttingDown = false;
-        private bool overlaysEnabled = true;
         private bool usingStandaloneElectron = false;
-
-        private AdvisorSummaryModel advisorSummary = new AdvisorSummaryModel();
-        private long lastHandledPendingActionSeq = 0;
-        private bool wasLeftMouseDown = false;
-        private bool nativeModalOpen = false;
-        private int nativeModalOpenStreak = 0;
-        private int nativeModalCloseStreak = 0;
-        private DateTime lastRerollClickUtc = DateTime.MinValue;
-        private byte[] lastCardTitleSample = null;
-        private DateTime lastNativeAutoCaptureUtc = DateTime.MinValue;
-        private int nativeCaptureCooldownTicks = 0;
-        private string cachedPreprocessedTitlesB64 = null;
-        private DateTime cachedPreprocessedTitlesUtc = DateTime.MinValue;
-
-        private BlitzDesktopShellForm desktopShell;
-        private AugmentCardsOverlayForm cardsOverlayForm;
-        private HudOverlayForm hudForm;
+        private volatile bool isShuttingDown = false;
 
         private NotifyIcon trayIcon;
         private Icon loadedTrayIcon;
         private Icon loadedBigIcon;
         private ContextMenuStrip trayMenu;
-        private ToolStripMenuItem menuShowHide;
-        private ToolStripMenuItem menuToggleOverlay;
 
         private System.Windows.Forms.Timer monitorTimer;
-        private System.Windows.Forms.Timer overlayTickTimer;
         private System.Windows.Forms.Timer startupTimer;
-        private Thread syncThread;
         private Thread wakeListenerThread;
         private EventWaitHandle wakeEvent;
         private readonly object syncLock = new object();
@@ -1073,24 +344,17 @@ namespace PassionMayhemDesktop
             SetupTrayIcon();
             StartWakeListener();
 
-            startupTimer = new System.Windows.Forms.Timer();
-            startupTimer.Interval = 50;
+            startupTimer = new System.Windows.Forms.Timer { Interval = 40 };
             startupTimer.Tick += delegate
             {
                 startupTimer.Stop();
                 startupTimer.Dispose();
                 Hide();
-                RegisterGlobalHotKeys();
                 StartDesktopApp();
             };
             startupTimer.Start();
 
             FormClosing += delegate { ShutdownAll(false); };
-        }
-
-        public void NotifyShellClosing(CloseReason reason)
-        {
-            ShutdownAll(true);
         }
 
         private static void ResolveDirectories(out string repoRoot, out string aramFolder)
@@ -1138,60 +402,32 @@ namespace PassionMayhemDesktop
 
             trayMenu = new ContextMenuStrip();
 
-            menuShowHide = new ToolStripMenuItem("Mở Aram Mayhem (Alt+Shift+M)");
-            menuShowHide.Font = new Font(menuShowHide.Font, FontStyle.Bold);
-            menuShowHide.Click += delegate { ShowAppWindow(); };
-
-            ToolStripMenuItem menuHideTray = new ToolStripMenuItem("Ẩn xuống khay hệ thống");
-            menuHideTray.Click += delegate { HideToTray(); };
-
-            menuToggleOverlay = new ToolStripMenuItem("Bật / Tắt Overlay 3 Lõi & HUD Trong Game (Alt+Shift+O)");
-            menuToggleOverlay.Checked = true;
-            menuToggleOverlay.Click += delegate { ToggleOverlays(); };
-
-            ToolStripMenuItem menuScanAug = new ToolStripMenuItem("⚡ Quét Nhanh 3 Thẻ Lõi Ngay (Alt+Shift+Q)");
-            menuScanAug.Click += delegate { CaptureAndUploadFrame("scan-aug"); };
-
-            ToolStripMenuItem menuScanTab = new ToolStripMenuItem("🔍 Chụp & Quét Bảng Tab / Trận (Alt+Shift+E)");
-            menuScanTab.Click += delegate { CaptureAndUploadFrame("scan-combat"); };
+            ToolStripMenuItem menuOpen = new ToolStripMenuItem("Mở Aram Mayhem");
+            menuOpen.Font = new Font(menuOpen.Font, FontStyle.Bold);
+            menuOpen.Click += delegate { ShowAppWindow(); };
 
             ToolStripMenuItem menuShortcut = new ToolStripMenuItem("Tạo lối tắt Aram Mayhem ngoài Desktop");
             menuShortcut.Click += delegate { CreateDesktopShortcut(true); };
 
-            ToolStripMenuItem menuExit = new ToolStripMenuItem("Thoát hoàn toàn");
+            ToolStripMenuItem menuExit = new ToolStripMenuItem("Thoát Aram Mayhem");
             menuExit.Click += delegate { ShutdownAll(true); };
 
-            trayMenu.Items.Add(menuShowHide);
-            trayMenu.Items.Add(menuHideTray);
-            trayMenu.Items.Add(menuToggleOverlay);
-            trayMenu.Items.Add(new ToolStripSeparator());
-            trayMenu.Items.Add(menuScanAug);
-            trayMenu.Items.Add(menuScanTab);
-            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add(menuOpen);
             trayMenu.Items.Add(menuShortcut);
+            trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(menuExit);
 
-            trayIcon = new NotifyIcon();
-            trayIcon.Icon = loadedTrayIcon;
-            trayIcon.Text = "Aram Mayhem";
-            trayIcon.ContextMenuStrip = trayMenu;
-            trayIcon.Visible = true;
+            trayIcon = new NotifyIcon
+            {
+                Icon = loadedTrayIcon,
+                Text = "Aram Mayhem",
+                ContextMenuStrip = trayMenu,
+                Visible = true
+            };
             trayIcon.MouseClick += delegate(object sender, MouseEventArgs e)
             {
                 if (e.Button == MouseButtons.Left) ShowAppWindow();
             };
-        }
-
-        private void RegisterGlobalHotKeys()
-        {
-            IntPtr h = Handle;
-            if (h == IntPtr.Zero) return;
-
-            uint modAltShift = NativeMethods.MOD_ALT | NativeMethods.MOD_SHIFT | NativeMethods.MOD_NOREPEAT;
-            NativeMethods.RegisterHotKey(h, HK_TOGGLE_APP, modAltShift, (uint)Keys.M);
-            NativeMethods.RegisterHotKey(h, HK_TOGGLE_OVERLAY, modAltShift, (uint)Keys.O);
-            NativeMethods.RegisterHotKey(h, HK_SCAN_AUGMENTS, modAltShift, (uint)Keys.Q);
-            NativeMethods.RegisterHotKey(h, HK_SCAN_COMBAT, modAltShift, (uint)Keys.E);
         }
 
         private void StartWakeListener()
@@ -1273,7 +509,7 @@ namespace PassionMayhemDesktop
                 {
                     string body = sr.ReadToEnd();
                     return body.IndexOf("passion-mayhem-desktop", StringComparison.OrdinalIgnoreCase) >= 0
-                        && body.IndexOf("scanAugTitles", StringComparison.OrdinalIgnoreCase) >= 0;
+                        && body.IndexOf("\"apiVersion\":3", StringComparison.OrdinalIgnoreCase) >= 0;
                 }
             }
             catch { return false; }
@@ -1330,7 +566,6 @@ namespace PassionMayhemDesktop
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-            // 1. Standard Node.js installations
             AddRuntimeCandidate(list, seen, Path.Combine(pf64, "nodejs\\node.exe"), false);
             AddRuntimeCandidate(list, seen, Path.Combine(pf, "nodejs\\node.exe"), false);
             AddRuntimeCandidate(list, seen, Path.Combine(pfx86, "nodejs\\node.exe"), false);
@@ -1340,11 +575,7 @@ namespace PassionMayhemDesktop
             AddRuntimeCandidate(list, seen, Path.Combine(userProfile, "scoop\\apps\\nodejs-lts\\current\\node.exe"), false);
             AddRuntimeCandidate(list, seen, Path.Combine(userProfile, "scoop\\apps\\nodejs\\current\\node.exe"), false);
 
-            string[] nvmRoots = new string[]
-            {
-                Path.Combine(appData, "nvm"),
-                Path.Combine(localAppData, "nvm")
-            };
+            string[] nvmRoots = new string[] { Path.Combine(appData, "nvm"), Path.Combine(localAppData, "nvm") };
             for (int r = 0; r < nvmRoots.Length; r++)
             {
                 try
@@ -1364,21 +595,17 @@ namespace PassionMayhemDesktop
             for (int i = 0; i < dirs.Length; i++)
             {
                 string d = dirs[i].Trim();
-                if (string.IsNullOrEmpty(d)) continue;
-                AddRuntimeCandidate(list, seen, Path.Combine(d, "node.exe"), false);
+                if (!string.IsNullOrEmpty(d)) AddRuntimeCandidate(list, seen, Path.Combine(d, "node.exe"), false);
             }
 
-            // 2. Electron-as-Node binaries (Antigravity / VS Code / Cursor)
             string agyCmd = Path.Combine(appData, "Antigravity\\bin\\agy-node.cmd");
-            string agyFromCmd = TryExtractExeFromCmd(agyCmd);
-            AddRuntimeCandidate(list, seen, agyFromCmd, true);
+            AddRuntimeCandidate(list, seen, TryExtractExeFromCmd(agyCmd), true);
             AddRuntimeCandidate(list, seen, Path.Combine(localAppData, "Programs\\antigravity\\Antigravity.exe"), true);
             AddRuntimeCandidate(list, seen, Path.Combine(pf, "Antigravity\\Antigravity.exe"), true);
             AddRuntimeCandidate(list, seen, Path.Combine(localAppData, "Programs\\Microsoft VS Code\\Code.exe"), true);
             AddRuntimeCandidate(list, seen, Path.Combine(pf, "Microsoft VS Code\\Code.exe"), true);
             AddRuntimeCandidate(list, seen, Path.Combine(localAppData, "Programs\\cursor\\Cursor.exe"), true);
 
-            // 3. Bundled third-party Node.js runtimes (e.g. Adobe Creative Cloud)
             AddRuntimeCandidate(list, seen, Path.Combine(pf64, "Adobe\\Adobe Creative Cloud Experience\\libs\\node.exe"), false);
             AddRuntimeCandidate(list, seen, Path.Combine(pf, "Adobe\\Adobe Creative Cloud Experience\\libs\\node.exe"), false);
             AddRuntimeCandidate(list, seen, "C:\\Program Files\\Adobe\\Adobe Creative Cloud Experience\\libs\\node.exe", false);
@@ -1453,22 +680,19 @@ namespace PassionMayhemDesktop
             string[] files = Directory.GetFiles(srcDir);
             for (int i = 0; i < files.Length; i++)
             {
-                string name = Path.GetFileName(files[i]);
-                CopyFileIfChanged(files[i], Path.Combine(dstDir, name));
+                CopyFileIfChanged(files[i], Path.Combine(dstDir, Path.GetFileName(files[i])));
             }
             string[] subDirs = Directory.GetDirectories(srcDir);
             for (int i = 0; i < subDirs.Length; i++)
             {
-                string subName = Path.GetFileName(subDirs[i]);
-                MirrorDirectory(subDirs[i], Path.Combine(dstDir, subName));
+                MirrorDirectory(subDirs[i], Path.Combine(dstDir, Path.GetFileName(subDirs[i])));
             }
         }
 
-        private static void KillProcessesInPath(string targetExePath)
+        private static void KillProcessesByName(string procName)
         {
             try
             {
-                string procName = Path.GetFileNameWithoutExtension(targetExePath);
                 Process[] procs = Process.GetProcessesByName(procName);
                 for (int i = 0; i < procs.Length; i++)
                 {
@@ -1526,7 +750,7 @@ namespace PassionMayhemDesktop
 
                 if (needPatch)
                 {
-                    KillProcessesInPath(targetExe);
+                    KillProcessesByName("AramMayhemApp");
                     File.Copy(srcExe, targetExe, true);
                     PeBrandPatcher.PatchExecutableBranding(targetExe, iconPath, "Aram Mayhem", "Aram Mayhem");
                 }
@@ -1563,11 +787,13 @@ namespace PassionMayhemDesktop
 
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = appExe;
-                psi.Arguments = string.Format("--url=\"{0}\" --no-tray", appUrl);
-                psi.WorkingDirectory = Path.GetDirectoryName(appExe);
-                psi.UseShellExecute = false;
+                ProcessStartInfo psi = new ProcessStartInfo
+                {
+                    FileName = appExe,
+                    Arguments = string.Format("--url=\"{0}\" --no-tray", appUrl),
+                    WorkingDirectory = Path.GetDirectoryName(appExe),
+                    UseShellExecute = false
+                };
                 browserProcess = Process.Start(psi);
                 if (browserProcess != null)
                 {
@@ -1577,80 +803,6 @@ namespace PassionMayhemDesktop
             }
             catch { }
             return false;
-        }
-
-        private void StartDesktopApp()
-        {
-            if (!EnsureNodeServerRunning())
-            {
-                MessageBox.Show("Không thể khởi động máy chủ nội bộ (Node.js) trên cổng " + serverPort, "Aram Mayhem", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                ShutdownAll(true);
-                return;
-            }
-
-            launchTimeUtc = DateTime.UtcNow;
-            string pageRel = appDir.Equals(aramDir, StringComparison.OrdinalIgnoreCase)
-                ? "/index.html?desktop=1&app=1"
-                : "/AramMayhem/index.html?desktop=1&app=1";
-            string targetUrl = baseUrl + pageRel;
-
-            if (!TryLaunchStandaloneElectron(targetUrl))
-            {
-                string browserExe = FindBrowserExecutable();
-                if (string.IsNullOrEmpty(browserExe))
-                {
-                    MessageBox.Show("Không tìm thấy Microsoft Edge hoặc Google Chrome.", "Aram Mayhem", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    ShutdownAll(true);
-                    return;
-                }
-
-                desktopShell = new BlitzDesktopShellForm(this, loadedBigIcon);
-                desktopShell.Show();
-
-                string profileDir = Path.Combine(aramDir, ".tmp_aram_desktop_profile");
-                if (!Directory.Exists(profileDir))
-                {
-                    try { Directory.CreateDirectory(profileDir); } catch { }
-                }
-
-                string args = string.Format(
-                    "--app=\"{0}\" --user-data-dir=\"{1}\" --window-size=1420,860 --no-first-run --no-default-browser-check --disable-features=msEdgeSidebarV2",
-                    targetUrl,
-                    profileDir
-                );
-
-                ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = browserExe;
-                psi.Arguments = args;
-                psi.WorkingDirectory = appDir;
-                psi.UseShellExecute = false;
-
-                try
-                {
-                    browserProcess = Process.Start(psi);
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("Không thể mở cửa sổ ứng dụng: " + ex.Message, "Aram Mayhem", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    ShutdownAll(true);
-                    return;
-                }
-            }
-
-            cardsOverlayForm = new AugmentCardsOverlayForm();
-            hudForm = new HudOverlayForm(this);
-
-            monitorTimer = new System.Windows.Forms.Timer();
-            monitorTimer.Interval = 250;
-            monitorTimer.Tick += MonitorWindowTick;
-            monitorTimer.Start();
-
-            overlayTickTimer = new System.Windows.Forms.Timer();
-            overlayTickTimer.Interval = 220;
-            overlayTickTimer.Tick += OverlayTick;
-            overlayTickTimer.Start();
-
-            StartStateSyncThread();
         }
 
         private bool EnsureNodeServerRunning()
@@ -1664,18 +816,17 @@ namespace PassionMayhemDesktop
                 for (int i = 0; i < runtimes.Count; i++)
                 {
                     NodeRuntimeCandidate cand = runtimes[i];
-                    ProcessStartInfo psi = new ProcessStartInfo();
-                    psi.FileName = cand.ExePath;
-                    psi.Arguments = "\"" + serverScript + "\"";
-                    psi.WorkingDirectory = appDir;
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    psi.WindowStyle = ProcessWindowStyle.Hidden;
-                    psi.EnvironmentVariables["PORT"] = serverPort.ToString();
-                    if (cand.UseElectronAsNode)
+                    ProcessStartInfo psi = new ProcessStartInfo
                     {
-                        psi.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
-                    }
+                        FileName = cand.ExePath,
+                        Arguments = "\"" + serverScript + "\"",
+                        WorkingDirectory = appDir,
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    };
+                    psi.EnvironmentVariables["PORT"] = serverPort.ToString();
+                    if (cand.UseElectronAsNode) psi.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
 
                     Process proc = null;
                     try { proc = Process.Start(psi); }
@@ -1691,7 +842,7 @@ namespace PassionMayhemDesktop
                             return true;
                         }
                         if (proc.HasExited) break;
-                        Thread.Sleep(150);
+                        Thread.Sleep(120);
                     }
 
                     try
@@ -1729,6 +880,62 @@ namespace PassionMayhemDesktop
             return false;
         }
 
+        private void StartDesktopApp()
+        {
+            if (!EnsureNodeServerRunning())
+            {
+                MessageBox.Show("Không thể khởi động máy chủ nội bộ trên cổng " + serverPort, "Aram Mayhem", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShutdownAll(true);
+                return;
+            }
+
+            launchTimeUtc = DateTime.UtcNow;
+            string pageRel = appDir.Equals(aramDir, StringComparison.OrdinalIgnoreCase)
+                ? "/index.html?desktop=1"
+                : "/AramMayhem/index.html?desktop=1";
+            string targetUrl = baseUrl + pageRel;
+
+            if (!TryLaunchStandaloneElectron(targetUrl))
+            {
+                string browserExe = FindBrowserExecutable();
+                if (string.IsNullOrEmpty(browserExe))
+                {
+                    MessageBox.Show("Không tìm thấy Microsoft Edge hoặc Google Chrome.", "Aram Mayhem", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    ShutdownAll(true);
+                    return;
+                }
+
+                string profileDir = Path.Combine(aramDir, ".tmp_aram_desktop_profile");
+                if (!Directory.Exists(profileDir))
+                {
+                    try { Directory.CreateDirectory(profileDir); } catch { }
+                }
+
+                ProcessStartInfo psi = new ProcessStartInfo
+                {
+                    FileName = browserExe,
+                    Arguments = string.Format("--app=\"{0}\" --user-data-dir=\"{1}\" --window-size=1420,860 --no-first-run --no-default-browser-check", targetUrl, profileDir),
+                    WorkingDirectory = appDir,
+                    UseShellExecute = false
+                };
+
+                try
+                {
+                    browserProcess = Process.Start(psi);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Không thể mở cửa sổ ứng dụng: " + ex.Message, "Aram Mayhem", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    ShutdownAll(true);
+                    return;
+                }
+            }
+
+            monitorTimer = new System.Windows.Forms.Timer { Interval = 350 };
+            monitorTimer.Tick += MonitorWindowTick;
+            monitorTimer.Start();
+        }
+
         private void MonitorWindowTick(object sender, EventArgs e)
         {
             if (isShuttingDown) return;
@@ -1741,7 +948,7 @@ namespace PassionMayhemDesktop
 
             if (appHwnd == IntPtr.Zero || !NativeMethods.IsWindow(appHwnd))
             {
-                if (appHwnd != IntPtr.Zero && !isHiddenToTray)
+                if (appHwnd != IntPtr.Zero)
                 {
                     ShutdownAll(true);
                     return;
@@ -1752,31 +959,25 @@ namespace PassionMayhemDesktop
                 {
                     appHwnd = found;
                     ApplyWindowIcons(appHwnd);
-                    if (!usingStandaloneElectron && desktopShell != null && !desktopShell.IsDisposed)
-                    {
-                        desktopShell.EmbedWindow(appHwnd);
-                    }
                 }
                 else if ((DateTime.UtcNow - launchTimeUtc).TotalSeconds > 20 && browserProcess != null && browserProcess.HasExited)
                 {
                     ShutdownAll(true);
                 }
             }
-            else if (usingStandaloneElectron)
-            {
-                isHiddenToTray = !NativeMethods.IsWindowVisible(appHwnd);
-            }
-            else if (desktopShell != null && !desktopShell.IsDisposed && desktopShell.Visible)
-            {
-                desktopShell.SyncEmbeddedBounds();
-            }
         }
 
         private IntPtr FindMayhemWindowHandle()
         {
+            int targetPid = 0;
+            try
+            {
+                if (browserProcess != null && !browserProcess.HasExited) targetPid = browserProcess.Id;
+            }
+            catch { targetPid = 0; }
+
             IntPtr pidMatched = IntPtr.Zero;
             IntPtr titleMatched = IntPtr.Zero;
-            int targetPid = (browserProcess != null && !browserProcess.HasExited) ? browserProcess.Id : -1;
 
             NativeMethods.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
             {
@@ -1805,8 +1006,7 @@ namespace PassionMayhemDesktop
                 if (usingStandaloneElectron) return true;
 
                 if (NativeMethods.IsWindowVisible(hWnd) &&
-                    (titleStr.IndexOf("ARAM: Mayhem", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     titleStr.IndexOf("Aram Mayhem", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    (titleStr.IndexOf("Aram Mayhem", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      titleStr.IndexOf("127.0.0.1:" + serverPort, StringComparison.OrdinalIgnoreCase) >= 0))
                 {
                     titleMatched = hWnd;
@@ -1815,762 +1015,6 @@ namespace PassionMayhemDesktop
             }, IntPtr.Zero);
 
             return pidMatched != IntPtr.Zero ? pidMatched : titleMatched;
-        }
-
-        private IntPtr FindLeagueGameWindow(out Rectangle clientBounds, out bool isForeground)
-        {
-            IntPtr found = IntPtr.Zero;
-            NativeMethods.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
-            {
-                if (!NativeMethods.IsWindowVisible(hWnd)) return true;
-
-                StringBuilder cls = new StringBuilder(64);
-                NativeMethods.GetClassName(hWnd, cls, cls.Capacity);
-                StringBuilder title = new StringBuilder(256);
-                NativeMethods.GetWindowText(hWnd, title, title.Capacity);
-
-                string clsStr = cls.ToString();
-                string titleStr = title.ToString();
-
-                if (clsStr == "RiotWindowClass" || titleStr.IndexOf("League of Legends (TM) Client", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    NativeMethods.RECT r;
-                    if (NativeMethods.GetClientRect(hWnd, out r) && (r.Right - r.Left) >= 640 && (r.Bottom - r.Top) >= 480)
-                    {
-                        found = hWnd;
-                        return false;
-                    }
-                }
-                return true;
-            }, IntPtr.Zero);
-
-            if (found != IntPtr.Zero)
-            {
-                NativeMethods.RECT cr;
-                NativeMethods.GetClientRect(found, out cr);
-                NativeMethods.POINT pt = new NativeMethods.POINT { X = 0, Y = 0 };
-                NativeMethods.ClientToScreen(found, ref pt);
-                clientBounds = new Rectangle(pt.X, pt.Y, Math.Max(640, cr.Right - cr.Left), Math.Max(480, cr.Bottom - cr.Top));
-                isForeground = NativeMethods.GetForegroundWindow() == found;
-                return found;
-            }
-
-            Rectangle screen = Screen.PrimaryScreen.Bounds;
-            clientBounds = screen;
-            isForeground = false;
-            return IntPtr.Zero;
-        }
-
-        private void OverlayTick(object sender, EventArgs e)
-        {
-            if (isShuttingDown) return;
-
-            Rectangle gameBounds;
-            bool gameFocused;
-            IntPtr leagueHwnd = FindLeagueGameWindow(out gameBounds, out gameFocused);
-
-            bool shouldShowHud = overlaysEnabled && leagueHwnd != IntPtr.Zero;
-
-            if (desktopShell != null && !desktopShell.IsDisposed)
-            {
-                if (leagueHwnd != IntPtr.Zero)
-                {
-                    desktopShell.SetLiveStatus("● Đang bắt trận LMHT (" + advisorSummary.champName + ") — Auto Lõi & Shop", true);
-                }
-                else
-                {
-                    desktopShell.SetLiveStatus("● Chờ Liên Minh Huyền Thoại / Sảnh LCU...", false);
-                }
-            }
-
-            if (leagueHwnd != IntPtr.Zero && gameFocused)
-            {
-                WatchCardClickInGame(gameBounds);
-                CheckAndAutoCaptureAugmentModal(gameBounds);
-            }
-            else if (nativeModalOpen)
-            {
-                nativeModalOpen = false;
-                nativeModalOpenStreak = 0;
-                nativeModalCloseStreak = 0;
-                lastCardTitleSample = null;
-                PushModalOpenStateToServer(false);
-            }
-
-            if (cardsOverlayForm != null && !cardsOverlayForm.IsDisposed)
-            {
-                List<CandidateCardOverlayModel> candSnapshot = null;
-                lock (syncLock)
-                {
-                    if (advisorSummary.candidateCards != null && advisorSummary.candidateCards.Count > 0)
-                    {
-                        candSnapshot = new List<CandidateCardOverlayModel>(advisorSummary.candidateCards);
-                    }
-                }
-
-                if (overlaysEnabled && leagueHwnd != IntPtr.Zero && gameFocused && nativeModalOpen && candSnapshot != null && candSnapshot.Count > 0)
-                {
-                    if (!cardsOverlayForm.Visible) cardsOverlayForm.Show();
-                    cardsOverlayForm.UpdateCards(candSnapshot, gameBounds);
-                    NativeMethods.SetWindowPos(cardsOverlayForm.Handle, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
-                }
-                else if (cardsOverlayForm.Visible)
-                {
-                    cardsOverlayForm.Hide();
-                }
-            }
-
-            if (hudForm != null && !hudForm.IsDisposed)
-            {
-                if (shouldShowHud)
-                {
-                    if (!hudForm.UserMoved)
-                    {
-                        hudForm.Left = Math.Max(gameBounds.Left + 16, gameBounds.Right - hudForm.Width - 16);
-                        hudForm.Top = gameBounds.Top + 44;
-                    }
-                    if (!hudForm.Visible)
-                    {
-                        hudForm.Show();
-                    }
-                    hudForm.UpdateData(advisorSummary, nativeModalOpen);
-                    NativeMethods.SetWindowPos(hudForm.Handle, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
-                }
-                else if (hudForm.Visible)
-                {
-                    hudForm.Hide();
-                }
-            }
-        }
-
-        private void WatchCardClickInGame(Rectangle gameBounds)
-        {
-            if (gameBounds.Width < 640 || gameBounds.Height < 480) return;
-            bool isDown = (NativeMethods.GetAsyncKeyState(0x01) & 0x8000) != 0;
-            if (isDown && !wasLeftMouseDown)
-            {
-                Point pt = Cursor.Position;
-                double nx = (pt.X - gameBounds.Left) / (double)gameBounds.Width;
-                double ny = (pt.Y - gameBounds.Top) / (double)gameBounds.Height;
-                if (ny >= 0.22 && ny <= 0.88)
-                {
-                    int idx = -1;
-                    if (nx >= 0.16 && nx <= 0.38) idx = 0;
-                    else if (nx >= 0.39 && nx <= 0.61) idx = 1;
-                    else if (nx >= 0.62 && nx <= 0.84) idx = 2;
-                    if (idx >= 0)
-                    {
-                        bool isReroll = (ny >= 0.57);
-                        if (isReroll)
-                        {
-                            lastRerollClickUtc = DateTime.UtcNow;
-                            nativeModalCloseStreak = 0;
-                            nativeCaptureCooldownTicks = 3;
-                        }
-                        ThreadPool.QueueUserWorkItem(delegate
-                        {
-                            try
-                            {
-                                Dictionary<string, object> clk = new Dictionary<string, object>();
-                                clk["index"] = idx;
-                                clk["isReroll"] = isReroll;
-                                Dictionary<string, object> body = new Dictionary<string, object>();
-                                body["lastCardClick"] = clk;
-                                HttpPostJson(baseUrl + "/api/mayhem/state", json.Serialize(body));
-                            }
-                            catch { }
-                        });
-                    }
-                }
-            }
-            wasLeftMouseDown = isDown;
-        }
-
-        private void PushModalOpenStateToServer(bool isOpen)
-        {
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                try
-                {
-                    Dictionary<string, object> body = new Dictionary<string, object>();
-                    body["modalOpen"] = isOpen;
-                    HttpPostJson(baseUrl + "/api/mayhem/state", json.Serialize(body));
-                }
-                catch { }
-            });
-        }
-
-        private static string EncodeBitmapToJpegBase64(Bitmap bmp, long quality)
-        {
-            using (MemoryStream ms = new MemoryStream())
-            {
-                ImageCodecInfo jpgEncoder = null;
-                ImageCodecInfo[] codecs = ImageCodecInfo.GetImageDecoders();
-                for (int i = 0; i < codecs.Length; i++)
-                {
-                    if (codecs[i].FormatID == ImageFormat.Jpeg.Guid)
-                    {
-                        jpgEncoder = codecs[i];
-                        break;
-                    }
-                }
-                if (jpgEncoder != null)
-                {
-                    using (EncoderParameters ep = new EncoderParameters(1))
-                    {
-                        ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
-                        bmp.Save(ms, jpgEncoder, ep);
-                    }
-                }
-                else
-                {
-                    bmp.Save(ms, ImageFormat.Jpeg);
-                }
-                return Convert.ToBase64String(ms.ToArray());
-            }
-        }
-
-        private void CheckAndAutoCaptureAugmentModal(Rectangle gameBounds)
-        {
-            if (gameBounds.Width < 800 || gameBounds.Height < 600) return;
-
-            const int SW = 240;
-            const int SH = 135;
-            try
-            {
-                using (Bitmap sampleBmp = new Bitmap(SW, SH, PixelFormat.Format24bppRgb))
-                {
-                    using (Graphics gDest = Graphics.FromImage(sampleBmp))
-                    {
-                        IntPtr hdcDest = IntPtr.Zero;
-                        IntPtr hdcSrc = IntPtr.Zero;
-                        try
-                        {
-                            hdcSrc = NativeMethods.GetDC(IntPtr.Zero);
-                            hdcDest = gDest.GetHdc();
-                            if (hdcSrc != IntPtr.Zero && hdcDest != IntPtr.Zero)
-                            {
-                                NativeMethods.SetStretchBltMode(hdcDest, NativeMethods.COLORONCOLOR);
-                                NativeMethods.StretchBlt(
-                                    hdcDest, 0, 0, SW, SH,
-                                    hdcSrc, gameBounds.Left, gameBounds.Top, gameBounds.Width, gameBounds.Height,
-                                    NativeMethods.SRCCOPY
-                                );
-                            }
-                        }
-                        finally
-                        {
-                            if (hdcDest != IntPtr.Zero) try { gDest.ReleaseHdc(hdcDest); } catch { }
-                            if (hdcSrc != IntPtr.Zero) try { NativeMethods.ReleaseDC(IntPtr.Zero, hdcSrc); } catch { }
-                        }
-                    }
-
-                    int[] zoneX0 = new int[] { (int)Math.Round(SW * 0.18), (int)Math.Round(SW * 0.41), (int)Math.Round(SW * 0.64) };
-                    int[] zoneX1 = new int[] { (int)Math.Round(SW * 0.36), (int)Math.Round(SW * 0.59), (int)Math.Round(SW * 0.82) };
-                    int y0 = (int)Math.Round(SH * 0.24);
-                    int y1 = (int)Math.Round(SH * 0.72);
-
-                    int validPanels = 0;
-                    bool centerLooksLikeCard = false;
-
-                    for (int zi = 0; zi < 3; zi++)
-                    {
-                        int total = 0;
-                        int darkNavy = 0;
-                        int brightText = 0;
-                        for (int y = y0; y < y1; y += 2)
-                        {
-                            for (int x = zoneX0[zi]; x < zoneX1[zi]; x += 2)
-                            {
-                                Color c = sampleBmp.GetPixel(x, y);
-                                total++;
-                                if (c.R < 56 && c.G < 68 && c.B < 105 && c.B >= c.R - 3) darkNavy++;
-                                if (c.R > 160 && c.G > 150 && c.B > 120) brightText++;
-                            }
-                        }
-                        int safeT = Math.Max(1, total);
-                        double darkPct = (darkNavy * 100.0) / safeT;
-                        double brightPct = (brightText * 100.0) / safeT;
-                        if (darkPct >= 26.0 && brightPct >= 1.2 && brightPct <= 35.0) validPanels++;
-                        if (zi == 1 && darkPct >= 22.0 && brightPct >= 1.0) centerLooksLikeCard = true;
-                    }
-
-                    bool recentlyRerolled = (DateTime.UtcNow - lastRerollClickUtc).TotalMilliseconds < 2200.0;
-                    bool isModalOpen = !nativeModalOpen
-                        ? (validPanels >= 2 && centerLooksLikeCard)
-                        : ((validPanels >= 2) || (recentlyRerolled && validPanels >= 1));
-
-                    // Extract compact luminance sample from the title bands of all 3 cards to detect Rerolls
-                    int titleY0 = (int)Math.Round(SH * 0.42);
-                    int titleY1 = (int)Math.Round(SH * 0.56);
-                    List<byte> sigList = new List<byte>(280);
-                    for (int zi = 0; zi < 3; zi++)
-                    {
-                        for (int y = titleY0; y < titleY1; y += 2)
-                        {
-                            for (int x = zoneX0[zi] + 2; x < zoneX1[zi] - 2; x += 3)
-                            {
-                                Color c = sampleBmp.GetPixel(x, y);
-                                int luma = (c.R * 3 + c.G * 6 + c.B) / 10;
-                                sigList.Add((byte)luma);
-                            }
-                        }
-                    }
-                    byte[] curSig = sigList.ToArray();
-
-                    if (isModalOpen)
-                    {
-                        nativeModalCloseStreak = 0;
-                        nativeModalOpenStreak++;
-
-                        bool justOpened = !nativeModalOpen && (validPanels == 3 || nativeModalOpenStreak >= 2);
-                        bool rerolled = false;
-                        if (nativeModalOpen && lastCardTitleSample != null && lastCardTitleSample.Length == curSig.Length && curSig.Length > 0)
-                        {
-                            int diffCount = 0;
-                            for (int k = 0; k < curSig.Length; k++)
-                            {
-                                if (Math.Abs((int)curSig[k] - (int)lastCardTitleSample[k]) >= 22) diffCount++;
-                            }
-                            if ((double)diffCount / curSig.Length >= 0.14) rerolled = true;
-                        }
-
-                        if (justOpened || rerolled)
-                        {
-                            nativeModalOpen = true;
-                            lastCardTitleSample = curSig;
-                            PushModalOpenStateToServer(true);
-                            // Wait 1 settle tick (~220ms) on justOpened so card title animation finishes fading in cleanly
-                            nativeCaptureCooldownTicks = rerolled ? 2 : 1;
-                        }
-                        else if (nativeCaptureCooldownTicks > 0)
-                        {
-                            nativeCaptureCooldownTicks--;
-                            if (nativeCaptureCooldownTicks == 0 && (DateTime.UtcNow - lastNativeAutoCaptureUtc).TotalMilliseconds >= 650)
-                            {
-                                lastNativeAutoCaptureUtc = DateTime.UtcNow;
-                                lastCardTitleSample = curSig;
-                                RunInstantThreeCardOcrAsync(gameBounds);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        nativeModalOpenStreak = 0;
-                        bool canCloseAfterReroll = (DateTime.UtcNow - lastRerollClickUtc).TotalMilliseconds >= 1800.0;
-                        if (nativeModalOpen)
-                        {
-                            if (validPanels == 0 && canCloseAfterReroll)
-                            {
-                                nativeModalCloseStreak++;
-                                if (nativeModalCloseStreak >= 4)
-                                {
-                                    nativeModalOpen = false;
-                                    nativeModalCloseStreak = 0;
-                                    nativeCaptureCooldownTicks = 0;
-                                    lastCardTitleSample = null;
-                                    cachedPreprocessedTitlesB64 = null;
-                                    lock (syncLock)
-                                    {
-                                        advisorSummary.candidateCards = new List<CandidateCardOverlayModel>();
-                                    }
-                                    PushModalOpenStateToServer(false);
-                                }
-                            }
-                            else
-                            {
-                                nativeModalCloseStreak = 0;
-                            }
-                        }
-                        else
-                        {
-                            nativeCaptureCooldownTicks = 0;
-                        }
-                    }
-                }
-            }
-            catch { }
-        }
-
-        private static void PreprocessCardTitleForOcr(Bitmap bmp)
-        {
-            if (bmp == null) return;
-            BitmapData bd = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
-            try
-            {
-                int stride = Math.Abs(bd.Stride);
-                int totalBytes = stride * bmp.Height;
-                byte[] buf = new byte[totalBytes];
-                Marshal.Copy(bd.Scan0, buf, 0, totalBytes);
-                int w = bmp.Width;
-                int h = bmp.Height;
-                for (int y = 0; y < h; y++)
-                {
-                    int rowBase = y * stride;
-                    for (int x = 0; x < w; x++)
-                    {
-                        int off = rowBase + x * 3;
-                        int lum = (buf[off + 2] * 3 + buf[off + 1] * 6 + buf[off]) / 10;
-                        byte v;
-                        if (lum <= 95) v = 255;
-                        else if (lum >= 175) v = 0;
-                        else v = (byte)(255 - ((lum - 95) * 255) / 80);
-                        buf[off] = v;
-                        buf[off + 1] = v;
-                        buf[off + 2] = v;
-                    }
-                }
-                Marshal.Copy(buf, 0, bd.Scan0, totalBytes);
-            }
-            finally
-            {
-                bmp.UnlockBits(bd);
-            }
-        }
-
-        private Bitmap CaptureStackedTitleBands(Rectangle gameBounds, out int outBandHeight)
-        {
-            const int bandW = 560;
-            const int bandH = 170;
-            outBandHeight = bandH;
-
-            int srcH = Math.Max(48, (int)Math.Round(gameBounds.Height * 0.135));
-            int srcW = Math.Max(120, (int)Math.Round(gameBounds.Width * 0.210));
-            int srcY = gameBounds.Top + (int)Math.Round(gameBounds.Height * 0.405);
-            double[] cardXFrac = new double[] { 0.165, 0.395, 0.625 };
-
-            Bitmap stacked = new Bitmap(bandW, bandH * 3, PixelFormat.Format24bppRgb);
-            using (Graphics gs = Graphics.FromImage(stacked))
-            {
-                gs.Clear(Color.White);
-                gs.InterpolationMode = InterpolationMode.HighQualityBicubic;
-
-                using (Bitmap rawCard = new Bitmap(srcW, srcH, PixelFormat.Format24bppRgb))
-                using (Graphics gr = Graphics.FromImage(rawCard))
-                using (Bitmap scaledBand = new Bitmap(bandW - 24, bandH - 16, PixelFormat.Format24bppRgb))
-                using (Graphics gb = Graphics.FromImage(scaledBand))
-                {
-                    gb.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    for (int i = 0; i < 3; i++)
-                    {
-                        int sx = gameBounds.Left + (int)Math.Round(gameBounds.Width * cardXFrac[i]);
-                        gr.CopyFromScreen(sx, srcY, 0, 0, new Size(srcW, srcH), CopyPixelOperation.SourceCopy);
-                        gb.DrawImage(rawCard, 0, 0, scaledBand.Width, scaledBand.Height);
-                        PreprocessCardTitleForOcr(scaledBand);
-                        gs.DrawImageUnscaled(scaledBand, 12, i * bandH + 8);
-                    }
-                }
-            }
-            return stacked;
-        }
-
-        private void RunInstantThreeCardOcrAsync(Rectangle gameBounds)
-        {
-            if (gameBounds.Width < 800 || gameBounds.Height < 600) return;
-
-            try
-            {
-                int bandH;
-                Bitmap stacked = CaptureStackedTitleBands(gameBounds, out bandH);
-                string titleJpgB64 = EncodeBitmapToJpegBase64(stacked, 86L);
-                lock (syncLock)
-                {
-                    cachedPreprocessedTitlesB64 = titleJpgB64;
-                    cachedPreprocessedTitlesUtc = DateTime.UtcNow;
-                }
-
-                ThreadPool.QueueUserWorkItem(delegate
-                {
-                    try
-                    {
-                        string[] ocrTexts;
-                        using (stacked)
-                        {
-                            ocrTexts = NativeWinRtOcrEngine.RecognizeStackedCards(stacked, bandH);
-                        }
-
-                        int nonEmpty = 0;
-                        for (int i = 0; i < 3; i++)
-                        {
-                            if (!string.IsNullOrWhiteSpace(ocrTexts[i])) nonEmpty++;
-                        }
-
-                        if (nonEmpty >= 2)
-                        {
-                            Dictionary<string, object> body = new Dictionary<string, object>();
-                            body["modalOpen"] = true;
-                            body["nativeOcrCards"] = ocrTexts;
-                            HttpPostJson(baseUrl + "/api/mayhem/state", json.Serialize(body));
-                        }
-                        else
-                        {
-                            UploadPreprocessedTitleFrame(titleJpgB64, "scan-aug-titles", true);
-                        }
-                    }
-                    catch
-                    {
-                        try { UploadPreprocessedTitleFrame(titleJpgB64, "scan-aug-titles", true); } catch { }
-                    }
-                });
-            }
-            catch { }
-        }
-
-        private void UploadPreprocessedTitleFrame(string base64Jpg, string actionName, bool silent)
-        {
-            if (string.IsNullOrEmpty(base64Jpg)) return;
-            Dictionary<string, object> frameObj = new Dictionary<string, object>();
-            frameObj["base64"] = base64Jpg;
-            frameObj["mimeType"] = "image/jpeg";
-            frameObj["action"] = actionName;
-            frameObj["silent"] = silent;
-
-            Dictionary<string, object> body = new Dictionary<string, object>();
-            body["lastCapturedFrame"] = frameObj;
-            HttpPostJson(baseUrl + "/api/mayhem/state", json.Serialize(body));
-        }
-
-        private void StartStateSyncThread()
-        {
-            syncThread = new Thread(delegate()
-            {
-                while (!isShuttingDown)
-                {
-                    try
-                    {
-                        string resp = HttpGet(baseUrl + "/api/mayhem/state", 1500);
-                        if (!string.IsNullOrEmpty(resp))
-                        {
-                            Dictionary<string, object> data = json.Deserialize<Dictionary<string, object>>(resp);
-                            if (data != null)
-                            {
-                                ApplyServerState(data);
-                            }
-                        }
-                    }
-                    catch { }
-                    Thread.Sleep(260);
-                }
-            });
-            syncThread.IsBackground = true;
-            syncThread.Start();
-        }
-
-        private void ApplyServerState(Dictionary<string, object> data)
-        {
-            string pendingActionToRun = null;
-            long pendingSeq = 0;
-            int trimHeight = -1;
-
-            lock (syncLock)
-            {
-                if (data.ContainsKey("chromeTitlebarHeight") && data["chromeTitlebarHeight"] != null)
-                {
-                    int th = Convert.ToInt32(data["chromeTitlebarHeight"]);
-                    if (th >= 0 && th <= 80) trimHeight = th;
-                }
-
-                if (data.ContainsKey("advisorSummary") && data["advisorSummary"] is Dictionary<string, object>)
-                {
-                    Dictionary<string, object> ad = (Dictionary<string, object>)data["advisorSummary"];
-                    if (ad.ContainsKey("champName")) advisorSummary.champName = Convert.ToString(ad["champName"]);
-                    if (ad.ContainsKey("champTier")) advisorSummary.champTier = Convert.ToString(ad["champTier"]);
-                    if (ad.ContainsKey("bestAugment")) advisorSummary.bestAugment = Convert.ToString(ad["bestAugment"]);
-                    if (ad.ContainsKey("bestScore")) advisorSummary.bestScore = Convert.ToInt32(ad["bestScore"]);
-                    if (ad.ContainsKey("tacticalNote")) advisorSummary.tacticalNote = Convert.ToString(ad["tacticalNote"]);
-                    if (ad.ContainsKey("chosenAugments") && ad["chosenAugments"] is object[])
-                    {
-                        object[] chosen = (object[])ad["chosenAugments"];
-                        List<string> cList = new List<string>();
-                        for (int i = 0; i < chosen.Length; i++)
-                        {
-                            string s = Convert.ToString(chosen[i]);
-                            if (!string.IsNullOrEmpty(s)) cList.Add(s);
-                        }
-                        advisorSummary.chosenAugmentsText = string.Join(" + ", cList.ToArray());
-                    }
-                    if (ad.ContainsKey("recommendedAugments") && ad["recommendedAugments"] is object[])
-                    {
-                        object[] rec = (object[])ad["recommendedAugments"];
-                        List<string> rList = new List<string>();
-                        for (int i = 0; i < rec.Length && i < 2; i++)
-                        {
-                            string s = Convert.ToString(rec[i]);
-                            if (!string.IsNullOrEmpty(s)) rList.Add(s);
-                        }
-                        advisorSummary.recommendedAugmentsText = string.Join(" • ", rList.ToArray());
-                    }
-                    if (ad.ContainsKey("nextItems") && ad["nextItems"] is object[])
-                    {
-                        object[] items = (object[])ad["nextItems"];
-                        List<string> list = new List<string>();
-                        for (int i = 0; i < items.Length && i < 4; i++) list.Add(Convert.ToString(items[i]));
-                        advisorSummary.nextItemsText = string.Join(" • ", list.ToArray());
-                    }
-                    if (ad.ContainsKey("candidateCards") && ad["candidateCards"] is object[])
-                    {
-                        object[] cArr = (object[])ad["candidateCards"];
-                        List<CandidateCardOverlayModel> cardsList = new List<CandidateCardOverlayModel>();
-                        for (int i = 0; i < cArr.Length; i++)
-                        {
-                            Dictionary<string, object> cd = cArr[i] as Dictionary<string, object>;
-                            if (cd == null) continue;
-                            cardsList.Add(new CandidateCardOverlayModel
-                            {
-                                slot = cd.ContainsKey("slot") && cd["slot"] != null ? Convert.ToInt32(cd["slot"]) : i,
-                                nameVi = cd.ContainsKey("nameVi") && cd["nameVi"] != null ? Convert.ToString(cd["nameVi"]) : "",
-                                tier = cd.ContainsKey("tier") && cd["tier"] != null ? Convert.ToString(cd["tier"]) : "A",
-                                metaRank = cd.ContainsKey("metaRank") && cd["metaRank"] != null ? Convert.ToString(cd["metaRank"]) : "",
-                                score = cd.ContainsKey("score") && cd["score"] != null ? Convert.ToInt32(cd["score"]) : 0,
-                                winRate = cd.ContainsKey("winRate") && cd["winRate"] != null ? Convert.ToDouble(cd["winRate"]) : 0.0,
-                                isBest = cd.ContainsKey("isBest") && cd["isBest"] != null && Convert.ToBoolean(cd["isBest"]),
-                                reason = cd.ContainsKey("reason") && cd["reason"] != null ? Convert.ToString(cd["reason"]) : ""
-                            });
-                        }
-                        advisorSummary.candidateCards = cardsList;
-                    }
-                }
-
-                if (data.ContainsKey("pendingAction") && data["pendingAction"] is Dictionary<string, object>)
-                {
-                    Dictionary<string, object> pa = (Dictionary<string, object>)data["pendingAction"];
-                    long seq = pa.ContainsKey("seq") ? Convert.ToInt64(pa["seq"]) : 0;
-                    if (seq > lastHandledPendingActionSeq)
-                    {
-                        lastHandledPendingActionSeq = seq;
-                        pendingSeq = seq;
-                        pendingActionToRun = pa.ContainsKey("action") ? Convert.ToString(pa["action"]) : "";
-                    }
-                }
-            }
-
-            if (trimHeight >= 0 && desktopShell != null && !desktopShell.IsDisposed)
-            {
-                SafeBeginInvoke(delegate { desktopShell.SetChromeTrimHeight(trimHeight); });
-            }
-
-            if (!string.IsNullOrEmpty(pendingActionToRun))
-            {
-                SafeBeginInvoke(delegate
-                {
-                    HandlePendingAction(pendingActionToRun, pendingSeq);
-                });
-            }
-        }
-
-        private void HandlePendingAction(string action, long seq)
-        {
-            ClearPendingActionOnServer(seq);
-            if (action == "capture-aug" || action == "scan-aug")
-            {
-                CaptureAndUploadFrame("scan-aug");
-            }
-            else if (action == "scan-aug-titles")
-            {
-                ThreadPool.QueueUserWorkItem(delegate
-                {
-                    try
-                    {
-                        string cached = null;
-                        lock (syncLock)
-                        {
-                            if (!string.IsNullOrEmpty(cachedPreprocessedTitlesB64) && (DateTime.UtcNow - cachedPreprocessedTitlesUtc).TotalMilliseconds <= 2500.0)
-                            {
-                                cached = cachedPreprocessedTitlesB64;
-                            }
-                        }
-                        if (string.IsNullOrEmpty(cached))
-                        {
-                            Rectangle gb;
-                            bool fg;
-                            IntPtr hwnd = FindLeagueGameWindow(out gb, out fg);
-                            if (hwnd != IntPtr.Zero && gb.Width >= 800 && gb.Height >= 600)
-                            {
-                                int bh;
-                                using (Bitmap st = CaptureStackedTitleBands(gb, out bh))
-                                {
-                                    cached = EncodeBitmapToJpegBase64(st, 86L);
-                                }
-                            }
-                        }
-                        if (!string.IsNullOrEmpty(cached))
-                        {
-                            UploadPreprocessedTitleFrame(cached, "scan-aug-titles", true);
-                        }
-                    }
-                    catch { }
-                });
-            }
-            else if (action == "capture-combat" || action == "scan-combat")
-            {
-                CaptureAndUploadFrame("scan-combat");
-            }
-            else if (action == "toggle-overlay")
-            {
-                ToggleOverlays();
-            }
-        }
-
-        private void CaptureAndUploadFrame(string scanAction)
-        {
-            CaptureAndUploadFrame(scanAction, false);
-        }
-
-        private void CaptureAndUploadFrame(string scanAction, bool silentBalloon)
-        {
-            Rectangle captureRect;
-            bool fg;
-            FindLeagueGameWindow(out captureRect, out fg);
-
-            try
-            {
-                using (Bitmap bmp = new Bitmap(captureRect.Width, captureRect.Height, PixelFormat.Format24bppRgb))
-                using (Graphics g = Graphics.FromImage(bmp))
-                {
-                    g.CopyFromScreen(captureRect.Left, captureRect.Top, 0, 0, captureRect.Size, CopyPixelOperation.SourceCopy);
-                    string base64 = EncodeBitmapToJpegBase64(bmp, 84L);
-
-                    Dictionary<string, object> frameObj = new Dictionary<string, object>();
-                    frameObj["base64"] = base64;
-                    frameObj["mimeType"] = "image/jpeg";
-                    frameObj["action"] = scanAction;
-                    frameObj["silent"] = silentBalloon;
-
-                    Dictionary<string, object> body = new Dictionary<string, object>();
-                    body["lastCapturedFrame"] = frameObj;
-
-                    ThreadPool.QueueUserWorkItem(delegate
-                    {
-                        try { HttpPostJson(baseUrl + "/api/mayhem/state", json.Serialize(body)); } catch { }
-                    });
-
-                    if (!silentBalloon && trayIcon != null)
-                    {
-                        trayIcon.ShowBalloonTip(1500, "Aram Mayhem", scanAction == "scan-combat" ? "Đã chụp bảng Tab / Trận đấu gửi AI phân tích..." : "Đã chụp 3 Lõi gửi AI chấm điểm...", ToolTipIcon.Info);
-                    }
-                }
-            }
-            catch { }
-        }
-
-        private void ToggleOverlays()
-        {
-            overlaysEnabled = !overlaysEnabled;
-            if (menuToggleOverlay != null) menuToggleOverlay.Checked = overlaysEnabled;
-        }
-
-        private void ClearPendingActionOnServer(long seq)
-        {
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                try
-                {
-                    Dictionary<string, object> body = new Dictionary<string, object>();
-                    body["clearPendingActionSeq"] = seq;
-                    HttpPostJson(baseUrl + "/api/mayhem/state", json.Serialize(body));
-                }
-                catch { }
-            });
         }
 
         private void ApplyWindowIcons(IntPtr hWnd)
@@ -2584,48 +1028,8 @@ namespace PassionMayhemDesktop
             catch { }
         }
 
-        private void ToggleShowHide()
-        {
-            if (desktopShell != null && !desktopShell.IsDisposed)
-            {
-                if (isHiddenToTray || !desktopShell.Visible) ShowAppWindow();
-                else HideToTray();
-                return;
-            }
-            if (appHwnd == IntPtr.Zero || !NativeMethods.IsWindow(appHwnd))
-            {
-                appHwnd = FindMayhemWindowHandle();
-                if (appHwnd == IntPtr.Zero) return;
-            }
-            if (isHiddenToTray || !NativeMethods.IsWindowVisible(appHwnd)) ShowAppWindow();
-            else HideToTray();
-        }
-
-        private void HideToTray()
-        {
-            isHiddenToTray = true;
-            if (desktopShell != null && !desktopShell.IsDisposed)
-            {
-                desktopShell.Hide();
-                return;
-            }
-            if (appHwnd != IntPtr.Zero && NativeMethods.IsWindow(appHwnd))
-            {
-                NativeMethods.ShowWindow(appHwnd, NativeMethods.SW_HIDE);
-            }
-        }
-
         private void ShowAppWindow()
         {
-            isHiddenToTray = false;
-            if (desktopShell != null && !desktopShell.IsDisposed)
-            {
-                desktopShell.Show();
-                if (desktopShell.WindowState == FormWindowState.Minimized) desktopShell.WindowState = FormWindowState.Normal;
-                desktopShell.Activate();
-                desktopShell.SyncEmbeddedBounds();
-                return;
-            }
             if (appHwnd == IntPtr.Zero || !NativeMethods.IsWindow(appHwnd))
             {
                 appHwnd = FindMayhemWindowHandle();
@@ -2669,7 +1073,7 @@ namespace PassionMayhemDesktop
 
                 shortcutType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { exePath });
                 shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { aramDir });
-                shortcutType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { "Aram Mayhem Desktop Assistant" });
+                shortcutType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { "Aram Mayhem - PeakBuild Advisor" });
                 if (File.Exists(iconPath)) shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { iconPath + ",0" });
                 shortcutType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
 
@@ -2684,21 +1088,7 @@ namespace PassionMayhemDesktop
             }
         }
 
-        private string HttpGet(string url, int timeoutMs)
-        {
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-            req.Method = "GET";
-            req.Proxy = null;
-            req.Timeout = timeoutMs;
-            req.ReadWriteTimeout = timeoutMs;
-            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-            {
-                return sr.ReadToEnd();
-            }
-        }
-
-        private void HttpPostJson(string url, string payload)
+        private static void HttpPostJson(string url, string payload)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(payload);
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
@@ -2707,33 +1097,14 @@ namespace PassionMayhemDesktop
             req.ContentType = "application/json; charset=utf-8";
             req.ContentLength = bytes.Length;
             req.Timeout = 3000;
-            using (Stream reqStream = req.GetRequestStream())
-            {
-                reqStream.Write(bytes, 0, bytes.Length);
-            }
-            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-            {
-                resp.Close();
-            }
+            using (Stream reqStream = req.GetRequestStream()) reqStream.Write(bytes, 0, bytes.Length);
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse()) resp.Close();
         }
 
         private void SafeBeginInvoke(Action action)
         {
             try { if (IsHandleCreated && !IsDisposed) BeginInvoke(action); }
             catch { }
-        }
-
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == NativeMethods.WM_HOTKEY)
-            {
-                int id = m.WParam.ToInt32();
-                if (id == HK_TOGGLE_APP) ToggleShowHide();
-                else if (id == HK_TOGGLE_OVERLAY) ToggleOverlays();
-                else if (id == HK_SCAN_AUGMENTS) CaptureAndUploadFrame("scan-aug");
-                else if (id == HK_SCAN_COMBAT) CaptureAndUploadFrame("scan-combat");
-            }
-            base.WndProc(ref m);
         }
 
         private void ShutdownAll(bool closeBrowserWindow)
@@ -2744,19 +1115,6 @@ namespace PassionMayhemDesktop
                 isShuttingDown = true;
             }
             try { if (monitorTimer != null) { monitorTimer.Stop(); monitorTimer.Dispose(); } } catch { }
-            try { if (overlayTickTimer != null) { overlayTickTimer.Stop(); overlayTickTimer.Dispose(); } } catch { }
-            try { if (cardsOverlayForm != null && !cardsOverlayForm.IsDisposed) cardsOverlayForm.Close(); } catch { }
-            try { if (hudForm != null && !hudForm.IsDisposed) hudForm.Close(); } catch { }
-            try { if (desktopShell != null && !desktopShell.IsDisposed) desktopShell.Close(); } catch { }
-            try
-            {
-                if (IsHandleCreated)
-                {
-                    int[] keys = new int[] { HK_TOGGLE_APP, HK_TOGGLE_OVERLAY, HK_SCAN_AUGMENTS, HK_SCAN_COMBAT };
-                    for (int i = 0; i < keys.Length; i++) NativeMethods.UnregisterHotKey(Handle, keys[i]);
-                }
-            }
-            catch { }
             try { if (trayIcon != null) { trayIcon.Visible = false; trayIcon.Dispose(); } } catch { }
             if (closeBrowserWindow && appHwnd != IntPtr.Zero && NativeMethods.IsWindow(appHwnd))
             {
@@ -2808,87 +1166,15 @@ namespace PassionMayhemDesktop
         private TcpListener listener;
         private Thread acceptThread;
         private volatile bool running = false;
-
-        private string mapMode = "pirate_60";
-        private Dictionary<string, object> minimap;
-        private List<Dictionary<string, object>> relicTimers;
-        private Dictionary<string, object> advisorSummary;
-        private Dictionary<string, object> pendingAction = null;
-        private long pendingActionSeq = 0;
-        private long relicEventSeq = 0;
-        private Dictionary<string, object> lastRelicTrigger = null;
-        private long cardClickSeq = 0;
-        private Dictionary<string, object> lastCardClick = null;
-        private Dictionary<string, object> lastCapturedFrame = null;
-        private long capturedFrameSeq = 0;
-        private bool modalOpen = false;
-        private long modalEventSeq = 0;
-        private string minimapThumbBase64 = "";
-        private long minimapThumbSeq = 0;
-        private string recommendedItemPath = "";
-        private string[] nativeOcrCards = new string[] { "", "", "" };
-        private long nativeOcrSeq = 0;
         private long focusAppSeq = 0;
-        private int chromeTitlebarHeight = 33;
+        private string recommendedItemPath = "";
         private long updatedAt = NowMs();
-        private readonly Dictionary<string, byte[]> ttsCache = new Dictionary<string, byte[]>();
-        private readonly Queue<string> ttsCacheOrder = new Queue<string>();
 
         public EmbeddedMayhemHttpServer(string appRootDir, int listenPort)
         {
             rootDir = appRootDir;
             port = listenPort;
-            InitState();
             EnsureTlsConfigured();
-        }
-
-        private void InitState()
-        {
-            minimap = new Dictionary<string, object>();
-            minimap["scale"] = 1.0;
-            minimap["sizePx"] = 221;
-            minimap["offsetX"] = 14;
-            minimap["offsetY"] = 13;
-            minimap["flipped"] = false;
-            minimap["autoDetect"] = true;
-            minimap["calibrateMode"] = false;
-            minimap["showMinimapOverlay"] = true;
-            minimap["showHudOverlay"] = true;
-            minimap["autoWatchPixels"] = true;
-            minimap["gameWidth"] = 1920;
-            minimap["gameHeight"] = 1080;
-            minimap["detectedSource"] = "default";
-
-            relicTimers = new List<Dictionary<string, object>>();
-            relicTimers.Add(MakeRelic("ally_inner", "Trụ Trong Đồng Minh", "Trong Ta", 0.386, 0.697));
-            relicTimers.Add(MakeRelic("ally_outer", "Trụ Ngoài Đồng Minh", "Ngoài Ta", 0.476, 0.600));
-            relicTimers.Add(MakeRelic("enemy_outer", "Trụ Ngoài Đối Phương", "Ngoài Địch", 0.600, 0.476));
-            relicTimers.Add(MakeRelic("enemy_inner", "Trụ Trong Đối Phương", "Trong Địch", 0.703, 0.393));
-
-            advisorSummary = new Dictionary<string, object>();
-            advisorSummary["champName"] = "Vi";
-            advisorSummary["champTier"] = "S";
-            advisorSummary["bestAugment"] = "";
-            advisorSummary["bestScore"] = 0;
-            advisorSummary["nextItems"] = new object[0];
-            advisorSummary["chosenAugments"] = new object[0];
-            advisorSummary["recommendedAugments"] = new object[0];
-            advisorSummary["candidateCards"] = new object[0];
-            advisorSummary["tacticalNote"] = "";
-        }
-
-        private static Dictionary<string, object> MakeRelic(string id, string label, string shortLabel, double nx, double ny)
-        {
-            Dictionary<string, object> d = new Dictionary<string, object>();
-            d["id"] = id;
-            d["label"] = label;
-            d["short"] = shortLabel;
-            d["nx"] = nx;
-            d["ny"] = ny;
-            d["remaining"] = 0;
-            d["total"] = 60;
-            d["running"] = false;
-            return d;
         }
 
         private static long NowMs()
@@ -2898,9 +1184,7 @@ namespace PassionMayhemDesktop
 
         private static JavaScriptSerializer CreateSerializer()
         {
-            JavaScriptSerializer js = new JavaScriptSerializer();
-            js.MaxJsonLength = 32 * 1024 * 1024;
-            return js;
+            return new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
         }
 
         private static void EnsureTlsConfigured()
@@ -2936,8 +1220,7 @@ namespace PassionMayhemDesktop
             running = true;
             listener = new TcpListener(IPAddress.Loopback, port);
             listener.Start();
-            acceptThread = new Thread(AcceptLoop);
-            acceptThread.IsBackground = true;
+            acceptThread = new Thread(AcceptLoop) { IsBackground = true };
             acceptThread.Start();
         }
 
@@ -2968,7 +1251,6 @@ namespace PassionMayhemDesktop
         {
             public string Method;
             public string Path;
-            public string Query;
             public string Body;
         }
 
@@ -3045,39 +1327,15 @@ namespace PassionMayhemDesktop
             }
 
             string rawTarget = parts[1];
-            string pathPart = rawTarget;
-            string queryPart = "";
             int qIdx = rawTarget.IndexOf('?');
-            if (qIdx >= 0)
-            {
-                pathPart = rawTarget.Substring(0, qIdx);
-                queryPart = rawTarget.Substring(qIdx + 1);
-            }
+            string pathPart = qIdx >= 0 ? rawTarget.Substring(0, qIdx) : rawTarget;
 
             return new ParsedHttpRequest
             {
                 Method = parts[0].ToUpperInvariant(),
                 Path = pathPart,
-                Query = queryPart,
                 Body = contentLength > 0 ? Encoding.UTF8.GetString(bodyBytes) : ""
             };
-        }
-
-        private static string GetQueryParam(string query, string key)
-        {
-            if (string.IsNullOrEmpty(query)) return null;
-            string[] pairs = query.Split('&');
-            for (int i = 0; i < pairs.Length; i++)
-            {
-                int eq = pairs[i].IndexOf('=');
-                string k = eq >= 0 ? pairs[i].Substring(0, eq) : pairs[i];
-                string v = eq >= 0 ? pairs[i].Substring(eq + 1) : "";
-                if (Uri.UnescapeDataString(k.Replace('+', ' ')) == key)
-                {
-                    return Uri.UnescapeDataString(v.Replace('+', ' '));
-                }
-            }
-            return null;
         }
 
         private void HandleClient(object state)
@@ -3110,35 +1368,16 @@ namespace PassionMayhemDesktop
                         Dictionary<string, object> health = new Dictionary<string, object>();
                         health["status"] = "ok";
                         health["app"] = "passion-mayhem-desktop";
-                        health["apiVersion"] = 2;
-                        health["features"] = new string[] { "tts", "focusApp", "scanAugTitles" };
+                        health["apiVersion"] = 3;
+                        health["features"] = new string[] { "focusApp", "liveClient", "importItemSet" };
                         health["port"] = port;
                         SendJsonResponse(stream, 200, "OK", health);
-                        return;
-                    }
-
-                    if (req.Path == "/api/mayhem/tts" && req.Method == "GET")
-                    {
-                        string textParam = GetQueryParam(req.Query, "text") ?? "";
-                        byte[] mp3 = FetchVietnameseTtsAudio(textParam);
-                        if (mp3 == null || mp3.Length == 0)
-                        {
-                            WriteHttpResponse(stream, 204, "No Content", "text/plain; charset=UTF-8", new byte[0], true);
-                            return;
-                        }
-                        WriteHttpResponse(stream, 200, "OK", "audio/mpeg", mp3, false);
                         return;
                     }
 
                     if (req.Path == "/api/mayhem/live-client" && req.Method == "GET")
                     {
                         SendJsonResponse(stream, 200, "OK", FetchRiotLiveClient());
-                        return;
-                    }
-
-                    if (req.Path == "/api/mayhem/riot-config" && req.Method == "GET")
-                    {
-                        SendJsonResponse(stream, 200, "OK", ReadRiotConfig());
                         return;
                     }
 
@@ -3160,23 +1399,34 @@ namespace PassionMayhemDesktop
 
                     if (req.Path == "/api/mayhem/state" && req.Method == "GET")
                     {
-                        bool includeFrame = GetQueryParam(req.Query, "includeFrame") == "1";
-                        SendJsonResponse(stream, 200, "OK", BuildMayhemStateSnapshot(includeFrame));
+                        lock (stateLock)
+                        {
+                            Dictionary<string, object> snap = new Dictionary<string, object>();
+                            snap["focusAppSeq"] = focusAppSeq;
+                            snap["recommendedItemPath"] = recommendedItemPath;
+                            snap["updatedAt"] = updatedAt;
+                            SendJsonResponse(stream, 200, "OK", snap);
+                        }
                         return;
                     }
 
                     if (req.Path == "/api/mayhem/state" && req.Method == "POST")
                     {
-                        try
+                        JavaScriptSerializer js = CreateSerializer();
+                        Dictionary<string, object> body = string.IsNullOrEmpty(req.Body)
+                            ? new Dictionary<string, object>()
+                            : (js.Deserialize<Dictionary<string, object>>(req.Body) ?? new Dictionary<string, object>());
+                        lock (stateLock)
                         {
-                            SendJsonResponse(stream, 200, "OK", ApplyMayhemStatePost(req.Body));
-                        }
-                        catch (Exception ex)
-                        {
-                            Dictionary<string, object> err = new Dictionary<string, object>();
-                            err["status"] = "error";
-                            err["message"] = ex.Message;
-                            SendJsonResponse(stream, 400, "Bad Request", err);
+                            updatedAt = NowMs();
+                            if (body.ContainsKey("triggerFocusApp") && body["triggerFocusApp"] != null && Convert.ToBoolean(body["triggerFocusApp"]))
+                            {
+                                focusAppSeq += 1;
+                            }
+                            Dictionary<string, object> resp = new Dictionary<string, object>();
+                            resp["status"] = "ok";
+                            resp["focusAppSeq"] = focusAppSeq;
+                            SendJsonResponse(stream, 200, "OK", resp);
                         }
                         return;
                     }
@@ -3187,286 +1437,54 @@ namespace PassionMayhemDesktop
             catch { }
         }
 
-        private Dictionary<string, object> BuildMayhemStateSnapshot(bool includeFrame)
+        private List<string> DiscoverLeagueConfigDirs()
         {
-            lock (stateLock)
+            List<string> dirs = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            string[] procNames = new string[] { "League of Legends", "LeagueClientUx", "LeagueClient" };
+            for (int i = 0; i < procNames.Length; i++)
             {
-                Dictionary<string, object> outObj = new Dictionary<string, object>();
-                outObj["mapMode"] = mapMode;
-                outObj["minimap"] = new Dictionary<string, object>(minimap);
-
-                List<object> relicsCopy = new List<object>(relicTimers.Count);
-                for (int i = 0; i < relicTimers.Count; i++)
+                try
                 {
-                    relicsCopy.Add(new Dictionary<string, object>(relicTimers[i]));
-                }
-                outObj["relicTimers"] = relicsCopy.ToArray();
-                outObj["advisorSummary"] = new Dictionary<string, object>(advisorSummary);
-                outObj["pendingAction"] = pendingAction != null ? new Dictionary<string, object>(pendingAction) : null;
-                outObj["pendingActionSeq"] = pendingActionSeq;
-                outObj["relicEventSeq"] = relicEventSeq;
-                outObj["lastRelicTrigger"] = lastRelicTrigger != null ? new Dictionary<string, object>(lastRelicTrigger) : null;
-                outObj["cardClickSeq"] = cardClickSeq;
-                outObj["lastCardClick"] = lastCardClick != null ? new Dictionary<string, object>(lastCardClick) : null;
-                outObj["capturedFrameSeq"] = capturedFrameSeq;
-                outObj["modalOpen"] = modalOpen;
-                outObj["modalEventSeq"] = modalEventSeq;
-                outObj["minimapThumbSeq"] = minimapThumbSeq;
-                outObj["minimapThumbBase64"] = minimapThumbBase64;
-                outObj["recommendedItemPath"] = recommendedItemPath;
-                outObj["nativeOcrCards"] = nativeOcrCards;
-                outObj["nativeOcrSeq"] = nativeOcrSeq;
-                outObj["focusAppSeq"] = focusAppSeq;
-                outObj["chromeTitlebarHeight"] = chromeTitlebarHeight;
-                outObj["updatedAt"] = updatedAt;
-                if (includeFrame && lastCapturedFrame != null)
-                {
-                    outObj["lastCapturedFrame"] = new Dictionary<string, object>(lastCapturedFrame);
-                }
-                return outObj;
-            }
-        }
-
-        private Dictionary<string, object> ApplyMayhemStatePost(string rawBody)
-        {
-            JavaScriptSerializer js = CreateSerializer();
-            Dictionary<string, object> body = string.IsNullOrEmpty(rawBody)
-                ? new Dictionary<string, object>()
-                : js.Deserialize<Dictionary<string, object>>(rawBody);
-            if (body == null) body = new Dictionary<string, object>();
-
-            lock (stateLock)
-            {
-                updatedAt = NowMs();
-
-                if (body.ContainsKey("mapMode") && body["mapMode"] is string)
-                {
-                    string m = (string)body["mapMode"];
-                    if (m == "pirate_60" || m == "abyss_90") mapMode = m;
-                }
-
-                Dictionary<string, object> mm = body.ContainsKey("minimap") ? body["minimap"] as Dictionary<string, object> : null;
-                if (mm != null)
-                {
-                    foreach (KeyValuePair<string, object> kv in mm) minimap[kv.Key] = kv.Value;
-                }
-
-                if (body.ContainsKey("triggerRelicIndex") && body["triggerRelicIndex"] != null)
-                {
-                    int idx = Convert.ToInt32(body["triggerRelicIndex"]);
-                    if (idx >= 0 && idx < relicTimers.Count)
+                    Process[] procs = Process.GetProcessesByName(procNames[i]);
+                    for (int j = 0; j < procs.Length; j++)
                     {
-                        int reqTotal = (body.ContainsKey("total") && body["total"] != null) ? Convert.ToInt32(body["total"]) : 0;
-                        if (reqTotal < 0)
+                        try
                         {
-                            relicTimers[idx]["remaining"] = 0;
-                            relicTimers[idx]["running"] = false;
-                            relicEventSeq += 1;
-                            Dictionary<string, object> trig = new Dictionary<string, object>();
-                            trig["seq"] = relicEventSeq;
-                            trig["index"] = idx;
-                            trig["id"] = relicTimers[idx]["id"];
-                            trig["total"] = -1;
-                            trig["ts"] = NowMs();
-                            lastRelicTrigger = trig;
-                        }
-                        else
-                        {
-                            int cd = reqTotal != 0 ? reqTotal : (mapMode == "pirate_60" ? 60 : 90);
-                            relicTimers[idx]["total"] = cd;
-                            relicTimers[idx]["remaining"] = cd;
-                            relicTimers[idx]["running"] = true;
-                            relicEventSeq += 1;
-                            Dictionary<string, object> trig = new Dictionary<string, object>();
-                            trig["seq"] = relicEventSeq;
-                            trig["index"] = idx;
-                            trig["id"] = relicTimers[idx]["id"];
-                            trig["total"] = cd;
-                            trig["ts"] = NowMs();
-                            lastRelicTrigger = trig;
-                        }
-                    }
-                }
-
-                IList rtArr = body.ContainsKey("relicTimers") ? body["relicTimers"] as IList : null;
-                if (rtArr != null)
-                {
-                    List<Dictionary<string, object>> nextList = new List<Dictionary<string, object>>();
-                    for (int i = 0; i < rtArr.Count; i++)
-                    {
-                        Dictionary<string, object> merged = i < relicTimers.Count
-                            ? new Dictionary<string, object>(relicTimers[i])
-                            : new Dictionary<string, object>();
-                        Dictionary<string, object> item = rtArr[i] as Dictionary<string, object>;
-                        if (item != null)
-                        {
-                            foreach (KeyValuePair<string, object> kv in item) merged[kv.Key] = kv.Value;
-                        }
-                        nextList.Add(merged);
-                    }
-                    relicTimers = nextList;
-                }
-
-                Dictionary<string, object> adv = body.ContainsKey("advisorSummary") ? body["advisorSummary"] as Dictionary<string, object> : null;
-                if (adv != null)
-                {
-                    foreach (KeyValuePair<string, object> kv in adv) advisorSummary[kv.Key] = kv.Value;
-                }
-
-                if (body.ContainsKey("triggerAction") && body["triggerAction"] is string)
-                {
-                    string act = (string)body["triggerAction"];
-                    if (!string.IsNullOrEmpty(act))
-                    {
-                        pendingActionSeq += 1;
-                        Dictionary<string, object> pa = new Dictionary<string, object>();
-                        pa["seq"] = pendingActionSeq;
-                        pa["action"] = act;
-                        pa["ts"] = NowMs();
-                        pendingAction = pa;
-                    }
-                }
-
-                if (body.ContainsKey("clearPendingActionSeq") && body["clearPendingActionSeq"] != null && pendingAction != null)
-                {
-                    long clearSeq = Convert.ToInt64(body["clearPendingActionSeq"]);
-                    long curSeq = Convert.ToInt64(pendingAction["seq"]);
-                    if (clearSeq > 0 && clearSeq >= curSeq) pendingAction = null;
-                }
-
-                Dictionary<string, object> frame = body.ContainsKey("lastCapturedFrame") ? body["lastCapturedFrame"] as Dictionary<string, object> : null;
-                if (frame != null && frame.ContainsKey("base64") && !string.IsNullOrEmpty(Convert.ToString(frame["base64"])))
-                {
-                    capturedFrameSeq += 1;
-                    Dictionary<string, object> saved = new Dictionary<string, object>();
-                    saved["seq"] = capturedFrameSeq;
-                    saved["base64"] = Convert.ToString(frame["base64"]);
-                    saved["mimeType"] = frame.ContainsKey("mimeType") && frame["mimeType"] != null ? Convert.ToString(frame["mimeType"]) : "image/jpeg";
-                    saved["action"] = frame.ContainsKey("action") && frame["action"] != null ? Convert.ToString(frame["action"]) : "scan-aug";
-                    saved["silent"] = frame.ContainsKey("silent") && frame["silent"] != null && Convert.ToBoolean(frame["silent"]);
-                    saved["ts"] = NowMs();
-                    lastCapturedFrame = saved;
-                }
-
-                if (body.ContainsKey("modalOpen") && body["modalOpen"] != null)
-                {
-                    bool nextOpen = Convert.ToBoolean(body["modalOpen"]);
-                    if (nextOpen != modalOpen)
-                    {
-                        modalOpen = nextOpen;
-                        modalEventSeq += 1;
-                    }
-                }
-
-                if (body.ContainsKey("minimapThumbBase64") && body["minimapThumbBase64"] is string)
-                {
-                    string thumbStr = (string)body["minimapThumbBase64"];
-                    if (!string.IsNullOrEmpty(thumbStr))
-                    {
-                        minimapThumbBase64 = thumbStr;
-                        minimapThumbSeq += 1;
-                    }
-                }
-
-                if (body.ContainsKey("chromeTitlebarHeight") && body["chromeTitlebarHeight"] != null)
-                {
-                    int th = Convert.ToInt32(body["chromeTitlebarHeight"]);
-                    if (th >= 0 && th <= 80) chromeTitlebarHeight = th;
-                }
-
-                IList ocrArr = body.ContainsKey("nativeOcrCards") ? body["nativeOcrCards"] as IList : null;
-                if (ocrArr != null && ocrArr.Count >= 3)
-                {
-                    nativeOcrCards = new string[]
-                    {
-                        Convert.ToString(ocrArr[0] ?? ""),
-                        Convert.ToString(ocrArr[1] ?? ""),
-                        Convert.ToString(ocrArr[2] ?? "")
-                    };
-                    nativeOcrSeq += 1;
-                }
-
-                if (body.ContainsKey("triggerFocusApp") && body["triggerFocusApp"] != null && Convert.ToBoolean(body["triggerFocusApp"]))
-                {
-                    focusAppSeq += 1;
-                }
-
-                Dictionary<string, object> clk = body.ContainsKey("lastCardClick") ? body["lastCardClick"] as Dictionary<string, object> : null;
-                if (clk != null && clk.ContainsKey("index") && clk["index"] != null)
-                {
-                    cardClickSeq += 1;
-                    Dictionary<string, object> savedClk = new Dictionary<string, object>();
-                    savedClk["seq"] = cardClickSeq;
-                    savedClk["index"] = Convert.ToInt32(clk["index"]);
-                    savedClk["isReroll"] = clk.ContainsKey("isReroll") && clk["isReroll"] != null && Convert.ToBoolean(clk["isReroll"]);
-                    savedClk["ts"] = NowMs();
-                    lastCardClick = savedClk;
-                }
-
-                Dictionary<string, object> resp = new Dictionary<string, object>();
-                resp["status"] = "ok";
-                resp["pendingActionSeq"] = pendingActionSeq;
-                resp["cardClickSeq"] = cardClickSeq;
-                resp["capturedFrameSeq"] = capturedFrameSeq;
-                resp["modalOpen"] = modalOpen;
-                resp["modalEventSeq"] = modalEventSeq;
-                resp["nativeOcrSeq"] = nativeOcrSeq;
-                resp["focusAppSeq"] = focusAppSeq;
-                resp["minimapThumbSeq"] = minimapThumbSeq;
-                resp["minimap"] = new Dictionary<string, object>(minimap);
-                return resp;
-            }
-        }
-
-        private byte[] FetchVietnameseTtsAudio(string text)
-        {
-            string clean = (text ?? "").Trim();
-            if (clean.Length == 0) return null;
-            if (clean.Length > 220) clean = clean.Substring(0, 220);
-
-            lock (stateLock)
-            {
-                byte[] hit;
-                if (ttsCache.TryGetValue(clean, out hit)) return hit;
-            }
-
-            try
-            {
-                string url = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=" + Uri.EscapeDataString(clean);
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-                req.Method = "GET";
-                req.Proxy = null;
-                req.Timeout = 4500;
-                req.ReadWriteTimeout = 4500;
-                req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-                req.Referer = "https://translate.google.com/";
-                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-                using (Stream rs = resp.GetResponseStream())
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    if ((int)resp.StatusCode != 200 || rs == null) return null;
-                    byte[] buffer = new byte[8192];
-                    int read;
-                    while ((read = rs.Read(buffer, 0, buffer.Length)) > 0) ms.Write(buffer, 0, read);
-                    byte[] data = ms.ToArray();
-                    if (data.Length < 128) return null;
-                    lock (stateLock)
-                    {
-                        if (!ttsCache.ContainsKey(clean))
-                        {
-                            if (ttsCacheOrder.Count >= 64)
+                            string exePath = procs[j].MainModule.FileName;
+                            string dir = Path.GetDirectoryName(exePath);
+                            while (!string.IsNullOrEmpty(dir))
                             {
-                                string oldest = ttsCacheOrder.Dequeue();
-                                ttsCache.Remove(oldest);
+                                string cfgDir = Path.Combine(dir, "Config");
+                                if (Directory.Exists(cfgDir) && (File.Exists(Path.Combine(cfgDir, "game.cfg")) || File.Exists(Path.Combine(cfgDir, "PersistedSettings.json"))))
+                                {
+                                    if (seen.Add(cfgDir)) dirs.Add(cfgDir);
+                                    break;
+                                }
+                                DirectoryInfo parent = Directory.GetParent(dir);
+                                dir = parent != null ? parent.FullName : null;
                             }
-                            ttsCache[clean] = data;
-                            ttsCacheOrder.Enqueue(clean);
                         }
+                        catch { }
+                        finally { try { procs[j].Dispose(); } catch { } }
                     }
-                    return data;
+                }
+                catch { }
+            }
+
+            string[] drives = new string[] { "C:", "D:", "E:", "F:", "G:" };
+            string[] subPaths = new string[] { "\\Riot Games\\League of Legends\\Config", "\\Games\\Riot Games\\League of Legends\\Config" };
+            for (int d = 0; d < drives.Length; d++)
+            {
+                for (int sp = 0; sp < subPaths.Length; sp++)
+                {
+                    string candidate = drives[d] + subPaths[sp];
+                    try { if (Directory.Exists(candidate) && seen.Add(candidate)) dirs.Add(candidate); }
+                    catch { }
                 }
             }
-            catch { return null; }
+            return dirs;
         }
 
         private List<string> DiscoverLeagueRootDirs()
@@ -3521,8 +1539,7 @@ namespace PassionMayhemDesktop
                 if (!File.Exists(lockPath)) continue;
                 try
                 {
-                    string rawLock = ReadTextShared(lockPath).Trim();
-                    string[] parts = rawLock.Split(':');
+                    string[] parts = ReadTextShared(lockPath).Trim().Split(':');
                     if (parts.Length < 4) continue;
                     string lcuPort = parts[2].Trim();
                     string lcuPass = parts[3].Trim();
@@ -3541,7 +1558,6 @@ namespace PassionMayhemDesktop
                         {
                             long localCellId = cs.ContainsKey("localPlayerCellId") && cs["localPlayerCellId"] != null ? Convert.ToInt64(cs["localPlayerCellId"]) : -1;
                             int chosenChampId = 0;
-                            List<int> myTeamChamps = new List<int>();
                             IList myTeam = cs.ContainsKey("myTeam") ? cs["myTeam"] as IList : null;
                             if (myTeam != null)
                             {
@@ -3551,10 +1567,8 @@ namespace PassionMayhemDesktop
                                     if (tm == null) continue;
                                     int cid = tm.ContainsKey("championId") && tm["championId"] != null ? Convert.ToInt32(tm["championId"]) : 0;
                                     int cintent = tm.ContainsKey("championPickIntent") && tm["championPickIntent"] != null ? Convert.ToInt32(tm["championPickIntent"]) : 0;
-                                    int effectiveId = cid > 0 ? cid : cintent;
-                                    if (effectiveId > 0) myTeamChamps.Add(effectiveId);
                                     long cellId = tm.ContainsKey("cellId") && tm["cellId"] != null ? Convert.ToInt64(tm["cellId"]) : -99;
-                                    if (cellId == localCellId) chosenChampId = effectiveId;
+                                    if (cellId == localCellId) chosenChampId = cid > 0 ? cid : cintent;
                                 }
                             }
 
@@ -3565,40 +1579,18 @@ namespace PassionMayhemDesktop
                                 for (int b = 0; b < benchRaw.Count; b++)
                                 {
                                     Dictionary<string, object> bc = benchRaw[b] as Dictionary<string, object>;
-                                    if (bc != null && bc.ContainsKey("championId") && bc["championId"] != null)
-                                    {
-                                        int bcId = Convert.ToInt32(bc["championId"]);
-                                        if (bcId > 0) benchChamps.Add(bcId);
-                                    }
-                                    else if (bc == null && benchRaw[b] != null)
-                                    {
-                                        int bcId = Convert.ToInt32(benchRaw[b]);
-                                        if (bcId > 0) benchChamps.Add(bcId);
-                                    }
+                                    int bcId = bc != null && bc.ContainsKey("championId") && bc["championId"] != null
+                                        ? Convert.ToInt32(bc["championId"])
+                                        : (bc == null && benchRaw[b] != null ? Convert.ToInt32(benchRaw[b]) : 0);
+                                    if (bcId > 0) benchChamps.Add(bcId);
                                 }
                             }
-
-                            int mapId = 12;
-                            string queueMode = "ARAM";
-                            try
-                            {
-                                string gfRaw = HttpGetBasicAuth(baseUri + "/lol-gameflow/v1/session", lcuPass, 800);
-                                Dictionary<string, object> gf = js.Deserialize<Dictionary<string, object>>(gfRaw);
-                                Dictionary<string, object> gd = gf != null && gf.ContainsKey("gameData") ? gf["gameData"] as Dictionary<string, object> : null;
-                                Dictionary<string, object> q = gd != null && gd.ContainsKey("queue") ? gd["queue"] as Dictionary<string, object> : null;
-                                if (q != null && q.ContainsKey("mapId") && q["mapId"] != null) mapId = Convert.ToInt32(q["mapId"]);
-                                if (q != null && q.ContainsKey("gameMode") && q["gameMode"] != null) queueMode = Convert.ToString(q["gameMode"]);
-                            }
-                            catch { }
 
                             Dictionary<string, object> res = new Dictionary<string, object>();
                             res["connected"] = true;
                             res["phase"] = "ChampSelect";
                             res["source"] = "lcu-lockfile";
-                            res["mapNumber"] = mapId;
-                            res["gameMode"] = queueMode;
                             res["championId"] = chosenChampId;
-                            res["myTeamChampionIds"] = myTeamChamps.ToArray();
                             res["benchChampionIds"] = benchChamps.ToArray();
                             return res;
                         }
@@ -3631,13 +1623,11 @@ namespace PassionMayhemDesktop
                 if (!Directory.Exists(gameLogsDir)) continue;
                 try
                 {
-                    string[] subDirs = Directory.GetDirectories(gameLogsDir);
-                    for (int d = 0; d < subDirs.Length; d++)
+                    foreach (string sub in Directory.GetDirectories(gameLogsDir))
                     {
-                        string[] logs = Directory.GetFiles(subDirs[d], "*_r3dlog.txt");
-                        for (int f = 0; f < logs.Length; f++)
+                        foreach (string logFile in Directory.GetFiles(sub, "*_r3dlog.txt"))
                         {
-                            FileInfo fi = new FileInfo(logs[f]);
+                            FileInfo fi = new FileInfo(logFile);
                             if (newestLog == null || fi.LastWriteTimeUtc > newestLog.LastWriteTimeUtc) newestLog = fi;
                         }
                     }
@@ -3660,29 +1650,13 @@ namespace PassionMayhemDesktop
                 if (matches.Count == 0) return null;
 
                 string localChamp = "";
-                string localSummoner = "";
-                List<object> players = new List<object>();
                 for (int m = 0; m < matches.Count; m++)
                 {
-                    Match mt = matches[m];
-                    string teamRaw = mt.Groups[1].Value;
-                    string playerSum = mt.Groups[2].Value;
-                    bool isLocal = !string.IsNullOrEmpty(mt.Groups[3].Value);
-                    string champKey = mt.Groups[4].Value;
-                    string teamNorm = teamRaw == "TeamOrder" ? "ORDER" : "CHAOS";
-                    if (isLocal)
+                    if (!string.IsNullOrEmpty(matches[m].Groups[3].Value))
                     {
-                        localChamp = champKey;
-                        localSummoner = playerSum;
+                        localChamp = matches[m].Groups[4].Value;
+                        break;
                     }
-                    Dictionary<string, object> pObj = new Dictionary<string, object>();
-                    pObj["championName"] = champKey;
-                    pObj["rawChampionKey"] = champKey;
-                    pObj["team"] = teamNorm;
-                    pObj["level"] = 3;
-                    pObj["isDead"] = false;
-                    pObj["items"] = new object[0];
-                    players.Add(pObj);
                 }
 
                 if (string.IsNullOrEmpty(localChamp)) return null;
@@ -3691,7 +1665,6 @@ namespace PassionMayhemDesktop
                 activeOut["rawChampionKey"] = localChamp;
                 activeOut["level"] = 3;
                 activeOut["currentGold"] = 1400.0;
-                activeOut["summonerName"] = localSummoner;
 
                 Dictionary<string, object> res = new Dictionary<string, object>();
                 res["connected"] = true;
@@ -3699,7 +1672,6 @@ namespace PassionMayhemDesktop
                 res["source"] = "r3dlog";
                 res["gameTime"] = 0.0;
                 res["activePlayer"] = activeOut;
-                res["allPlayers"] = players.ToArray();
                 return res;
             }
             catch { return null; }
@@ -3719,10 +1691,10 @@ namespace PassionMayhemDesktop
 
             string recDir = Path.Combine(targetCfg, "Global\\Recommended");
             Directory.CreateDirectory(recDir);
-            string outPath = Path.Combine(recDir, "!!!passion-mayhem.json");
+            string outPath = Path.Combine(recDir, "!!!aram-mayhem.json");
 
             string champKey = body.ContainsKey("championKey") && body["championKey"] != null ? Convert.ToString(body["championKey"]) : "any";
-            string title = body.ContainsKey("title") && body["title"] != null ? Convert.ToString(body["title"]) : ("Passion Mayhem: " + champKey);
+            string title = body.ContainsKey("title") && body["title"] != null ? Convert.ToString(body["title"]) : ("Aram Mayhem: " + champKey);
             IList blocksIn = body.ContainsKey("blocks") ? body["blocks"] as IList : null;
 
             List<object> blocksOut = new List<object>();
@@ -3740,8 +1712,7 @@ namespace PassionMayhemDesktop
                         for (int ii = 0; ii < itemsIn.Count; ii++)
                         {
                             Dictionary<string, object> it = itemsIn[ii] as Dictionary<string, object>;
-                            string itemId = it != null && it.ContainsKey("id") ? Convert.ToString(it["id"]) : Convert.ToString(itemsIn[ii]);
-                            itemId = (itemId ?? "").Trim();
+                            string itemId = (it != null && it.ContainsKey("id") ? Convert.ToString(it["id"]) : Convert.ToString(itemsIn[ii]) ?? "").Trim();
                             if (!Regex.IsMatch(itemId, @"^\d+$")) continue;
                             Dictionary<string, object> itEntry = new Dictionary<string, object>();
                             itEntry["id"] = itemId;
@@ -3815,9 +1786,7 @@ namespace PassionMayhemDesktop
                 string activeChamp = "";
                 string activeRawKey = "";
                 object[] activeItems = new object[0];
-                Dictionary<string, object> activeScores = null;
 
-                List<object> playersOut = new List<object>();
                 if (allPlayersRaw != null)
                 {
                     for (int i = 0; i < allPlayersRaw.Count; i++)
@@ -3830,38 +1799,27 @@ namespace PassionMayhemDesktop
                         string pSum = p.ContainsKey("summonerName") && p["summonerName"] != null ? Convert.ToString(p["summonerName"]) : "";
                         string pRiot = p.ContainsKey("riotId") && p["riotId"] != null ? Convert.ToString(p["riotId"]) : "";
 
-                        List<object> itemsOut = new List<object>();
-                        IList pItems = p.ContainsKey("items") ? p["items"] as IList : null;
-                        if (pItems != null)
-                        {
-                            for (int j = 0; j < pItems.Count; j++)
-                            {
-                                Dictionary<string, object> it = pItems[j] as Dictionary<string, object>;
-                                if (it == null) continue;
-                                Dictionary<string, object> itObj = new Dictionary<string, object>();
-                                itObj["itemID"] = it.ContainsKey("itemID") ? it["itemID"] : 0;
-                                itObj["displayName"] = it.ContainsKey("displayName") ? it["displayName"] : "";
-                                itemsOut.Add(itObj);
-                            }
-                        }
-
-                        if (active != null && active.ContainsKey("championStats") && ((pSum == activeSummoner && !string.IsNullOrEmpty(pSum)) || (pRiot == activeRiotId && !string.IsNullOrEmpty(pRiot))))
+                        if (active != null && ((pSum == activeSummoner && !string.IsNullOrEmpty(pSum)) || (pRiot == activeRiotId && !string.IsNullOrEmpty(pRiot))))
                         {
                             activeChamp = pChamp;
                             activeRawKey = pRawKey;
+                            List<object> itemsOut = new List<object>();
+                            IList pItems = p.ContainsKey("items") ? p["items"] as IList : null;
+                            if (pItems != null)
+                            {
+                                for (int j = 0; j < pItems.Count; j++)
+                                {
+                                    Dictionary<string, object> it = pItems[j] as Dictionary<string, object>;
+                                    if (it == null) continue;
+                                    Dictionary<string, object> itObj = new Dictionary<string, object>();
+                                    itObj["itemID"] = it.ContainsKey("itemID") ? it["itemID"] : 0;
+                                    itObj["displayName"] = it.ContainsKey("displayName") ? it["displayName"] : "";
+                                    itemsOut.Add(itObj);
+                                }
+                            }
                             activeItems = itemsOut.ToArray();
-                            activeScores = p.ContainsKey("scores") ? p["scores"] as Dictionary<string, object> : null;
+                            break;
                         }
-
-                        Dictionary<string, object> pObj = new Dictionary<string, object>();
-                        pObj["championName"] = pChamp;
-                        pObj["rawChampionKey"] = pRawKey;
-                        pObj["team"] = p.ContainsKey("team") && p["team"] != null ? Convert.ToString(p["team"]) : "";
-                        pObj["level"] = p.ContainsKey("level") && p["level"] != null ? Convert.ToInt32(p["level"]) : 1;
-                        pObj["isDead"] = p.ContainsKey("isDead") && p["isDead"] != null && Convert.ToBoolean(p["isDead"]);
-                        pObj["items"] = itemsOut.ToArray();
-                        if (p.ContainsKey("scores") && p["scores"] != null) pObj["scores"] = p["scores"];
-                        playersOut.Add(pObj);
                     }
                 }
 
@@ -3870,37 +1828,23 @@ namespace PassionMayhemDesktop
                 activeOut["rawChampionKey"] = activeRawKey;
                 activeOut["level"] = active != null && active.ContainsKey("level") && active["level"] != null ? Convert.ToInt32(active["level"]) : 1;
                 activeOut["currentGold"] = active != null && active.ContainsKey("currentGold") && active["currentGold"] != null ? Convert.ToDouble(active["currentGold"]) : 0.0;
-                activeOut["summonerName"] = !string.IsNullOrEmpty(activeSummoner) ? activeSummoner : activeRiotId;
                 activeOut["items"] = activeItems;
-                if (active != null && active.ContainsKey("championStats") && active["championStats"] != null) activeOut["stats"] = active["championStats"];
-                if (activeScores != null) activeOut["scores"] = activeScores;
 
                 Dictionary<string, object> resObj = new Dictionary<string, object>();
                 resObj["connected"] = true;
                 resObj["phase"] = "InGame";
                 resObj["source"] = "live-client-2999";
                 resObj["gameTime"] = gameData != null && gameData.ContainsKey("gameTime") && gameData["gameTime"] != null ? Convert.ToDouble(gameData["gameTime"]) : 0.0;
-                resObj["mapName"] = gameData != null && gameData.ContainsKey("mapName") && gameData["mapName"] != null ? Convert.ToString(gameData["mapName"]) : "";
-                resObj["mapNumber"] = gameData != null && gameData.ContainsKey("mapNumber") && gameData["mapNumber"] != null ? Convert.ToInt32(gameData["mapNumber"]) : 0;
-                resObj["mapTerrain"] = gameData != null && gameData.ContainsKey("mapTerrain") && gameData["mapTerrain"] != null ? Convert.ToString(gameData["mapTerrain"]) : "";
-                resObj["gameMode"] = gameData != null && gameData.ContainsKey("gameMode") && gameData["gameMode"] != null ? Convert.ToString(gameData["gameMode"]) : "";
                 resObj["activePlayer"] = activeOut;
-                resObj["allPlayers"] = playersOut.ToArray();
                 return resObj;
             }
             catch (Exception ex)
             {
                 string lcuPhase;
                 Dictionary<string, object> lcuRes = TryReadLcuSession(out lcuPhase);
-                if (lcuRes != null && lcuRes.ContainsKey("connected") && Convert.ToBoolean(lcuRes["connected"]))
-                {
-                    return lcuRes;
-                }
+                if (lcuRes != null && lcuRes.ContainsKey("connected") && Convert.ToBoolean(lcuRes["connected"])) return lcuRes;
                 Dictionary<string, object> r3dRes = TryReadLatestR3dLogRoster();
-                if (r3dRes != null)
-                {
-                    return r3dRes;
-                }
+                if (r3dRes != null) return r3dRes;
                 if (lcuRes != null && lcuRes.ContainsKey("phase"))
                 {
                     fail["phase"] = lcuRes["phase"];
@@ -3909,201 +1853,6 @@ namespace PassionMayhemDesktop
                 fail["reason"] = ex.Message;
                 return fail;
             }
-        }
-
-        private List<string> DiscoverLeagueConfigDirs()
-        {
-            List<string> dirs = new List<string>();
-            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            string[] procNames = new string[] { "League of Legends", "LeagueClientUx", "LeagueClient" };
-            for (int i = 0; i < procNames.Length; i++)
-            {
-                try
-                {
-                    Process[] procs = Process.GetProcessesByName(procNames[i]);
-                    for (int j = 0; j < procs.Length; j++)
-                    {
-                        try
-                        {
-                            string exePath = procs[j].MainModule.FileName;
-                            string dir = Path.GetDirectoryName(exePath);
-                            while (!string.IsNullOrEmpty(dir))
-                            {
-                                string cfgDir = Path.Combine(dir, "Config");
-                                if (Directory.Exists(cfgDir) && (File.Exists(Path.Combine(cfgDir, "game.cfg")) || File.Exists(Path.Combine(cfgDir, "PersistedSettings.json"))))
-                                {
-                                    if (seen.Add(cfgDir)) dirs.Add(cfgDir);
-                                    break;
-                                }
-                                DirectoryInfo parent = Directory.GetParent(dir);
-                                dir = parent != null ? parent.FullName : null;
-                            }
-                        }
-                        catch { }
-                        finally { try { procs[j].Dispose(); } catch { } }
-                    }
-                }
-                catch { }
-            }
-
-            string[] drives = new string[] { "C:", "D:", "E:", "F:", "G:" };
-            string[] subPaths = new string[]
-            {
-                "\\Riot Games\\League of Legends\\Config",
-                "\\Games\\Riot Games\\League of Legends\\Config"
-            };
-            for (int d = 0; d < drives.Length; d++)
-            {
-                for (int sp = 0; sp < subPaths.Length; sp++)
-                {
-                    string candidate = drives[d] + subPaths[sp];
-                    try
-                    {
-                        if (Directory.Exists(candidate) && seen.Add(candidate)) dirs.Add(candidate);
-                    }
-                    catch { }
-                }
-            }
-            return dirs;
-        }
-
-        private Dictionary<string, object> ReadRiotConfig()
-        {
-            bool found = false;
-            string foundPath = "";
-            double minimapScale = 1.0;
-            double hudScale = 1.0;
-            bool flipMiniMap = false;
-            int width = 1920;
-            int height = 1080;
-
-            List<string> cfgDirs = DiscoverLeagueConfigDirs();
-            string bestCfgDir = null;
-            for (int i = 0; i < cfgDirs.Count; i++)
-            {
-                if (File.Exists(Path.Combine(cfgDirs[i], "PersistedSettings.json")) || File.Exists(Path.Combine(cfgDirs[i], "game.cfg")))
-                {
-                    bestCfgDir = cfgDirs[i];
-                    break;
-                }
-            }
-
-            if (!string.IsNullOrEmpty(bestCfgDir))
-            {
-                string persistedPath = Path.Combine(bestCfgDir, "PersistedSettings.json");
-                string gameCfgPath = Path.Combine(bestCfgDir, "game.cfg");
-                DateTime persistedMtime = File.Exists(persistedPath) ? File.GetLastWriteTimeUtc(persistedPath) : DateTime.MinValue;
-                DateTime gameCfgMtime = File.Exists(gameCfgPath) ? File.GetLastWriteTimeUtc(gameCfgPath) : DateTime.MinValue;
-
-                double persistedScale = -1;
-                bool persistedHasScale = false;
-                bool persistedFlip = false;
-                bool persistedHasFlip = false;
-
-                if (File.Exists(persistedPath))
-                {
-                    try
-                    {
-                        JavaScriptSerializer js = CreateSerializer();
-                        string raw = File.ReadAllText(persistedPath, Encoding.UTF8);
-                        Dictionary<string, object> parsed = js.Deserialize<Dictionary<string, object>>(raw);
-                        found = true;
-                        foundPath = persistedPath;
-                        IList files = parsed != null && parsed.ContainsKey("files") ? parsed["files"] as IList : null;
-                        if (files != null)
-                        {
-                            for (int fi = 0; fi < files.Count; fi++)
-                            {
-                                Dictionary<string, object> fileEntry = files[fi] as Dictionary<string, object>;
-                                IList secs = fileEntry != null && fileEntry.ContainsKey("sections") ? fileEntry["sections"] as IList : null;
-                                if (secs == null) continue;
-                                for (int si = 0; si < secs.Count; si++)
-                                {
-                                    Dictionary<string, object> sec = secs[si] as Dictionary<string, object>;
-                                    IList settings = sec != null && sec.ContainsKey("settings") ? sec["settings"] as IList : null;
-                                    if (settings == null) continue;
-                                    for (int i = 0; i < settings.Count; i++)
-                                    {
-                                        Dictionary<string, object> st = settings[i] as Dictionary<string, object>;
-                                        if (st == null || !st.ContainsKey("name") || !st.ContainsKey("value")) continue;
-                                        string n = Convert.ToString(st["name"]);
-                                        string v = Convert.ToString(st["value"]);
-                                        double dv;
-                                        if (n == "MinimapScale" && double.TryParse(v, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out dv) && dv >= 0.1 && dv <= 4.0)
-                                        {
-                                            persistedScale = dv;
-                                            persistedHasScale = true;
-                                        }
-                                        else if ((n == "GlobalScale" || n == "HUDScale") && double.TryParse(v, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out dv) && dv >= 0.05 && dv <= 4.0)
-                                        {
-                                            hudScale = dv;
-                                        }
-                                        else if (n == "FlipMiniMap")
-                                        {
-                                            persistedFlip = (v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase));
-                                            persistedHasFlip = true;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
-
-                double gameCfgScale = -1;
-                bool gameCfgHasScale = false;
-                bool gameCfgFlip = false;
-                bool gameCfgHasFlip = false;
-
-                if (File.Exists(gameCfgPath))
-                {
-                    try
-                    {
-                        string cfgText = File.ReadAllText(gameCfgPath, Encoding.UTF8);
-                        if (!found) { found = true; foundPath = gameCfgPath; }
-                        Match wm = Regex.Match(cfgText, @"^\s*Width\s*=\s*(\d+)", RegexOptions.Multiline);
-                        Match hm = Regex.Match(cfgText, @"^\s*Height\s*=\s*(\d+)", RegexOptions.Multiline);
-                        Match mm = Regex.Match(cfgText, @"^\s*MinimapScale\s*=\s*([0-9.]+)", RegexOptions.Multiline);
-                        Match fm = Regex.Match(cfgText, @"^\s*FlipMiniMap\s*=\s*(\d+)", RegexOptions.Multiline);
-                        int iv;
-                        double dv;
-                        if (wm.Success && int.TryParse(wm.Groups[1].Value, out iv)) width = iv;
-                        if (hm.Success && int.TryParse(hm.Groups[1].Value, out iv)) height = iv;
-                        if (mm.Success && double.TryParse(mm.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out dv) && dv >= 0.1 && dv <= 4.0)
-                        {
-                            gameCfgScale = dv;
-                            gameCfgHasScale = true;
-                        }
-                        if (fm.Success)
-                        {
-                            gameCfgFlip = fm.Groups[1].Value == "1";
-                            gameCfgHasFlip = true;
-                        }
-                    }
-                    catch { }
-                }
-
-                bool preferGameCfg = gameCfgMtime > persistedMtime;
-                if (preferGameCfg && gameCfgHasScale) { minimapScale = gameCfgScale; foundPath = gameCfgPath; }
-                else if (persistedHasScale) minimapScale = persistedScale;
-                else if (gameCfgHasScale) minimapScale = gameCfgScale;
-
-                if (preferGameCfg && gameCfgHasFlip) flipMiniMap = gameCfgFlip;
-                else if (persistedHasFlip) flipMiniMap = persistedFlip;
-                else if (gameCfgHasFlip) flipMiniMap = gameCfgFlip;
-            }
-
-            Dictionary<string, object> outCfg = new Dictionary<string, object>();
-            outCfg["found"] = found;
-            outCfg["path"] = foundPath;
-            outCfg["minimapScale"] = minimapScale;
-            outCfg["hudScale"] = hudScale;
-            outCfg["flipMiniMap"] = flipMiniMap;
-            outCfg["width"] = width;
-            outCfg["height"] = height;
-            return outCfg;
         }
 
         private object ParseGasJson(string text, JavaScriptSerializer js)
@@ -4188,7 +1937,7 @@ namespace PassionMayhemDesktop
                 return;
             }
 
-            if (decoded == "/" || decoded == "\\") decoded = "/mail_activator.html";
+            if (decoded == "/" || decoded == "\\") decoded = "/AramMayhem/index.html";
             string rel = decoded.TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar);
             string rootFull = Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar);
             string filePath = Path.GetFullPath(Path.Combine(rootFull, rel));
@@ -4209,8 +1958,7 @@ namespace PassionMayhemDesktop
             string ext = Path.GetExtension(filePath);
             string contentType;
             if (!MIME_TYPES.TryGetValue(ext, out contentType)) contentType = "application/octet-stream";
-            byte[] data = File.ReadAllBytes(filePath);
-            WriteHttpResponse(stream, 200, "OK", contentType, data, false);
+            WriteHttpResponse(stream, 200, "OK", contentType, File.ReadAllBytes(filePath), false);
         }
 
         private void SendJsonResponse(NetworkStream stream, int code, string statusText, object data)
@@ -4244,21 +1992,18 @@ namespace PassionMayhemDesktop
 
     internal static class Program
     {
-        private const string MUTEX_NAME = "Local\\PassionStar_Mayhem_Desktop_App_Mutex";
-        private const string WAKE_EVENT_NAME = "Local\\PassionStar_Mayhem_Desktop_Wakeup_Event";
-
         [STAThread]
         private static void Main()
         {
             try { NativeMethods.SetProcessDPIAware(); } catch { }
             bool createdNew;
-            using (Mutex mutex = new Mutex(true, MUTEX_NAME, out createdNew))
+            using (Mutex mutex = new Mutex(true, MayhemControllerForm.MUTEX_NAME, out createdNew))
             {
                 if (!createdNew)
                 {
                     try
                     {
-                        using (EventWaitHandle wake = EventWaitHandle.OpenExisting(WAKE_EVENT_NAME))
+                        using (EventWaitHandle wake = EventWaitHandle.OpenExisting(MayhemControllerForm.WAKE_EVENT_NAME))
                         {
                             wake.Set();
                         }

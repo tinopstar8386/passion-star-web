@@ -350,10 +350,10 @@ function importRecommendedItemSet(body) {
 
     const recDir = path.join(bestCfg, 'Global', 'Recommended');
     fs.mkdirSync(recDir, { recursive: true });
-    const outPath = path.join(recDir, '!!!passion-mayhem.json');
+    const outPath = path.join(recDir, '!!!aram-mayhem.json');
 
     const champKey = String(body?.championKey || 'any');
-    const title = String(body?.title || `Passion Mayhem: ${champKey}`);
+    const title = String(body?.title || `Aram Mayhem: ${champKey}`);
     const blocksOut = (Array.isArray(body?.blocks) ? body.blocks : [])
         .map(blk => {
             const items = (Array.isArray(blk?.items) ? blk.items : [])
@@ -799,7 +799,7 @@ const server = http.createServer(async (req, res) => {
 
     // ================= API: ARAM MAYHEM BLITZ BRIDGE (/api/mayhem/*) =================
     if (pathname === '/api/mayhem/health' && req.method === 'GET') {
-        sendJson(res, 200, { status: 'ok', app: 'passion-mayhem-desktop', apiVersion: 2, features: ['tts', 'focusApp', 'scanAugTitles'], port: PORT });
+        sendJson(res, 200, { status: 'ok', app: 'passion-mayhem-desktop', apiVersion: 3, features: ['focusApp', 'liveClient', 'importItemSet'], port: PORT });
         return;
     }
 
