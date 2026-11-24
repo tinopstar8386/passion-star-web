@@ -1,9 +1,11 @@
-# Đặc tả kỹ thuật — `off.html` & `mcform.html` (Hệ thống Quản Lý Lịch Nghỉ OFF & Cổng Đăng Ký Nhân Sự)
+# Đặc tả kỹ thuật — `off.html`, `mcform.html`, `off_pro.html` & `mcform_pro.html` (Hệ thống Quản Lý Lịch Nghỉ OFF & Cổng Đăng Ký Nhân Sự)
 
 - **File nguồn:**
-  - `off.html` (~10,557 dòng, Trang Quản Trị Lịch Nghỉ / Phép)
-  - `mcform.html` (~2,286 dòng, Cổng Đăng Ký Lịch OFF theo Nhóm / Cá nhân cho MC, Idol, Media)
-- **Công nghệ:** Vanilla HTML/CSS/JS + Firebase 10/11 Firestore (`passionstar-2014d`) + Flatpickr + `html2canvas` + GAS Fallback.
+  - `off.html` (~10,557 dòng, Trang Quản Trị Lịch Nghỉ / Phép bản hiện hành — bảo toàn nguyên trạng)
+  - `mcform.html` (~2,286 dòng, Cổng Đăng Ký Lịch OFF bản hiện hành — bảo toàn nguyên trạng)
+  - `off_pro.html` (Carbon Edition — Trang Quản Trị Lịch Nghỉ thế hệ mới + Timeline Radar thời gian thực + Pure Canvas 2D 3x Retina Exporter)
+  - `mcform_pro.html` (Pro Edition — Cổng Đăng Ký Lịch Nghỉ, Đổi Ca & Xuất Phiếu Lịch Cá Nhân kết nối trực tiếp với `off_pro.html`)
+- **Công nghệ:** Vanilla HTML/CSS/JS + Firebase 10.8.1 Firestore (`passionstar-2014d`) + Pure HTML5 Canvas 2D High-DPI (`off_pro.html`, `mcform_pro.html`) + Flatpickr/`html2canvas`/GAS (`off.html`, `mcform.html`).
 
 ---
 
@@ -87,3 +89,24 @@
 - [ ] Bảo toàn phân loại Nhóm Lưu Lượng (`ORION`, `ROYEN:ONE`, cấu hình động qua `system_config/general.trafficGroups`) và `safeID(name) + '_' + date` khi đọc/ghi `off_leaves`.
 - [ ] Trong `mcform.html`, bảo toàn chế độ auto-calendar cho `PERSON:` hoặc nhóm 1 người, và xác nhận multi-select đăng ký/hủy đơn `Pending` qua `#customModal`.
 - [ ] Không dùng `alert`/`confirm`/`prompt` native.
+
+
+---
+
+## 5. Đặc tả chi tiết bộ nâng cấp độc lập `off_pro.html` & `mcform_pro.html` (Carbon Edition)
+
+### 5.1. Nguyên tắc cách ly & tương thích 100% với `timeline.html`
+- Hai file mới `off_pro.html` và `mcform_pro.html` hoạt động hoàn toàn độc lập để không làm ảnh hưởng đến `off.html`, `mcform.html` và `timeline.html` đang vận hành.
+- Dùng chung 100% schema Firestore `passionstar-2014d` (`off_employees`, `off_month_employees/{YYYY-MM}`, `off_leaves/{safeID(name)}_{YYYY-MM-DD}`, `off_groups`, `system_config/general`).
+- **Timeline Radar (`renderTimelineRadar` trong `off_pro.html`):** Mô phỏng chính xác thuật toán `isTeamOffOnDate` của `timeline.html` (khử trùng canonical `BEE` <-> `ELRIS`, `BNART` <-> `VNART`; giữ nhóm Lưu Lượng `ORION`, `ROYEN:ONE` luôn `ON AIR`; chỉ tính nhân sự `LIVESTREAM`/`LIVESTEAM`, loại trừ `TEACHER`, `MANAGER`, `MEDIA`, `ACCOUNTANT`, `HR` và ngày `swapFrom`).
+
+### 5.2. Cơ chế Lưu Cloud tức thời, Vá O(1) & Xuất ảnh Pure Canvas 2D (`off_pro.html`)
+- **Xác thực PIN `'0908'` (`requireAdminPin`):** Lưu trong `sessionStorage['ps_admin_auth']`, dọn `localStorage['ps_admin_auth']`, khóa 30s khi nhập sai 5 lần; chỉ lưu callback chờ khi chưa mở khóa (tránh đệ quy khi đã mở khóa).
+- **Lưu Cloud nguyên tử & cập nhật Optimistic (`saveBulkChanges`):** Ghi Firestore `writeBatch` (tối đa 350 thao tác/batch) với canonical ID `${safeID(empName)}_${date}`, đồng thời tự động dọn sạch các document ID legacy trùng lặp (có khoảng trắng/dấu gạch ngang) khi sửa/xóa, cập nhật ngay bộ nhớ cục bộ trong `<200ms` mà không gặp xung đột với `onSnapshot`.
+- **Tương tác ô lịch mượt mà:** Chấm/kéo nhanh theo chế độ cọ (`FULL` `1.0`, `HALF` `0.5`, `SPECIAL`, `ASK`), menu chuột phải `#quickPopover`, kéo-thả icon OFF dời ngày (tự reset `didTriggerNativeDrag` tại `dragend` để không bao giờ nuốt sự kiện click), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), làm sạch dấu `;` dư ở `badges` trong `system_config/general`.
+- **Pure HTML5 Canvas 2D 3x Retina Exporter (`renderTableCanvas2D`, `renderPersonalCalendarCanvas2D`):** Kết xuất trực tiếp bảng lịch nghỉ song ngữ Việt–Trung hoặc lịch vuông cá nhân độ nét `3x` ra PNG + Copy thẳng vào Clipboard (`ClipboardItem`) mà không dùng `html2canvas` hay CDN locale ngoài — chạy hoàn hảo 100% cả trên HTTPS lẫn mở trực tiếp `file:///`.
+
+### 5.3. Cổng đăng ký & đổi ca `mcform_pro.html`
+- Hỗ trợ đầy đủ URL query `?target=PERSON:<Tên>&month=YYYY-MM`, `?target=GROUP:<Nhóm>&month=YYYY-MM`, `?group=...`, `?name=...` và chế độ chọn trực tiếp khi mở không kèm tham số.
+- Tự động phân giải chuẩn xác mọi nhóm Livestream kể cả `Elris` (`TEAM DINO - BEE`), `Miracle` (`TEAM DINO - MIRACLE`), `Orion`, `Royen:One`, `Fashion`, `Angelik`, `Media` và tên nhân sự có khoảng trắng/ngoặc đơn (`Henrik ( Operation)`, `Súp (MC)`).
+- Tính đúng hạn mức phép tháng (`HALF = 0.5`, `FULL = 1.0`, không tính trùng ngày gốc `swapFrom`), bắt buộc nhập lý do khi nhân sự Livestream xin nghỉ T7/CN, hỗ trợ gửi đơn `Pending`, hủy hàng loạt đơn `Pending`, xin đổi ngày nghỉ đã duyệt (`swapFrom`), và xuất ảnh PNG 3x Retina.

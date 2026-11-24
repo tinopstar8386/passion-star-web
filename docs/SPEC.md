@@ -50,7 +50,7 @@ Toàn bộ các file theo dõi trên Git (`git ls-files`) được ánh xạ đ�
 | 10 | Cổng Quy Trình SOP | `sop.html` | `docs/specs/sop.spec.md` |
 | 11 | Trang Chủ, Bàn Giao, Log & Animate Kit | `index.html`, `bbbangiao.html`, `log.html`, `animate-showcase.html`, `animate-kit/animate-kit.css`, `animate-kit/animate-kit.js` | `docs/specs/index_and_forms.spec.md` |
 | 12 | Idol Media Tracker (TikTok KPI) | `idol_tracker.html` | `docs/specs/idol_tracker.spec.md` |
-| 13 | Quản Lý Ngày Nghỉ & Form Đăng Ký | `off.html`, `mcform.html` | `docs/specs/off.spec.md` |
+| 13 | Quản Lý Ngày Nghỉ & Form Đăng Ký | `off.html`, `mcform.html`, `off_pro.html`, `mcform_pro.html` | `docs/specs/off.spec.md` |
 | 14 | Lịch Phân Công & Timeline Phòng | `timeline.html` | `docs/specs/timeline.spec.md` |
 | 15 | Tồn Kho Makeup | `tonkhomakeup.html`, `data/tonkhomakeup_data.json` | `docs/specs/tonkhomakeup.spec.md` |
 | 16 | Đề Xuất Mua Sắm Đồ Makeup | `tonmakeup.html` | `docs/specs/tonmakeup.spec.md` |
@@ -127,10 +127,10 @@ Toàn bộ các file theo dõi trên Git (`git ls-files`) được ánh xạ đ�
   - Quét video TikTok qua Apify Actor `0FXVyOXXEmdGcV88a` xoay vòng 3 tài khoản trong `APIFY_ACCOUNTS` (`tinoo8386`, `viewable_org`, `virtuosic_gimlet`, `CHUNK_SIZE = 6`), fallback sang TikWM + giải mã timestamp Snowflake (`BigInt >> 32n`).
   - Xuất báo cáo Excel `PASSION_MEDIA_TIEN_DO_TUAN_<YYYYMMDD>.xlsx` và copy HTML/TSV cho Google Sheets; phím tắt `C`, `S`/`K`, `D`, `N`, `G`, `?`, `/`.
 
-### 3.13. `off.html` & `mcform.html` — `docs/specs/off.spec.md`
+### 3.13. `off.html`, `mcform.html`, `off_pro.html` & `mcform_pro.html` — `docs/specs/off.spec.md`
 - **Firestore (`passionstar-2014d`) & GAS:** `off_employees`, `off_month_employees/{YYYY-MM}`, `off_leaves/{safeName}_{YYYY-MM-DD}`, `off_groups`, `system_config/general` kết nối GAS `AKfycbxXGOJkbgCgmBl1QxQ4qbJVIIp1fz_yJglRPLLNiG3DLdZJjJCs0Bpmpwn4LfEz7AR5/exec`.
-- **`off.html`:** PIN `'0908'` (`sessionStorage['ps_admin_auth']`, dọn `localStorage` cũ), thông báo desktop/âm thanh realtime `initRealtimeLeaveNotifications` trên `off_leaves`, nhóm Traffic (`ORION`, `ROYEN:ONE`), hàng đợi chỉnh sửa `draftQueue` + `saveBulkChanges`, chế độ nhanh `ps_quick_leave_mode`, kéo-thả đổi ngày, `approveAll`, Flatpickr + `html2canvas` xuất PNG (`executeCustomExport`, modal iOS `#iosImagePreviewModal`), custom modal `#customInputModal` & `#leaveNoteModal`.
-- **`mcform.html`:** Mở theo ngữ cảnh `?group=GROUP:...` hoặc `PERSON:...`, tự động chuyển giao diện lịch vuông khi xem 1 nhân sự, hỗ trợ chọn nhiều ngày áp dụng (`executeMultipleLeaves`) và hủy hàng loạt (`executeMultipleCancels`).
+- **`off.html` & `mcform.html` (bản hiện hành):** PIN `'0908'` (`sessionStorage['ps_admin_auth']`, dọn `localStorage` cũ), thông báo desktop/âm thanh realtime `initRealtimeLeaveNotifications` trên `off_leaves`, nhóm Traffic (`ORION`, `ROYEN:ONE`), hàng đợi chỉnh sửa `draftQueue` + `saveBulkChanges`, chế độ nhanh `ps_quick_leave_mode`, kéo-thả đổi ngày, `approveAll`, Flatpickr + `html2canvas` xuất PNG (`executeCustomExport`, modal iOS `#iosImagePreviewModal`), custom modal `#customInputModal` & `#leaveNoteModal`; `mcform.html` mở theo ngữ cảnh `?group=GROUP:...` hoặc `PERSON:...`.
+- **`off_pro.html` & `mcform_pro.html` (Carbon Pro Edition độc lập):** Giữ nguyên trạng 100% các trang cũ; bổ sung **Timeline Radar** khử trùng nhóm (`Elris`/`Bee`), Lưu Cloud nguyên tử tức thời (`saveBulkChanges` optimistic `<200ms`), Undo/Redo, giao diện Carbon Dark / Studio Light chuyển động mượt, bộ xuất ảnh **Pure HTML5 Canvas 2D 3x Retina** + Copy Clipboard chạy sạch trên cả `file:///` & HTTPS, và cổng `mcform_pro.html` hỗ trợ link cá nhân/nhóm (`?target=PERSON:...` / `GROUP:...`), tính đúng phép `0.5` ngày & xin đổi lịch `swapFrom`.
 
 ### 3.14. `timeline.html` — `docs/specs/timeline.spec.md`
 - **Firebase v10.8.1 (`passionstar-2014d`) & GAS:** Đọc/ghi `system_config/timeline_event`, `system_config/timeline_daily`, `timeline_teams/{name}`; đọc chéo `off_employees`, `off_leaves`, `off_groups`, `system_config/general`; đồng bộ GAS `AKfycbzcmLF9VvArtI_mp2hcCZnXXtgOOGUpDOZDe57pWfFCMJzU_jR7D7Qj99GJ7qTGDFy9qA/exec`.
