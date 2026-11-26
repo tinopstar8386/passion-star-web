@@ -101,12 +101,17 @@
 - **Đồng bộ động 100% nhân sự `TEACHER DANCE` (`getActiveTeacherRegistry`, `formatTeacherTeamLabel`):** Mọi giáo viên thuộc `TEACHER DANCE` (Team Cô U, Team Thầy Ken, Team Thầy Dino hoặc giáo viên mới/đổi tên/nghỉ việc) tự động đồng bộ xuyên suốt trên Menu trái (`#sbLivestreamTeamsDynamic`), Form Thêm/Sửa Nhân Sự (`#empFormTeacher`, kèm cascade cập nhật `TEAM <OLD>` -> `TEAM <NEW>` khi đổi tên giáo viên), Quản lý Nhóm (`#gmAddDeptSelect`), Breadcrumb, Tiêu đề bảng và Ảnh lịch xuất PNG.
 
 ### 5.2. Đặc tả chi tiết `off_pro.html` (`Off Schedule`)
-- **Nhận diện & Thanh Menu Trái thu gọn (`#appSidebar`):**
+- **Nhận diện & Thanh Menu Trái thu gọn mượt (`#appSidebar`):**
   - Đổi thương hiệu sang **`Off Schedule`** (loại bỏ nhãn `CARBON` cũ).
-  - Chế độ thu gọn (`68px`) xếp dọc logo & nút đóng/mở không chồng lấp, hiển thị ô ký hiệu monogram (`.sb-icon-tile`) cho từng Team kèm tooltip nổi `[data-tip]`.
+  - Chế độ thu gọn (`68px`) có hiệu ứng mờ dần / trượt nhãn mượt mà (`sb-fading` / `sb-revealing` + xoay icon `#sbCollapseIcon`), xếp dọc logo & nút đóng/mở không chồng lấp, hiển thị ô ký hiệu monogram (`.sb-icon-tile`) cho từng Team kèm tooltip nổi `[data-tip]`.
   - **Thống kê `👋 Đã Nghỉ Qua Tháng` (`#resignedStaffModal`, `computeResignedForPair`):** Tự động đối soát chênh lệch danh sách `off_month_employees/{YYYY-MM}` giữa các tháng liền kề để phát hiện nhân sự bị xóa/nghỉ việc khi sang tháng kế tiếp, hỗ trợ khôi phục 1-chạm có bảo vệ PIN.
+- **Loại phép mới `🌿 Phép Năm` (`offType: "ANNUAL"` — Màu Xanh Lá):**
+  - Hỗ trợ chấm nhanh trên thanh công cụ (`#brushSegmented`), lịch cá nhân (`#personalCalModal`), modal hỏi kiểu nghỉ (`#leaveTypeModal`), menu chuột phải (`#quickPopover`) và thống kê nghỉ theo ngày (`#dailyOffModal`), hiển thị huy hiệu **`PN`** màu xanh lá (`#10b981`) trên trang chủ và không tính lẹm vào định mức Quota OFF tháng thường.
+  - **Quy tắc xuất ảnh sống còn (`getExportCellLeave`):** Riêng loại phép `ANNUAL` **tuyệt đối không xuất hiện khi xuất hình PNG** (tự động ẩn trên cả Lịch vuông cá nhân PNG, Bảng nhóm PNG và bảng lý do cuối ảnh).
+- **Lịch xổ chọn ngày hiện đại (`#offDatePopover`, `openOffDatePicker`):**
+  - Loại bỏ hoàn toàn `<input type="date">` mặc định của trình duyệt; thay bằng Popover lịch xổ Tiếng Việt hiện đại (`T2..CN`, tô dải ngày `Từ ngày → Đến ngày`, nút `📍 Hôm nay`) trong `#exportModal` và `#dailyOffModal`.
 - **Dashboard `🏖️ Hôm Nay Ai Nghỉ` & Tra cứu theo ngày (`#dailyOffModal`, `openDailyOffModal`):**
-  - Hiển thị trực tiếp số lượng & tên nhân sự nghỉ hôm nay trên thẻ KPI Dashboard; bấm vào thẻ hoặc tiêu đề cột ngày để mở modal danh sách chi tiết kèm bộ chọn ngày bất kỳ (`<input type="date">`, Trước/Sau, Hôm nay/Ngày mai) và lý do nghỉ.
+  - Hiển thị trực tiếp số lượng & tên nhân sự nghỉ hôm nay trên thẻ KPI Dashboard; bấm vào thẻ hoặc tiêu đề cột ngày để mở modal danh sách chi tiết kèm lịch xổ chọn ngày bất kỳ và lý do nghỉ (tự ngắt dòng chống tràn chữ dài).
 - **Thanh `📺 Timeline` & Quy ước màu nghiêm ngặt (`renderTimelineRadar`):**
   - Chỉ hiển thị `Hôm nay` & `Ngày mai` (loại bỏ chữ `Radar` và trạng thái ngày lẻ `19/11` khi bấm tiêu đề cột).
   - **Màu Xanh Lá (`on-air`) = ON (đi làm)** — áp dụng cho cả Nhóm Lưu Lượng (`Orion ON ⚡`, `Royen:One ON ⚡ (xoay ca)`).
@@ -114,21 +119,20 @@
   - **Màu Tím (`spec-air`) = Chỉ dành riêng cho OFF Đặc Biệt (`OFF ĐB`)**.
 - **Nút bật/tắt Lưu Lượng chuẩn xác (`quickToggleGroupTraffic`, `isTrafficGroupKey`):**
   - Lấy `system_config/general.trafficGroups` làm nguồn chuẩn duy nhất (chấp nhận mảng rỗng `[]`) và cập nhật đồng loạt mọi document trùng khóa trong `off_groups` (kể cả bản ghi legacy `TEAM_U_ROYEN_ONE`), chuyển đổi tức thời nhãn nút giữa **`⚡ Đang Lưu Lượng`** (khi bật) và **`⚡ Lưu Lượng`** (khi tắt).
-- **Sticky Header nền đặc 100% & Không cuộn ngang Desktop:**
-  - `thead th` dùng biến màu đặc `--bg-th-solid` / `--bg-th-today` (`z-index: 60`, cột tên `z-index: 75` > `tbody` `z-index: 25`) để khi cuộn dọc các icon `[OFF]` không bao giờ lộ xuyên qua hàng ngày tháng; bảng tự co giãn vừa khít khung hình desktop (`table-layout: fixed`, `overflow-x: hidden`).
-- **Lưu Cloud nguyên tử (`saveBulkChanges`) & Xuất ảnh Pure Canvas 2D 3x Retina (`renderTableCanvas2D`, `renderPersonalCalendarCanvas2D`):**
-  - PIN `'0908'` lưu `sessionStorage['ps_admin_auth']`; ghi `writeBatch` nguyên tử `<200ms` kèm Undo/Redo.
-  - Ảnh lịch xuất PNG **ẩn hoàn toàn cột/hộp Quota**, giữ màu Tím riêng cho `OFF ĐB`, và tự động kết xuất bảng tổng hợp **`📌 THÔNG TIN LÝ DO NGHỈ THỨ 7 / CHỦ NHẬT`** ở cuối ảnh.
+- **Sticky Header nền đặc 100%, Hiển thị Đổi Ngày 2 chiều & Xuất ảnh Pure Canvas 2D 3x Retina:**
+  - `thead th` dùng biến màu đặc `--bg-th-solid` / `--bg-th-today` (`z-index: 60`) không lộ icon `[OFF]` khi cuộn; hiển thị rõ cả ngày gốc đang chờ đổi (`→DD/MM`) lẫn ngày đích (`←DD/MM`).
+  - Ảnh lịch xuất PNG **ẩn hoàn toàn cột/hộp Quota**, **ẩn `Phép Năm` (`ANNUAL`)**, tự động cắt chữ chuẩn pixel (`fitOffCanvasText`) và kết xuất bảng tổng hợp **`📌 THÔNG TIN LÝ DO NGHỈ THỨ 7 / CHỦ NHẬT`** ở cuối ảnh.
 
 ### 5.3. Đặc tả chi tiết `mcform_pro.html` (Cổng Đăng Ký Lịch Nghỉ Nhân Sự / Nhóm)
-- **Quy tắc sống còn — Không cuộn ngang & Không phình cột khi bấm chọn:**
-  - Khung rộng linh hoạt (`max-width: min(1760px, 99vw)`), `overflow-x: hidden !important`, `table-layout: fixed !important`; dùng huy hiệu siêu gọn (`✓`, `✕`, `OFF`, `1/2`, `ĐB`, `CHỜ`) và viền `inset box-shadow` để độ rộng cột giữ nguyên tuyệt đối `0px` chênh lệch trước và sau khi chọn.
-- **Chọn đa thành viên trên Bảng Chung vs Tách biệt Lịch Cá Nhân:**
-  - Chế độ **Bảng Chung Cả Nhóm (`matrix`)**: Cho phép chọn ngày nghỉ cho **nhiều thành viên cùng lúc** trong một lần gửi đơn.
-  - Chế độ **Lịch Cá Nhân (`personal`)**: Tự động cô lập lựa chọn cho duy nhất nhân sự đang xem (`pruneSelectionsToSingleEmp`) để không đụng sang thành viên khác.
-- **Bắt buộc Lý do T7/CN, Khoanh vùng & Lý do Nghỉ Liên Tiếp (`>= 2` ngày) + Hướng dẫn MC:**
-  - Tích hợp thẻ **Hướng dẫn điền lịch cho MC** ngay đầu trang.
-  - Tự động phát hiện cụm **từ 2 ngày nghỉ liên tiếp trở lên** (`computeEmployeeConsecutiveInfo` — tính gộp lịch đã có trên hệ thống và ngày đang chọn mới), **khoanh viền cam nổi bật** trực tiếp trên bảng/lịch và bắt buộc nhập lý do nghỉ liên tiếp trong `#submitLeaveModal`.
-  - Mọi ngày **Thứ 7 (`T7`) hoặc Chủ Nhật (`CN`)** được chọn đều sinh ô nhập lý do riêng bắt buộc trước khi cho phép bấm gửi đơn.
-- **Ẩn Quota & Hiển thị Lý do T7/CN:**
-  - Ẩn toàn bộ thông số Quota (`1 / 4`) trên giao diện `mcform_pro.html` lẫn trên ảnh PNG `3x` Retina; hiển thị bảng `#weekendReasonsBoard` và khung tổng hợp lý do nghỉ T7/CN trực tiếp trên phiếu ảnh xuất ra.
+- **Quy tắc sống còn — Không cuộn ngang, Không phình cột & Hiệu ứng đóng/mở mượt:**
+  - Khung rộng linh hoạt (`max-width: min(1760px, 99vw)`), `overflow-x: hidden !important`, `table-layout: fixed !important`; độ rộng cột giữ nguyên tuyệt đối `0px` chênh lệch trước và sau khi chọn.
+  - Khung **Hướng dẫn & Quy định cho MC (`#mcGuideCard`)** đóng/mở mượt bằng `grid-template-rows` spring transition; tích hợp lịch xổ chọn tháng (`#portalMonthPopover`) & lịch xổ chọn khoảng ngày xuất ảnh (`#psDatePopover`) không dùng popup ngày mặc định của trình duyệt.
+- **Kiểm soát chặt Định mức Quota tháng (`getPortalMonthQuota`, `calcEmpMonthSummary`):**
+  - Dù ẩn hiển thị con số Quota trên giao diện và ảnh xuất, hệ thống **bắt buộc chặn đăng ký vượt quá định mức phép tháng** (mặc định `4` ngày): nhân sự đã đủ `4` ngày sẽ bị chặn ngay khi bấm chọn thêm ngày mới (chỉ cho phép bấm vào ô `OFF` đã duyệt để xin Đổi Ngày); nếu chỉ còn `0.5` ngày phép khả dụng sẽ tự động khóa sang `Nghỉ Nửa Ngày (1/2)`.
+- **Chọn đa thành viên, Gộp 1 lý do duy nhất khi Nghỉ Liên Tiếp trong T7/CN & Quy tắc Đổi Ngày:**
+  - Chế độ **Bảng Chung Cả Nhóm (`matrix`)** cho phép chọn nhiều thành viên cùng lúc; chế độ **Lịch Cá Nhân (`personal`)** cô lập riêng từng người.
+  - Tự động khoanh viền cam các chuỗi nghỉ `>= 2` ngày liền nhau (`computeEmployeeConsecutiveInfo`). **Khi chuỗi nghỉ liên tiếp rơi vào Thứ 7 / Chủ Nhật, hệ thống tự gộp chỉ yêu cầu nhập 1 lý do chung duy nhất** (không tách lặp 2–3 ô lý do); chỉ những ngày T7/CN đứng lẻ mới hiện ô lý do T7/CN riêng.
+  - **Quy tắc thoát Đổi Ngày (`closePortalModal`, `Escape`, bấm sang người khác):** Nếu đang trong quá trình xin đổi ngày mà người dùng bấm `Quay lại`, `✕`, bấm ra ngoài hoặc nhấn `Esc` để thoát khung xác nhận, hệ thống **hủy luôn chế độ đang đổi ngày** (`swapOriginInfo = null`), buộc phải bấm chọn lại từ đầu trên ô `OFF` đã duyệt.
+  - **Hiển thị rõ Đổi Từ Ngày Nào Qua Ngày Nào (`getEmployeeOutgoingSwaps`):** Ô ngày mới hiển thị `⇄ĐỔI / ←DD/MM`, ô ngày gốc hiển thị `OFF / →DD/MM`, kèm thẻ tổng hợp `Đổi ngày: Từ DD/MM ➔ Qua DD/MM` ở bảng thông tin bên dưới.
+- **Chống tràn chữ Lý do dài & Ẩn `Phép Năm` khi xuất ảnh:**
+  - Mọi thẻ lý do (`.wrb-chip`, `.wrb-reason-txt`) áp dụng `overflow-wrap: anywhere`, `word-break: break-word` và giới hạn 2 dòng (`-webkit-line-clamp: 2`) kèm tooltip đầy đủ; hiển thị `Phép Năm` (`PN` màu xanh lá `#10b981`) trên web nhưng tự động ẩn hoàn toàn khi xuất ảnh PNG `3x` Retina.
