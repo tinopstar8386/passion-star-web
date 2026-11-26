@@ -1128,7 +1128,7 @@
               </button>
               <button type="button" class="cm-item" onclick="openGroupManagerModal(); closeAllMenus();">
                 <span class="cm-icon">🏷️</span>
-                <span class="cm-body"><b>Quản Lý & Đổi Tên Nhóm</b><small>Thêm nhóm mới / Đổi tên đồng bộ</small></span>
+                <span class="cm-body"><b>Quản Lý, Đổi Tên & Chuyển Team</b><small>Thêm nhóm, đổi tên hoặc chuyển Giáo Viên</small></span>
               </button>
               <button type="button" class="cm-item" onclick="openTrafficManagerModal(); closeAllMenus();">
                 <span class="cm-icon">⚡</span>
@@ -1497,18 +1497,22 @@
 
   <!-- GROUP MANAGER MODAL -->
   <div id="groupManagerModal" class="c-modal-backdrop" onclick="if(event.target===this) closeModalById('groupManagerModal')">
-    <div class="c-modal-dialog" style="max-width:490px;">
+    <div class="c-modal-dialog" style="max-width:500px;">
       <div class="c-modal-header">
-        <div><h3 class="c-modal-title">🏷️ Quản Lý & Đổi Tên Nhóm</h3><p class="c-modal-sub">Đồng bộ nhân sự, huy hiệu & Timeline</p></div>
+        <div><h3 class="c-modal-title">🏷️ Quản Lý, Đổi Tên & Chuyển Team Nhóm</h3><p class="c-modal-sub">Đồng bộ tự động Menu trái, Bảng lịch, MCForm Pro, Xuất ảnh & Timeline</p></div>
         <button type="button" class="c-modal-close" onclick="closeModalById('groupManagerModal')">✕</button>
       </div>
       <div class="brush-segmented" style="width:100%; margin-bottom:12px;">
-        <button type="button" class="brush-btn active" id="gmTabRename" style="flex:1; justify-content:center;" data-mode="ASK" onclick="switchGroupMgrTab('rename')">✏️ Đổi Tên Nhóm</button>
+        <button type="button" class="brush-btn active" id="gmTabRename" style="flex:1; justify-content:center;" data-mode="ASK" onclick="switchGroupMgrTab('rename')">✏️ Đổi Tên / Chuyển Team</button>
         <button type="button" class="brush-btn" id="gmTabAdd" style="flex:1; justify-content:center;" data-mode="ASK" onclick="switchGroupMgrTab('add')">➕ Thêm Nhóm Mới</button>
       </div>
       <div id="gmPanelRename">
         <div class="c-field"><label class="c-label">Chọn nhóm hiện tại:</label><select id="gmOldGroupSelect" class="c-select" onchange="onGmOldGroupSelectChange()"></select></div>
-        <div class="c-field"><label class="c-label">Tên nhóm mới:</label><input type="text" id="gmNewGroupName" class="c-input" placeholder="Ví dụ: Elris, Miracle..."></div>
+        <div class="c-field" id="gmTeacherAssignWrap">
+          <label class="c-label">👑 Team Giáo Viên đảm nhiệm nhóm này:</label>
+          <select id="gmNewTeacherSelect" class="c-select"></select>
+        </div>
+        <div class="c-field"><label class="c-label">Tên nhóm (giữ nguyên nếu chỉ chuyển Team Giáo Viên):</label><input type="text" id="gmNewGroupName" class="c-input" placeholder="Ví dụ: Elris, Miracle..."></div>
         <div class="scope-box" style="margin-bottom:10px;"><label><input type="checkbox" id="gmSyncBadgeCheck" checked> <span>Đồng bộ đổi tên Huy hiệu VIP tương ứng</span></label></div>
         <div class="scope-box">
           <label><input type="radio" name="gmRenameScope" value="ALL" checked> <span><b>Toàn bộ hệ thống</b></span></label>
@@ -1517,7 +1521,7 @@
         </div>
         <div class="c-modal-footer">
           <button type="button" class="c-btn" onclick="closeModalById('groupManagerModal')">Hủy</button>
-          <button type="button" class="c-btn c-btn-primary" onclick="submitRenameGroupAction()">💾 Lưu Đổi Tên</button>
+          <button type="button" class="c-btn c-btn-primary" onclick="submitRenameGroupAction()">💾 Lưu Thay Đổi Nhóm</button>
         </div>
       </div>
       <div id="gmPanelAdd" style="display:none;">
@@ -1679,11 +1683,11 @@
     </div>
   </div>
 
-  <!-- PURE CANVAS 2D HD EXPORT MODAL (ZERO TAINTED CANVAS, ZERO EXTERNAL LOCALE BUG) -->
+  <!-- PURE CANVAS 2D PNG EXPORT MODAL -->
   <div id="exportModal" class="c-modal-backdrop" onclick="if(event.target===this) closeModalById('exportModal')">
     <div class="c-modal-dialog" style="max-width:490px;">
       <div class="c-modal-header">
-        <div><h3 class="c-modal-title">📸 Xuất Ảnh Lịch Nghỉ 3x Retina</h3><p class="c-modal-sub">Kết xuất trực tiếp bằng Engine Canvas 2D gốc — siêu nét, hỗ trợ Copy dán thẳng Zalo & Tải PNG</p></div>
+        <div><h3 class="c-modal-title">📸 Xuất Ảnh Lịch Nghỉ</h3><p class="c-modal-sub">Ảnh lịch nghỉ sắc nét đồng bộ theo Team & Nhóm — hỗ trợ Copy dán thẳng Zalo & Tải PNG</p></div>
         <button type="button" class="c-modal-close" onclick="closeModalById('exportModal')">✕</button>
       </div>
 
@@ -2349,9 +2353,21 @@
 
         if (teacherKey === "OTHER") {
           const checkSub = subName.toUpperCase();
-          if (["ANGELIK", "ORION"].includes(checkSub)) teacherKey = "KEN";
-          else if (["FASHION", "ROYEN:ONE"].includes(checkSub) || checkSub.includes("ROYEN")) teacherKey = "U";
-          else if (["BEE", "ELRIS", "MIRACLE", "LULLABY", "BNART", "VNART"].includes(checkSub)) teacherKey = "DINO";
+          // Check off_groups assignment first if configured
+          for (const gDoc of Object.values(offGroupsMap)) {
+            if (!gDoc || !gDoc.teacher) continue;
+            const gk = String(gDoc.key || "").trim().toUpperCase();
+            const gn = String(gDoc.name || "").trim().toUpperCase();
+            if (gk === checkSub || gn === checkSub || gk === gUp) {
+              teacherKey = extractTeacherCode(gDoc.teacher) || "OTHER";
+              break;
+            }
+          }
+          if (teacherKey === "OTHER") {
+            if (["ANGELIK", "ORION"].includes(checkSub)) teacherKey = "KEN";
+            else if (["FASHION", "ROYEN:ONE"].includes(checkSub) || checkSub.includes("ROYEN")) teacherKey = "U";
+            else if (["BEE", "ELRIS", "MIRACLE", "LULLABY", "BNART", "VNART"].includes(checkSub)) teacherKey = "DINO";
+          }
         }
 
         const teacherLabel = formatTeacherTeamLabel(teacherKey);
@@ -2423,6 +2439,9 @@
       }
 
       if (rUp.includes("TEACHER") || gUp.includes("TEACHER")) {
+        // Hợp nhất mọi biến thể "TEACHER" & "TEACHER DANCE" vào chung 1 nhóm duy nhất để khi thêm giáo viên mới không bao giờ bị tách làm 2 khung!
+        const isStdTeacher = !gUp || gUp === "TEACHER" || gUp === "TEACHER DANCE" || gUp === "TEACHER TEAM";
+        const normTeacherKey = isStdTeacher ? "TEACHER" : gUp;
         return {
           deptKey: "TEACHER",
           deptTitle: "BỘ PHẬN GIÁO VIÊN (TEACHER)",
@@ -2431,10 +2450,10 @@
           teacherTag: "TEACHER",
           teacherLabel: "Teacher Dance",
           teacherOrder: 20,
-          canonKey: gUp || "TEACHER DANCE",
-          groupTitle: rawGroup || "Teacher Dance",
-          shortGroup: rawGroup || "Teacher",
-          fullGroup: rawGroup || "TEACHER DANCE",
+          canonKey: normTeacherKey,
+          groupTitle: isStdTeacher ? "Teacher Dance" : rawGroup,
+          shortGroup: isStdTeacher ? "Teacher" : rawGroup,
+          fullGroup: normTeacherKey,
           isLivestream: false
         };
       }
@@ -2923,6 +2942,7 @@
       const groups = Array.from(groupsByKey.values()).sort((a, b) => {
         if (a.meta.deptOrder !== b.meta.deptOrder) return a.meta.deptOrder - b.meta.deptOrder;
         if (a.meta.teacherOrder !== b.meta.teacherOrder) return a.meta.teacherOrder - b.meta.teacherOrder;
+        if (a.meta.teacherKey !== b.meta.teacherKey) return a.meta.teacherLabel.localeCompare(b.meta.teacherLabel, "vi");
         return a.meta.shortGroup.localeCompare(b.meta.shortGroup, "vi");
       });
 
@@ -3686,7 +3706,7 @@
                 ${trafficToggleBtn}
                 <button type="button" class="gh-act-btn" onclick="copyGroupMCFormLink('${escJsStr(meta.fullGroup)}', '${escJsStr(meta.shortGroup)}')">🔗 Link Nhóm</button>
                 <button type="button" class="gh-act-btn" style="color:#38bdf8;" onclick="openGroupMCFormDirect('${escJsStr(meta.fullGroup)}')">🚀 Mở Form ↗</button>
-                <button type="button" class="gh-act-btn" onclick="openRenameGroupShortcut('${escJsStr(meta.fullGroup)}')">✏️ Đổi tên</button>
+                <button type="button" class="gh-act-btn" onclick="openRenameGroupShortcut('${escJsStr(meta.fullGroup)}')">✏️ Đổi tên / Team</button>
               </div>
             </div>
           </td>
@@ -4969,14 +4989,18 @@
       if (!isLive) {
         const otherSel = document.getElementById("empFormOtherGroup");
         const defaults = {
-          "MEDIA": ["GIMBAL / MEDIA", "EDITOR / MEDIA"],
-          "TEACHER DANCE": ["TEACHER DANCE"],
-          "MANAGER": ["MANAGER"],
-          "ACCOUNTANT": ["ACCOUNTANT"],
+          "MEDIA": ["GIMBAL / MEDIA", "MEDIA / QUAY DỰNG", "EDITOR / MEDIA"],
+          "TEACHER DANCE": ["TEACHER"],
+          "MANAGER": ["MANAGER TEAM", "OPERATION", "HR", "TECH", "TRANSLATION", "MANAGER"],
+          "ACCOUNTANT": ["ACCOUNTANT TEAM", "ACCOUNTANT"],
           "KHÁC": ["VẬN HÀNH"]
         }[role] || [role];
         otherSel.innerHTML = defaults.map(g => `<option value="${escHtml(g)}">${escHtml(g)}</option>`).join("") + `<option value="__CUSTOM__">➕ Nhập nhóm khác...</option>`;
         onEmpOtherGroupChange();
+        const bInp = document.getElementById("empFormBadge");
+        if (bInp && bInp.dataset.manual !== "1") {
+          bInp.value = role === "TEACHER DANCE" ? "TEACHER" : defaults[0].split(" ")[0];
+        }
       }
     }
 
@@ -5022,6 +5046,13 @@
           `<option value="DEPT:TEACHER">🎓 Bộ Phận Giáo Viên (Teacher Dance)</option>` +
           `<option value="DEPT:MANAGER">💼 Bộ Phận Manager</option>` +
           `<option value="DEPT:ACCOUNTANT">💰 Bộ Phận Accountant</option>`;
+      }
+
+      const gmNewTeacherSel = document.getElementById("gmNewTeacherSelect");
+      if (gmNewTeacherSel) {
+        gmNewTeacherSel.innerHTML =
+          registry.map(t => `<option value="${escHtml(t.code)}">👑 ${escHtml(t.label)}</option>`).join("") +
+          `<option value="OTHER">💃 Team Livestream Khác</option>`;
       }
     }
 
@@ -5102,8 +5133,11 @@
         roleSel.value = ["MEDIA", "TEACHER DANCE", "MANAGER", "ACCOUNTANT"].find(x => rUp.includes(x.split(" ")[0])) || "KHÁC";
         onEmpFormRoleChange();
         const oSel = document.getElementById("empFormOtherGroup");
-        if ([...oSel.options].some(o => o.value === emp.group)) {
-          oSel.value = emp.group;
+        const normEmpGroup = (roleSel.value === "TEACHER DANCE" && ["", "TEACHER", "TEACHER DANCE", "TEACHER TEAM"].includes((emp.group || "").trim().toUpperCase()))
+          ? "TEACHER"
+          : emp.group;
+        if ([...oSel.options].some(o => o.value === normEmpGroup)) {
+          oSel.value = normEmpGroup;
         } else {
           oSel.value = "__CUSTOM__";
           document.getElementById("empFormOtherCustom").value = emp.group;
@@ -5290,7 +5324,9 @@
       populateDynamicTeacherSelects();
       const groups = buildGroupedStructure(getActiveMonthEmployees());
       const sel = document.getElementById("gmOldGroupSelect");
-      sel.innerHTML = groups.map(g => `<option value="${escHtml(g.meta.fullGroup)}" data-short="${escHtml(g.meta.shortGroup)}">${escHtml(g.meta.teacherLabel)} — ${escHtml(g.meta.shortGroup)} (${g.members.length} NS)</option>`).join("");
+      sel.innerHTML = groups.map(g =>
+        `<option value="${escHtml(g.meta.fullGroup)}" data-canon="${escHtml(g.meta.canonKey)}" data-short="${escHtml(g.meta.shortGroup)}" data-teacher="${escHtml(g.meta.teacherKey)}" data-islive="${g.meta.isLivestream ? "1" : "0"}" data-dept="${escHtml(g.meta.deptKey)}">${escHtml(g.meta.teacherLabel)} — ${escHtml(g.meta.shortGroup)} (${g.members.length} NS)</option>`
+      ).join("");
       onGmOldGroupSelectChange();
       switchGroupMgrTab("rename");
       openModalById("groupManagerModal");
@@ -5310,49 +5346,74 @@
       const sel = document.getElementById("gmOldGroupSelect");
       const opt = sel.options[sel.selectedIndex];
       document.getElementById("gmNewGroupName").value = opt?.dataset?.short || "";
+      const isLive = opt?.dataset?.islive === "1";
+      const teacherWrap = document.getElementById("gmTeacherAssignWrap");
+      if (teacherWrap) teacherWrap.style.display = isLive ? "block" : "none";
+      const tSel = document.getElementById("gmNewTeacherSelect");
+      if (isLive && tSel && opt?.dataset?.teacher) {
+        if ([...tSel.options].some(o => o.value === opt.dataset.teacher)) {
+          tSel.value = opt.dataset.teacher;
+        }
+      }
     }
 
     async function submitRenameGroupAction() {
-      const oldFull = document.getElementById("gmOldGroupSelect").value;
+      const sel = document.getElementById("gmOldGroupSelect");
+      const opt = sel.options[sel.selectedIndex];
+      const oldFull = sel.value;
       const newShort = document.getElementById("gmNewGroupName").value.trim();
-      if (!oldFull || !newShort) {
-        showToast("Vui lòng nhập tên nhóm mới!", "warn");
+      if (!oldFull || !newShort || !opt) {
+        showToast("Vui lòng nhập tên nhóm!", "warn");
         return;
       }
+      const oldCanon = (opt.dataset.canon || "").trim().toUpperCase();
+      const oldDept = (opt.dataset.dept || "").trim().toUpperCase();
+      const isLive = opt.dataset.islive === "1";
+      const newTeacherCode = isLive ? (document.getElementById("gmNewTeacherSelect")?.value || opt.dataset.teacher || "OTHER") : "";
+
       const syncBadge = document.getElementById("gmSyncBadgeCheck").checked;
       const scope = document.querySelector("input[name='gmRenameScope']:checked")?.value || "ALL";
       const newUpper = newShort.toUpperCase();
-      const newFull = oldFull.includes("-") ? `${oldFull.split("-")[0].trim()} - ${newUpper}` : newUpper;
-      const oldShortUpper = (oldFull.includes("-") ? oldFull.split("-").pop() : oldFull).trim().toUpperCase();
+      const newFull = isLive
+        ? (newTeacherCode && newTeacherCode !== "OTHER" ? `TEAM ${newTeacherCode} - ${newUpper}` : newUpper)
+        : (oldFull.includes("-") ? `${oldFull.split("-")[0].trim()} - ${newUpper}` : newUpper);
+      const oldShortUpper = (opt.dataset.short || (oldFull.includes("-") ? oldFull.split("-").pop() : oldFull)).trim().toUpperCase();
+
+      const matchesOldGroup = emp => {
+        const m = parseGroupMeta(emp);
+        if (isLive) return m.isLivestream && m.canonKey === oldCanon;
+        return m.deptKey === oldDept && (m.canonKey === oldCanon || (emp.group || "").trim().toUpperCase() === oldFull.trim().toUpperCase());
+      };
 
       try {
         const batch = window.fs.writeBatch(window.db);
+        const nowIso = new Date().toISOString();
         const curYm = ymKey();
         const months = Object.keys(monthEmployeesMap).filter(ym => scope === "ALL" ? true : scope === "FUTURE" ? ym >= curYm : ym === curYm);
         if (!months.includes(curYm)) months.push(curYm);
 
         for (const ym of months) {
           const list = getActiveMonthEmployees(ym).map(e => {
-            if (e.group.trim().toUpperCase() === oldFull.trim().toUpperCase()) {
+            if (matchesOldGroup(e)) {
               return {
                 ...e,
                 group: newFull,
-                customBadge: (syncBadge && (!e.customBadge || e.customBadge.toUpperCase() === oldShortUpper)) ? newUpper : e.customBadge
+                customBadge: (syncBadge && (!e.customBadge || e.customBadge.toUpperCase() === oldShortUpper || e.customBadge.toUpperCase() === oldCanon)) ? newUpper : e.customBadge
               };
             }
             return e;
           });
           monthEmployeesMap[ym] = list;
-          batch.set(window.fs.doc(window.db, "off_month_employees", ym), { employees: list, updatedAt: new Date().toISOString() });
+          batch.set(window.fs.doc(window.db, "off_month_employees", ym), { employees: list, updatedAt: nowIso });
         }
 
-        if (scope === "ALL") {
+        if (scope === "ALL" || scope === "FUTURE") {
           masterEmployees = masterEmployees.map(e => {
-            if ((e.group || "").trim().toUpperCase() === oldFull.trim().toUpperCase()) {
+            if (matchesOldGroup(e)) {
               const updated = {
                 ...e,
                 group: newFull,
-                customBadge: (syncBadge && (!e.customBadge || e.customBadge.toUpperCase() === oldShortUpper)) ? newUpper : e.customBadge
+                customBadge: (syncBadge && (!e.customBadge || e.customBadge.toUpperCase() === oldShortUpper || e.customBadge.toUpperCase() === oldCanon)) ? newUpper : e.customBadge
               };
               batch.set(window.fs.doc(window.db, "off_employees", safeID(e.name)), updated);
               return updated;
@@ -5361,17 +5422,58 @@
           });
         }
 
-        if (syncBadge && sysConfig.badges[oldShortUpper] && !sysConfig.badges[newUpper]) {
-          sysConfig.badges[newUpper] = sysConfig.badges[oldShortUpper];
+        // Sync off_groups collection (including teacher assignment & traffic flag)
+        if (isLive) {
+          const gDocId = safeID(newUpper);
+          const wasTraffic = isTrafficGroupKey(oldCanon) || isTrafficGroupKey(oldFull);
+          const gPayload = {
+            key: newUpper,
+            name: newShort,
+            dept: "LIVESTREAM",
+            teacher: newTeacherCode && newTeacherCode !== "OTHER" ? `TEAM ${newTeacherCode}` : "",
+            isTraffic: wasTraffic,
+            badge: newUpper,
+            updatedAt: nowIso
+          };
+          batch.set(window.fs.doc(window.db, "off_groups", gDocId), gPayload, { merge: true });
+          offGroupsMap[gDocId] = { ...(offGroupsMap[gDocId] || {}), ...gPayload };
+
+          if (oldCanon && oldCanon !== newUpper) {
+            const oldDocId = safeID(oldCanon);
+            if (offGroupsMap[oldDocId]) {
+              batch.delete(window.fs.doc(window.db, "off_groups", oldDocId));
+              delete offGroupsMap[oldDocId];
+            }
+            if (wasTraffic) {
+              sysConfig.trafficGroups = (sysConfig.trafficGroups || []).map(x =>
+                String(x).trim().toUpperCase() === oldCanon ? newUpper : x
+              );
+              batch.set(window.fs.doc(window.db, "system_config", "general"), { trafficGroups: sysConfig.trafficGroups }, { merge: true });
+            }
+          }
+        }
+
+        if (syncBadge && (sysConfig.badges[oldShortUpper] || sysConfig.badges[oldCanon]) && !sysConfig.badges[newUpper]) {
+          sysConfig.badges[newUpper] = sysConfig.badges[oldShortUpper] || sysConfig.badges[oldCanon];
           batch.set(window.fs.doc(window.db, "system_config", "general"), { badges: sysConfig.badges }, { merge: true });
+        }
+
+        if (sidebarFilter === `SUBGROUP:${oldCanon}` && newUpper !== oldCanon) {
+          sidebarFilter = `SUBGROUP:${newUpper}`;
         }
 
         await batch.commit();
         closeModalById("groupManagerModal");
         renderAllViews();
-        showToast(`Đã đổi tên nhóm sang ${newShort}!`, "success");
+        const newTeacherLbl = isLive ? formatTeacherTeamLabel(newTeacherCode) : "";
+        showToast(
+          isLive
+            ? `Đã đồng bộ nhóm ${newShort} sang ${newTeacherLbl} (Menu trái, Bảng lịch & Xuất ảnh)!`
+            : `Đã cập nhật nhóm ${newShort}!`,
+          "success"
+        );
       } catch (err) {
-        showToast("Lỗi đổi tên nhóm: " + err.message, "error");
+        showToast("Lỗi cập nhật nhóm: " + err.message, "error");
       }
     }
 
@@ -5789,8 +5891,8 @@
     }
 
     /* =========================================================================
-       PURE NATIVE HTML5 CANVAS 2D 3X RETINA PNG EXPORTER
-       Zero html2canvas, Zero Tainted Canvas on file:///, Instant <30ms Render!
+       PURE NATIVE HTML5 CANVAS 2D PNG EXPORTER
+       (KHÔNG HIỆN QUOTA • KHÔNG HIỆN PHÉP NĂM • KHÔNG HIỆN LÝ DO OFF TRÊN ẢNH)
        ========================================================================= */
     function openExportModal() {
       const ym = ymKey();
@@ -5943,18 +6045,15 @@
       const totalSlots = lead + days;
       const weeks = Math.ceil(totalSlots / 7);
       const ym = `${year}-${pad2(month)}`;
-      const fullDateList = buildDateArrayBetween(`${ym}-01`, `${ym}-${pad2(days)}`);
-      const wkndItems = collectWeekendReasonLines([emp], fullDateList);
 
       const padX = 32;
       const headerH = 106;
       const dowH = 34;
       const cellGap = 8;
       const cellW = Math.floor((W - padX * 2 - cellGap * 6) / 7);
-      const cellH = 88;
-      const wkndBoxH = wkndItems.length > 0 ? (38 + wkndItems.length * 22 + 12) : 0;
-      const footerH = 56;
-      const H = headerH + dowH + weeks * (cellH + cellGap) + wkndBoxH + footerH;
+      const cellH = 82;
+      const footerH = 52;
+      const H = headerH + dowH + weeks * (cellH + cellGap) + footerH;
 
       const canvas = document.createElement("canvas");
       canvas.width = W * dpr;
@@ -5966,7 +6065,7 @@
       ctx.fillStyle = "#f8fafc";
       ctx.fillRect(0, 0, W, H);
 
-      // Header Banner (NO QUOTA SHOWN PER REQUIREMENT #4)
+      // Header Banner (NO QUOTA, NO REASONS ON EXPORT)
       const hdrGrad = ctx.createLinearGradient(0, 0, W, headerH);
       hdrGrad.addColorStop(0, "#0f172a");
       hdrGrad.addColorStop(1, "#1e1b4b");
@@ -5996,7 +6095,7 @@
         ctx.fillText(dowLabels[c], cx + cellW / 2, headerH + 14);
       }
 
-      // Grid cells
+      // Grid cells (KHÔNG HIỆN LÝ DO OFF KHI XUẤT ẢNH)
       const startY = headerH + dowH;
       const todayStr = getTodayYMD();
 
@@ -6032,13 +6131,13 @@
         ctx.textAlign = "left";
         ctx.fillStyle = c === 6 ? "#e11d48" : c === 5 ? "#d97706" : "#0f172a";
         ctx.font = "800 15px 'JetBrains Mono', monospace";
-        ctx.fillText(pad2(dNum), cx + 10, cy + 22);
+        ctx.fillText(pad2(dNum), cx + 10, cy + 23);
 
         if (lv) {
           const pillX = cx + 8;
-          const pillY = cy + 32;
+          const pillY = cy + 38;
           const pillW = cellW - 16;
-          const pillH = 26;
+          const pillH = 28;
           roundRectPath(ctx, pillX, pillY, pillW, pillH, 7);
           ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : lv.offType === "HALF" ? "#ea580c" : lv.offType === "SPECIAL" ? "#7c3aed" : "#e11d48";
           ctx.fill();
@@ -6047,48 +6146,15 @@
           ctx.font = "900 11px 'Inter', sans-serif";
           ctx.textAlign = "center";
           const stTxt = lv.status === "Pending" ? "CHỜ DUYỆT" : lv.offType === "HALF" ? "OFF 1/2" : lv.offType === "SPECIAL" ? "OFF ĐB" : "OFF / 休";
-          ctx.fillText(stTxt, pillX + pillW / 2, pillY + 17);
-
-          const noteStr = String(lv.reason || lv.note || "").trim();
-          if (noteStr) {
-            ctx.fillStyle = "#334155";
-            ctx.font = "700 9.5px 'Inter', sans-serif";
-            ctx.fillText(fitOffCanvasText(ctx, noteStr, pillW - 4), pillX + pillW / 2, cy + 75);
-          }
+          ctx.fillText(stTxt, pillX + pillW / 2, pillY + 18);
         }
-      }
-
-      // Weekend (T7/CN) Leave Reasons Box
-      let curBottomY = startY + weeks * (cellH + cellGap) + 6;
-      if (wkndItems.length > 0) {
-        const boxW = W - padX * 2;
-        const boxH = wkndBoxH - 8;
-        roundRectPath(ctx, padX, curBottomY, boxW, boxH, 12);
-        ctx.fillStyle = "#fffbeb";
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = "#fcd34d";
-        ctx.stroke();
-
-        ctx.textAlign = "left";
-        ctx.fillStyle = "#b45309";
-        ctx.font = "800 11.5px 'Inter', sans-serif";
-        ctx.fillText("📌 THÔNG TIN LÝ DO NGHỈ THỨ 7 / CHỦ NHẬT:", padX + 14, curBottomY + 22);
-
-        ctx.fillStyle = "#1e293b";
-        ctx.font = "600 11px 'Inter', sans-serif";
-        wkndItems.forEach((it, idx) => {
-          const line = `• ${it.dowLabel} (${formatHumanDate(it.dateStr)}): ${it.reason}`;
-          ctx.fillText(fitOffCanvasText(ctx, line, boxW - 32), padX + 16, curBottomY + 43 + idx * 22);
-        });
-        curBottomY += wkndBoxH;
       }
 
       // Footer
       ctx.textAlign = "left";
       ctx.fillStyle = "#64748b";
       ctx.font = "600 11px 'Inter', sans-serif";
-      ctx.fillText(`Chú thích:  [OFF / 休] Nghỉ cả ngày   •   [OFF 1/2] Nửa ngày   •   [OFF ĐB] Đặc biệt   •   Xuất lúc ${new Date().toLocaleString("vi-VN")}`, padX, H - 20);
+      ctx.fillText(`Chú thích:  [OFF / 休] Nghỉ cả ngày   •   [OFF 1/2] Nửa ngày   •   [OFF ĐB] Đặc biệt   •   Xuất lúc ${new Date().toLocaleString("vi-VN")}`, padX, H - 18);
 
       return canvas;
     }
@@ -6103,23 +6169,18 @@
       const tableW = nameColW + dateList.length * dayColW;
       const W = Math.max(760, tableW + padX * 2);
 
-      const wkndItems = collectWeekendReasonLines(targetEmps, dateList);
-      const wkndCols = W >= 1100 ? 2 : 1;
-      const wkndRows = Math.ceil(wkndItems.length / wkndCols);
-      const wkndBoxH = wkndItems.length > 0 ? (38 + wkndRows * 21 + 14) : 0;
-
       const headerBannerH = 88;
       const thH = 48;
       const deptRowH = 28;
       const grpRowH = 30;
       const empRowH = 38;
-      const footerH = 54;
+      const footerH = 48;
 
       let uniqueDepts = new Set();
       for (const g of grouped) uniqueDepts.add(g.meta.deptKey);
 
       const tableBodyH = uniqueDepts.size * deptRowH + grouped.length * grpRowH + targetEmps.length * empRowH;
-      const H = headerBannerH + thH + tableBodyH + wkndBoxH + footerH + 20;
+      const H = headerBannerH + thH + tableBodyH + footerH + 16;
 
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(W * dpr);
@@ -6148,7 +6209,7 @@
 
       ctx.fillStyle = "#94a3b8";
       ctx.font = "600 11px 'Inter', sans-serif";
-      ctx.fillText(`Tổng số: ${targetEmps.length} nhân sự  •  Kết xuất 3x Retina lúc ${new Date().toLocaleString("vi-VN")}`, padX, 69);
+      ctx.fillText(`Tổng số: ${targetEmps.length} nhân sự  •  Xuất lúc ${new Date().toLocaleString("vi-VN")}`, padX, 69);
 
       const startX = padX;
       let curY = headerBannerH;
@@ -6286,38 +6347,7 @@
         }
       }
 
-      // Weekend (T7/CN) Reasons Box below table if any weekend leaves exist
-      if (wkndItems.length > 0) {
-        const boxY = curY + 12;
-        const boxW = Math.max(tableW, W - padX * 2);
-        const boxH = wkndBoxH - 12;
-        roundRectPath(ctx, startX, boxY, boxW, boxH, 10);
-        ctx.fillStyle = "#fffbeb";
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = "#fcd34d";
-        ctx.stroke();
-
-        ctx.textAlign = "left";
-        ctx.fillStyle = "#b45309";
-        ctx.font = "800 11.5px 'Inter', sans-serif";
-        ctx.fillText(`📌 THÔNG TIN LÝ DO NGHỈ THỨ 7 / CHỦ NHẬT (${wkndItems.length} lượt):`, startX + 14, boxY + 21);
-
-        ctx.fillStyle = "#1e293b";
-        ctx.font = "600 10.5px 'Inter', sans-serif";
-        const colW = Math.floor((boxW - 28) / wkndCols);
-        wkndItems.forEach((it, idx) => {
-          const r = Math.floor(idx / wkndCols);
-          const c = idx % wkndCols;
-          const lx = startX + 14 + c * colW;
-          const ly = boxY + 42 + r * 21;
-          const txt = `• ${it.empName} (${it.groupShort}) — ${it.dowLabel} ${it.dateStr.slice(8, 10)}/${it.dateStr.slice(5, 7)}: ${it.reason}`;
-          ctx.fillText(fitOffCanvasText(ctx, txt, colW - 14), lx, ly);
-        });
-        curY += wkndBoxH;
-      }
-
-      // Legend Footer
+      // Legend Footer (KHÔNG HIỆN LÝ DO OFF TRÊN ẢNH XUẤT — CHỈ HIỆN TRÊN WEB)
       ctx.textAlign = "left";
       ctx.fillStyle = "#475569";
       ctx.font = "700 11px 'Inter', sans-serif";
@@ -6340,7 +6370,7 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
-        showToast("Đã tải file ảnh PNG 3x Retina!", "success");
+        showToast("Đã tải file ảnh lịch nghỉ PNG!", "success");
       };
 
       document.getElementById("btnCopyExportClipboard").onclick = async () => {
@@ -6394,7 +6424,9 @@
           const gk = gVal.slice(5);
           const grp = buildGroupedStructure(allEmps).find(g => g.gKey === gk);
           targetEmps = grp ? grp.members : [];
-          subtitle = grp ? grp.meta.groupTitle : "Nhóm";
+          subtitle = grp
+            ? (grp.meta.isLivestream ? `${grp.meta.teacherLabel} — ${grp.meta.groupTitle}` : grp.meta.groupTitle)
+            : "Nhóm";
         }
       }
 
@@ -6416,7 +6448,7 @@
           fname = `Bang_Off_${safeID(subtitle)}_${startYmd}_den_${endYmd}.png`;
         }
         presentExportCanvasResult(canvas, fname);
-        showToast("Đã tạo ảnh lịch nghỉ 3x Retina sắc nét!", "success");
+        showToast("Đã tạo ảnh lịch nghỉ thành công!", "success");
       } catch (err) {
         console.error("[Export PNG Error]", err);
         showToast("Lỗi tạo ảnh: " + err.message, "error");
@@ -6441,7 +6473,9 @@
       }
       const ym = ymKey();
       const dateList = buildDateArrayBetween(`${ym}-01`, `${ym}-${pad2(daysInMonth(curYear, curMonth))}`);
-      const sub = grouped.length === 1 ? grouped[0].meta.groupTitle : "Nhóm Đang Lọc";
+      const sub = grouped.length === 1
+        ? (grouped[0].meta.isLivestream ? `${grouped[0].meta.teacherLabel} — ${grouped[0].meta.groupTitle}` : grouped[0].meta.groupTitle)
+        : "Nhóm Đang Lọc";
       const canvas = renderTableCanvas2D(filtered, dateList, sub);
       presentExportCanvasResult(canvas, `Bang_Off_${safeID(sub)}_${ym}.png`);
       showToast(`Đã xuất ảnh ${sub}!`, "success");

@@ -1035,13 +1035,13 @@
     </div>
   </div>
 
-  <!-- EXPORT PREVIEW MODAL (KÈM LỊCH XỔ CHỌN KHOẢNG NGÀY HIỆN ĐẠI — KHÔNG DÙNG NATIVE INPUT DATE) -->
+  <!-- EXPORT PREVIEW MODAL (KÈM LỊCH XỔ CHỌN KHOẢNG NGÀY HIỆN ĐẠI — KHÔNG HIỆN QUOTA / PHÉP NĂM / LÝ DO OFF TRÊN ẢNH) -->
   <div id="exportPreviewModal" class="p-modal-backdrop" onclick="if(event.target===this) closePortalModal('exportPreviewModal')">
     <div class="p-modal-dialog" style="max-width:780px;">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;font-family:var(--font-display);font-size:1.04rem;font-weight:800;">📸 Ảnh Lịch Nghỉ 3x Retina</h3>
-          <p style="margin:3px 0 0;font-size:0.74rem;color:var(--text-muted);">Tự động ẩn Quota & ẩn Phép Năm • Hiện rõ lý do nghỉ T7/CN • Copy dán thẳng Zalo</p>
+          <h3 style="margin:0;font-family:var(--font-display);font-size:1.04rem;font-weight:800;">📸 Xuất Ảnh Lịch Nghỉ</h3>
+          <p style="margin:3px 0 0;font-size:0.74rem;color:var(--text-muted);">Bấm Copy Ảnh để dán thẳng vào Zalo hoặc Tải File PNG về máy</p>
         </div>
         <button type="button" onclick="closePortalModal('exportPreviewModal')" style="font-weight:800;padding:4px 8px;">✕</button>
       </div>
@@ -1517,25 +1517,24 @@
     }
 
     function extractTeacherCode(nameStr) {
-      return normStr(nameStr).replace(/^(TEAM\s+|THẦY\s+|THAY\s+|CÔ\s+|CO\s+|GV\s+)/i, "").trim();
+      return normStr(nameStr).replace(/^(TEAM\s+|THẦY\s+|THAY\s+|CÔ\s+|CO\s+|TEACHER\s+|GV\s+)/i, "").trim();
     }
 
     function formatTeacherTeamLabel(teacherCode, emps = null) {
       const code = extractTeacherCode(teacherCode);
-      if (!code || code === "OTHER") return "Team Livestream";
+      if (!code || code === "OTHER") return "Team Livestream Khác";
       const list = emps || getMonthEmployees();
       const teacherEmp = list.find(e => isTeacherDanceEmp(e) && extractTeacherCode(e.name) === code);
-      const displayRaw = teacherEmp ? teacherEmp.name.trim() : code;
-      const up = normStr(displayRaw);
-      if (up.startsWith("THẦY ") || up.startsWith("CÔ ") || up.startsWith("GV ")) {
+      const displayRaw = teacherEmp ? teacherEmp.name.trim() : "";
+      if (displayRaw && /^(thầy|cô|teacher|gv)\b/i.test(displayRaw)) {
         return `Team ${displayRaw}`;
       }
-      if (code === "U") return `Team Cô ${displayRaw}`;
-      if (code === "KEN" || code === "DINO") {
-        const nice = displayRaw.charAt(0).toUpperCase() + displayRaw.slice(1).toLowerCase();
-        return `Team Thầy ${nice}`;
-      }
-      return `Team GV ${displayRaw}`;
+      if (code === "KEN") return `Team Thầy ${displayRaw || "Ken"}`;
+      if (code === "U") return `Team Cô ${displayRaw || "U"}`;
+      if (code === "DINO") return `Team Thầy ${displayRaw || "Dino"}`;
+      if (displayRaw) return `Team ${displayRaw}`;
+      const nice = code.charAt(0).toUpperCase() + code.slice(1).toLowerCase();
+      return `Team ${nice}`;
     }
 
     function parseGroupMeta(emp, empsContext = null) {
@@ -1587,12 +1586,14 @@
           teacherCode = "DINO";
         }
 
-        // Check off_groups mapping if custom group
-        for (const gDoc of Object.values(offGroupsMap)) {
-          if (!gDoc) continue;
-          if (normStr(gDoc.key) === gUp || normStr(gDoc.name) === gUp) {
-            if (gDoc.teacher) teacherCode = extractTeacherCode(gDoc.teacher);
-            if (!sub && gDoc.name) sub = gDoc.name;
+        // Check off_groups mapping ONLY if emp.group did not explicitly specify TEAM <CODE>
+        if (!mTeam) {
+          for (const gDoc of Object.values(offGroupsMap)) {
+            if (!gDoc) continue;
+            if (normStr(gDoc.key) === gUp || normStr(gDoc.name) === gUp) {
+              if (gDoc.teacher) teacherCode = extractTeacherCode(gDoc.teacher);
+              if (!sub && gDoc.name) sub = gDoc.name;
+            }
           }
         }
 
@@ -2860,8 +2861,8 @@
     }
 
     /* =========================================================================
-       NAVIGATION & PURE CANVAS 2D 3X RETINA EXPORTER
-       (KHÔNG HIỆN QUOTA • HIỆN RÕ THÔNG TIN LÝ DO NGHỈ T7/CN)
+       NAVIGATION & PURE CANVAS 2D PNG EXPORTER
+       (KHÔNG HIỆN QUOTA • KHÔNG HIỆN PHÉP NĂM • KHÔNG HIỆN LÝ DO OFF TRÊN ẢNH)
        ========================================================================= */
     function stepPortalMonth(delta) {
       clearSelectedDates();
@@ -2936,30 +2937,13 @@
       const weeks = Math.ceil((lead + days) / 7);
       const ym = ymKey();
 
-      // Collect T7/CN reasons — RIÊNG PHÉP NĂM (ANNUAL) KHÔNG XUẤT HIỆN KHI XUẤT HÌNH!
-      const wkndReasons = [];
-      for (let d = 1; d <= days; d++) {
-        const dow = getDow(curYear, curMonth, d);
-        const dStr = `${ym}-${pad2(d)}`;
-        const rawLv = getLeaveAt(emp.name, dStr);
-        const lv = rawLv && rawLv.offType !== "ANNUAL" ? rawLv : null;
-        if (!lv) continue;
-        const r = getCleanSpecificReason(lv);
-        if ((dow === 0 || dow === 6) && r) {
-          wkndReasons.push(`${getDowVi(dow)} ${pad2(d)}/${pad2(curMonth)}: ${r}`);
-        } else if (r) {
-          wkndReasons.push(`Ngày ${pad2(d)}/${pad2(curMonth)}: ${r}`);
-        }
-      }
-
       const padX = 28;
       const hdrH = 104;
       const dowH = 34;
       const gap = 8;
       const cellW = Math.floor((W - padX * 2 - gap * 6) / 7);
-      const cellH = 92;
-      const extraReasonH = wkndReasons.length > 0 ? (34 + wkndReasons.length * 22) : 0;
-      const H = hdrH + dowH + weeks * (cellH + gap) + extraReasonH + 52;
+      const cellH = 82;
+      const H = hdrH + dowH + weeks * (cellH + gap) + 48;
 
       const canvas = document.createElement("canvas");
       canvas.width = W * dpr;
@@ -2997,6 +2981,7 @@
         ctx.fillText(dows[c], padX + c * (cellW + gap) + cellW / 2, hdrH + 14);
       }
 
+      // Grid cells (KHÔNG HIỆN PHÉP NĂM & KHÔNG HIỆN LÝ DO OFF TRÊN ẢNH)
       const startY = hdrH + dowH;
       for (let slot = 0; slot < weeks * 7; slot++) {
         const r = Math.floor(slot / 7);
@@ -3013,7 +2998,6 @@
         }
         const dateStr = `${ym}-${pad2(dNum)}`;
         const rawLv = getLeaveAt(emp.name, dateStr);
-        // ẨN HOÀN TOÀN PHÉP NĂM (ANNUAL) KHI XUẤT ẢNH!
         const lv = rawLv && rawLv.offType !== "ANNUAL" ? rawLv : null;
         ctx.fillStyle = lv
           ? (lv.status === "Pending" ? "#fef3c7" : lv.offType === "SPECIAL" ? "#f3e8ff" : "#ffe4e6")
@@ -3026,54 +3010,26 @@
         ctx.textAlign = "left";
         ctx.fillStyle = c === 6 ? "#e11d48" : c === 5 ? "#d97706" : "#0f172a";
         ctx.font = "800 14px 'JetBrains Mono', monospace";
-        ctx.fillText(pad2(dNum), cx + 10, cy + 21);
+        ctx.fillText(pad2(dNum), cx + 10, cy + 22);
 
         if (lv) {
-          rRect(ctx, cx + 8, cy + 30, cellW - 16, 24, 6);
+          rRect(ctx, cx + 8, cy + 36, cellW - 16, 28, 7);
           ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : lv.offType === "HALF" ? "#ea580c" : lv.offType === "SPECIAL" ? "#8b5cf6" : "#e11d48";
           ctx.fill();
           ctx.textAlign = "center";
           ctx.fillStyle = "#ffffff";
-          ctx.font = "900 9.5px 'Inter', sans-serif";
+          ctx.font = "900 10px 'Inter', sans-serif";
           const st = lv.swapFrom
             ? `⇄ ${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}→${pad2(dNum)}`
             : (lv.status === "Pending" ? "CHỜ DUYỆT" : lv.offType === "HALF" ? "OFF 1/2" : lv.offType === "SPECIAL" ? "OFF ĐB" : "OFF");
-          ctx.fillText(st, cx + cellW / 2, cy + 46);
-
-          const specReason = getCleanSpecificReason(lv);
-          if (specReason) {
-            ctx.fillStyle = "#334155";
-            ctx.font = "700 9.5px 'Inter', sans-serif";
-            ctx.fillText(truncateCanvasText(ctx, specReason, cellW - 16), cx + cellW / 2, cy + 74);
-          }
+          ctx.fillText(st, cx + cellW / 2, cy + 54);
         }
-      }
-
-      let curFootY = startY + weeks * (cellH + gap) + 8;
-      if (wkndReasons.length > 0) {
-        rRect(ctx, padX, curFootY, W - padX * 2, extraReasonH - 6, 10);
-        ctx.fillStyle = "#fff1f2";
-        ctx.fill();
-        ctx.strokeStyle = "#fecdd3";
-        ctx.stroke();
-
-        ctx.textAlign = "left";
-        ctx.fillStyle = "#be123c";
-        ctx.font = "800 11.5px 'Inter', sans-serif";
-        ctx.fillText("📌 THÔNG TIN LÝ DO NGHỈ (THỨ 7 / CHỦ NHẬT & GHI CHÚ):", padX + 12, curFootY + 20);
-
-        ctx.fillStyle = "#1e293b";
-        ctx.font = "600 11px 'Inter', sans-serif";
-        wkndReasons.forEach((line, idx) => {
-          ctx.fillText(truncateCanvasText(ctx, "• " + line, W - padX * 2 - 28), padX + 14, curFootY + 41 + idx * 20);
-        });
-        curFootY += extraReasonH;
       }
 
       ctx.textAlign = "left";
       ctx.fillStyle = "#64748b";
       ctx.font = "600 10.5px 'Inter', sans-serif";
-      ctx.fillText(`Kết xuất từ Lịch Đăng Ký OFF • ${new Date().toLocaleString("vi-VN")}`, padX, H - 16);
+      ctx.fillText(`Chú thích: [OFF] Nghỉ cả ngày  •  [OFF 1/2] Nửa ngày  •  [OFF ĐB] Đặc biệt   |   Xuất lúc ${new Date().toLocaleString("vi-VN")}`, padX, H - 16);
       return canvas;
     }
 
@@ -3106,27 +3062,10 @@
       const tableW = nameColW + dates.length * dayColW;
       const W = Math.max(720, tableW + padX * 2);
 
-      // Collect T7/CN reasons — BỎ QUA PHÉP NĂM (ANNUAL) KHI XUẤT HÌNH!
-      const wkndNotes = [];
-      for (const m of groupMembers) {
-        for (const dStr of dates) {
-          const [dy, dm, dd] = dStr.split("-").map(Number);
-          const dow = getDow(dy, dm, dd);
-          const rawLv = getLeaveAt(m.name, dStr);
-          const lv = rawLv && rawLv.offType !== "ANNUAL" ? rawLv : null;
-          if (!lv) continue;
-          const r = getCleanSpecificReason(lv);
-          if ((dow === 0 || dow === 6) && r) {
-            wkndNotes.push(`${m.name} (${getDowVi(dow)} ${pad2(dd)}/${pad2(dm)}): ${r}`);
-          }
-        }
-      }
-
       const hdrH = 84;
       const thH = 44;
       const rowH = 38;
-      const notesBoxH = wkndNotes.length > 0 ? (34 + Math.ceil(wkndNotes.length / 2) * 20) : 0;
-      const H = hdrH + thH + groupMembers.length * rowH + notesBoxH + 50;
+      const H = hdrH + thH + groupMembers.length * rowH + 46;
 
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(W * dpr);
@@ -3187,7 +3126,7 @@
         dates.forEach((dStr, i) => {
           const cx = padX + nameColW + i * dayColW;
           const rawLv = getLeaveAt(m.name, dStr);
-          // ẨN HOÀN TOÀN PHÉP NĂM (ANNUAL) KHI XUẤT ẢNH!
+          // ẨN HOÀN TOÀN PHÉP NĂM (ANNUAL) & LÝ DO OFF KHI XUẤT ẢNH!
           const lv = rawLv && rawLv.offType !== "ANNUAL" ? rawLv : null;
           if (lv) {
             rRect(ctx, cx + 3, curY + 7, dayColW - 6, rowH - 14, 5);
@@ -3203,29 +3142,6 @@
         });
         curY += rowH;
       });
-
-      if (wkndNotes.length > 0) {
-        curY += 10;
-        const boxW = Math.max(tableW, W - padX * 2);
-        rRect(ctx, padX, curY, boxW, notesBoxH - 8, 9);
-        ctx.fillStyle = "#fff1f2";
-        ctx.fill();
-        ctx.strokeStyle = "#fecdd3";
-        ctx.stroke();
-        ctx.textAlign = "left";
-        ctx.fillStyle = "#be123c";
-        ctx.font = "800 11px 'Inter', sans-serif";
-        ctx.fillText("📌 LÝ DO NGHỈ THỨ 7 / CHỦ NHẬT:", padX + 12, curY + 19);
-        ctx.fillStyle = "#1e293b";
-        ctx.font = "600 10.5px 'Inter', sans-serif";
-        const colW = Math.floor((boxW - 28) / 2);
-        wkndNotes.forEach((nTxt, i) => {
-          const col = i % 2;
-          const row = Math.floor(i / 2);
-          ctx.fillText(truncateCanvasText(ctx, "• " + nTxt, colW - 10), padX + 12 + col * colW, curY + 38 + row * 19);
-        });
-        curY += notesBoxH;
-      }
 
       ctx.textAlign = "left";
       ctx.fillStyle = "#64748b";
