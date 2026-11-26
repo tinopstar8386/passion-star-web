@@ -1790,8 +1790,12 @@
         <button type="button" class="c-modal-close" onclick="closeModalById('personLinksModal')">✕</button>
       </div>
       <div class="c-field">
-        <label class="c-label">🌐 Domain Web khi gửi link cho nhân sự (tự nhận diện khi host online):</label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
+          <label class="c-label" style="margin:0;">🌐 Domain Web khi gửi link (tự nhận diện khi host online):</label>
+          <button type="button" class="micro-btn" style="color:#d97706;border-color:rgba(245,158,11,0.38);" onclick="rotatePortalLinkSecret()" title="Tạo mã chữ ký mới để vô hiệu hóa toàn bộ các link cũ đã gửi trước đây">🔑 Đổi Khóa Bảo Mật (Thu hồi link cũ)</button>
+        </div>
         <input type="text" id="publicBaseUrlInput" class="c-input mono-num" style="font-size:0.75rem;" onchange="savePublicBaseUrlPref(this.value)">
+        <small style="display:block;margin-top:4px;font-size:0.69rem;color:#10b981;font-weight:700;">🛡️ Đã bật khóa chữ ký chống sửa URL: Link nhóm nào chỉ chấm được đúng nhóm đó (xóa đuôi link hoặc tự đổi tên nhóm sẽ bị khóa ngay).</small>
       </div>
       <div class="c-field">
         <input type="text" id="personLinkSearchInput" class="c-input" placeholder="🔍 Tìm tên nhân sự hoặc nhóm..." oninput="renderPersonLinksRows(this.value)">
@@ -2026,6 +2030,7 @@
       quotas: {},
       badges: { ...DEFAULT_BADGES },
       deletedBadges: [],
+      portalLinkSalt: "",
       trafficGroups: ["ORION", "ROYEN:ONE"],
       customGroups: []
     };
@@ -2990,6 +2995,7 @@
             quotas: cd.quotas || {},
             badges: { ...DEFAULT_BADGES, ...(cd.badges || {}) },
             deletedBadges: Array.isArray(cd.deletedBadges) ? cd.deletedBadges : [],
+            portalLinkSalt: String(cd.portalLinkSalt || ""),
             trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
             customGroups: Array.isArray(cd.customGroups) ? cd.customGroups : []
           };
@@ -3089,6 +3095,7 @@
             quotas: cd.quotas || {},
             badges: { ...DEFAULT_BADGES, ...(cd.badges || {}) },
             deletedBadges: Array.isArray(cd.deletedBadges) ? cd.deletedBadges : [],
+            portalLinkSalt: String(cd.portalLinkSalt || ""),
             trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
             customGroups: Array.isArray(cd.customGroups) ? cd.customGroups : []
           };
@@ -6129,8 +6136,55 @@
     }
 
     /* =========================================================================
-       MCFORM PRO LINK GENERATOR & DIRECT LAUNCHER (WORKS ON BOTH HTTPS & FILE://)
+       MCFORM PRO SIGNED LINK GENERATOR & DIRECT LAUNCHER (ANTI-TAMPER LOCK)
        ========================================================================= */
+    const DEFAULT_PORTAL_LINK_SECRET = "PS_MCFORM_SHIELD_2026_V1";
+
+    function normalizePortalTargetForSig(targetSpec) {
+      return String(targetSpec || "").replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim().toUpperCase();
+    }
+
+    function computePortalLinkSig(targetSpec, secretSalt = "") {
+      const salt = String(secretSalt || DEFAULT_PORTAL_LINK_SECRET).trim();
+      const payload = `${salt}::${normalizePortalTargetForSig(targetSpec)}::PASSION_STAR`;
+      let h1 = 0x811c9dc5 >>> 0;
+      let h2 = 0x9e3779b9 >>> 0;
+      for (let i = 0; i < payload.length; i++) {
+        const ch = payload.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ ((ch << 5) | (ch >>> 3)), 0x85ebca6b) >>> 0;
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 0x7feb352d) >>> 0;
+      h2 = Math.imul(h2 ^ (h2 >>> 13), 0xc2b2ae35) >>> 0;
+      return (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).slice(0, 12);
+    }
+
+    function rotatePortalLinkSecret() {
+      if (!requireAdminPin(() => rotatePortalLinkSecret())) return;
+      askConfirmDialog({
+        title: "🔑 Đổi Khóa Bảo Mật Link MCForm Pro",
+        descHtml: "Khi đổi khóa mới, <b>tất cả các đường link MCForm Pro cũ đã gửi trước đây sẽ lập tức bị vô hiệu hóa</b>. Bạn chỉ cần chép lại link mới gửi cho các nhóm. Tiếp tục?",
+        primaryText: "🔑 Tạo Khóa Mới Ngay",
+        primaryClass: "c-btn-amber",
+        onConfirm: async () => {
+          const rand = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`.toUpperCase();
+          const newSalt = `PS_SHIELD_${rand}`;
+          sysConfig.portalLinkSalt = newSalt;
+          try {
+            await window.fs.setDoc(
+              window.fs.doc(window.db, "system_config", "general"),
+              { portalLinkSalt: newSalt },
+              { merge: true }
+            );
+            renderPersonLinksRows(document.getElementById("personLinkSearchInput")?.value || "");
+            showToast("Đã tạo khóa bảo mật mới! Các link cũ đã bị thu hồi.", "success");
+          } catch (err) {
+            showToast("Lỗi lưu khóa bảo mật: " + err.message, "error");
+          }
+        }
+      });
+    }
+
     function getSavedPublicBaseUrl() {
       if (window.location.protocol.startsWith("http")) {
         return new URL("./", window.location.href).href;
@@ -6154,7 +6208,9 @@
         ? new URL("./mcform_pro.html", window.location.href).href
         : `${getSavedPublicBaseUrl()}mcform_pro.html`;
       const url = new URL(baseHref);
+      const sig = computePortalLinkSig(targetSpec, sysConfig.portalLinkSalt);
       url.searchParams.set("target", targetSpec);
+      url.searchParams.set("sig", sig);
       url.searchParams.set("month", ym);
       return url.toString();
     }

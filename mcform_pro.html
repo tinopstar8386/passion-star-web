@@ -323,7 +323,37 @@
       overflow-x: hidden;
     }
 
-    /* --- Selector & Mode Strip --- */
+    /* --- Locked Portal Gate (Chặn truy cập trái phép hoặc sửa URL) --- */
+    .portal-locked-card {
+      display: none;
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 48px 24px;
+      margin: 28px auto;
+      max-width: 540px;
+      width: 100%;
+      text-align: center;
+      box-shadow: var(--shadow-elevated);
+    }
+    .portal-locked-card.visible { display: block; }
+    .plc-icon {
+      width: 72px; height: 72px; border-radius: 22px;
+      margin: 0 auto 16px;
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(225, 29, 72, 0.14));
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 2.2rem;
+    }
+    .plc-title {
+      font-family: var(--font-display);
+      font-size: 1.18rem; font-weight: 800; color: var(--text-primary);
+      margin: 0 0 8px;
+    }
+    .plc-desc {
+      font-size: 0.85rem; line-height: 1.55; color: var(--text-muted);
+      font-weight: 600; margin: 0 auto; max-width: 420px;
+    }
     .selector-strip {
       background: var(--bg-card); border: 1px solid var(--border-hairline);
       border-radius: 14px; padding: 10px 14px;
@@ -963,11 +993,17 @@
 
   <!-- MAIN -->
   <main class="portal-container">
-    <!-- Quick Group / Employee Selector -->
-    <section class="selector-strip" id="portalSelectorStrip">
+    <!-- MÀN HÌNH KHÓA BẢO MẬT KHI KHÔNG CÓ LINK CHỈ ĐỊNH HOẶC TỰ Ý SỬA LINK -->
+    <section class="portal-locked-card" id="portalLockedCard">
+      <div class="plc-icon" id="portalLockedIcon">🔒</div>
+      <h2 class="plc-title" id="portalLockedTitle">Vui lòng truy cập qua link của nhóm được chỉ định</h2>
+      <p class="plc-desc" id="portalLockedDesc">Liên hệ Quản trị viên để nhận đường dẫn đăng ký lịch nghỉ dành riêng cho nhóm hoặc cá nhân của bạn.</p>
+    </section>
+
+    <!-- Quick Group / Employee Selector (Chỉ hiển thị trong phạm vi Nhóm được cấp phép, KHÔNG cho phép đổi sang nhóm khác!) -->
+    <section class="selector-strip" id="portalSelectorStrip" style="display:none;">
       <div class="sel-group">
         <span style="font-size:0.77rem;font-weight:800;color:var(--text-muted);" id="selectorHintLabel">👥 Thành viên:</span>
-        <select id="groupPickerSelect" class="p-select" onchange="onGroupPickerChange(this.value)"></select>
         <select id="empPickerSelect" class="p-select" onchange="onEmpPickerChange(this.value)"></select>
       </div>
       <div class="view-tabs" id="groupViewModeTabs" style="display:none;">
@@ -1234,10 +1270,32 @@
       "TEACHER": "linear-gradient(135deg, #f59e0b, #b45309)"
     };
 
+    const DEFAULT_PORTAL_LINK_SECRET = "PS_MCFORM_SHIELD_2026_V1";
+
+    function normalizePortalTargetForSig(targetSpec) {
+      return String(targetSpec || "").replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim().toUpperCase();
+    }
+
+    function computePortalLinkSig(targetSpec, secretSalt = "") {
+      const salt = String(secretSalt || DEFAULT_PORTAL_LINK_SECRET).trim();
+      const payload = `${salt}::${normalizePortalTargetForSig(targetSpec)}::PASSION_STAR`;
+      let h1 = 0x811c9dc5 >>> 0;
+      let h2 = 0x9e3779b9 >>> 0;
+      for (let i = 0; i < payload.length; i++) {
+        const ch = payload.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ ((ch << 5) | (ch >>> 3)), 0x85ebca6b) >>> 0;
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 0x7feb352d) >>> 0;
+      h2 = Math.imul(h2 ^ (h2 >>> 13), 0xc2b2ae35) >>> 0;
+      return (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).slice(0, 12);
+    }
+
     const urlParams = new URLSearchParams(window.location.search);
     const rawTargetParam = (urlParams.get("target") || "").trim();
     const rawGroupParam = (urlParams.get("group") || "").trim();
     const rawNameParam = (urlParams.get("name") || "").trim();
+    const rawSigParam = (urlParams.get("sig") || "").trim().toLowerCase();
     const rawMonthParam = (urlParams.get("month") || "").trim();
 
     const nowDate = new Date();
@@ -1251,22 +1309,28 @@
       }
     }
 
-    let portalLockMode = "FREE"; // 'PERSON' | 'GROUP' | 'FREE'
+    // CHẾ ĐỘ BẢO MẬT NGHIÊM NGẶT: KHÔNG BAO GIỜ CÓ CHẾ ĐỘ "FREE" CHO XEM TẤT CẢ CÁC NHÓM!
+    let portalLockMode = "BLOCKED"; // 'PERSON' | 'GROUP' | 'BLOCKED'
     let lockedPersonQuery = "";
     let lockedGroupQuery = "";
+    let signedTargetCanonical = "";
 
     if (rawTargetParam.toUpperCase().startsWith("PERSON:")) {
       portalLockMode = "PERSON";
       lockedPersonQuery = rawTargetParam.slice(7).trim();
+      signedTargetCanonical = rawTargetParam;
     } else if (rawTargetParam.toUpperCase().startsWith("GROUP:")) {
       portalLockMode = "GROUP";
       lockedGroupQuery = rawTargetParam.slice(6).trim();
+      signedTargetCanonical = rawTargetParam;
     } else if (rawNameParam) {
       portalLockMode = "PERSON";
       lockedPersonQuery = rawNameParam;
+      signedTargetCanonical = `PERSON:${rawNameParam}`;
     } else if (rawGroupParam) {
       portalLockMode = "GROUP";
       lockedGroupQuery = rawGroupParam;
+      signedTargetCanonical = `GROUP:${rawGroupParam}`;
     }
 
     // Cloud Data
@@ -1275,7 +1339,9 @@
     let offGroupsMap = {};
     let leavesRawMap = new Map();
     let leavesByKey = new Map();
-    let sysConfig = { quotas: {}, badges: { ...DEFAULT_BADGES }, trafficGroups: ["ORION", "ROYEN:ONE"] };
+    let sysConfig = { quotas: {}, badges: { ...DEFAULT_BADGES }, portalLinkSalt: "", trafficGroups: ["ORION", "ROYEN:ONE"] };
+    let portalAccessAuthorized = false;
+    let portalDenyReason = ""; // 'MISSING_LINK' | 'INVALID_SIG' | 'NOT_FOUND'
 
     // Multi-member capable selection state
     let activeGroupCanon = "";
@@ -1964,6 +2030,7 @@
           sysConfig = {
             quotas: cd.quotas || {},
             badges: mergedBadges,
+            portalLinkSalt: String(cd.portalLinkSalt || ""),
             trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"]
           };
         }
@@ -2008,6 +2075,7 @@
           sysConfig = {
             quotas: cd.quotas || {},
             badges: mergedBadges,
+            portalLinkSalt: String(cd.portalLinkSalt || ""),
             trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"]
           };
           renderPortalAll();
@@ -2019,15 +2087,111 @@
       }
     }
 
+    function verifyPortalLinkAuthorization(emps) {
+      if (portalLockMode === "BLOCKED" || !signedTargetCanonical) {
+        portalAccessAuthorized = false;
+        portalDenyReason = "MISSING_LINK";
+        return false;
+      }
+      const expectedSig = computePortalLinkSig(signedTargetCanonical, sysConfig.portalLinkSalt);
+      if (!rawSigParam || rawSigParam !== expectedSig) {
+        portalAccessAuthorized = false;
+        portalDenyReason = "INVALID_SIG";
+        return false;
+      }
+      if (portalLockMode === "PERSON") {
+        const qNorm = normStr(lockedPersonQuery);
+        const found = emps.find(e => normStr(e.name) === qNorm) ||
+                      emps.find(e => safeID(e.name).toUpperCase() === safeID(lockedPersonQuery).toUpperCase());
+        if (!found) {
+          portalAccessAuthorized = false;
+          portalDenyReason = "NOT_FOUND";
+          return false;
+        }
+      } else if (portalLockMode === "GROUP") {
+        const groupMembers = emps.filter(e => doesGroupMatchQuery(e, lockedGroupQuery, emps));
+        if (groupMembers.length === 0) {
+          portalAccessAuthorized = false;
+          portalDenyReason = "NOT_FOUND";
+          return false;
+        }
+      }
+      portalAccessAuthorized = true;
+      portalDenyReason = "";
+      return true;
+    }
+
+    function isEmpAllowedInLockedScope(empName, emps = null) {
+      if (!portalAccessAuthorized) return false;
+      const list = emps || getMonthEmployees();
+      const emp = list.find(e => normStr(e.name) === normStr(empName));
+      if (!emp) return false;
+      if (portalLockMode === "PERSON") {
+        const qNorm = normStr(lockedPersonQuery);
+        return normStr(emp.name) === qNorm || safeID(emp.name).toUpperCase() === safeID(lockedPersonQuery).toUpperCase();
+      }
+      if (portalLockMode === "GROUP") {
+        return parseGroupMeta(emp, list).canonKey === activeGroupCanon || doesGroupMatchQuery(emp, lockedGroupQuery, list);
+      }
+      return false;
+    }
+
+    function applyLockedPortalUI(locked, reason = "MISSING_LINK") {
+      const lockCard = document.getElementById("portalLockedCard");
+      const iconEl = document.getElementById("portalLockedIcon");
+      const titleEl = document.getElementById("portalLockedTitle");
+      const descEl = document.getElementById("portalLockedDesc");
+
+      const contentIds = [
+        "portalSelectorStrip", "mcGuideCard", "swapModeBanner",
+        "empHeroCard", "groupMatrixSection", "personalCalendarSection", "weekendReasonsBoard"
+      ];
+      const hdrControls = document.querySelector(".ph-controls");
+
+      if (locked) {
+        if (reason === "INVALID_SIG") {
+          iconEl.textContent = "🛡️";
+          titleEl.textContent = "Vui lòng truy cập qua đúng link của nhóm được chỉ định";
+          descEl.textContent = "Đường dẫn đăng ký thiếu mã bảo mật hoặc đã bị chỉnh sửa tên nhóm. Vui lòng mở đúng đường link gốc do Quản trị viên gửi cho nhóm của bạn.";
+        } else if (reason === "NOT_FOUND") {
+          iconEl.textContent = "🔍";
+          titleEl.textContent = "Không tìm thấy nhóm hoặc nhân sự trong tháng này";
+          descEl.textContent = "Nhóm hoặc nhân sự của link này hiện chưa có trong danh sách tháng đang xem. Vui lòng liên hệ Quản trị viên kiểm tra lại.";
+        } else {
+          iconEl.textContent = "🔒";
+          titleEl.textContent = "Vui lòng truy cập qua link của nhóm được chỉ định";
+          descEl.textContent = "Liên hệ Quản trị viên để nhận link đăng ký lịch cho nhóm của bạn.";
+        }
+        lockCard?.classList.add("visible");
+        for (const id of contentIds) {
+          const el = document.getElementById(id);
+          if (el) el.style.display = "none";
+        }
+        if (hdrControls) {
+          document.getElementById("btnExportPortalTop").style.display = "none";
+          // Allow month pill ONLY if NOT_FOUND (in case link was for next month), hide completely if MISSING_LINK / INVALID_SIG
+          document.getElementById("portalMonthPill").style.display = reason === "NOT_FOUND" ? "inline-flex" : "none";
+        }
+        document.getElementById("selectionActionDock")?.classList.remove("visible");
+      } else {
+        lockCard?.classList.remove("visible");
+        document.getElementById("mcGuideCard").style.display = "";
+        document.getElementById("empHeroCard").style.display = "";
+        document.getElementById("swapModeBanner").style.display = "";
+        document.getElementById("btnExportPortalTop").style.display = "inline-flex";
+        document.getElementById("portalMonthPill").style.display = "inline-flex";
+      }
+    }
+
     function resolveInitialTargetSelection() {
       const emps = getMonthEmployees();
       if (emps.length === 0) return;
+      if (!verifyPortalLinkAuthorization(emps)) return;
 
       if (portalLockMode === "PERSON" && lockedPersonQuery) {
         const qNorm = normStr(lockedPersonQuery);
         const exact = emps.find(e => normStr(e.name) === qNorm) ||
-                      emps.find(e => safeID(e.name).toUpperCase() === safeID(lockedPersonQuery).toUpperCase()) ||
-                      emps.find(e => normStr(e.name).includes(qNorm));
+                      emps.find(e => safeID(e.name).toUpperCase() === safeID(lockedPersonQuery).toUpperCase());
         if (exact) {
           activeEmpName = exact.name;
           activeGroupCanon = parseGroupMeta(exact, emps).canonKey;
@@ -2042,14 +2206,8 @@
           activeGroupCanon = parseGroupMeta(groupMembers[0], emps).canonKey;
           activeEmpName = groupMembers[0].name;
           portalDisplayMode = groupMembers.length > 1 ? "matrix" : "personal";
-          return;
         }
       }
-
-      const first = emps[0];
-      activeGroupCanon = parseGroupMeta(first, emps).canonKey;
-      activeEmpName = first.name;
-      portalDisplayMode = "personal";
     }
 
     function getMemberRoleRank(emp) {
@@ -2092,55 +2250,60 @@
        ========================================================================= */
     function renderPortalAll() {
       document.getElementById("portalMonthLabel").textContent = `Tháng ${pad2(curMonth)} / ${curYear}`;
-      const emps = getMonthEmployees();
-      if (emps.length === 0) {
-        document.getElementById("heroEmpName").textContent = "Chưa có dữ liệu nhân sự tháng này";
+
+      // Nếu không truyền link nhóm/cá nhân hoặc sai chữ ký -> Khóa ngay lập tức trước cả khi đợi dữ liệu!
+      if (portalLockMode === "BLOCKED" || !signedTargetCanonical) {
+        applyLockedPortalUI(true, "MISSING_LINK");
         return;
       }
 
-      let activeEmp = emps.find(e => normStr(e.name) === normStr(activeEmpName));
+      const emps = getMonthEmployees();
+      if (emps.length === 0) {
+        document.getElementById("heroEmpName").textContent = "Đang đồng bộ danh sách nhân sự...";
+        return;
+      }
+
+      if (!verifyPortalLinkAuthorization(emps)) {
+        clearSelectedDatesSilent();
+        applyLockedPortalUI(true, portalDenyReason);
+        return;
+      }
+      applyLockedPortalUI(false);
+
+      let activeEmp = emps.find(e => normStr(e.name) === normStr(activeEmpName) && isEmpAllowedInLockedScope(e.name, emps));
       if (!activeEmp) {
         resolveInitialTargetSelection();
-        activeEmp = emps.find(e => normStr(e.name) === normStr(activeEmpName)) || emps[0];
-        activeEmpName = activeEmp.name;
-        activeGroupCanon = parseGroupMeta(activeEmp, emps).canonKey;
+        activeEmp = emps.find(e => normStr(e.name) === normStr(activeEmpName) && isEmpAllowedInLockedScope(e.name, emps));
+        if (!activeEmp) {
+          applyLockedPortalUI(true, "NOT_FOUND");
+          return;
+        }
       }
 
       const groups = getPortalGroupsList(emps);
-      const currentGroupObj = groups.find(g => g.canonKey === activeGroupCanon) || groups[0];
-      const groupMembers = sortGroupMembers(currentGroupObj ? currentGroupObj.members : [activeEmp]);
+      const currentGroupObj = groups.find(g => g.canonKey === activeGroupCanon);
+      if (!currentGroupObj) {
+        applyLockedPortalUI(true, "NOT_FOUND");
+        return;
+      }
+      const groupMembers = sortGroupMembers(currentGroupObj.members);
 
-      const showMatrix = portalDisplayMode === "matrix" && groupMembers.length > 1 && portalLockMode !== "PERSON";
+      const showMatrix = portalDisplayMode === "matrix" && groupMembers.length > 1 && portalLockMode === "GROUP";
 
-      // Configure Top Selector Strip
+      // Configure Top Selector Strip (TUYỆT ĐỐI CHỈ TRONG NHÓM ĐƯỢC CẤP PHÉP — KHÔNG CÓ DROPDOWN CHỌN NHÓM KHÁC!)
       const strip = document.getElementById("portalSelectorStrip");
-      const gSel = document.getElementById("groupPickerSelect");
       const eSel = document.getElementById("empPickerSelect");
       const tabs = document.getElementById("groupViewModeTabs");
       const hint = document.getElementById("selectorHintLabel");
 
       if (portalLockMode === "PERSON") {
         strip.style.display = "none";
-      } else if (portalLockMode === "GROUP") {
+      } else {
         strip.style.display = groupMembers.length > 1 ? "flex" : "none";
-        gSel.style.display = "none";
-        // Khi đang ở Bảng Chung Cả Nhóm thì ẩn dropdown cá nhân để tránh hiểu nhầm chỉ chọn được 1 người!
         eSel.style.display = showMatrix ? "none" : "inline-block";
         hint.textContent = showMatrix
           ? `👥 ${currentGroupObj.teacherLabel} — ${currentGroupObj.groupLabel} (${groupMembers.length} thành viên)`
-          : `👤 Xem lịch riêng của thành viên:`;
-        eSel.innerHTML = groupMembers
-          .map(m => `<option value="${escHtml(m.name)}" ${normStr(m.name) === normStr(activeEmp.name) ? "selected" : ""}>${escHtml(m.name)}</option>`)
-          .join("");
-        tabs.style.display = groupMembers.length > 1 ? "inline-flex" : "none";
-      } else {
-        strip.style.display = "flex";
-        gSel.style.display = "inline-block";
-        eSel.style.display = showMatrix ? "none" : "inline-block";
-        hint.textContent = showMatrix ? "🎯 Chọn Nhóm:" : "🎯 Nhóm & Thành viên:";
-        gSel.innerHTML = groups.map(g =>
-          `<option value="${escHtml(g.canonKey)}" ${g.canonKey === activeGroupCanon ? "selected" : ""}>${escHtml(g.label)} (${g.members.length})</option>`
-        ).join("");
+          : `👤 Xem lịch riêng của thành viên trong nhóm:`;
         eSel.innerHTML = groupMembers
           .map(m => `<option value="${escHtml(m.name)}" ${normStr(m.name) === normStr(activeEmp.name) ? "selected" : ""}>${escHtml(m.name)}</option>`)
           .join("");
@@ -2571,6 +2734,7 @@
        INTERACTIVE MULTI-MEMBER MATRIX vs ISOLATED PERSONAL CALENDAR
        ========================================================================= */
     function openMemberPersonalView(empName) {
+      if (!isEmpAllowedInLockedScope(empName)) return;
       // Chuyển sang lịch riêng cá nhân: xóa các lựa chọn nháp của người khác để không đụng nhau!
       activeEmpName = empName;
       portalDisplayMode = "personal";
@@ -2600,6 +2764,7 @@
     }
 
     function handleCellSelectionCore(empName, dateStr) {
+      if (!isEmpAllowedInLockedScope(empName)) return;
       const lv = getLeaveAt(empName, dateStr);
       const k = selKey(empName, dateStr);
       const ym = dateStr.slice(0, 7);
@@ -2695,6 +2860,12 @@
       swapOriginInfo = null;
       document.getElementById("swapModeBanner").classList.remove("active");
       renderPortalAll();
+    }
+
+    function clearSelectedDatesSilent() {
+      selectedNewMap.clear();
+      selectedCancelMap.clear();
+      swapOriginInfo = null;
     }
 
     function clearSelectedDates() {
@@ -2973,6 +3144,12 @@
       const generalReason = document.getElementById("submitReasonInput").value.trim().slice(0, 160);
       const emps = getMonthEmployees();
 
+      // CHỐT CHẶN BẢO MẬT PHÍA CLIENT/CLOUD PAYLOAD: Chặn đứng mọi thao tác gửi đơn ngoài phạm vi nhóm/cá nhân được cấp phép!
+      if (!verifyPortalLinkAuthorization(emps) || entries.some(it => !isEmpAllowedInLockedScope(it.empName, emps))) {
+        showPortalToast("Không có quyền đăng ký cho nhân sự ngoài phạm vi link được cấp!", "error");
+        return;
+      }
+
       const btn = document.getElementById("btnConfirmSubmitLeave");
       btn.disabled = true;
       btn.textContent = "⏳ Đang gửi...";
@@ -3031,6 +3208,11 @@
     async function submitCancelSelectedPending() {
       if (selectedCancelMap.size === 0) return;
       const items = Array.from(selectedCancelMap.values());
+      const emps = getMonthEmployees();
+      if (!verifyPortalLinkAuthorization(emps) || items.some(it => !isEmpAllowedInLockedScope(it.empName, emps))) {
+        showPortalToast("Không có quyền hủy đơn của nhân sự ngoài phạm vi link được cấp!", "error");
+        return;
+      }
       isSubmittingCloud = true;
       try {
         const batch = window.fs.writeBatch(window.db);
@@ -3075,21 +3257,8 @@
       renderPortalAll();
     }
 
-    function onGroupPickerChange(canonVal) {
-      clearSelectedDates();
-      cancelSwapSelectionMode();
-      activeGroupCanon = canonVal;
-      const emps = getMonthEmployees();
-      const groups = getPortalGroupsList(emps);
-      const g = groups.find(x => x.canonKey === canonVal);
-      if (g && g.members.length > 0) {
-        activeEmpName = g.members[0].name;
-        portalDisplayMode = g.members.length > 1 ? "matrix" : "personal";
-      }
-      renderPortalAll();
-    }
-
     function onEmpPickerChange(empVal) {
+      if (!isEmpAllowedInLockedScope(empVal)) return;
       clearSelectedDates();
       cancelSwapSelectionMode();
       activeEmpName = empVal;
@@ -3436,6 +3605,9 @@
           gCard.classList.add("collapsed");
           if (gLbl) gLbl.textContent = "Xem hướng dẫn";
         }
+      }
+      if (portalLockMode === "BLOCKED") {
+        applyLockedPortalUI(true, "MISSING_LINK");
       }
     } catch (_) {}
 
