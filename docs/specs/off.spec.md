@@ -93,20 +93,42 @@
 
 ---
 
-## 5. Đặc tả chi tiết bộ nâng cấp độc lập `off_pro.html` & `mcform_pro.html` (Carbon Edition)
+## 5. Đặc tả chi tiết bộ nâng cấp độc lập `off_pro.html` (Off Schedule) & `mcform_pro.html` (MCForm Pro)
 
-### 5.1. Nguyên tắc cách ly & tương thích 100% với `timeline.html`
-- Hai file mới `off_pro.html` và `mcform_pro.html` hoạt động hoàn toàn độc lập để không làm ảnh hưởng đến `off.html`, `mcform.html` và `timeline.html` đang vận hành.
-- Dùng chung 100% schema Firestore `passionstar-2014d` (`off_employees`, `off_month_employees/{YYYY-MM}`, `off_leaves/{safeID(name)}_{YYYY-MM-DD}`, `off_groups`, `system_config/general`).
-- **Timeline Radar (`renderTimelineRadar` trong `off_pro.html`):** Mô phỏng chính xác thuật toán `isTeamOffOnDate` của `timeline.html` (khử trùng canonical `BEE` <-> `ELRIS`, `BNART` <-> `VNART`; giữ nhóm Lưu Lượng `ORION`, `ROYEN:ONE` luôn `ON AIR`; chỉ tính nhân sự `LIVESTREAM`/`LIVESTEAM`, loại trừ `TEACHER`, `MANAGER`, `MEDIA`, `ACCOUNTANT`, `HR` và ngày `swapFrom`).
+### 5.1. Nguyên tắc cách ly & tương thích 100% với `timeline.html` & `off.html`
+- Hai file mới `off_pro.html` và `mcform_pro.html` hoạt động hoàn toàn độc lập, không chạm hay ảnh hưởng đến `off.html`, `mcform.html` và `timeline.html` đang vận hành.
+- Dùng chung 100% schema Firestore `passionstar-2014d` (`off_employees`, `off_month_employees/{YYYY-MM}`, `off_leaves/{safeID(name)}_{YYYY-MM-DD}`, `off_groups`, `system_config/general`), kèm cơ chế kế thừa danh sách tháng liền trước (`getActiveMonthEmployees` / `getMonthEmployees`) giống `off.html`.
+- **Đồng bộ động 100% nhân sự `TEACHER DANCE` (`getActiveTeacherRegistry`, `formatTeacherTeamLabel`):** Mọi giáo viên thuộc `TEACHER DANCE` (Team Cô U, Team Thầy Ken, Team Thầy Dino hoặc giáo viên mới/đổi tên/nghỉ việc) tự động đồng bộ xuyên suốt trên Menu trái (`#sbLivestreamTeamsDynamic`), Form Thêm/Sửa Nhân Sự (`#empFormTeacher`, kèm cascade cập nhật `TEAM <OLD>` -> `TEAM <NEW>` khi đổi tên giáo viên), Quản lý Nhóm (`#gmAddDeptSelect`), Breadcrumb, Tiêu đề bảng và Ảnh lịch xuất PNG.
 
-### 5.2. Cơ chế Lưu Cloud tức thời, Vá O(1) & Xuất ảnh Pure Canvas 2D (`off_pro.html`)
-- **Xác thực PIN `'0908'` (`requireAdminPin`):** Lưu trong `sessionStorage['ps_admin_auth']`, dọn `localStorage['ps_admin_auth']`, khóa 30s khi nhập sai 5 lần; chỉ lưu callback chờ khi chưa mở khóa (tránh đệ quy khi đã mở khóa).
-- **Lưu Cloud nguyên tử & cập nhật Optimistic (`saveBulkChanges`):** Ghi Firestore `writeBatch` (tối đa 350 thao tác/batch) với canonical ID `${safeID(empName)}_${date}`, đồng thời tự động dọn sạch các document ID legacy trùng lặp (có khoảng trắng/dấu gạch ngang) khi sửa/xóa, cập nhật ngay bộ nhớ cục bộ trong `<200ms` mà không gặp xung đột với `onSnapshot`.
-- **Tương tác ô lịch mượt mà:** Chấm/kéo nhanh theo chế độ cọ (`FULL` `1.0`, `HALF` `0.5`, `SPECIAL`, `ASK`), menu chuột phải `#quickPopover`, kéo-thả icon OFF dời ngày (tự reset `didTriggerNativeDrag` tại `dragend` để không bao giờ nuốt sự kiện click), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), làm sạch dấu `;` dư ở `badges` trong `system_config/general`.
-- **Pure HTML5 Canvas 2D 3x Retina Exporter (`renderTableCanvas2D`, `renderPersonalCalendarCanvas2D`):** Kết xuất trực tiếp bảng lịch nghỉ song ngữ Việt–Trung hoặc lịch vuông cá nhân độ nét `3x` ra PNG + Copy thẳng vào Clipboard (`ClipboardItem`) mà không dùng `html2canvas` hay CDN locale ngoài — chạy hoàn hảo 100% cả trên HTTPS lẫn mở trực tiếp `file:///`.
+### 5.2. Đặc tả chi tiết `off_pro.html` (`Off Schedule`)
+- **Nhận diện & Thanh Menu Trái thu gọn (`#appSidebar`):**
+  - Đổi thương hiệu sang **`Off Schedule`** (loại bỏ nhãn `CARBON` cũ).
+  - Chế độ thu gọn (`68px`) xếp dọc logo & nút đóng/mở không chồng lấp, hiển thị ô ký hiệu monogram (`.sb-icon-tile`) cho từng Team kèm tooltip nổi `[data-tip]`.
+  - **Thống kê `👋 Đã Nghỉ Qua Tháng` (`#resignedStaffModal`, `computeResignedForPair`):** Tự động đối soát chênh lệch danh sách `off_month_employees/{YYYY-MM}` giữa các tháng liền kề để phát hiện nhân sự bị xóa/nghỉ việc khi sang tháng kế tiếp, hỗ trợ khôi phục 1-chạm có bảo vệ PIN.
+- **Dashboard `🏖️ Hôm Nay Ai Nghỉ` & Tra cứu theo ngày (`#dailyOffModal`, `openDailyOffModal`):**
+  - Hiển thị trực tiếp số lượng & tên nhân sự nghỉ hôm nay trên thẻ KPI Dashboard; bấm vào thẻ hoặc tiêu đề cột ngày để mở modal danh sách chi tiết kèm bộ chọn ngày bất kỳ (`<input type="date">`, Trước/Sau, Hôm nay/Ngày mai) và lý do nghỉ.
+- **Thanh `📺 Timeline` & Quy ước màu nghiêm ngặt (`renderTimelineRadar`):**
+  - Chỉ hiển thị `Hôm nay` & `Ngày mai` (loại bỏ chữ `Radar` và trạng thái ngày lẻ `19/11` khi bấm tiêu đề cột).
+  - **Màu Xanh Lá (`on-air`) = ON (đi làm)** — áp dụng cho cả Nhóm Lưu Lượng (`Orion ON ⚡`, `Royen:One ON ⚡ (xoay ca)`).
+  - **Màu Đỏ (`off-air`) = OFF (nghỉ cả nhóm)**.
+  - **Màu Tím (`spec-air`) = Chỉ dành riêng cho OFF Đặc Biệt (`OFF ĐB`)**.
+- **Nút bật/tắt Lưu Lượng chuẩn xác (`quickToggleGroupTraffic`, `isTrafficGroupKey`):**
+  - Lấy `system_config/general.trafficGroups` làm nguồn chuẩn duy nhất (chấp nhận mảng rỗng `[]`) và cập nhật đồng loạt mọi document trùng khóa trong `off_groups` (kể cả bản ghi legacy `TEAM_U_ROYEN_ONE`), chuyển đổi tức thời nhãn nút giữa **`⚡ Đang Lưu Lượng`** (khi bật) và **`⚡ Lưu Lượng`** (khi tắt).
+- **Sticky Header nền đặc 100% & Không cuộn ngang Desktop:**
+  - `thead th` dùng biến màu đặc `--bg-th-solid` / `--bg-th-today` (`z-index: 60`, cột tên `z-index: 75` > `tbody` `z-index: 25`) để khi cuộn dọc các icon `[OFF]` không bao giờ lộ xuyên qua hàng ngày tháng; bảng tự co giãn vừa khít khung hình desktop (`table-layout: fixed`, `overflow-x: hidden`).
+- **Lưu Cloud nguyên tử (`saveBulkChanges`) & Xuất ảnh Pure Canvas 2D 3x Retina (`renderTableCanvas2D`, `renderPersonalCalendarCanvas2D`):**
+  - PIN `'0908'` lưu `sessionStorage['ps_admin_auth']`; ghi `writeBatch` nguyên tử `<200ms` kèm Undo/Redo.
+  - Ảnh lịch xuất PNG **ẩn hoàn toàn cột/hộp Quota**, giữ màu Tím riêng cho `OFF ĐB`, và tự động kết xuất bảng tổng hợp **`📌 THÔNG TIN LÝ DO NGHỈ THỨ 7 / CHỦ NHẬT`** ở cuối ảnh.
 
-### 5.3. Cổng đăng ký & đổi ca `mcform_pro.html`
-- Hỗ trợ đầy đủ URL query `?target=PERSON:<Tên>&month=YYYY-MM`, `?target=GROUP:<Nhóm>&month=YYYY-MM`, `?group=...`, `?name=...` và chế độ chọn trực tiếp khi mở không kèm tham số.
-- Tự động phân giải chuẩn xác mọi nhóm Livestream kể cả `Elris` (`TEAM DINO - BEE`), `Miracle` (`TEAM DINO - MIRACLE`), `Orion`, `Royen:One`, `Fashion`, `Angelik`, `Media` và tên nhân sự có khoảng trắng/ngoặc đơn (`Henrik ( Operation)`, `Súp (MC)`).
-- Tính đúng hạn mức phép tháng (`HALF = 0.5`, `FULL = 1.0`, không tính trùng ngày gốc `swapFrom`), bắt buộc nhập lý do khi nhân sự Livestream xin nghỉ T7/CN, hỗ trợ gửi đơn `Pending`, hủy hàng loạt đơn `Pending`, xin đổi ngày nghỉ đã duyệt (`swapFrom`), và xuất ảnh PNG 3x Retina.
+### 5.3. Đặc tả chi tiết `mcform_pro.html` (Cổng Đăng Ký Lịch Nghỉ Nhân Sự / Nhóm)
+- **Quy tắc sống còn — Không cuộn ngang & Không phình cột khi bấm chọn:**
+  - Khung rộng linh hoạt (`max-width: min(1760px, 99vw)`), `overflow-x: hidden !important`, `table-layout: fixed !important`; dùng huy hiệu siêu gọn (`✓`, `✕`, `OFF`, `1/2`, `ĐB`, `CHỜ`) và viền `inset box-shadow` để độ rộng cột giữ nguyên tuyệt đối `0px` chênh lệch trước và sau khi chọn.
+- **Chọn đa thành viên trên Bảng Chung vs Tách biệt Lịch Cá Nhân:**
+  - Chế độ **Bảng Chung Cả Nhóm (`matrix`)**: Cho phép chọn ngày nghỉ cho **nhiều thành viên cùng lúc** trong một lần gửi đơn.
+  - Chế độ **Lịch Cá Nhân (`personal`)**: Tự động cô lập lựa chọn cho duy nhất nhân sự đang xem (`pruneSelectionsToSingleEmp`) để không đụng sang thành viên khác.
+- **Bắt buộc Lý do T7/CN, Khoanh vùng & Lý do Nghỉ Liên Tiếp (`>= 2` ngày) + Hướng dẫn MC:**
+  - Tích hợp thẻ **Hướng dẫn điền lịch cho MC** ngay đầu trang.
+  - Tự động phát hiện cụm **từ 2 ngày nghỉ liên tiếp trở lên** (`computeEmployeeConsecutiveInfo` — tính gộp lịch đã có trên hệ thống và ngày đang chọn mới), **khoanh viền cam nổi bật** trực tiếp trên bảng/lịch và bắt buộc nhập lý do nghỉ liên tiếp trong `#submitLeaveModal`.
+  - Mọi ngày **Thứ 7 (`T7`) hoặc Chủ Nhật (`CN`)** được chọn đều sinh ô nhập lý do riêng bắt buộc trước khi cho phép bấm gửi đơn.
+- **Ẩn Quota & Hiển thị Lý do T7/CN:**
+  - Ẩn toàn bộ thông số Quota (`1 / 4`) trên giao diện `mcform_pro.html` lẫn trên ảnh PNG `3x` Retina; hiển thị bảng `#weekendReasonsBoard` và khung tổng hợp lý do nghỉ T7/CN trực tiếp trên phiếu ảnh xuất ra.
