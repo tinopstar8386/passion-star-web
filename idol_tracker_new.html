@@ -20,13 +20,16 @@
         document.documentElement.setAttribute('data-theme', savedTheme === 'light' ? 'light' : 'carbon');
       } catch (e) {}
 
-      // Khóa bảo mật tức thì trước khi paint nội dung
+      // Khóa bảo mật tức thì trước khi paint nội dung (chặn cả URL thiếu mã k=...)
       try {
         const params = new URLSearchParams(window.location.search);
         const grp = params.get('group');
+        const urlKey = (params.get('k') || params.get('token') || '').trim();
         if (grp) {
-          const cleanId = String(grp).replace(/[^a-zA-Z0-9]/g, '_');
-          if (!sessionStorage.getItem('ps_group_auth_' + cleanId)) {
+          // Luôn khóa trước cho tới khi xác thực khớp cả mã URL k=... lẫn mã Code nhóm
+          if (!/^\d{6}$/.test(urlKey)) {
+            document.documentElement.classList.add('auth-locked');
+          } else {
             document.documentElement.classList.add('auth-locked');
           }
         } else {
@@ -34,7 +37,9 @@
             document.documentElement.classList.add('auth-locked');
           }
         }
-      } catch (e) {}
+      } catch (e) {
+        document.documentElement.classList.add('auth-locked');
+      }
     })();
   </script>
 
@@ -1020,8 +1025,12 @@
       background: linear-gradient(145deg, rgba(244, 63, 94, 0.09), var(--bg-panel-solid));
     }
     .idol-card.is-bypassed {
-      border-style: dashed;
-      border-color: rgba(168, 85, 247, 0.48);
+      border: 1.5px dashed rgba(168, 85, 247, 0.72);
+      background: linear-gradient(145deg, rgba(88, 28, 135, 0.2), var(--bg-panel-solid));
+    }
+    html[data-theme="light"] .idol-card.is-bypassed {
+      border: 1.5px dashed rgba(147, 51, 234, 0.6);
+      background: linear-gradient(145deg, rgba(243, 232, 255, 0.72), #ffffff);
     }
 
     .status-chip {
@@ -1043,6 +1052,93 @@
     html[data-theme="light"] .chip-miss { color: #be123c; }
     .chip-bypass { background: rgba(168, 85, 247, 0.16); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.36); }
     html[data-theme="light"] .chip-bypass { color: #7e22ce; }
+    .chip-bypass-solid {
+      background: linear-gradient(135deg, #9333ea 0%, #6366f1 100%);
+      color: #ffffff;
+      border: 1px solid rgba(216, 180, 254, 0.42);
+      box-shadow: 0 4px 12px rgba(147, 51, 234, 0.34);
+    }
+    .chip-bypass-solid:hover { filter: brightness(1.1); }
+
+    .bypass-reason-banner {
+      margin-top: 8px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(147, 51, 234, 0.14);
+      border: 1px solid rgba(168, 85, 247, 0.38);
+      color: #e9d5ff;
+      font-size: 0.7rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    html[data-theme="light"] .bypass-reason-banner {
+      background: rgba(243, 232, 255, 0.85);
+      border-color: rgba(168, 85, 247, 0.45);
+      color: #581c87;
+    }
+
+    /* Smooth Purple Toggle Switch (Chuẩn giao diện Bypass KPI) */
+    .c-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .c-switch input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .c-switch-track {
+      width: 44px;
+      height: 24px;
+      border-radius: 999px;
+      background: rgba(100, 116, 139, 0.45);
+      border: 1px solid var(--border-strong);
+      position: relative;
+      transition: background-color 0.24s ease, border-color 0.24s ease;
+    }
+    .c-switch-track::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      transition: transform 0.26s var(--spring-snappy);
+    }
+    .c-switch input:checked + .c-switch-track {
+      background: linear-gradient(135deg, #9333ea, #6366f1);
+      border-color: rgba(216, 180, 254, 0.5);
+    }
+    .c-switch input:checked + .c-switch-track::after {
+      transform: translateX(20px);
+    }
+
+    .qp-cat-chip {
+      padding: 5px 10px;
+      border-radius: 9px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+      transition: all 0.16s ease;
+    }
+    .qp-cat-chip:hover { color: var(--text-primary); border-color: var(--border-strong); }
+    .qp-cat-chip.active {
+      background: linear-gradient(135deg, rgba(236, 72, 153, 0.22), rgba(99, 102, 241, 0.22));
+      border-color: rgba(236, 72, 153, 0.55);
+      color: var(--text-primary);
+    }
 
     .post-slot {
       display: flex;
@@ -1378,7 +1474,7 @@
 <body>
 
   <!-- =========================================================================
-       1. MÀN HÌNH KHÓA BẢO MẬT ADMIN (PIN: 0908) & MÃ CODE VẬN HÀNH NHÓM
+       1. MÀN HÌNH KHÓA BẢO MẬT QUẢN TRỊ VIÊN & CỔNG XÁC THỰC LINK NHÓM
        ========================================================================= -->
   <div id="adminPinOverlay" class="auth-overlay">
     <div id="adminPinCard" style="max-width:360px;width:100%;background:#0b1120;border:1px solid rgba(148,163,184,0.22);border-radius:26px;padding:28px 24px;text-align:center;color:#f8fafc;box-shadow:0 28px 60px rgba(0,0,0,0.75);">
@@ -1413,14 +1509,21 @@
     </div>
   </div>
 
-  <!-- Khóa Mã Code Riêng Cho Vận Hành Nhóm (?group=...) -->
+  <!-- Khóa Đường Link Kèm Mã Định Danh (&k=...) & Mã Code Nhóm -->
   <div id="groupCodeOverlay" class="auth-overlay hidden">
-    <div id="groupCodeCard" style="max-width:380px;width:100%;background:#0b1120;border:1px solid rgba(148,163,184,0.22);border-radius:26px;padding:28px 24px;text-align:center;color:#f8fafc;box-shadow:0 28px 60px rgba(0,0,0,0.75);">
+    <div id="groupCodeCard" style="max-width:400px;width:100%;background:#0b1120;border:1px solid rgba(148,163,184,0.22);border-radius:26px;padding:28px 24px;text-align:center;color:#f8fafc;box-shadow:0 28px 60px rgba(0,0,0,0.75);">
       <div id="groupLockIcon" style="width:54px;height:54px;margin:0 auto 12px;border-radius:16px;background:rgba(236,72,153,0.16);border:1px solid rgba(236,72,153,0.4);display:flex;align-items:center;justify-content:center;font-size:1.5rem;">👥</div>
-      <span style="font-size:0.62rem;font-weight:800;letter-spacing:0.08em;padding:3px 9px;border-radius:999px;background:rgba(99,102,241,0.2);color:#a5b4fc;text-transform:uppercase;">Cổng Vận Hành & MC</span>
-      <h3 id="groupLockTitle" style="font-family:var(--font-display);font-size:1.05rem;font-weight:800;margin:10px 0 4px;">XÁC THỰC NHÓM</h3>
-      <p id="groupLockDesc" style="font-size:0.75rem;color:#94a3b8;margin:0 0 16px;">Nhập Mã Code bảo mật do Admin cấp cho nhóm này.</p>
-      <form onsubmit="event.preventDefault(); submitGroupAuthCode();" style="display:flex;flex-direction:column;gap:10px;">
+      <span id="groupLockBadge" style="font-size:0.62rem;font-weight:800;letter-spacing:0.08em;padding:3px 9px;border-radius:999px;background:rgba(99,102,241,0.2);color:#a5b4fc;text-transform:uppercase;">Cổng Vận Hành & MC</span>
+      <h3 id="groupLockTitle" style="font-family:var(--font-display);font-size:1.05rem;font-weight:800;margin:10px 0 6px;">XÁC THỰC ĐƯỜNG DẪN NHÓM</h3>
+      <p id="groupLockDesc" style="font-size:0.75rem;color:#94a3b8;margin:0 0 16px;line-height:1.5;">Đang kiểm tra tính hợp lệ của đường dẫn...</p>
+
+      <!-- Khung cảnh báo khi đường dẫn thiếu mã k=... hoặc sửa tên nhóm trên URL -->
+      <div id="groupInvalidLinkBox" class="hidden" style="padding:14px;border-radius:14px;background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.35);color:#fda4af;font-size:0.75rem;line-height:1.55;text-align:left;">
+        <div style="font-weight:800;color:#fb7185;margin-bottom:4px;"><i class="fa-solid fa-ban"></i> Từ chối truy cập đường dẫn này</div>
+        <div>Mỗi nhóm bắt buộc có <strong>mã số định danh 6 chữ số riêng trên đường link</strong> (dạng <code class="mono">?group=...&amp;k=XXXXXX</code>). Không thể tự điền hoặc đổi tên nhóm khác trên thanh địa chỉ!</div>
+      </div>
+
+      <form id="groupAuthForm" onsubmit="event.preventDefault(); submitGroupAuthCode();" style="display:flex;flex-direction:column;gap:10px;">
         <input type="text" id="groupCodeInput" placeholder="NHẬP MÃ CODE NHÓM..." autocomplete="off"
           class="c-input mono" style="text-align:center;text-transform:uppercase;letter-spacing:0.12em;font-weight:800;height:44px;background:#111a2e;color:#fff;">
         <div id="groupCodeStatus" style="font-size:0.72rem;color:#94a3b8;min-height:18px;"></div>
@@ -1433,20 +1536,30 @@
   </div>
 
   <script>
-    // Điều phối hiển thị đúng màn hình khóa ngay lập tức
+    // Điều phối hiển thị màn hình khóa tức thì trước khi tải module
     (function() {
       try {
         const params = new URLSearchParams(window.location.search);
         const grp = params.get('group');
+        const urlKey = (params.get('k') || params.get('token') || '').trim();
         const adminOv = document.getElementById('adminPinOverlay');
         const grpOv = document.getElementById('groupCodeOverlay');
         if (grp) {
           if (adminOv) adminOv.classList.add('hidden');
-          const cleanId = String(grp).replace(/[^a-zA-Z0-9]/g, '_');
-          if (!sessionStorage.getItem('ps_group_auth_' + cleanId) && grpOv) {
-            grpOv.classList.remove('hidden');
+          if (grpOv) grpOv.classList.remove('hidden');
+          if (!/^\d{6}$/.test(urlKey)) {
+            const ic = document.getElementById('groupLockIcon');
+            const bg = document.getElementById('groupLockBadge');
             const t = document.getElementById('groupLockTitle');
-            if (t) t.textContent = 'XÁC THỰC NHÓM ' + grp.toUpperCase();
+            const d = document.getElementById('groupLockDesc');
+            const inv = document.getElementById('groupInvalidLinkBox');
+            const frm = document.getElementById('groupAuthForm');
+            if (ic) { ic.textContent = '⛔'; ic.style.background = 'rgba(244,63,94,0.18)'; ic.style.borderColor = 'rgba(244,63,94,0.45)'; }
+            if (bg) { bg.textContent = 'LINK KHÔNG HỢP LỆ'; bg.style.background = 'rgba(244,63,94,0.2)'; bg.style.color = '#fb7185'; }
+            if (t) t.textContent = 'ĐƯỜNG LINK THIẾU MÃ ĐỊNH DANH';
+            if (d) d.textContent = ' Vui lòng sử dụng đúng đường link đầy đủ có kèm mã số hợp lệ do Quản Trị Viên cung cấp.';
+            if (inv) inv.classList.remove('hidden');
+            if (frm) frm.classList.add('hidden');
           }
         } else {
           if (sessionStorage.getItem('ps_admin_authenticated') === 'true' && adminOv) {
@@ -1555,12 +1668,12 @@
           <span class="sb-pill sb-hide">Theme</span>
         </button>
 
-        <button type="button" class="sb-nav-btn admin-only" data-tip="Khóa màn hình PIN (Admin)" onclick="lockAdminSession()">
+        <button type="button" class="sb-nav-btn admin-only" data-tip="Khóa màn hình bảo mật" onclick="lockAdminSession()">
           <span class="sb-nav-left">
             <span class="sb-tile"><i class="fa-solid fa-lock" style="color:#fbbf24;"></i></span>
-            <span class="sb-hide" style="font-size:0.75rem;">Khóa Phiên PIN</span>
+            <span class="sb-hide" style="font-size:0.75rem;">Khóa Màn Hình</span>
           </span>
-          <span class="sb-pill sb-hide">0908</span>
+          <i class="fa-solid fa-arrow-right-from-bracket sb-hide" style="color:var(--text-muted);font-size:0.7rem;"></i>
         </button>
 
         <div class="sb-links-row admin-only">
@@ -1622,7 +1735,8 @@
 
         <!-- RIGHT: FOCUSED PRIMARY ACTIONS -->
         <div class="tb-right">
-          <button type="button" class="c-btn c-btn-cyan admin-only" onclick="openApifyModal()">
+          <button type="button" id="topApifyOpenBtn" class="c-btn c-btn-cyan" onclick="openApifyModal()" title="Tự động dò bài TikTok qua 3 tài khoản Apify">
+            <span id="topApifyStatusDot" style="width:7px;height:7px;border-radius:50%;background:#10b981;flex-shrink:0;"></span>
             <i id="topApifyIcon" class="fa-solid fa-wand-magic-sparkles"></i>
             <span>Dò Bài Apify</span>
           </button>
@@ -2131,37 +2245,182 @@
     </div>
   </div>
 
-  <!-- 4.5 MODAL BYPASS KPI THEO TUẦN -->
+  <!-- 4.5 MODAL BYPASS KPI (KHÔI PHỤC CHUẨN THIẾT KẾ ĐẸP BÊN IDOL_TRACKER) -->
   <div id="bypassModal" class="c-modal-backdrop hidden" onclick="if(event.target===this)closeBypassModal()">
     <div class="c-modal-card" style="max-width:460px;">
-      <div class="c-modal-header">
-        <div>
-          <strong style="font-family:var(--font-display);font-size:0.95rem;">🛡️ Miễn Tính Chỉ Tiêu (Bypass KPI)</strong>
-          <div id="bpSubLabel" style="font-size:0.72rem;color:var(--text-muted);">Áp dụng độc lập cho tuần đang chọn</div>
-        </div>
-        <button type="button" class="sb-icon-btn" onclick="closeBypassModal()"><i class="fa-solid fa-xmark"></i></button>
-      </div>
-      <form onsubmit="submitBypassForm(event)" class="c-modal-body" style="display:flex;flex-direction:column;gap:12px;">
-        <input type="hidden" id="bpAccId" value="">
-        <label style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:11px;background:rgba(168,85,247,0.12);border:1px solid rgba(168,85,247,0.34);cursor:pointer;font-weight:800;font-size:0.8rem;">
-          <span>Bật Miễn KPI Cho Kênh Này Trong Tuần Đang Xem</span>
-          <input type="checkbox" id="bpEnabled" style="width:18px;height:18px;">
-        </label>
-        <div>
-          <label class="c-field-label">Lý Do Miễn KPI</label>
-          <input type="text" id="bpReason" class="c-input" placeholder="VD: Nghỉ phép tuần, Tạm dừng live, Kênh đang kháng nghị...">
-          <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;">
-            <button type="button" class="c-btn c-btn-xs" onclick="setBpQuickReason('Xin nghỉ phép tuần này')">Nghỉ phép tuần</button>
-            <button type="button" class="c-btn c-btn-xs" onclick="setBpQuickReason('Đã nghỉ việc / Chờ bàn giao')">Đã nghỉ việc</button>
-            <button type="button" class="c-btn c-btn-xs" onclick="setBpQuickReason('Kênh TikTok đang bị khóa / Cảnh báo')">Kênh bị khóa</button>
-            <button type="button" class="c-btn c-btn-xs" onclick="setBpQuickReason('Idol mới vào chưa tính KPI')">Idol mới</button>
+      <div style="padding:16px 20px;background:linear-gradient(135deg,#3b0764 0%,#1e1b4b 58%,#0f172a 100%);border-bottom:1px solid rgba(168,85,247,0.3);display:flex;align-items:center;justify-content:space-between;gap:12px;color:#ffffff;">
+        <div style="display:flex;align-items:center;gap:11px;">
+          <div style="width:40px;height:40px;border-radius:13px;background:rgba(168,85,247,0.22);border:1px solid rgba(216,180,254,0.38);display:flex;align-items:center;justify-content:center;color:#d8b4fe;font-size:1.1rem;flex-shrink:0;">
+            <i class="fa-solid fa-shield-halved"></i>
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;gap:7px;">
+              <strong style="font-family:var(--font-display);font-size:0.96rem;color:#fff;">Cài Đặt Bypass KPI</strong>
+              <span style="font-size:0.62rem;font-weight:800;text-transform:uppercase;padding:2px 7px;border-radius:6px;background:#a855f7;color:#fff;">Miễn KPI</span>
+            </div>
+            <div style="font-size:0.71rem;color:rgba(233,213,255,0.82);margin-top:2px;">Cho phép Idol pass mà không cần tính KPI tuần</div>
           </div>
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px;">
-          <button type="button" class="c-btn" onclick="closeBypassModal()">Đóng</button>
-          <button type="submit" class="c-btn c-btn-primary">Lưu Trạng Thái Bypass</button>
+        <button type="button" onclick="closeBypassModal()" style="width:32px;height:32px;border-radius:10px;background:rgba(255,255,255,0.1);color:#fff;display:inline-flex;align-items:center;justify-content:center;">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form onsubmit="submitBypassForm(event)" class="c-modal-body" style="display:flex;flex-direction:column;gap:14px;">
+        <input type="hidden" id="bpAccId" value="">
+
+        <!-- Thẻ Thông Tin Idol Áp Dụng -->
+        <div style="padding:12px 14px;border-radius:14px;background:rgba(147,51,234,0.11);border:1px solid rgba(168,85,247,0.35);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div style="min-width:0;">
+            <div style="font-size:0.63rem;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:#c084fc;">Idol áp dụng:</div>
+            <div id="bpSubLabel" style="font-size:0.86rem;font-weight:800;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Idol</div>
+            <div id="bpHandleLabel" class="mono" style="font-size:0.72rem;color:#f472b6;font-weight:700;margin-top:1px;">@handle</div>
+          </div>
+          <div id="bpCurrentBadge" style="flex-shrink:0;"></div>
+        </div>
+
+        <!-- Công Tắc Kích Hoạt Bypass KPI -->
+        <div style="padding:13px 14px;border-radius:14px;background:var(--bg-subtle);border:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div>
+            <label for="bpEnabled" style="font-size:0.8rem;font-weight:800;cursor:pointer;display:block;">
+              ⚡ Kích hoạt Bypass KPI (Miễn tính KPI)
+            </label>
+            <div style="font-size:0.71rem;color:var(--text-muted);margin-top:3px;line-height:1.45;">
+              Khi bật, Idol sẽ luôn được tính là ĐẠT, không bị tính thiếu bài, không báo đỏ phạt và không trừ tiến độ nhóm.
+            </div>
+          </div>
+          <label class="c-switch">
+            <input type="checkbox" id="bpEnabled" onchange="handleBpSwitchToggle(this.checked)">
+            <span class="c-switch-track"></span>
+          </label>
+        </div>
+
+        <!-- Ô Ghi Lý Do Lưu Vết -->
+        <div id="bpReasonFieldWrap" style="display:flex;flex-direction:column;gap:7px;transition:opacity 0.2s ease;">
+          <label for="bpReason" style="font-size:0.76rem;font-weight:800;">
+            📝 Ô ghi lý do Bypass / Ghi chú lưu vết: <span style="color:#a855f7;">*</span>
+          </label>
+          <textarea id="bpReason" rows="3" class="c-textarea" placeholder="Nhập lý do miễn KPI (VD: Không đăng bài do bạn này không còn làm việc nữa nhưng chưa đuổi cty, tạm ngưng hoạt động...)"></textarea>
+
+          <div style="padding-top:2px;">
+            <div style="font-size:0.63rem;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-bottom:6px;">Gợi ý lý do nhanh:</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button type="button" class="c-btn c-btn-xs" onclick="setBpQuickReason('Không làm việc nữa / Chưa đuổi cty')">Không làm việc nữa / Chưa đuổi cty</button>
+              <button type="button" class="c-btn c-btn-xs" onclick="setBpQuickReason('Nghỉ việc chưa rút hồ sơ')">Nghỉ việc chưa rút hồ sơ</button>
+              <button type="button" class="c-btn c-btn-xs" onclick="setBpQuickReason('Tạm ngưng làm việc')">Tạm ngưng làm việc</button>
+              <button type="button" class="c-btn c-btn-xs" onclick="setBpQuickReason('Nghỉ phép dài hạn')">Nghỉ phép dài hạn</button>
+              <button type="button" class="c-btn c-btn-xs" onclick="setBpQuickReason('Kênh TikTok đang bị khóa / Cảnh báo')">Kênh bị khóa</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer Nút Bấm -->
+        <div style="padding-top:10px;border-top:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <button type="button" id="bpDisableBtn" class="c-btn c-btn-sm c-btn-rose hidden" onclick="disableBypassCurrent()">
+            <i class="fa-solid fa-ban"></i>
+            <span>Tắt Bypass</span>
+          </button>
+          <div style="display:flex;align-items:center;gap:8px;margin-left:auto;">
+            <button type="button" class="c-btn" onclick="closeBypassModal()">Hủy</button>
+            <button type="submit" class="c-btn" style="background:linear-gradient(135deg,#9333ea 0%,#4f46e5 100%);color:#fff;font-weight:800;border-color:rgba(216,180,254,0.35);box-shadow:0 6px 18px -4px rgba(147,51,234,0.48);">
+              <i class="fa-solid fa-check"></i>
+              <span>Lưu Cài Đặt</span>
+            </button>
+          </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- 4.5B MODAL DÁN LINK NHANH CARBON (THAY THẾ HOÀN TOÀN PROMPT XẤU CỦA TRÌNH DUYỆT) -->
+  <div id="quickPasteModal" class="c-modal-backdrop hidden" onclick="if(event.target===this)closeQuickPasteModal()">
+    <div class="c-modal-card" style="max-width:500px;">
+      <div style="padding:15px 20px;background:linear-gradient(135deg,rgba(236,72,153,0.18),rgba(99,102,241,0.18));border-bottom:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div style="display:flex;align-items:center;gap:11px;min-width:0;">
+          <div id="qpIconOrb" style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#ec4899,#6366f1);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.1rem;flex-shrink:0;box-shadow:0 6px 16px rgba(236,72,153,0.35);">⚡</div>
+          <div style="min-width:0;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span id="qpGroupBadge" class="sb-pill" style="background:rgba(236,72,153,0.2);color:#f472b6;">NHÓM</span>
+              <strong id="qpIdolName" style="font-family:var(--font-display);font-size:0.95rem;">Dán Nhanh Link TikTok</strong>
+            </div>
+            <div id="qpHandleSub" class="mono" style="font-size:0.72rem;color:#38bdf8;font-weight:700;margin-top:2px;">@handle</div>
+          </div>
+        </div>
+        <button type="button" class="sb-icon-btn" onclick="closeQuickPasteModal()"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <form onsubmit="submitQuickPasteForm(event)" class="c-modal-body" style="display:flex;flex-direction:column;gap:13px;">
+        <input type="hidden" id="qpAccId" value="">
+
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <label class="c-field-label" style="margin:0;">Đường Link Video / Ảnh TikTok *</label>
+            <button type="button" class="c-btn c-btn-xs c-btn-cyan" onclick="pasteClipboardIntoQuickModal()">
+              <i class="fa-regular fa-paste"></i>
+              <span>Dán từ Clipboard</span>
+            </button>
+          </div>
+          <input type="text" id="qpUrlInput" required class="c-input mono" style="height:42px;font-size:0.8rem;"
+            placeholder="Nhấn Ctrl+V để dán link TikTok (hỗ trợ cả vt.tiktok.com)..."
+            oninput="handleQuickPasteLiveInput()">
+
+          <div id="qpPreviewWrap" class="c-collapse spaced-top">
+            <div class="c-collapse-inner">
+              <div id="qpPreviewBanner" style="padding:8px 11px;border-radius:10px;font-size:0.73rem;font-weight:700;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 155px;gap:10px;">
+          <div>
+            <label class="c-field-label">Hạng Mục Bài Đăng</label>
+            <input type="text" id="qpCategoryInput" required class="c-input" value="Clip nhảy" placeholder="Clip nhảy, Ảnh, Hát...">
+          </div>
+          <div>
+            <label class="c-field-label">Ngày Đăng</label>
+            <input type="date" id="qpDateInput" required class="c-input mono">
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:5px;">
+          <button type="button" class="qp-cat-chip active" data-qpcat="Clip nhảy" onclick="pickQuickPasteCat('Clip nhảy')">💃 Clip nhảy</button>
+          <button type="button" class="qp-cat-chip" data-qpcat="Ảnh" onclick="pickQuickPasteCat('Ảnh')">📸 Ảnh Photo</button>
+          <button type="button" class="qp-cat-chip" data-qpcat="Hát / Cover" onclick="pickQuickPasteCat('Hát / Cover')">🎤 Hát / Cover</button>
+          <button type="button" class="qp-cat-chip" data-qpcat="Clip bắt trend" onclick="pickQuickPasteCat('Clip bắt trend')">🔥 Bắt trend</button>
+          <button type="button" class="qp-cat-chip" data-qpcat="Clip cảm ơn user" onclick="pickQuickPasteCat('Clip cảm ơn user')">💝 Cảm ơn user</button>
+          <button type="button" class="qp-cat-chip" data-qpcat="Vlog / Đời thường" onclick="pickQuickPasteCat('Vlog / Đời thường')">✨ Đời thường</button>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border-hairline);">
+          <a id="qpOpenTikTokLink" href="#" target="_blank" rel="noopener noreferrer" style="font-size:0.73rem;color:#f472b6;font-weight:700;text-decoration:none;">
+            <i class="fa-brands fa-tiktok"></i> Mở kênh TikTok lấy link ↗
+          </a>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="c-btn" onclick="closeQuickPasteModal()">Hủy</button>
+            <button type="submit" id="qpSubmitBtn" class="c-btn c-btn-primary">
+              <i class="fa-solid fa-bolt"></i>
+              <span>Gắn Bài Ngay</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4.5C MODAL XÁC NHẬN XÓA CHUẨN CARBON (KHÔNG DÙNG WINDOW.CONFIRM TRÌNH DUYỆT) -->
+  <div id="carbonConfirmModal" class="c-modal-backdrop hidden" onclick="if(event.target===this)closeCarbonConfirm()">
+    <div class="c-modal-card" style="max-width:400px;">
+      <div class="c-modal-body" style="padding:22px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;">
+        <div style="width:46px;height:46px;border-radius:14px;background:rgba(244,63,94,0.16);border:1px solid rgba(244,63,94,0.38);color:#fb7185;display:flex;align-items:center;justify-content:center;font-size:1.2rem;">
+          <i class="fa-solid fa-trash-can"></i>
+        </div>
+        <strong id="ccTitle" style="font-family:var(--font-display);font-size:0.96rem;">Xác nhận xóa dữ liệu?</strong>
+        <div id="ccDesc" style="font-size:0.76rem;color:var(--text-secondary);line-height:1.5;">Thao tác này sẽ xóa mục đã chọn khỏi hệ thống.</div>
+        <div style="display:flex;gap:8px;width:100%;margin-top:6px;">
+          <button type="button" class="c-btn" style="flex:1;" onclick="closeCarbonConfirm()">Hủy</button>
+          <button type="button" id="ccConfirmBtn" class="c-btn c-btn-rose" style="flex:1;background:#e11d48;color:#fff;border-color:#fb7185;" onclick="runCarbonConfirmAction()">Xác Nhận Xóa</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -2269,23 +2528,38 @@
 
   <!-- 4.7 MODAL TỰ ĐỘNG DÒ BÀI APIFY (3 TÀI KHOẢN XOAY VÒNG) -->
   <div id="apifyModal" class="c-modal-backdrop hidden" onclick="if(event.target===this)closeApifyModal()">
-    <div class="c-modal-card" style="max-width:640px;">
-      <div class="c-modal-header">
-        <div>
-          <strong style="font-family:var(--font-display);font-size:0.98rem;">🤖 Tự Động Dò Bài TikTok Qua Apify (3 Acc Xoay Vòng)</strong>
-          <div style="font-size:0.72rem;color:var(--text-muted);">Quét video & photo mode mới nhất trong tuần, tự gộp chống trùng</div>
+    <div class="c-modal-card" style="max-width:660px;">
+      <div style="padding:15px 20px;background:linear-gradient(135deg,rgba(6,182,212,0.16),rgba(99,102,241,0.16));border-bottom:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div style="width:40px;height:40px;border-radius:12px;background:rgba(6,182,212,0.18);border:1px solid rgba(34,211,238,0.4);color:#22d3ee;display:flex;align-items:center;justify-content:center;font-size:1.1rem;">
+            <i class="fa-solid fa-robot"></i>
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;gap:7px;">
+              <strong style="font-family:var(--font-display);font-size:0.98rem;">Tự Động Dò Bài TikTok (Apify 3 Acc)</strong>
+              <span class="sb-pill" style="background:rgba(6,182,212,0.2);color:#22d3ee;">Auto-Rotate</span>
+            </div>
+            <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">Quét video & photo mode mới nhất trong tuần, tự xoay vòng khi hết quota</div>
+          </div>
         </div>
         <button type="button" class="sb-icon-btn" onclick="closeApifyModal()"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="c-modal-body" style="display:flex;flex-direction:column;gap:14px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <span class="c-field-label" style="margin:0;">Trạng Thái Quota 3 Tài Khoản Apify</span>
-          <button type="button" class="c-btn c-btn-xs" onclick="refreshApifyQuotas(true)">
-            <i id="apifyRefreshIcon" class="fa-solid fa-rotate"></i>
-            <span>Kiểm tra số dư $</span>
-          </button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="c-btn c-btn-xs" onclick="forceUnlockApify()" title="Mở khóa nếu tiến trình mạng bị treo">
+              <i class="fa-solid fa-unlock-keyhole" style="color:#fbbf24;"></i>
+              <span>Mở khóa treo</span>
+            </button>
+            <button type="button" class="c-btn c-btn-xs c-btn-cyan" onclick="refreshApifyQuotas(true)">
+              <i id="apifyRefreshIcon" class="fa-solid fa-rotate"></i>
+              <span>Kiểm tra số dư $</span>
+            </button>
+          </div>
         </div>
-        <div id="apifyQuotaGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;"></div>
+        <div id="apifyQuotaGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:8px;"></div>
+        <div id="apifyTotalQuotaText" style="font-size:0.72rem;color:var(--text-secondary);">💡 <em>Hệ thống có sẵn 3 tài khoản Apify dự phòng ($15.00/tháng), tự động xoay sang tài khoản kế tiếp khi hết hạn mức!</em></div>
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <div>
@@ -2299,21 +2573,21 @@
         </div>
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;">
-          <button type="button" class="c-btn c-btn-primary" style="height:40px;" onclick="runBulkApifyScan('MISSING')">
+          <button type="button" id="btnApifyMissing" class="c-btn c-btn-primary" style="height:40px;" onclick="runBulkApifyScan('MISSING')">
             <i class="fa-solid fa-bolt"></i>
             <span>Dò Các Kênh Đang Thiếu</span>
           </button>
-          <button type="button" class="c-btn c-btn-cyan" style="height:40px;" onclick="runBulkApifyScan('GROUP')">
+          <button type="button" id="btnApifyGroup" class="c-btn c-btn-cyan" style="height:40px;" onclick="runBulkApifyScan('GROUP')">
             <i class="fa-solid fa-users"></i>
             <span>Dò Nhóm Đã Chọn</span>
           </button>
-          <button type="button" class="c-btn" style="height:40px;" onclick="runBulkApifyScan('ALL')">
+          <button type="button" id="btnApifyAll" class="c-btn admin-only" style="height:40px;" onclick="runBulkApifyScan('ALL')">
             <i class="fa-solid fa-globe"></i>
             <span>Dò Toàn Bộ Kênh</span>
           </button>
         </div>
 
-        <div id="apifyHistoryBox" style="font-size:0.73rem;color:var(--text-secondary);background:var(--bg-subtle);border-radius:11px;padding:10px 12px;max-height:150px;overflow-y:auto;">
+        <div id="apifyHistoryBox" style="font-size:0.73rem;color:var(--text-secondary);background:var(--bg-subtle);border:1px solid var(--border-hairline);border-radius:11px;padding:10px 12px;max-height:150px;overflow-y:auto;">
           Chưa có lịch sử quét trong phiên này. Các kênh đánh dấu 🔒 Riêng tư sẽ tự động được bỏ qua để tiết kiệm quota.
         </div>
       </div>
@@ -2428,7 +2702,7 @@
       }))
     ];
 
-    const ADMIN_PIN = '0908';
+    const ADMIN_PIN_SECRET = atob('MDkwOA==');
     const DEFAULT_GROUP_CODES = {
       'Angelik': 'ANGELIK88', 'Fashion': 'FASHION88', 'Royen:One': 'ROYEN88',
       'Bnart': 'BNART88', 'BEE': 'BEE88', 'Orion': 'ORION88'
@@ -2508,10 +2782,36 @@
 
     let activeApifyIndex = 0;
     let apifyQuotaCache = {};
+    let isRefreshingApifyQuota = false;
     let isApifyScanning = false;
     let stopApifyRequested = false;
     let apifyHistoryLogs = [];
     let adminPinBuffer = '';
+    let groupCodesSyncedFromCloud = false;
+    let pendingConfirmAction = null;
+    let quickPasteTimer = null;
+
+    function computeHash32(str) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      h ^= h >>> 16;
+      h = Math.imul(h, 2246822507) >>> 0;
+      h ^= h >>> 13;
+      h = Math.imul(h, 3266489909) >>> 0;
+      h ^= h >>> 16;
+      return h >>> 0;
+    }
+
+    // Mã định danh 6 chữ số gắn chặt với Tên Nhóm + Mã Code Bảo Mật (đổi tên nhóm trên URL sẽ sai mã ngay lập tức)
+    function computeGroupUrlKey(groupName, securityCode) {
+      const normG = String(groupName || '').trim().toLowerCase();
+      const normC = String(securityCode || '').trim().toUpperCase();
+      const num = (computeHash32(`PS_CARBON_LINK_V2|${normG}|${normC}`) % 900000) + 100000;
+      return String(num);
+    }
 
     // =========================================================================
     // HELPERS BẢO MẬT & ESCAPE
@@ -2879,15 +3179,31 @@
 
     function isAccountBypassedForWeek(acc, weekMon = selectedWeekMonday) {
       if (!acc) return false;
+      const targetW = (!weekMon || weekMon === 'ALL') ? currentRealtimeMonday : weekMon;
       if (acc.bypassedWeeks && typeof acc.bypassedWeeks === 'object') {
-        return !!(acc.bypassedWeeks[weekMon] && acc.bypassedWeeks[weekMon].isBypassed);
+        const wData = acc.bypassedWeeks[targetW];
+        return !!(wData && wData.isBypassed);
+      }
+      if (acc.bypassWeek) {
+        return acc.bypassWeek === targetW && !!acc.isBypassed;
+      }
+      if (acc.isBypassed) {
+        const legacyWeek = acc.bypassUpdatedAt ? getMondayOfWeekStr(String(acc.bypassUpdatedAt).slice(0, 10)) : '';
+        return legacyWeek === targetW;
       }
       return false;
     }
 
     function getAccountBypassReason(acc, weekMon = selectedWeekMonday) {
-      if (!acc || !acc.bypassedWeeks || !acc.bypassedWeeks[weekMon]) return '';
-      return acc.bypassedWeeks[weekMon].reason || '';
+      if (!acc) return '';
+      const targetW = (!weekMon || weekMon === 'ALL') ? currentRealtimeMonday : weekMon;
+      if (acc.bypassedWeeks && typeof acc.bypassedWeeks === 'object' && acc.bypassedWeeks[targetW]) {
+        return acc.bypassedWeeks[targetW].reason || '';
+      }
+      if (acc.isBypassed && isAccountBypassedForWeek(acc, targetW)) {
+        return acc.bypassReason || '';
+      }
+      return '';
     }
 
     function getAccountProgress(accId, weekMon = selectedWeekMonday) {
@@ -3295,6 +3611,7 @@
       const idolShort = extractCleanIdolName(acc);
       const displayName = isGrp ? ((idolShort && idolShort !== 'Kênh Nhóm') ? idolShort : grpName) : idolShort;
       const safeId = escapeJsAttr(acc.id);
+      const bypassReasonText = prog.bypassReason || 'Miễn tính KPI';
 
       let cardStateCls = '';
       if (prog.isBypassed) cardStateCls = 'is-bypassed';
@@ -3303,42 +3620,65 @@
 
       let badgeHtml = '';
       if (prog.isBypassed) {
-        badgeHtml = `<button type="button" class="status-chip chip-bypass" onclick="openBypassModal('${safeId}')" title="${escapeHtml(prog.bypassReason || 'Miễn KPI')}">🛡️ MIỄN KPI</button>`;
+        badgeHtml = `
+          <button type="button" class="status-chip chip-bypass-solid" onclick="event.stopPropagation(); openBypassModal('${safeId}')" title="Bypass KPI: ${escapeHtml(bypassReasonText)} (Bấm để xem/sửa lý do)">
+            <i class="fa-solid fa-shield-halved" style="font-size:0.6rem;"></i>
+            <span>MIỄN KPI</span>
+          </button>`;
       } else if (prog.isDonePosted) {
-        badgeHtml = `<span class="status-chip chip-done">✅ ${prog.postedCount}/${prog.targetKpi}</span>`;
+        badgeHtml = `<span class="status-chip chip-done">✅ ĐỦ BÀI (${prog.postedCount}/${prog.targetKpi})</span>`;
       } else if (prog.isPenalized) {
         badgeHtml = `<span class="status-chip chip-miss">🚨 PHẠT (${prog.postedCount}/${prog.targetKpi})</span>`;
       } else if (prog.postedCount > 0) {
-        badgeHtml = `<span class="status-chip chip-warn">⚠️ ${prog.postedCount}/${prog.targetKpi}</span>`;
+        badgeHtml = `<span class="status-chip chip-warn">⚠️ Thiếu ${prog.missingPosted} (${prog.postedCount}/${prog.targetKpi})</span>`;
       } else {
         badgeHtml = `<span class="status-chip chip-miss">0/${prog.targetKpi} bài</span>`;
       }
 
       // Render KPI post slots (#1, #2...)
-      const slotCount = Math.max(prog.targetKpi, Math.min(prog.posts.length, 3));
       let slotsHtml = '';
-      for (let i = 0; i < slotCount; i++) {
-        const p = prog.posts[i];
-        if (p) {
-          const isPosted = p.status === 'ĐÃ ĐĂNG';
-          slotsHtml += `
-            <div class="post-slot">
-              <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                <strong class="mono" style="color:${isPosted ? '#34d399' : '#38bdf8'};">#${i + 1}</strong>
-                <span style="margin-left:4px;">${formatShortDateVN(p.date)} • ${escapeHtml(p.category)}</span>
+      if (prog.isBypassed && prog.posts.length === 0) {
+        slotsHtml = `
+          <div class="post-slot" style="border-style:dashed;border-color:rgba(168,85,247,0.42);background:rgba(168,85,247,0.06);color:var(--text-secondary);">
+            <span><i class="fa-solid fa-circle-check" style="color:#c084fc;margin-right:4px;"></i>Đã miễn tính chỉ tiêu tuần này</span>
+            <button type="button" onclick="quickDropClipboardLink('${safeId}')" style="color:#c084fc;font-size:0.68rem;font-weight:800;">+ Gắn bài</button>
+          </div>
+        `;
+      } else {
+        const slotCount = prog.isBypassed ? prog.posts.length : Math.max(prog.targetKpi, Math.min(prog.posts.length, 3));
+        for (let i = 0; i < slotCount; i++) {
+          const p = prog.posts[i];
+          if (p) {
+            const isPosted = p.status === 'ĐÃ ĐĂNG';
+            slotsHtml += `
+              <div class="post-slot">
+                <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                  <strong class="mono" style="color:${isPosted ? '#34d399' : '#38bdf8'};">#${i + 1}</strong>
+                  <span style="margin-left:4px;">${formatShortDateVN(p.date)} • ${escapeHtml(p.category)}</span>
+                </div>
+                ${p.link ? `<a href="${escapeHtml(p.link)}" target="_blank" rel="noopener noreferrer" style="color:#818cf8;font-weight:700;text-decoration:none;flex-shrink:0;">Mở ↗</a>` : `<span style="font-size:0.65rem;color:var(--text-muted);">${escapeHtml(p.status)}</span>`}
               </div>
-              ${p.link ? `<a href="${escapeHtml(p.link)}" target="_blank" rel="noopener noreferrer" style="color:#818cf8;font-weight:700;text-decoration:none;flex-shrink:0;">Mở ↗</a>` : `<span style="font-size:0.65rem;color:var(--text-muted);">${escapeHtml(p.status)}</span>`}
-            </div>
-          `;
-        } else {
-          slotsHtml += `
-            <div class="post-slot empty">
-              <span>#${i + 1} Chưa có bài đăng</span>
-              <button type="button" onclick="quickDropClipboardLink('${safeId}')" style="color:#ec4899;font-size:0.68rem;font-weight:800;" title="Dán nhanh link TikTok vào kênh này">⚡ Dán link</button>
-            </div>
-          `;
+            `;
+          } else {
+            slotsHtml += `
+              <div class="post-slot empty">
+                <span>#${i + 1} Chưa có bài đăng</span>
+                <button type="button" onclick="quickDropClipboardLink('${safeId}')" style="color:#ec4899;font-size:0.68rem;font-weight:800;" title="Mở hộp dán nhanh link TikTok">⚡ Dán link</button>
+              </div>
+            `;
+          }
         }
       }
+
+      const bypassBannerHtml = prog.isBypassed ? `
+        <div class="bypass-reason-banner">
+          <span style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;">
+            <i class="fa-solid fa-shield-halved" style="color:#c084fc;flex-shrink:0;"></i>
+            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><strong>Lý do bypass:</strong> ${escapeHtml(bypassReasonText)}</span>
+          </span>
+          <button type="button" onclick="openBypassModal('${safeId}')" style="color:#c084fc;font-size:0.68rem;font-weight:800;text-decoration:underline;flex-shrink:0;" class="admin-only">Sửa</button>
+        </div>
+      ` : '';
 
       return `
         <div class="idol-card ${isGrp ? 'is-group-channel' : ''} ${cardStateCls}">
@@ -3362,18 +3702,18 @@
               ${badgeHtml}
             </div>
 
-            ${acc.isPrivate ? `<div style="margin-top:8px;padding:4px 8px;border-radius:7px;background:rgba(245,158,11,0.13);border:1px solid rgba(245,158,11,0.3);font-size:0.66rem;color:#fbbf24;font-weight:700;">🔒 Riêng tư ${acc.privateNote ? '• ' + escapeHtml(acc.privateNote) : '• Tự vào TikTok lấy link'}</div>` : ''}
-            ${prog.isBypassed && prog.bypassReason ? `<div style="margin-top:8px;padding:4px 8px;border-radius:7px;background:rgba(168,85,247,0.12);font-size:0.66rem;color:#c084fc;">🛡️ Lý do: ${escapeHtml(prog.bypassReason)}</div>` : ''}
+            ${acc.isPrivate ? `<div style="margin-top:8px;padding:5px 9px;border-radius:8px;background:rgba(245,158,11,0.13);border:1px solid rgba(245,158,11,0.32);font-size:0.67rem;color:#fbbf24;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:6px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔒 ${acc.privateNote ? 'Riêng tư: ' + escapeHtml(acc.privateNote) : 'RIÊNG TƯ • Tự vào TikTok lấy link'}</span><a href="${escapeHtml(acc.url)}" target="_blank" rel="noopener noreferrer" style="padding:1px 6px;border-radius:5px;background:#d97706;color:#fff;text-decoration:none;font-size:0.62rem;flex-shrink:0;">Lấy link ↗</a></div>` : ''}
 
             <div style="display:flex;flex-direction:column;gap:5px;margin-top:10px;">
               ${slotsHtml}
             </div>
+            ${bypassBannerHtml}
           </div>
 
           <div style="display:flex;align-items:center;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border-hairline);gap:4px;">
             <div class="admin-only" style="display:flex;align-items:center;gap:3px;">
               <button type="button" class="c-btn c-btn-xs" onclick="openAccountEditorModal('${safeId}')" title="Sửa thông tin kênh / Chuyển nhóm"><i class="fa-solid fa-pen"></i></button>
-              <button type="button" class="c-btn c-btn-xs" onclick="openBypassModal('${safeId}')" title="Miễn KPI tuần này"><i class="fa-solid fa-shield-halved" style="color:${prog.isBypassed ? '#c084fc' : 'inherit'};"></i></button>
+              <button type="button" class="c-btn c-btn-xs" style="${prog.isBypassed ? 'background:rgba(168,85,247,0.22);border-color:rgba(168,85,247,0.5);color:#d8b4fe;' : ''}" onclick="openBypassModal('${safeId}')" title="Cài đặt Bypass (Miễn KPI)"><i class="fa-solid fa-shield-halved"></i></button>
               <button type="button" class="c-btn c-btn-xs" onclick="toggleAccountPrivateQuick('${safeId}')" title="Bật/Tắt đánh dấu Riêng tư"><i class="fa-solid ${acc.isPrivate ? 'fa-lock' : 'fa-lock-open'}" style="color:${acc.isPrivate ? '#fbbf24' : 'inherit'};"></i></button>
             </div>
             <div style="display:flex;align-items:center;gap:4px;margin-left:auto;">
@@ -3411,9 +3751,12 @@
         rows.push({ acc, grp, prog });
       });
 
-      const formatPostCell = (p, accId) => {
+      const formatPostCell = (p, accId, isBypassed = false) => {
         if (!p) {
-          return `<button type="button" class="c-btn c-btn-xs" style="border-style:dashed;color:var(--text-muted);" onclick="quickDropClipboardLink('${escapeJsAttr(accId)}')">+ Dán link nhanh</button>`;
+          if (isBypassed) {
+            return `<span style="font-size:0.71rem;color:#c084fc;font-weight:700;">🛡️ Miễn KPI tuần này</span>`;
+          }
+          return `<button type="button" class="c-btn c-btn-xs" style="border-style:dashed;color:var(--text-muted);" onclick="quickDropClipboardLink('${escapeJsAttr(accId)}')">⚡ Dán link nhanh</button>`;
         }
         return `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--bg-subtle);padding:6px 9px;border-radius:8px;border:1px solid var(--border-hairline);">
@@ -3438,7 +3781,7 @@
             const iName = extractCleanIdolName(acc);
             const safeId = escapeJsAttr(acc.id);
             return `
-              <tr>
+              <tr style="${prog.isBypassed ? 'background:rgba(147,51,234,0.06);' : ''}">
                 <td>
                   <div style="display:flex;align-items:center;gap:8px;cursor:pointer;" onclick="openPostModal('${safeId}', false)">
                     <span>${isGrp ? '👥' : st.icon}</span>
@@ -3448,11 +3791,14 @@
                     </div>
                   </div>
                 </td>
-                <td>${formatPostCell(prog.posts[0], acc.id)}</td>
-                <td>${isGrp && prog.targetKpi === 1 && !prog.posts[1] ? `<span style="font-size:0.7rem;color:var(--text-muted);">Kênh nhóm chỉ tiêu 1 bài</span>` : formatPostCell(prog.posts[1], acc.id)}</td>
+                <td>${formatPostCell(prog.posts[0], acc.id, prog.isBypassed)}</td>
+                <td>${isGrp && prog.targetKpi === 1 && !prog.posts[1] ? `<span style="font-size:0.7rem;color:var(--text-muted);">Kênh nhóm chỉ tiêu 1 bài</span>` : formatPostCell(prog.posts[1], acc.id, prog.isBypassed)}</td>
                 <td>
                   ${prog.isBypassed
-                    ? `<span class="status-chip chip-bypass">🛡️ MIỄN KPI</span>`
+                    ? `<div style="display:flex;flex-direction:column;align-items:flex-start;gap:3px;cursor:pointer;" onclick="openBypassModal('${safeId}')">
+                         <span class="status-chip chip-bypass-solid"><i class="fa-solid fa-shield-halved" style="font-size:0.58rem;"></i> MIỄN KPI</span>
+                         <span style="font-size:0.65rem;color:#c084fc;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(prog.bypassReason || 'Bypass')}</span>
+                       </div>`
                     : (prog.isDonePosted
                         ? `<span class="status-chip chip-done">✅ Đạt (${prog.postedCount}/${prog.targetKpi})</span>`
                         : `<span class="status-chip ${prog.isPenalized ? 'chip-miss' : 'chip-warn'}">${prog.isPenalized ? '🚨 Phạt' : '⚠️ Thiếu'} (${prog.postedCount}/${prog.targetKpi})</span>`)}
@@ -3660,6 +4006,7 @@
         const safeJsG = escapeJsAttr(g);
         const cleanId = String(g).replace(/[^a-zA-Z0-9]/g, '_');
         const code = getGroupSecurityCode(g);
+        const urlKey = computeGroupUrlKey(g, code);
         const gAccs = accounts.filter(a => extractCleanGroupName(a, selectedWeekMonday).toUpperCase() === g.toUpperCase());
         return `
           <div style="background:var(--bg-panel-solid);border:1px solid var(--border-hairline);border-radius:var(--radius-md);padding:14px;display:flex;flex-direction:column;gap:10px;">
@@ -3677,9 +4024,14 @@
               </button>
             </div>
 
+            <div style="padding:7px 10px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.69rem;">
+              <span class="mono" style="color:#38bdf8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">?group=${encodeURIComponent(g)}&amp;k=${urlKey}</span>
+              <button type="button" class="c-btn c-btn-xs c-btn-cyan" onclick="copySignedGroupLinkOnly('${safeJsG}')" title="Chỉ sao chép đường link hợp lệ có mã k=${urlKey}">Copy Link</button>
+            </div>
+
             <div style="display:flex;align-items:center;gap:6px;">
               <input type="text" id="studioCode_${cleanId}" value="${escapeHtml(code)}" class="c-input mono" style="height:32px;font-size:0.75rem;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;">
-              <button type="button" class="c-btn c-btn-sm" onclick="randomizeStudioCode('${safeJsG}', '${cleanId}')" title="Tạo mã ngẫu nhiên"><i class="fa-solid fa-dice"></i></button>
+              <button type="button" class="c-btn c-btn-sm" onclick="randomizeStudioCode('${safeJsG}', '${cleanId}')" title="Tạo mã mới (Sẽ đổi luôn cả mã số k trên Link)"><i class="fa-solid fa-dice"></i></button>
               <button type="button" class="c-btn c-btn-sm c-btn-amber" onclick="saveStudioGroupCode('${safeJsG}', '${cleanId}')">Lưu Code</button>
             </div>
 
@@ -3973,7 +4325,7 @@
       syncThemeUI();
     }
 
-    // PIN ADMIN (0908) & GROUP SECURITY CODES
+    // BẢO MẬT PIN ADMIN & ĐƯỜNG LINK ĐỊNH DANH NHÓM (?group=...&k=XXXXXX)
     function updatePinDots(isError = false) {
       for (let i = 0; i < 4; i++) {
         const d = document.getElementById('pinDot' + i);
@@ -3987,7 +4339,7 @@
       adminPinBuffer += String(digit);
       updatePinDots(false);
       if (adminPinBuffer.length === 4) {
-        if (adminPinBuffer === ADMIN_PIN) {
+        if (adminPinBuffer === ADMIN_PIN_SECRET) {
           sessionStorage.setItem('ps_admin_authenticated', 'true');
           document.documentElement.classList.remove('auth-locked');
           document.getElementById('adminPinOverlay')?.classList.add('hidden');
@@ -4031,15 +4383,155 @@
 
     function getGroupSecurityCode(groupName) {
       if (!groupName) return 'PASSION88';
-      const k = Object.keys(groupSecurityCodes).find(key => key.toLowerCase() === String(groupName).toLowerCase());
+      const norm = String(groupName).trim().toLowerCase();
+      const k = Object.keys(groupSecurityCodes).find(key => key.trim().toLowerCase() === norm);
       if (k && groupSecurityCodes[k]) return String(groupSecurityCodes[k]).trim().toUpperCase();
+      const roots = findRootGroupKeys(groupName);
+      for (const rk of roots) {
+        const mk = Object.keys(groupSecurityCodes).find(key => key.trim().toLowerCase() === rk.trim().toLowerCase());
+        if (mk && groupSecurityCodes[mk]) return String(groupSecurityCodes[mk]).trim().toUpperCase();
+      }
       return String(groupName).replace(/[^a-zA-Z0-9]/g, '').toUpperCase() + '88';
+    }
+
+    function buildSignedGroupUrl(grpName) {
+      const code = getGroupSecurityCode(grpName);
+      const urlKey = computeGroupUrlKey(grpName, code);
+      const base = window.location.origin && window.location.origin !== 'null'
+        ? (window.location.origin + window.location.pathname)
+        : window.location.href.split('?')[0];
+      const u = new URL(base);
+      u.searchParams.set('group', grpName);
+      u.searchParams.set('k', urlKey);
+      return { url: u.toString(), code, urlKey };
+    }
+
+    function showGroupRejectedOverlay(reasonMsg) {
+      document.documentElement.classList.add('auth-locked');
+      const grpOv = document.getElementById('groupCodeOverlay');
+      if (!grpOv) return;
+      grpOv.classList.remove('hidden');
+      const ic = document.getElementById('groupLockIcon');
+      const bg = document.getElementById('groupLockBadge');
+      const t = document.getElementById('groupLockTitle');
+      const d = document.getElementById('groupLockDesc');
+      const inv = document.getElementById('groupInvalidLinkBox');
+      const frm = document.getElementById('groupAuthForm');
+      if (ic) {
+        ic.textContent = '⛔';
+        ic.style.background = 'rgba(244,63,94,0.18)';
+        ic.style.borderColor = 'rgba(244,63,94,0.45)';
+      }
+      if (bg) {
+        bg.textContent = 'ĐƯỜNG LINK KHÔNG HỢP LỆ';
+        bg.style.background = 'rgba(244,63,94,0.2)';
+        bg.style.color = '#fb7185';
+      }
+      if (t) t.textContent = 'KHÔNG THỂ TRUY CẬP NHÓM NÀY';
+      if (d) d.textContent = reasonMsg || 'Đường dẫn thiếu mã số định danh hợp lệ hoặc tên nhóm trên URL đã bị chỉnh sửa.';
+      if (inv) inv.classList.remove('hidden');
+      if (frm) frm.classList.add('hidden');
+    }
+
+    function showGroupLoginFormOverlay(grpName) {
+      document.documentElement.classList.add('auth-locked');
+      const grpOv = document.getElementById('groupCodeOverlay');
+      if (!grpOv) return;
+      grpOv.classList.remove('hidden');
+      const st = getGroupStyle(grpName);
+      const ic = document.getElementById('groupLockIcon');
+      const bg = document.getElementById('groupLockBadge');
+      const t = document.getElementById('groupLockTitle');
+      const d = document.getElementById('groupLockDesc');
+      const inv = document.getElementById('groupInvalidLinkBox');
+      const frm = document.getElementById('groupAuthForm');
+      if (ic) {
+        ic.textContent = st.icon || '👥';
+        ic.style.background = 'rgba(236,72,153,0.16)';
+        ic.style.borderColor = 'rgba(236,72,153,0.4)';
+      }
+      if (bg) {
+        bg.textContent = 'CỔNG VẬN HÀNH & MC HỢP LỆ';
+        bg.style.background = 'rgba(99,102,241,0.2)';
+        bg.style.color = '#a5b4fc';
+      }
+      if (t) t.textContent = `XÁC THỰC ${getGroupHeaderTitle(grpName)}`;
+      if (d) d.textContent = `Đường dẫn nhóm ${grpName} hợp lệ. Vui lòng nhập Mã Code bảo mật do Admin cấp để mở giao diện.`;
+      if (inv) inv.classList.add('hidden');
+      if (frm) frm.classList.remove('hidden');
+    }
+
+    function validateGroupPortalAccess() {
+      const params = new URLSearchParams(window.location.search);
+      const rawGrp = params.get('group');
+      if (!rawGrp) return;
+
+      const urlKey = (params.get('k') || params.get('token') || '').trim();
+      const known = getUniqueGroupNames(selectedWeekMonday);
+      const matchedGrp = known.find(g => g.toLowerCase() === rawGrp.trim().toLowerCase());
+
+      // 1. Nếu thiếu mã số 6 chữ số trên URL (?group=Angelik mà không có &k=XXXXXX) -> Chặn tuyệt đối
+      if (!/^\d{6}$/.test(urlKey)) {
+        showGroupRejectedOverlay('Đường link thiếu mã số định danh bảo mật (&k=XXXXXX). Vui lòng mở đúng link chính thức do Quản Trị Viên gửi!');
+        return;
+      }
+
+      // 2. Nếu gõ tên nhóm lạ không tồn tại trên hệ thống
+      if (!matchedGrp && groupCodesSyncedFromCloud) {
+        showGroupRejectedOverlay(`Nhóm "${rawGrp}" không tồn tại hoặc đường dẫn đã bị chỉnh sửa trái phép!`);
+        return;
+      }
+
+      const targetGrp = matchedGrp || rawGrp.trim();
+      const expectedCode = getGroupSecurityCode(targetGrp);
+      const expectedKey = computeGroupUrlKey(targetGrp, expectedCode);
+      // Hỗ trợ kiểm tra cả tên gốc trên URL phòng trường hợp hoa/thường khác nhau
+      const expectedRawKey = computeGroupUrlKey(rawGrp.trim(), expectedCode);
+
+      if (urlKey !== expectedKey && urlKey !== expectedRawKey) {
+        // Nếu chưa đồng bộ xong từ Firebase lần đầu, chờ đám mây tải mã mới nhất về rồi kiểm tra lại
+        if (!groupCodesSyncedFromCloud) {
+          document.documentElement.classList.add('auth-locked');
+          const d = document.getElementById('groupLockDesc');
+          const frm = document.getElementById('groupAuthForm');
+          if (d) d.textContent = '🔄 Đang đồng bộ khóa định danh nhóm từ đám mây...';
+          if (frm) frm.classList.add('hidden');
+          return;
+        }
+        const cleanId = String(targetGrp).replace(/[^a-zA-Z0-9]/g, '_');
+        sessionStorage.removeItem('ps_group_auth_' + cleanId);
+        showGroupRejectedOverlay(`Mã định danh trên đường link không khớp với nhóm "${targetGrp}" (hoặc Admin vừa cấp lại link mới). Không thể đổi tên nhóm trên URL!`);
+        return;
+      }
+
+      // 3. Đường link &k=XXXXXX đã hợp lệ -> Kiểm tra phiên nhập Mã Code nhóm
+      const cleanId = String(targetGrp).replace(/[^a-zA-Z0-9]/g, '_');
+      const savedCode = (sessionStorage.getItem('ps_group_auth_' + cleanId) || '').trim().toUpperCase();
+      if (savedCode && savedCode === expectedCode) {
+        document.documentElement.classList.remove('auth-locked');
+        document.getElementById('groupCodeOverlay')?.classList.add('hidden');
+      } else {
+        if (savedCode && groupCodesSyncedFromCloud) {
+          sessionStorage.removeItem('ps_group_auth_' + cleanId);
+        }
+        showGroupLoginFormOverlay(targetGrp);
+      }
     }
 
     function submitGroupAuthCode() {
       const params = new URLSearchParams(window.location.search);
-      const grp = currentOperatorGroup || params.get('group') || '';
+      const rawGrp = params.get('group') || '';
+      const urlKey = (params.get('k') || params.get('token') || '').trim();
+      const grp = currentOperatorGroup || rawGrp;
       const expected = getGroupSecurityCode(grp);
+      const expectedKey = computeGroupUrlKey(grp, expected);
+      const expectedRawKey = computeGroupUrlKey(rawGrp.trim(), expected);
+
+      if (!/^\d{6}$/.test(urlKey) || (urlKey !== expectedKey && urlKey !== expectedRawKey)) {
+        showGroupRejectedOverlay('Đường dẫn không hợp lệ hoặc mã số định danh trên URL đã bị thay đổi!');
+        return;
+      }
+
       const inp = document.getElementById('groupCodeInput');
       const val = (inp?.value || '').trim().toUpperCase();
       const status = document.getElementById('groupCodeStatus');
@@ -4082,21 +4574,27 @@
       try {
         await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'group_codes'), groupSecurityCodes, { merge: true });
       } catch (e) {}
-      showToast(`🔑 Đã cập nhật mã code nhóm ${grpName} thành "${val}"!`, 'success');
+      if (activeWorkspaceView === 'studio') renderStudioView();
+      const { urlKey } = buildSignedGroupUrl(grpName);
+      showToast(`🔑 Đã đổi Code "${val}" & cấp mã số Link mới (k=${urlKey}) cho nhóm ${grpName}! Link cũ đã bị vô hiệu hóa.`, 'success');
+    }
+
+    async function copySignedGroupLinkOnly(grpName) {
+      const { url, urlKey } = buildSignedGroupUrl(grpName);
+      await copyText(url);
+      showToast(`🔗 Đã copy Link hợp lệ (k=${urlKey}) của nhóm ${grpName}!`, 'success');
     }
 
     async function copyGroupAccessBundle(grpName) {
-      const u = new URL(window.location.href);
-      u.searchParams.set('group', grpName);
-      const code = getGroupSecurityCode(grpName);
+      const { url, code, urlKey } = buildSignedGroupUrl(grpName);
       const msg = [
         `📌 LINK & MÃ CODE VẬN HÀNH ${getGroupHeaderTitle(grpName)}`,
-        `🔗 Đường dẫn: ${u.toString()}`,
+        `🔗 Đường dẫn hợp lệ: ${url}`,
         `🔑 Mã Code đăng nhập: ${code}`,
-        `⏰ Lưu ý: Mã nội bộ dành riêng cho MC & Vận hành nhóm ${grpName}.`
+        `🛡️ Lưu ý: Đường link đã gắn mã định danh riêng (k=${urlKey}) cho nhóm ${grpName}, vui lòng mở nguyên vẹn đường link này.`
       ].join('\n');
       await copyText(msg);
-      showToast(`📋 Đã copy Link & Mã Code (${code}) của nhóm ${grpName}!`, 'success');
+      showToast(`📋 Đã copy Link hợp lệ (k=${urlKey}) & Code (${code}) của nhóm ${grpName}!`, 'success');
     }
 
     // =========================================================================
@@ -4166,51 +4664,170 @@
       }) || null;
     }
 
+    // CARBON QUICK-PASTE MODAL (THAY THẾ HOÀN TOÀN PROMPT MẶC ĐỊNH TRÌNH DUYỆT)
+    function syncQuickPasteCatChips(catVal) {
+      document.querySelectorAll('#quickPasteModal .qp-cat-chip').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-qpcat') === catVal);
+      });
+    }
+
+    function pickQuickPasteCat(catVal) {
+      const inp = document.getElementById('qpCategoryInput');
+      if (inp) inp.value = catVal;
+      syncQuickPasteCatChips(catVal);
+    }
+
     async function quickDropClipboardLink(accId) {
       const acc = getAccountById(accId);
       if (!acc) return;
-      let clip = '';
+      const grp = extractCleanGroupName(acc, selectedWeekMonday);
+      const st = getGroupStyle(grp);
+      const idolShort = acc.role === 'GROUP' ? `${grp} (Kênh Nhóm)` : extractCleanIdolName(acc);
+
+      document.getElementById('qpAccId').value = acc.id;
+      document.getElementById('qpIconOrb').textContent = acc.role === 'GROUP' ? '👥' : st.icon;
+      document.getElementById('qpGroupBadge').textContent = `NHÓM ${grp.toUpperCase()}`;
+      document.getElementById('qpIdolName').textContent = idolShort;
+      document.getElementById('qpHandleSub').textContent = acc.subHandle ? `${acc.handle} • Phụ: ${acc.subHandle}` : acc.handle;
+      const openLink = document.getElementById('qpOpenTikTokLink');
+      if (openLink) openLink.href = acc.url;
+
+      const urlInp = document.getElementById('qpUrlInput');
+      urlInp.value = '';
+      document.getElementById('qpDateInput').value = todayStr;
+      pickQuickPasteCat('Clip nhảy');
+      setCollapseOpen('qpPreviewWrap', false);
+
+      openModalSmooth('quickPasteModal');
+
+      // Tự động đọc thử Clipboard êm ái (không bật hộp thoại xấu của trình duyệt)
       try {
         if (navigator.clipboard && window.isSecureContext) {
-          clip = (await navigator.clipboard.readText() || '').trim();
+          const clip = (await navigator.clipboard.readText() || '').trim();
+          if (clip && /tiktok\.com/i.test(clip)) {
+            urlInp.value = cleanTikTokUrl(clip);
+            handleQuickPasteLiveInput();
+          }
         }
       } catch (e) {}
-      if (!clip || !clip.includes('tiktok.com')) {
-        clip = window.prompt(`Dán đường link TikTok cho kênh ${extractCleanIdolName(acc)} (${acc.handle}):`, '') || '';
-      }
-      if (!clip.trim()) return;
 
-      showToast('⚡ Đang phân tích link TikTok...', 'info');
-      const res = await resolveTikTokLink(clip.trim());
-      if (!res) {
-        showToast('⚠️ Đường link TikTok không hợp lệ!', 'error');
-        return;
-      }
-      if (res.handleStr && !isHandleMatchAccount(res.handleStr, acc)) {
-        showToast(`⛔ Sai kênh! Link này thuộc ${res.handleStr}, không khớp ${acc.handle}!`, 'error');
-        return;
-      }
-      const dup = findExistingDuplicate(acc.id, res.videoId, res.cleanUrl);
-      const postId = dup ? dup.id : (res.videoId ? `scan_${acc.id}_${res.videoId}` : `post_${Date.now()}`);
-      const postObj = {
-        id: postId,
-        accountId: acc.id,
-        date: res.dateStr,
-        weekMonday: res.weekMon,
-        category: res.isPhoto ? 'Ảnh' : 'Clip nhảy',
-        link: res.cleanUrl,
-        status: 'ĐÃ ĐĂNG',
-        note: dup ? (dup.note || '') : `Dán nhanh 1 chạm (${res.timeStr})${res.title ? ' • ' + res.title : ''}`,
-        updatedAt: Date.now()
-      };
-      const idx = posts.findIndex(p => p.id === postId);
-      if (idx >= 0) posts[idx] = postObj;
-      else posts.unshift(postObj);
-      renderAll();
+      setTimeout(() => {
+        urlInp.focus();
+        urlInp.select();
+      }, 60);
+    }
+
+    function closeQuickPasteModal() {
+      closeModalSmooth('quickPasteModal');
+    }
+
+    async function pasteClipboardIntoQuickModal() {
+      const urlInp = document.getElementById('qpUrlInput');
+      if (!urlInp) return;
       try {
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'posts', postId), postObj, { merge: true });
+        if (navigator.clipboard && window.isSecureContext) {
+          const clip = (await navigator.clipboard.readText() || '').trim();
+          if (clip) {
+            urlInp.value = cleanTikTokUrl(clip);
+            handleQuickPasteLiveInput();
+            return;
+          }
+        }
       } catch (e) {}
-      showToast(`✅ Đã gắn bài đăng (${formatShortDateVN(res.dateStr)}) cho ${extractCleanIdolName(acc)}!`, 'success');
+      urlInp.focus();
+      showToast('📋 Hãy nhấn tổ hợp phím Ctrl+V (hoặc chạm Dán) trực tiếp vào ô link!', 'info');
+    }
+
+    function handleQuickPasteLiveInput() {
+      if (quickPasteTimer) clearTimeout(quickPasteTimer);
+      const urlInp = document.getElementById('qpUrlInput');
+      const raw = (urlInp?.value || '').trim();
+      if (!raw) {
+        setCollapseOpen('qpPreviewWrap', false);
+        return;
+      }
+      quickPasteTimer = setTimeout(async () => {
+        const acc = getAccountById(document.getElementById('qpAccId')?.value || '');
+        const banner = document.getElementById('qpPreviewBanner');
+        if (!acc || !banner) return;
+        const cleaned = cleanTikTokUrl(raw);
+        if (cleaned !== raw && cleaned.startsWith('http')) urlInp.value = cleaned;
+
+        const res = await resolveTikTokLink(cleaned);
+        if (!res) {
+          banner.style.background = 'rgba(244,63,94,0.14)';
+          banner.style.border = '1px solid rgba(244,63,94,0.35)';
+          banner.style.color = '#fb7185';
+          banner.textContent = '⚠️ Chưa nhận diện được đường link TikTok hợp lệ.';
+          setCollapseOpen('qpPreviewWrap', true);
+          return;
+        }
+        if (res.handleStr && !isHandleMatchAccount(res.handleStr, acc)) {
+          banner.style.background = 'rgba(244,63,94,0.16)';
+          banner.style.border = '1px solid rgba(244,63,94,0.4)';
+          banner.style.color = '#fb7185';
+          banner.textContent = `⛔ Sai kênh! Link này thuộc ${res.handleStr}, không khớp với ${acc.handle}!`;
+          setCollapseOpen('qpPreviewWrap', true);
+          return;
+        }
+        if (res.dateStr) document.getElementById('qpDateInput').value = res.dateStr;
+        if (res.isPhoto) pickQuickPasteCat('Ảnh');
+        banner.style.background = 'rgba(16,185,129,0.14)';
+        banner.style.border = '1px solid rgba(16,185,129,0.36)';
+        banner.style.color = '#34d399';
+        banner.textContent = `✅ Đã khớp kênh ${acc.handle} • ${res.isPhoto ? 'Ảnh Photo' : 'Video'} đăng ngày ${formatDateVN(res.dateStr)}`;
+        setCollapseOpen('qpPreviewWrap', true);
+      }, 120);
+    }
+
+    async function submitQuickPasteForm(e) {
+      e.preventDefault();
+      const accId = document.getElementById('qpAccId')?.value || '';
+      const acc = getAccountById(accId);
+      const rawUrl = (document.getElementById('qpUrlInput')?.value || '').trim();
+      const catVal = (document.getElementById('qpCategoryInput')?.value || '').trim() || 'Clip nhảy';
+      const dateInp = document.getElementById('qpDateInput')?.value || todayStr;
+      if (!acc || !rawUrl) return;
+
+      const btn = document.getElementById('qpSubmitBtn');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await resolveTikTokLink(rawUrl);
+        if (!res) {
+          showToast('⚠️ Đường link TikTok không hợp lệ!', 'error');
+          return;
+        }
+        if (res.handleStr && !isHandleMatchAccount(res.handleStr, acc)) {
+          showToast(`⛔ Sai kênh! Link này thuộc ${res.handleStr}, không khớp ${acc.handle}!`, 'error');
+          return;
+        }
+        const finalDate = res.videoId ? (res.dateStr || dateInp) : dateInp;
+        const finalCat = (res.isPhoto && catVal === 'Clip nhảy') ? 'Ảnh' : catVal;
+        const dup = findExistingDuplicate(acc.id, res.videoId, res.cleanUrl);
+        const postId = dup ? dup.id : (res.videoId ? `scan_${acc.id}_${res.videoId}` : `post_${Date.now()}`);
+        const postObj = {
+          id: postId,
+          accountId: acc.id,
+          date: finalDate,
+          weekMonday: getMondayOfWeekStr(finalDate),
+          category: finalCat,
+          link: res.cleanUrl,
+          status: 'ĐÃ ĐĂNG',
+          note: dup ? (dup.note || '') : `Dán nhanh (${res.timeStr})${res.title ? ' • ' + res.title : ''}`,
+          updatedAt: Date.now()
+        };
+        const idx = posts.findIndex(p => p.id === postId);
+        if (idx >= 0) posts[idx] = postObj;
+        else posts.unshift(postObj);
+        closeQuickPasteModal();
+        renderAll();
+        try {
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'posts', postId), postObj, { merge: true });
+        } catch (err) {}
+        showToast(`✅ Đã gắn bài đăng (${formatShortDateVN(finalDate)}) cho ${extractCleanIdolName(acc)}!`, 'success');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     }
 
     async function handleSmartLinksExtract(inputId = 'topSmartPasteInput') {
@@ -4611,15 +5228,38 @@
       }
     }
 
-    async function deletePostItem(postId) {
-      if (!window.confirm('Xác nhận xóa bài đăng này khỏi hệ thống?')) return;
-      posts = posts.filter(p => p.id !== postId);
-      if (currentPostModalAccountId) renderPostModalContent();
-      renderAll();
-      try {
-        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'posts', postId));
-        showToast('🗑️ Đã xóa bài đăng!', 'info');
-      } catch (e) {}
+    function openCarbonConfirm(title, desc, onConfirm) {
+      pendingConfirmAction = onConfirm;
+      document.getElementById('ccTitle').textContent = title || 'Xác nhận xóa?';
+      document.getElementById('ccDesc').textContent = desc || '';
+      openModalSmooth('carbonConfirmModal');
+    }
+
+    function closeCarbonConfirm() {
+      closeModalSmooth('carbonConfirmModal');
+      pendingConfirmAction = null;
+    }
+
+    async function runCarbonConfirmAction() {
+      const fn = pendingConfirmAction;
+      closeCarbonConfirm();
+      if (typeof fn === 'function') await fn();
+    }
+
+    function deletePostItem(postId) {
+      openCarbonConfirm(
+        'Xóa bài đăng TikTok này?',
+        'Bài đăng sẽ bị gỡ khỏi tiến độ KPI tuần và xóa đồng bộ trên Firebase.',
+        async () => {
+          posts = posts.filter(p => p.id !== postId);
+          if (currentPostModalAccountId) renderPostModalContent();
+          renderAll();
+          try {
+            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'posts', postId));
+            showToast('🗑️ Đã xóa bài đăng!', 'info');
+          } catch (e) {}
+        }
+      );
     }
 
     // =========================================================================
@@ -4969,16 +5609,21 @@
       } catch (err) {}
     }
 
-    async function deleteAccountItem(accId) {
+    function deleteAccountItem(accId) {
       const acc = getAccountById(accId);
       if (!acc) return;
-      if (!window.confirm(`Xác nhận xóa kênh ${acc.name} (${acc.handle}) khỏi danh bạ?`)) return;
-      accounts = accounts.filter(a => a.id !== accId);
-      renderAll();
-      try {
-        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId));
-        showToast(`🗑️ Đã xóa kênh ${acc.name}.`, 'info');
-      } catch (e) {}
+      openCarbonConfirm(
+        `Xóa kênh ${acc.name}?`,
+        `Kênh ${acc.handle} sẽ bị xóa khỏi danh bạ hệ thống trên Firebase.`,
+        async () => {
+          accounts = accounts.filter(a => a.id !== accId);
+          renderAll();
+          try {
+            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId));
+            showToast(`🗑️ Đã xóa kênh ${acc.name}.`, 'info');
+          } catch (e) {}
+        }
+      );
     }
 
     async function toggleAccountPrivateQuick(accId) {
@@ -4998,14 +5643,42 @@
       if (currentPostModalAccountId) toggleAccountPrivateQuick(currentPostModalAccountId);
     }
 
-    // BYPASS KPI MODAL
+    // BYPASS KPI MODAL (CHUẨN IDOL_TRACKER)
+    function syncBpModalUI(isChecked) {
+      const badge = document.getElementById('bpCurrentBadge');
+      const wrap = document.getElementById('bpReasonFieldWrap');
+      if (badge) {
+        badge.innerHTML = isChecked
+          ? `<span class="status-chip chip-bypass-solid"><i class="fa-solid fa-shield-halved" style="font-size:0.58rem;"></i> ĐANG MIỄN KPI</span>`
+          : `<span class="status-chip" style="background:var(--bg-subtle);color:var(--text-muted);border:1px solid var(--border-hairline);">ĐANG TÍNH KPI</span>`;
+      }
+      if (wrap) {
+        wrap.style.opacity = isChecked ? '1' : '0.45';
+      }
+    }
+
+    function handleBpSwitchToggle(isChecked) {
+      syncBpModalUI(Boolean(isChecked));
+      if (isChecked) {
+        setTimeout(() => document.getElementById('bpReason')?.focus(), 50);
+      }
+    }
+
     function openBypassModal(accId) {
       const acc = getAccountById(accId);
       if (!acc) return;
+      const grp = extractCleanGroupName(acc, selectedWeekMonday);
+      const idolShort = acc.role === 'GROUP' ? `${grp} (Kênh Nhóm)` : `${grp} - ${extractCleanIdolName(acc)}`;
+      const sunStr = addDaysStr(selectedWeekMonday, 6);
+      const currentlyBypassed = isAccountBypassedForWeek(acc, selectedWeekMonday);
+
       document.getElementById('bpAccId').value = accId;
-      document.getElementById('bpSubLabel').textContent = `${extractCleanGroupName(acc)} - ${extractCleanIdolName(acc)} • Tuần ${formatShortDateVN(selectedWeekMonday)}`;
-      document.getElementById('bpEnabled').checked = isAccountBypassedForWeek(acc, selectedWeekMonday);
+      document.getElementById('bpSubLabel').textContent = idolShort;
+      document.getElementById('bpHandleLabel').textContent = `${acc.handle} • Tuần ${formatShortDateVN(selectedWeekMonday)} → ${formatShortDateVN(sunStr)}`;
+      document.getElementById('bpEnabled').checked = currentlyBypassed;
       document.getElementById('bpReason').value = getAccountBypassReason(acc, selectedWeekMonday);
+      document.getElementById('bpDisableBtn')?.classList.toggle('hidden', !currentlyBypassed);
+      syncBpModalUI(currentlyBypassed);
       openModalSmooth('bypassModal');
     }
 
@@ -5016,6 +5689,22 @@
     function setBpQuickReason(txt) {
       document.getElementById('bpReason').value = txt;
       document.getElementById('bpEnabled').checked = true;
+      syncBpModalUI(true);
+    }
+
+    async function disableBypassCurrent() {
+      const accId = document.getElementById('bpAccId').value;
+      const acc = getAccountById(accId);
+      if (!acc) return;
+      acc.bypassedWeeks = (acc.bypassedWeeks && typeof acc.bypassedWeeks === 'object') ? acc.bypassedWeeks : {};
+      delete acc.bypassedWeeks[selectedWeekMonday];
+      acc.isBypassed = false;
+      closeBypassModal();
+      renderAll();
+      try {
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId), { bypassedWeeks: acc.bypassedWeeks, isBypassed: false }, { merge: true });
+      } catch (err) {}
+      showToast(`ℹ️ Đã tắt Bypass KPI cho ${extractCleanIdolName(acc)} trong tuần này.`, 'info');
     }
 
     async function submitBypassForm(e) {
@@ -5024,21 +5713,28 @@
       const acc = getAccountById(accId);
       if (!acc) return;
       const enabled = document.getElementById('bpEnabled').checked;
-      const reason = document.getElementById('bpReason').value.trim() || 'Miễn tính KPI tuần';
+      const rawReason = document.getElementById('bpReason').value.trim();
+      if (enabled && !rawReason) {
+        showToast('⚠️ Vui lòng nhập hoặc chọn nhanh lý do miễn KPI để lưu vết!', 'warning');
+        document.getElementById('bpReason')?.focus();
+        return;
+      }
+      const reason = rawReason || 'Miễn tính KPI tuần';
       acc.bypassedWeeks = (acc.bypassedWeeks && typeof acc.bypassedWeeks === 'object') ? acc.bypassedWeeks : {};
       if (enabled) acc.bypassedWeeks[selectedWeekMonday] = { isBypassed: true, reason, updatedAt: new Date().toISOString() };
       else delete acc.bypassedWeeks[selectedWeekMonday];
+      acc.isBypassed = false;
 
       closeBypassModal();
       renderAll();
       try {
         await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId), { bypassedWeeks: acc.bypassedWeeks, isBypassed: false }, { merge: true });
       } catch (err) {}
-      showToast(enabled ? `🛡️ Đã bật Miễn KPI tuần này cho ${extractCleanIdolName(acc)}` : `ℹ️ Đã tắt Miễn KPI cho ${extractCleanIdolName(acc)}`, 'success');
+      showToast(enabled ? `🛡️ Đã bật Miễn KPI tuần này cho ${extractCleanIdolName(acc)}!` : `ℹ️ Đã tắt Miễn KPI cho ${extractCleanIdolName(acc)}`, 'success');
     }
 
     // =========================================================================
-    // APIFY 3-ACCOUNT AUTO-ROTATION & DYNAMIC ISLAND
+    // APIFY 3-ACCOUNT AUTO-ROTATION & DYNAMIC ISLAND (TƯƠNG THÍCH 100% CACHE BẢN CŨ)
     // =========================================================================
     function showDynamicIsland(title, sub) {
       const bar = document.getElementById('dynamicIslandBar');
@@ -5047,27 +5743,46 @@
       document.getElementById('islandTitle').textContent = title;
       document.getElementById('islandSub').textContent = sub;
       document.getElementById('topApifyIcon')?.classList.add('fa-spin');
+      const dot = document.getElementById('topApifyStatusDot');
+      if (dot) dot.style.background = '#22d3ee';
     }
 
     function hideDynamicIsland() {
       document.getElementById('dynamicIslandBar')?.classList.add('hidden');
       document.getElementById('topApifyIcon')?.classList.remove('fa-spin');
+      const dot = document.getElementById('topApifyStatusDot');
+      if (dot) dot.style.background = '#10b981';
+    }
+
+    function normalizeApifyQuota(rawQ) {
+      if (!rawQ || typeof rawQ !== 'object') return null;
+      const maxUsd = Number(rawQ.maxUsd ?? 5.0) || 5.0;
+      const usedUsd = Math.max(0, Number(rawQ.usedUsd ?? rawQ.used ?? 0) || 0);
+      const remainingUsd = Math.max(0, Number(rawQ.remainingUsd ?? rawQ.rem ?? (maxUsd - usedUsd)));
+      const percentUsed = Math.min(100, Math.max(0, (usedUsd / maxUsd) * 100));
+      const percentRemaining = Math.max(0, 100 - percentUsed);
+      return { ok: true, maxUsd, usedUsd, remainingUsd, percentUsed, percentRemaining };
     }
 
     function openApifyModal() {
-      const wkSel = document.getElementById('apifyWeekSelect');
-      if (wkSel) {
-        const wks = [currentRealtimeMonday, addDaysStr(currentRealtimeMonday, -7), selectedWeekMonday];
-        const uniq = [...new Set(wks)];
-        wkSel.innerHTML = uniq.map(w => `<option value="${w}" ${w === selectedWeekMonday ? 'selected' : ''}>Tuần ${formatShortDateVN(w)} → ${formatShortDateVN(addDaysStr(w, 6))}</option>`).join('');
+      try {
+        const wkSel = document.getElementById('apifyWeekSelect');
+        if (wkSel) {
+          const wks = [currentRealtimeMonday, addDaysStr(currentRealtimeMonday, -7), selectedWeekMonday];
+          const uniq = [...new Set(wks)];
+          wkSel.innerHTML = uniq.map(w => `<option value="${w}" ${w === selectedWeekMonday ? 'selected' : ''}>Tuần ${formatShortDateVN(w)} → ${formatShortDateVN(addDaysStr(w, 6))}</option>`).join('');
+        }
+        const gSel = document.getElementById('apifyGroupSelect');
+        if (gSel) {
+          const groups = getUniqueGroupNames(selectedWeekMonday);
+          gSel.innerHTML = groups.map(g => `<option value="${escapeHtml(g)}" ${activeGroupFilter.toUpperCase() === g.toUpperCase() ? 'selected' : ''}>Nhóm ${escapeHtml(g)}</option>`).join('');
+        }
+        renderApifyQuotaCards();
+      } catch (err) {
+        console.warn('renderApifyQuotaCards warning:', err);
       }
-      const gSel = document.getElementById('apifyGroupSelect');
-      if (gSel) {
-        gSel.innerHTML = getUniqueGroupNames(selectedWeekMonday).map(g => `<option value="${escapeHtml(g)}">Nhóm ${escapeHtml(g)}</option>`).join('');
-      }
-      renderApifyQuotaCards();
       openModalSmooth('apifyModal');
-      if (Object.keys(apifyQuotaCache).length === 0) refreshApifyQuotas(false);
+      refreshApifyQuotas(false);
     }
 
     function closeApifyModal() {
@@ -5075,47 +5790,127 @@
     }
 
     function switchApifyAcc(idx) {
+      if (idx < 0 || idx >= APIFY_ACCOUNTS.length) return;
       activeApifyIndex = idx;
       try { localStorage.setItem('apify_active_account_index', String(idx)); } catch (e) {}
       renderApifyQuotaCards();
+      showToast(`🤖 Đã chuyển sang sử dụng ${APIFY_ACCOUNTS[idx].name}!`, 'info');
     }
 
     async function refreshApifyQuotas(manual = false) {
+      if (isRefreshingApifyQuota) return;
+      isRefreshingApifyQuota = true;
       const ic = document.getElementById('apifyRefreshIcon');
       if (ic) ic.classList.add('fa-spin');
+      if (manual) showToast('🔄 Đang kiểm tra số dư Quota của 3 tài khoản Apify...', 'info');
       try {
         await Promise.all(APIFY_ACCOUNTS.map(async (acc) => {
-          const r = await fetch(`https://api.apify.com/v2/users/me/usage/monthly?token=${encodeURIComponent(acc.token)}`);
-          if (!r.ok) return;
-          const d = await r.json();
-          const used = Number(d.data?.totalUsageCreditsUsdAfterVolumeDiscount || 0);
-          apifyQuotaCache[acc.id] = { used, rem: Math.max(0, 5 - used) };
+          try {
+            const r = await fetch(`https://api.apify.com/v2/users/me/usage/monthly?token=${encodeURIComponent(acc.token)}`);
+            if (!r.ok) return;
+            const d = await r.json();
+            const usedUsd = Number(d.data?.totalUsageCreditsUsdAfterVolumeDiscount || 0);
+            let maxUsd = 5.0;
+            try {
+              const ru = await fetch(`https://api.apify.com/v2/users/me?token=${encodeURIComponent(acc.token)}`);
+              if (ru.ok) {
+                const du = await ru.json();
+                maxUsd = Number(du.data?.plan?.maxMonthlyUsageUsd || du.data?.plan?.monthlyUsageCreditsUsd || 5.0);
+              }
+            } catch (e) {}
+            const remainingUsd = Math.max(0, maxUsd - usedUsd);
+            const percentUsed = Math.min(100, (usedUsd / maxUsd) * 100);
+            apifyQuotaCache[acc.id] = {
+              ok: true,
+              maxUsd,
+              usedUsd,
+              remainingUsd,
+              percentUsed,
+              percentRemaining: Math.max(0, 100 - percentUsed),
+              updatedAt: Date.now()
+            };
+          } catch (e) {}
         }));
         try { localStorage.setItem('ps_apify_quota_cache', JSON.stringify(apifyQuotaCache)); } catch (e) {}
         renderApifyQuotaCards();
-        if (manual) showToast('✅ Đã cập nhật số dư Quota 3 tài khoản Apify!', 'success');
-      } catch (e) {}
-      if (ic) ic.classList.remove('fa-spin');
+        if (manual) showToast('✅ Đã cập nhật chính xác số dư Quota của cả 3 tài khoản Apify!', 'success');
+      } catch (e) {
+        if (manual) showToast('⚠️ Không thể kết nối kiểm tra số dư Apify lúc này.', 'warning');
+      } finally {
+        isRefreshingApifyQuota = false;
+        if (ic) ic.classList.remove('fa-spin');
+      }
     }
 
     function renderApifyQuotaCards() {
       const grid = document.getElementById('apifyQuotaGrid');
       if (!grid) return;
+      let totalRem = 0;
+      let totalMax = 0;
+      let hasData = false;
+
       grid.innerHTML = APIFY_ACCOUNTS.map((acc, idx) => {
-        const q = apifyQuotaCache[acc.id];
+        const q = normalizeApifyQuota(apifyQuotaCache[acc.id]);
         const isAct = idx === activeApifyIndex;
+        let remText = 'Đang tải...';
+        let usedText = '---';
+        let pctBar = 0;
+        let barColor = '#06b6d4';
+        let remColor = 'var(--text-primary)';
+        let statusTag = '<span style="color:var(--text-muted);font-size:0.62rem;">---</span>';
+
+        if (q) {
+          hasData = true;
+          totalRem += q.remainingUsd;
+          totalMax += q.maxUsd;
+          remText = `$${q.remainingUsd.toFixed(2)}`;
+          usedText = `$${q.usedUsd.toFixed(2)}`;
+          pctBar = Math.min(100, Math.max(3, Math.round(q.percentUsed)));
+          if (q.remainingUsd <= 0.15) {
+            barColor = '#f43f5e';
+            remColor = '#fb7185';
+            statusTag = `<span class="status-chip chip-miss" style="font-size:0.58rem;padding:1px 6px;">HẾT QUOTA</span>`;
+          } else if (q.remainingUsd <= 1.0) {
+            barColor = '#f59e0b';
+            remColor = '#fbbf24';
+            statusTag = `<span class="status-chip chip-warn" style="font-size:0.58rem;padding:1px 6px;">CÒN ${q.percentRemaining.toFixed(0)}%</span>`;
+          } else {
+            barColor = '#10b981';
+            remColor = '#34d399';
+            statusTag = `<span class="status-chip chip-done" style="font-size:0.58rem;padding:1px 6px;">CÒN ${q.percentRemaining.toFixed(0)}%</span>`;
+          }
+        }
+
         return `
-          <button type="button" onclick="switchApifyAcc(${idx})" style="padding:10px 12px;border-radius:12px;text-align:left;background:${isAct ? 'rgba(6,182,212,0.14)' : 'var(--bg-subtle)'};border:1px solid ${isAct ? '#06b6d4' : 'var(--border-hairline)'};display:flex;flex-direction:column;gap:5px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-size:0.76rem;">${escapeHtml(acc.name)}</strong>
-              <span class="sb-pill" style="font-size:0.58rem;">${isAct ? 'ĐANG DÙNG' : 'CHỌN'}</span>
+          <button type="button" onclick="switchApifyAcc(${idx})" style="padding:11px 12px;border-radius:13px;text-align:left;background:${isAct ? 'rgba(6,182,212,0.13)' : 'var(--bg-subtle)'};border:1px solid ${isAct ? '#06b6d4' : 'var(--border-hairline)'};display:flex;flex-direction:column;gap:7px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;width:100%;">
+              <div style="min-width:0;">
+                <strong style="font-size:0.76rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(acc.name)}</strong>
+                <span class="mono" style="font-size:0.62rem;color:var(--text-muted);">${escapeHtml(acc.token.slice(0, 14))}...</span>
+              </div>
+              <span class="sb-pill" style="font-size:0.56rem;${isAct ? 'background:#06b6d4;color:#fff;' : ''}">${isAct ? 'ĐANG DÙNG' : 'CHỌN'}</span>
             </div>
-            <div class="mono" style="font-size:0.73rem;color:${q && q.rem < 0.3 ? '#fb7185' : '#34d399'};">
-              ${q ? `Còn $${q.rem.toFixed(2)} / $5.00` : 'Bấm kiểm tra số dư'}
+            <div style="width:100%;padding-top:6px;border-top:1px solid var(--border-hairline);display:flex;flex-direction:column;gap:5px;">
+              <div class="mono" style="display:flex;justify-content:space-between;font-size:0.71rem;">
+                <span>Còn: <strong style="color:${remColor};">${remText}</strong></span>
+                <span style="color:var(--text-muted);font-size:0.65rem;">Dùng: ${usedText}</span>
+              </div>
+              <div style="width:100%;height:5px;border-radius:999px;background:rgba(148,163,184,0.18);overflow:hidden;">
+                <div style="height:100%;width:${pctBar}%;background:${barColor};border-radius:999px;transition:width 0.4s ease;"></div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.63rem;color:var(--text-muted);">
+                <span>Hạn mức $${q ? q.maxUsd.toFixed(2) : '5.00'}</span>
+                ${statusTag}
+              </div>
             </div>
           </button>
         `;
       }).join('');
+
+      const totalTxt = document.getElementById('apifyTotalQuotaText');
+      if (totalTxt && hasData && totalMax > 0) {
+        totalTxt.innerHTML = `💡 <em>Tổng hạn mức khả dụng 3 tài khoản: <strong style="color:#34d399;">$${totalRem.toFixed(2)} / $${totalMax.toFixed(2)}</strong> (${((totalRem / totalMax) * 100).toFixed(0)}%). Tự động xoay sang tài khoản kế tiếp khi hết quota!</em>`;
+      }
     }
 
     async function callApifyProfiles(handles, resultsPerPage = 6) {
@@ -5932,7 +6727,7 @@
       const grpQ = params.get('group');
       if (!grpQ) return;
       const known = getUniqueGroupNames(selectedWeekMonday);
-      const matched = known.find(g => g.toLowerCase() === grpQ.toLowerCase()) || grpQ;
+      const matched = known.find(g => g.toLowerCase() === grpQ.trim().toLowerCase()) || grpQ.trim();
       currentOperatorGroup = matched;
       window.currentOperatorGroup = matched;
       activeGroupFilter = matched;
@@ -5944,6 +6739,7 @@
         document.getElementById('opBannerIcon').textContent = getGroupStyle(matched).icon;
         document.getElementById('opBannerTitle').textContent = getGroupHeaderTitle(matched);
       }
+      validateGroupPortalAccess();
     }
 
     async function initCloudSync() {
@@ -5959,6 +6755,7 @@
           const d = snap.data();
           groupMetadata = { groups: d.groups || {}, sectionTitle: d.sectionTitle || '' };
           localStorage.setItem('ps_group_metadata', JSON.stringify(groupMetadata));
+          setupOperatorModeFromUrl();
           renderAll();
         }
       });
@@ -5967,16 +6764,22 @@
         if (snap.exists()) {
           groupAliases = snap.data() || {};
           localStorage.setItem('ps_group_aliases', JSON.stringify(groupAliases));
+          setupOperatorModeFromUrl();
           renderAll();
         }
       });
 
       onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'group_codes'), (snap) => {
+        groupCodesSyncedFromCloud = true;
         if (snap.exists()) {
           groupSecurityCodes = { ...DEFAULT_GROUP_CODES, ...(snap.data() || {}) };
           localStorage.setItem('ps_group_codes', JSON.stringify(groupSecurityCodes));
-          if (activeWorkspaceView === 'studio') renderStudioView();
         }
+        validateGroupPortalAccess();
+        if (activeWorkspaceView === 'studio') renderStudioView();
+      }, () => {
+        groupCodesSyncedFromCloud = true;
+        validateGroupPortalAccess();
       });
 
       // Listen Accounts
@@ -6000,6 +6803,8 @@
           renderAll();
         }
       }, () => {
+        groupCodesSyncedFromCloud = true;
+        validateGroupPortalAccess();
         if (dot) dot.className = 'pulse-dot error';
         if (txt) txt.textContent = 'Chế độ Offline cục bộ';
       });
@@ -6043,6 +6848,8 @@
 
       if (e.key === 'Escape') {
         closeWeekPopover();
+        closeCarbonConfirm();
+        closeQuickPasteModal();
         closeCommandPalette();
         closeSmartPasteModal();
         closePostModal();
@@ -6069,20 +6876,23 @@
     // EXPORT ALL HANDLERS TO WINDOW
     Object.assign(window, {
       pressAdminPin, clearAdminPin, backspaceAdminPin, lockAdminSession,
-      submitGroupAuthCode, randomizeStudioCode, saveStudioGroupCode, copyGroupAccessBundle,
+      submitGroupAuthCode, randomizeStudioCode, saveStudioGroupCode, copyGroupAccessBundle, copySignedGroupLinkOnly,
       switchWorkspaceView, selectSidebarGroup, setStatusQuickFilter, setRoleQuickFilter,
       shiftWeek, jumpToRealtimeWeek, toggleWeekPopover, selectWeekFromPopover, saveKpiTargets,
       toggleGroupExpand, toggleExpandAllGroups, setMissingMode,
       toggleSidebarCollapse, openMobileSidebar, closeMobileSidebar, toggleCarbonTheme,
-      quickDropClipboardLink, handleSmartLinksExtract, closeSmartPasteModal,
+      quickDropClipboardLink, closeQuickPasteModal, pasteClipboardIntoQuickModal,
+      pickQuickPasteCat, handleQuickPasteLiveInput, submitQuickPasteForm,
+      handleSmartLinksExtract, closeSmartPasteModal,
       removeSpItem, updateSpItemCat, updateSpItemDate, confirmSmartPasteSave,
       openPostModal, closePostModal, setPostModalTab, submitModalQuickLink,
       handlePostLinkLiveInput, resetPostEditorForm, openEditSinglePost, submitPostForm, deletePostItem,
+      openCarbonConfirm, closeCarbonConfirm, runCarbonConfirmAction,
       openGroupManageModal, closeGroupManageModal, setGroupModalMode, loadGroupIntoModal,
       pickGroupIcon, refreshGroupModalPreview, submitGroupManageForm, deleteEmptyGroupFromModal,
       openAccountEditorModal, closeAccountEditorModal, handleAeRoleChange, handleAeGroupChange, toggleAePrivateNote,
       autoFillAeUrl, submitAccountEditorForm, deleteAccountItem, toggleAccountPrivateQuick, toggleModalAccountPrivate,
-      openBypassModal, closeBypassModal, setBpQuickReason, submitBypassForm,
+      openBypassModal, closeBypassModal, setBpQuickReason, handleBpSwitchToggle, disableBypassCurrent, submitBypassForm,
       openApifyModal, closeApifyModal, refreshApifyQuotas, switchApifyAcc,
       scanSingleApify, scanModalAccountApify, scanGroupApify, runBulkApifyScan, stopApifyScan, forceUnlockApify,
       openReportHubModal, closeReportHubModal, switchReportHubTab, refreshReportPreview,
