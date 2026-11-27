@@ -813,6 +813,9 @@
     .req-box.streak {
       background: rgba(249, 115, 22, 0.08); border-color: rgba(249, 115, 22, 0.5);
     }
+    .req-box.swap {
+      background: rgba(2, 132, 199, 0.08); border-color: rgba(2, 132, 199, 0.45);
+    }
 
     /* =========================================================================
        IPHONE / IOS SAFARI & ZALO WEBVIEW NATIVE MOBILE VIEW (<= 860px)
@@ -1143,6 +1146,13 @@
         <div id="halfOnlyQuotaHint" style="display:none;margin-top:6px;font-size:0.72rem;font-weight:700;color:#d97706;">⚠️ Thành viên chỉ còn 0.5 ngày phép khả dụng trong tháng — hệ thống tự chuyển sang Nghỉ Nửa Ngày (1/2).</div>
       </div>
 
+      <!-- KHUNG BẮT BUỘC 0: LÝ DO XIN ĐỔI NGÀY NGHỈ -->
+      <div id="swapReasonSection" class="req-box swap" style="display:none;">
+        <div style="font-size:0.8rem;font-weight:800;color:#0284c7;margin-bottom:4px;" id="swapReasonLabel">🔄 Lý Do Xin Đổi Ngày Nghỉ *</div>
+        <div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:8px;">Bắt buộc điền lý do xin dời ngày nghỉ để báo Quản lý phê duyệt:</div>
+        <input type="text" id="swapReasonInput" maxlength="160" class="p-input req-reason-input" placeholder="Nhập lý do xin đổi sang ngày mới..." oninput="this.classList.remove('invalid-req')">
+      </div>
+
       <!-- KHUNG BẮT BUỘC 1: LÝ DO NGHỈ LIÊN TIẾP >= 2 NGÀY (GỘP LUÔN NẾU TRÙNG T7/CN) -->
       <div id="consecutiveReasonSection" class="req-box streak" style="display:none;">
         <div style="font-size:0.8rem;font-weight:800;color:#ea580c;margin-bottom:4px;">⛓️ Lý Do Nghỉ Liên Tiếp Từ 2 Ngày Trở Lên (Chỉ cần điền 1 lý do chung)</div>
@@ -1157,11 +1167,10 @@
         <div id="weekendInputsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
 
-      <!-- GHI CHÚ CHUNG CHO NGÀY THƯỜNG -->
-      <div style="margin-bottom:14px;" id="generalReasonWrap">
-        <label style="display:block;font-size:0.75rem;font-weight:700;color:var(--text-secondary);margin-bottom:6px;">Ghi chú chung (tùy chọn cho ngày thường T2–T6):</label>
-        <input type="text" id="submitReasonInput" class="p-input" maxlength="160" placeholder="Ví dụ: Việc cá nhân, khám sức khỏe, đổi ca...">
-        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px;">
+      <!-- GỢI Ý NHANH (CHỈ HIỆN KHI CẦN NHẬP LÝ DO ĐỔI NGÀY / T7-CN / LIÊN TIẾP — NGÀY THƯỜNG T2-T6 ĐƠN LẺ KHÔNG CẦN ĐIỀN LÝ DO) -->
+      <div style="display:none;margin-bottom:14px;" id="reasonPresetsWrap">
+        <div style="font-size:0.71rem;font-weight:700;color:var(--text-muted);margin-bottom:6px;">⚡ Chọn nhanh lý do mẫu:</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
           <button type="button" class="p-btn" style="height:26px;padding:0 9px;font-size:0.7rem;" onclick="fillReasonPreset('Việc gia đình')">Gia đình</button>
           <button type="button" class="p-btn" style="height:26px;padding:0 9px;font-size:0.7rem;" onclick="fillReasonPreset('Khám sức khỏe / Ốm')">Sức khỏe</button>
           <button type="button" class="p-btn" style="height:26px;padding:0 9px;font-size:0.7rem;" onclick="fillReasonPreset('Đám cưới / Đám tiệc')">Đám cưới</button>
@@ -1402,10 +1411,52 @@
       return out;
     }
 
-    function getCleanSpecificReason(lv) {
+    function shiftPortalYMD(dateStr, deltaDays) {
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return "";
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dt = new Date(y, m - 1, d + deltaDays);
+      return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+    }
+
+    function hasActivePortalLeaveOnDate(empName, dateStr) {
+      if (!empName || !dateStr) return false;
+      const k = selKey(empName, dateStr);
+      if (selectedCancelMap.has(k)) return false;
+      if (swapOriginInfo && normStr(swapOriginInfo.empName) === normStr(empName) && swapOriginInfo.dateStr === dateStr) return false;
+      if (selectedNewMap.has(k)) return true;
+      const lv = getLeaveAt(empName, dateStr);
+      if (!lv || lv.offType === "ANNUAL") return false;
+      if (lv.swapFrom === dateStr) return false;
+      return true;
+    }
+
+    function hasAdjacentPortalLeave(empName, dateStr) {
+      if (!empName || !dateStr) return false;
+      const prevD = shiftPortalYMD(dateStr, -1);
+      const nextD = shiftPortalYMD(dateStr, 1);
+      return hasActivePortalLeaveOnDate(empName, prevD) || hasActivePortalLeaveOnDate(empName, nextD);
+    }
+
+    // CHỈ BẮT BUỘC & HIỆN LÝ DO KHI: Đổi ngày (swapFrom), Thứ 7 / Chủ Nhật, hoặc Nghỉ liên tiếp >= 2 ngày!
+    function shouldShowReasonPortal(empName, dateStr, lv = null) {
+      const targetLv = lv || (empName && dateStr ? getLeaveAt(empName, dateStr) : null);
+      const dStr = dateStr || targetLv?.date || "";
+      const eName = empName || targetLv?.name || "";
+      if (!dStr || !/^\d{4}-\d{2}-\d{2}$/.test(dStr)) return false;
+      if (targetLv && targetLv.offType === "ANNUAL") return false;
+      if (targetLv && targetLv.swapFrom && targetLv.swapFrom !== dStr) return true;
+      const [y, m, d] = dStr.split("-").map(Number);
+      const dow = getDow(y, m, d);
+      if (dow === 0 || dow === 6) return true;
+      if (eName && hasAdjacentPortalLeave(eName, dStr)) return true;
+      return false;
+    }
+
+    function getCleanSpecificReason(lv, empName = "", dateStr = "") {
       if (!lv) return "";
       const r = String(lv.note || lv.reason || "").trim();
       if (!r || r === "Đăng ký nghỉ tháng" || r === "Nghỉ phép") return "";
+      if (!shouldShowReasonPortal(empName || lv.name, dateStr || lv.date, lv)) return "";
       return r;
     }
 
@@ -1961,16 +2012,24 @@
       const maxD = daysInMonth(curYear, curMonth);
       const activeDays = [];
 
+      // Bao gồm cả ngày cuối tháng trước & ngày đầu tháng sau để nhận diện chính xác chuỗi nghỉ liên tiếp vắt qua 2 tháng!
+      const prevMonthLast = shiftPortalYMD(`${ym}-01`, -1);
+      if (prevMonthLast && hasActivePortalLeaveOnDate(empName, prevMonthLast)) {
+        activeDays.push({ day: 0, dateStr: prevMonthLast, isNew: selectedNewMap.has(selKey(empName, prevMonthLast)), isExisting: Boolean(getLeaveAt(empName, prevMonthLast)) });
+      }
+
       for (let d = 1; d <= maxD; d++) {
         const dStr = `${ym}-${pad2(d)}`;
         const k = selKey(empName, dStr);
-        if (selectedCancelMap.has(k)) continue;
-        if (swapOriginInfo && normStr(swapOriginInfo.empName) === normStr(empName) && swapOriginInfo.dateStr === dStr) continue;
+        if (!hasActivePortalLeaveOnDate(empName, dStr)) continue;
         const hasExisting = Boolean(getLeaveAt(empName, dStr));
         const hasNew = selectedNewMap.has(k);
-        if (hasExisting || hasNew) {
-          activeDays.push({ day: d, dateStr: dStr, isNew: hasNew, isExisting: hasExisting });
-        }
+        activeDays.push({ day: d, dateStr: dStr, isNew: hasNew, isExisting: hasExisting });
+      }
+
+      const nextMonthFirst = shiftPortalYMD(`${ym}-${pad2(maxD)}`, 1);
+      if (nextMonthFirst && hasActivePortalLeaveOnDate(empName, nextMonthFirst)) {
+        activeDays.push({ day: maxD + 1, dateStr: nextMonthFirst, isNew: selectedNewMap.has(selKey(empName, nextMonthFirst)), isExisting: Boolean(getLeaveAt(empName, nextMonthFirst)) });
       }
 
       // Group adjacent days into streaks of length >= 2
@@ -2651,10 +2710,11 @@
           const dow = getDow(curYear, curMonth, d);
           const dateStr = `${ym}-${pad2(d)}`;
           const lv = getLeaveAt(emp.name, dateStr);
-          if (!lv) continue;
-          const r = getCleanSpecificReason(lv);
+          if (!lv || lv.offType === "ANNUAL") continue;
+          const isSwap = Boolean(lv.swapFrom && lv.swapFrom !== dateStr);
+          const r = getCleanSpecificReason(lv, emp.name, dateStr);
 
-          if (lv.swapFrom && lv.swapFrom !== dateStr) {
+          if (isSwap) {
             swapCards.push({
               empName: emp.name,
               fromDate: lv.swapFrom,
@@ -2662,10 +2722,12 @@
               status: lv.status,
               reason: r
             });
+            continue;
           }
 
-          if (dow === 0 || dow === 6 || r) {
-            // Group adjacent weekend/consecutive days that share the exact same reason into 1 clean card!
+          // Ngày thường T2–T6 đơn lẻ không cần và không hiện lý do! Chỉ hiện T7/CN hoặc Nghỉ liên tiếp >= 2 ngày!
+          const isConsecutive = hasAdjacentPortalLeave(emp.name, dateStr);
+          if (dow === 0 || dow === 6 || isConsecutive) {
             const dedupeKey = r ? `${normStr(emp.name)}__${r}` : "";
             if (dedupeKey && seenStreakReason.has(dedupeKey)) {
               const prev = reasonCards.find(c => c.dedupeKey === dedupeKey && c.lastDay === d - 1);
@@ -2673,10 +2735,12 @@
                 prev.endDate = dateStr;
                 prev.endDow = dow;
                 prev.lastDay = d;
+                if (dow === 0 || dow === 6) prev.isWknd = true;
                 continue;
               }
             }
             if (dedupeKey) seenStreakReason.add(dedupeKey);
+            if (!r && !(dow === 0 || dow === 6)) continue;
             reasonCards.push({
               dedupeKey,
               empName: emp.name,
@@ -2687,7 +2751,7 @@
               lastDay: d,
               isWknd: dow === 0 || dow === 6,
               status: lv.status,
-              reason: r || (dow === 0 || dow === 6 ? "Chưa cập nhật lý do T7/CN" : "")
+              reason: r || "Chưa cập nhật lý do T7/CN"
             });
           }
         }
@@ -2888,10 +2952,17 @@
       const btnCan = document.getElementById("btnDockCancelPending");
 
       if (newCnt > 0) {
-        const distinctMembers = new Set(Array.from(selectedNewMap.values()).map(x => normStr(x.empName))).size;
+        const entries = Array.from(selectedNewMap.values());
+        const distinctMembers = new Set(entries.map(x => normStr(x.empName))).size;
+        const anyNeedsReason = Boolean(swapOriginInfo) || entries.some(it => {
+          const [y, m, d] = it.dateStr.split("-").map(Number);
+          const dw = getDow(y, m, d);
+          return dw === 0 || dw === 6 || hasAdjacentPortalLeave(it.empName, it.dateStr);
+        });
         txt.textContent = distinctMembers > 1
           ? `✨ Đã chọn ${newCnt} ngày nghỉ (${distinctMembers} thành viên)`
           : `✨ Đã chọn ${newCnt} ngày đăng ký nghỉ`;
+        btnSub.textContent = anyNeedsReason ? "🚀 Tiếp Tục & Điền Lý Do" : "🚀 Xác Nhận Đăng Ký";
         btnSub.style.display = "inline-flex";
         btnCan.style.display = "none";
       } else {
@@ -2910,27 +2981,28 @@
 
     function fillReasonPreset(txt) {
       const activeEl = document.activeElement;
-      if (activeEl && activeEl.classList?.contains("p-input")) {
+      if (activeEl && activeEl.classList?.contains("p-input") && activeEl.offsetParent !== null) {
         const nextVal = activeEl.value.trim() ? `${activeEl.value.trim()}, ${txt}` : txt;
         activeEl.value = nextVal.slice(0, 160);
+        activeEl.classList.remove("invalid-req");
         return;
       }
-      const firstEmptyReq = document.querySelector(".req-reason-input");
-      if (firstEmptyReq && !firstEmptyReq.value.trim()) {
-        firstEmptyReq.value = txt.slice(0, 160);
-        firstEmptyReq.classList.remove("invalid-req");
-        return;
+      const visibleInputs = Array.from(document.querySelectorAll(".req-reason-input")).filter(el => el.offsetParent !== null);
+      const targetInp = visibleInputs.find(el => !el.value.trim()) || visibleInputs[0];
+      if (targetInp) {
+        const nextVal = targetInp.value.trim() ? `${targetInp.value.trim()}, ${txt}` : txt;
+        targetInp.value = nextVal.slice(0, 160);
+        targetInp.classList.remove("invalid-req");
       }
-      const inp = document.getElementById("submitReasonInput");
-      const nextVal = inp.value.trim() ? `${inp.value.trim()}, ${txt}` : txt;
-      inp.value = nextVal.slice(0, 160);
     }
 
     /* =========================================================================
-       MODAL XÁC NHẬN VỚI GỘP 1 LÝ DO CHO NGHỈ LIÊN TIẾP TRONG T7/CN & CHẶN VƯỢT QUOTA
+       MODAL XÁC NHẬN: CHỈ BẮT BUỘC LÝ DO KHI ĐỔI NGÀY / T7-CN / LIÊN TIẾP >= 2 NGÀY
+       (NGÀY THƯỜNG T2–T6 ĐƠN LẺ KHÔNG CẦN ĐIỀN LÝ DO!)
        ========================================================================= */
-    let modalRequiredStreaks = []; // [{ streakId, empName, startDate, endDate, length, hasWeekend, dateSet }]
+    let modalRequiredStreaks = []; // [{ streakId, empName, startDate, endDate, length, touchesWeekend, dateSet }]
     let modalRequiredWeekends = []; // [{ wkId, empName, dateStr, dowLabel }]
+    let modalRequiresSwapReason = false;
 
     function openSubmitLeaveModal() {
       if (selectedNewMap.size === 0) return;
@@ -2969,7 +3041,6 @@
         } else {
           selectSubmitOffType("FULL");
         }
-        document.getElementById("submitModalHeading").textContent = "📝 Xác Nhận & Điền Lý Do Nghỉ Phép";
         document.getElementById("submitModalSub").textContent = `${distinctEmps.length} thành viên • Tổng cộng ${entries.length} ngày nghỉ đã chọn`;
         document.getElementById("submitTypePickerWrap").style.display = "block";
       }
@@ -3037,22 +3108,40 @@
         streakWrap.innerHTML = "";
       }
 
-      // 2. Detect standalone Saturday / Sunday (T7 / CN) NOT ALREADY COVERED BY A CONSECUTIVE STREAK!
-      // -> Khi nghỉ liên tục trong T7 & CN (hoặc T6-T7-CN), CHỈ CẦN GHI 1 LÝ DO DUY NHẤT ở trên!
+      // 2. Swap Reason (BẮT BUỘC khi đổi ngày mà chưa nằm trong ô lý do liên tiếp ở trên)
+      const swapSec = document.getElementById("swapReasonSection");
+      const swapInp = document.getElementById("swapReasonInput");
+      modalRequiresSwapReason = Boolean(swapOriginInfo && modalRequiredStreaks.length === 0);
+      if (modalRequiresSwapReason) {
+        const [sy, sm, sd] = entries[0].dateStr.split("-").map(Number);
+        const sDow = getDow(sy, sm, sd);
+        document.getElementById("swapReasonLabel").textContent = `🔄 Lý Do Xin Đổi Ngày Nghỉ (${humanDate(swapOriginInfo.dateStr)} ➔ ${getDowFullVi(sDow)}, ${humanDate(entries[0].dateStr)}) *`;
+        swapInp.value = "";
+        swapInp.classList.remove("invalid-req");
+        swapSec.style.display = "block";
+      } else {
+        swapInp.value = "";
+        swapInp.classList.remove("invalid-req");
+        swapSec.style.display = "none";
+      }
+
+      // 3. Detect standalone Saturday / Sunday (T7 / CN) NOT ALREADY COVERED BY STREAK OR SWAP!
       modalRequiredWeekends = [];
-      entries.forEach((item, idx) => {
-        if (coveredByStreakKeys.has(selKey(item.empName, item.dateStr))) return;
-        const [y, m, d] = item.dateStr.split("-").map(Number);
-        const dow = getDow(y, m, d);
-        if (dow === 0 || dow === 6) {
-          modalRequiredWeekends.push({
-            wkId: `wknd_${safeID(item.empName)}_${item.dateStr}_${idx}`,
-            empName: item.empName,
-            dateStr: item.dateStr,
-            dowLabel: getDowFullVi(dow)
-          });
-        }
-      });
+      if (!swapOriginInfo) {
+        entries.forEach((item, idx) => {
+          if (coveredByStreakKeys.has(selKey(item.empName, item.dateStr))) return;
+          const [y, m, d] = item.dateStr.split("-").map(Number);
+          const dow = getDow(y, m, d);
+          if (dow === 0 || dow === 6) {
+            modalRequiredWeekends.push({
+              wkId: `wknd_${safeID(item.empName)}_${item.dateStr}_${idx}`,
+              empName: item.empName,
+              dateStr: item.dateStr,
+              dowLabel: getDowFullVi(dow)
+            });
+          }
+        });
+      }
 
       const wkSec = document.getElementById("weekendReasonSection");
       const wkWrap = document.getElementById("weekendInputsContainer");
@@ -3071,17 +3160,14 @@
         wkWrap.innerHTML = "";
       }
 
-      // Hide optional weekday general box if every selected date is already covered by a required box!
-      const allCoveredByReq = entries.every(it => {
-        const k = selKey(it.empName, it.dateStr);
-        if (coveredByStreakKeys.has(k)) return true;
-        const [y, m, d] = it.dateStr.split("-").map(Number);
-        const dw = getDow(y, m, d);
-        return dw === 0 || dw === 6;
-      });
-      document.getElementById("generalReasonWrap").style.display = allCoveredByReq ? "none" : "block";
+      const hasAnyReasonBox = modalRequiresSwapReason || modalRequiredStreaks.length > 0 || modalRequiredWeekends.length > 0;
+      document.getElementById("reasonPresetsWrap").style.display = hasAnyReasonBox ? "block" : "none";
+      if (!swapOriginInfo) {
+        document.getElementById("submitModalHeading").textContent = hasAnyReasonBox
+          ? "📝 Xác Nhận & Điền Lý Do Nghỉ Phép"
+          : "📝 Xác Nhận Đăng Ký Nghỉ Phép";
+      }
 
-      document.getElementById("submitReasonInput").value = "";
       openPortalModal("submitLeaveModal");
     }
 
@@ -3108,6 +3194,19 @@
             showPortalToast(`${info.empName} vượt quá định mức tối đa ${quotaLimit} ngày nghỉ trong tháng!`, "error");
             return;
           }
+        }
+      }
+
+      // Validate mandatory Swap reason (when swapping date and not covered by streak)
+      let swapReasonVal = "";
+      if (modalRequiresSwapReason) {
+        const sInp = document.getElementById("swapReasonInput");
+        swapReasonVal = (sInp?.value || "").trim().slice(0, 160);
+        if (!swapReasonVal) {
+          sInp?.classList.add("invalid-req");
+          sInp?.focus();
+          showPortalToast("Bắt buộc ghi lý do khi xin đổi ngày nghỉ!", "warn");
+          return;
         }
       }
 
@@ -3141,7 +3240,6 @@
         wkndReasonByKey.set(selKey(wk.empName, wk.dateStr), val);
       }
 
-      const generalReason = document.getElementById("submitReasonInput").value.trim().slice(0, 160);
       const emps = getMonthEmployees();
 
       // CHỐT CHẶN BẢO MẬT PHÍA CLIENT/CLOUD PAYLOAD: Chặn đứng mọi thao tác gửi đơn ngoài phạm vi nhóm/cá nhân được cấp phép!
@@ -3162,7 +3260,8 @@
         for (const item of entries) {
           const emp = emps.find(e => normStr(e.name) === normStr(item.empName)) || { name: item.empName, role: "LIVESTEAM", group: "" };
           const k = selKey(emp.name, item.dateStr);
-          const finalReason = streakReasonByKey.get(k) || wkndReasonByKey.get(k) || generalReason || "";
+          // Ngày thường T2–T6 đơn lẻ lưu lý do rỗng ("")!
+          const finalReason = streakReasonByKey.get(k) || wkndReasonByKey.get(k) || (swapOriginInfo ? swapReasonVal : "") || "";
 
           const canonicalId = `${safeID(emp.name)}_${item.dateStr}`;
           const payload = {
@@ -3292,6 +3391,52 @@
       ctx.closePath();
     }
 
+    // Vẽ thanh Chú Thích có HÌNH ICON MÀU thực tế (OFF, 1/2, ĐB, PEND) kèm song ngữ Việt - Trung
+    function drawPortalExportLegendBar(ctx, boxX, boxY, boxW) {
+      const barH = 38;
+      rRect(ctx, boxX, boxY, boxW, barH, 9);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.stroke();
+
+      let curX = boxX + 12;
+      const midY = boxY + barH / 2;
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "800 10.5px 'Inter', sans-serif";
+      const titleLbl = "Chú thích / 图例:";
+      ctx.fillText(titleLbl, curX, midY + 3.5);
+      curX += ctx.measureText(titleLbl).width + 14;
+
+      const items = [
+        { code: "OFF", bg: "#e11d48", pillW: 32, desc: "Nghỉ cả ngày (全休)" },
+        { code: "1/2", bg: "#ea580c", pillW: 30, desc: "Nửa ngày (半休)" },
+        { code: "ĐB", bg: "#8b5cf6", pillW: 30, desc: "Đặc biệt (特休)" },
+        { code: "PEND", bg: "#f59e0b", pillW: 40, desc: "Đơn chờ duyệt (待审批)" }
+      ];
+
+      for (const it of items) {
+        rRect(ctx, curX, midY - 10, it.pillW, 20, 5);
+        ctx.fillStyle = it.bg;
+        ctx.fill();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = it.code === "PEND" ? "900 8.5px 'Inter', sans-serif" : "900 9.5px 'Inter', sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(it.code, curX + it.pillW / 2, midY + 3.2);
+
+        curX += it.pillW + 6;
+        ctx.fillStyle = "#334155";
+        ctx.font = "700 10.5px 'Inter', sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(it.desc, curX, midY + 3.5);
+        curX += ctx.measureText(it.desc).width + 16;
+      }
+    }
+
     function renderPersonalExportCanvas(emp, empsContext) {
       const dpr = 3;
       const W = 820;
@@ -3301,12 +3446,12 @@
       const ym = ymKey();
 
       const padX = 28;
-      const hdrH = 104;
+      const hdrH = 106;
       const dowH = 34;
       const gap = 8;
       const cellW = Math.floor((W - padX * 2 - gap * 6) / 7);
       const cellH = 82;
-      const H = hdrH + dowH + weeks * (cellH + gap) + 48;
+      const H = hdrH + dowH + weeks * (cellH + gap) + 60;
 
       const canvas = document.createElement("canvas");
       canvas.width = W * dpr;
@@ -3330,11 +3475,11 @@
 
       ctx.fillStyle = "#ffffff";
       ctx.font = "900 25px 'Plus Jakarta Sans', 'Inter', sans-serif";
-      ctx.fillText(emp.name, padX, 60);
+      ctx.fillText(emp.name, padX, 59);
 
       ctx.fillStyle = "#cbd5e1";
-      ctx.font = "600 13px 'Inter', sans-serif";
-      ctx.fillText(`${meta.teacherLabel} • ${meta.groupLabel}   |   Tháng ${pad2(curMonth)}/${curYear}`, padX, 82);
+      ctx.font = "600 12px 'Inter', sans-serif";
+      ctx.fillText(`${meta.teacherLabel} • ${meta.groupLabel}   |   Tháng ${pad2(curMonth)}/${curYear} (${curYear}年${pad2(curMonth)}月)   •   Xuất lúc / 导出时间: ${new Date().toLocaleString("vi-VN")}`, padX, 82);
 
       const dows = ["THỨ 2 / 一", "THỨ 3 / 二", "THỨ 4 / 三", "THỨ 5 / 四", "THỨ 6 / 五", "THỨ 7 / 六", "CN / 日"];
       for (let c = 0; c < 7; c++) {
@@ -3363,10 +3508,10 @@
         const rawLv = getLeaveAt(emp.name, dateStr);
         const lv = rawLv && rawLv.offType !== "ANNUAL" ? rawLv : null;
         ctx.fillStyle = lv
-          ? (lv.status === "Pending" ? "#fef3c7" : lv.offType === "SPECIAL" ? "#f3e8ff" : "#ffe4e6")
+          ? (lv.status === "Pending" ? "#fef3c7" : lv.offType === "HALF" ? "#ffedd5" : lv.offType === "SPECIAL" ? "#f3e8ff" : "#ffe4e6")
           : "#ffffff";
         ctx.fill();
-        ctx.strokeStyle = lv ? (lv.offType === "SPECIAL" ? "#c084fc" : "#fda4af") : "#e2e8f0";
+        ctx.strokeStyle = lv ? (lv.status === "Pending" ? "#fcd34d" : lv.offType === "SPECIAL" ? "#c084fc" : "#fda4af") : "#e2e8f0";
         ctx.lineWidth = 1;
         ctx.stroke();
 
@@ -3381,18 +3526,15 @@
           ctx.fill();
           ctx.textAlign = "center";
           ctx.fillStyle = "#ffffff";
-          ctx.font = "900 10px 'Inter', sans-serif";
-          const st = lv.swapFrom
-            ? `⇄ ${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}→${pad2(dNum)}`
-            : (lv.status === "Pending" ? "CHỜ DUYỆT" : lv.offType === "HALF" ? "OFF 1/2" : lv.offType === "SPECIAL" ? "OFF ĐB" : "OFF");
+          ctx.font = "900 11px 'Inter', sans-serif";
+          const st = lv.status === "Pending"
+            ? "PEND"
+            : (lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "ĐB" : "OFF");
           ctx.fillText(st, cx + cellW / 2, cy + 54);
         }
       }
 
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#64748b";
-      ctx.font = "600 10.5px 'Inter', sans-serif";
-      ctx.fillText(`Chú thích: [OFF] Nghỉ cả ngày  •  [OFF 1/2] Nửa ngày  •  [OFF ĐB] Đặc biệt   |   Xuất lúc ${new Date().toLocaleString("vi-VN")}`, padX, H - 16);
+      drawPortalExportLegendBar(ctx, padX, H - 50, W - padX * 2);
       return canvas;
     }
 
@@ -3421,14 +3563,14 @@
       const dpr = dates.length > 22 ? 2.5 : 3;
       const padX = 24;
       const nameColW = 196;
-      const dayColW = 38;
+      const dayColW = 40;
       const tableW = nameColW + dates.length * dayColW;
-      const W = Math.max(720, tableW + padX * 2);
+      const W = Math.max(780, tableW + padX * 2);
 
-      const hdrH = 84;
+      const hdrH = 88;
       const thH = 44;
       const rowH = 38;
-      const H = hdrH + thH + groupMembers.length * rowH + 46;
+      const H = hdrH + thH + groupMembers.length * rowH + 62;
 
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(W * dpr);
@@ -3443,15 +3585,19 @@
       g.addColorStop(0, "#0f172a");
       g.addColorStop(1, "#1e3a8a");
       ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, hdrH - 10);
+      ctx.fillRect(0, 0, W, hdrH - 12);
 
       ctx.fillStyle = "#38bdf8";
       ctx.font = "800 11px 'Inter', sans-serif";
-      ctx.fillText("PASSION STAR • BẢNG LỊCH NGHỈ NHÓM (团队休假表)", padX, 26);
+      ctx.fillText("PASSION STAR • BẢNG LỊCH NGHỈ NHÓM (团队休假表)", padX, 25);
 
       ctx.fillStyle = "#ffffff";
       ctx.font = "900 19px 'Plus Jakarta Sans', 'Inter', sans-serif";
-      ctx.fillText(`${groupTitleStr} (${humanDate(dates[0])} → ${humanDate(dates[dates.length - 1])})`, padX, 54);
+      ctx.fillText(`${groupTitleStr} (${humanDate(dates[0])} → ${humanDate(dates[dates.length - 1])})`, padX, 51);
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "600 11px 'Inter', sans-serif";
+      ctx.fillText(`Tổng số / 总人数: ${groupMembers.length} thành viên (人)  •  Xuất lúc / 导出时间: ${new Date().toLocaleString("vi-VN")}`, padX, 68);
 
       let curY = hdrH;
       ctx.fillStyle = "#1e293b";
@@ -3495,10 +3641,11 @@
             rRect(ctx, cx + 3, curY + 7, dayColW - 6, rowH - 14, 5);
             ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : lv.offType === "HALF" ? "#ea580c" : lv.offType === "SPECIAL" ? "#8b5cf6" : "#e11d48";
             ctx.fill();
+            const tag = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "ĐB" : "OFF";
             ctx.fillStyle = "#ffffff";
-            ctx.font = "900 9px 'Inter', sans-serif";
+            ctx.font = tag === "PEND" ? "900 8.2px 'Inter', sans-serif" : "900 9px 'Inter', sans-serif";
             ctx.textAlign = "center";
-            ctx.fillText(lv.status === "Pending" ? "CHỜ" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "ĐB" : "OFF", cx + dayColW / 2, curY + 22);
+            ctx.fillText(tag, cx + dayColW / 2, curY + 22);
           }
           ctx.strokeStyle = "#e2e8f0";
           ctx.strokeRect(cx, curY, dayColW, rowH);
@@ -3506,10 +3653,7 @@
         curY += rowH;
       });
 
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#64748b";
-      ctx.font = "600 10.5px 'Inter', sans-serif";
-      ctx.fillText(`Chú thích: [OFF] Nghỉ cả ngày  •  [1/2] Nửa ngày  •  [ĐB] Đặc biệt  •  [CHỜ] Chờ duyệt   |   Xuất lúc ${new Date().toLocaleString("vi-VN")}`, padX, H - 16);
+      drawPortalExportLegendBar(ctx, padX, curY + 12, Math.max(730, tableW));
       return canvas;
     }
 

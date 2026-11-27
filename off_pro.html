@@ -780,6 +780,7 @@
     .draft-tag-corner.del { background: #ef4444; }
     .draft-tag-corner.spec { background: #8b5cf6; }
     .draft-tag-corner.half { background: #f59e0b; }
+    .draft-tag-corner.approve { background: #10b981; color: #ffffff; box-shadow: 0 1px 4px rgba(16, 185, 129, 0.45); }
     .is-draft-del .stamp-img { opacity: 0.3; filter: grayscale(0.85); }
 
     .cell-note-pin {
@@ -1444,8 +1445,8 @@
   <!-- FLOATING DRAFT ISLAND -->
   <div id="floatingDraftIsland" class="draft-island">
     <div class="di-status">
-      <span class="di-dot"></span>
-      <span>Đang giữ <b class="mono-num" id="draftCountLabel">0</b> thay đổi nháp</span>
+      <span class="di-dot" id="draftIslandDot"></span>
+      <span id="draftStatusSummary">Đang giữ <b class="mono-num" id="draftCountLabel">0</b> thay đổi nháp</span>
     </div>
     <div class="di-actions">
       <button type="button" class="di-btn" id="btnUndoDraft" onclick="undoDraftAction()" title="Hoàn tác (Ctrl+Z)">↶ Hoàn tác</button>
@@ -2911,6 +2912,49 @@
       return draftChanges.has(`${empName}__${dateStr}`);
     }
 
+    function shiftDateYMD(dateStr, deltaDays) {
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return "";
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dt = new Date(y, m - 1, d + deltaDays);
+      return formatDateYMD(dt);
+    }
+
+    function cleanSpecificReasonOffPro(raw) {
+      const r = String(raw || "").trim();
+      if (!r || r === "Đăng ký nghỉ tháng" || r === "Nghỉ phép") return "";
+      return r;
+    }
+
+    function hasAdjacentLeaveOffPro(empName, dateStr) {
+      if (!empName || !dateStr) return false;
+      const prevD = shiftDateYMD(dateStr, -1);
+      const nextD = shiftDateYMD(dateStr, 1);
+      const prevLv = prevD ? getEffectiveCellLeave(empName, prevD) : null;
+      const nextLv = nextD ? getEffectiveCellLeave(empName, nextD) : null;
+      const validNeighbor = (lv, dStr) => Boolean(lv && lv.offType !== "ANNUAL" && lv.swapFrom !== dStr);
+      return validNeighbor(prevLv, prevD) || validNeighbor(nextLv, nextD);
+    }
+
+    // CHỈ BẮT BUỘC & HIỆN LÝ DO KHI: Đổi ngày (swapFrom), Thứ 7 / Chủ Nhật, hoặc Nghỉ liên tiếp >= 2 ngày!
+    function isReasonApplicableOffPro(empName, dateStr, lv = null) {
+      const targetLv = lv || (empName && dateStr ? getEffectiveCellLeave(empName, dateStr) : null);
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+      if (targetLv && targetLv.offType === "ANNUAL") return false;
+      if (targetLv && targetLv.swapFrom && targetLv.swapFrom !== dateStr) return true;
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dow = getDowIndex(y, m, d);
+      if (dow === 0 || dow === 6) return true;
+      if (empName && hasAdjacentLeaveOffPro(empName, dateStr)) return true;
+      return false;
+    }
+
+    function getVisibleLeaveReasonOffPro(empName, dateStr, lv = null) {
+      const targetLv = lv || (empName && dateStr ? getEffectiveCellLeave(empName, dateStr) : null);
+      if (!targetLv) return "";
+      if (!isReasonApplicableOffPro(empName || targetLv.name, dateStr || targetLv.date, targetLv)) return "";
+      return cleanSpecificReasonOffPro(targetLv.reason || targetLv.note);
+    }
+
     function calcEmployeeMonthStats(emp, ym = ymKey()) {
       const prefix = `${ym}-`;
       const days = daysInMonth(curYear, curMonth);
@@ -2940,7 +2984,7 @@
         if (lv.status === "Pending") pendingCount++;
 
         const dow = getDowIndex(curYear, curMonth, d);
-        if (meta.isLivestream && lv.offType !== "ANNUAL" && (dow === 0 || dow === 6) && !String(lv.reason || lv.note || "").trim()) {
+        if (meta.isLivestream && lv.offType !== "ANNUAL" && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note)) {
           missingWeekendNote++;
         }
       }
@@ -3489,8 +3533,9 @@
       let html = "";
       for (const { emp, lv, meta } of offItems) {
         const badge = getBadgeStyleForEmp(emp);
-        const reasonStr = String(lv.reason || lv.note || "").trim();
-        const missingWknd = meta.isLivestream && isWknd && !reasonStr;
+        const allowReason = isReasonApplicableOffPro(emp.name, dateStr, lv);
+        const reasonStr = getVisibleLeaveReasonOffPro(emp.name, dateStr, lv);
+        const missingWknd = meta.isLivestream && isWknd && lv.offType !== "ANNUAL" && !cleanSpecificReasonOffPro(lv.reason || lv.note);
 
         let statusBg = "rgba(239,68,68,0.14)";
         let statusCol = "#ef4444";
@@ -3526,7 +3571,7 @@
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
             <span style="padding:4px 9px;border-radius:999px;background:${statusBg};color:${statusCol};font-size:0.71rem;font-weight:800;">${statusTxt}</span>
-            <button type="button" class="micro-btn" onclick="closeModalById('dailyOffModal'); openLeaveNoteModal('${escJsStr(emp.name)}','${dateStr}')" title="Sửa lý do nghỉ">📝</button>
+            ${allowReason ? `<button type="button" class="micro-btn" onclick="closeModalById('dailyOffModal'); openLeaveNoteModal('${escJsStr(emp.name)}','${dateStr}')" title="Sửa lý do nghỉ">📝</button>` : ""}
           </div>
         </div>`;
       }
@@ -3684,8 +3729,10 @@
         }
         const bucket = liveTeams.get(key);
         bucket.members.push(emp);
+        const outSwaps = getEmployeeOutgoingSwapsOffPro(emp.name, targetYm);
+        const swappedAway = outSwaps.get(targetDate);
         const lv = getEffectiveCellLeave(emp.name, targetDate);
-        if (lv && (lv.status === "Approved" || lv.status === "Pending") && lv.swapFrom !== targetDate) {
+        if (lv && (lv.status === "Approved" || lv.status === "Pending") && lv.swapFrom !== targetDate && !(swappedAway && swappedAway.status === "Approved")) {
           bucket.offMembers.push({ emp, lv });
         }
       }
@@ -3706,31 +3753,32 @@
 
       let html = "";
       for (const t of sortedTeams) {
+        const offCnt = t.offMembers.length;
+        const names = t.offMembers.map(x => x.emp.name).join(", ");
         if (t.isTraffic) {
-          // Nhóm Lưu Lượng vẫn đi làm (ON AIR) -> Màu XANH LÁ (ON), tuyệt đối không dùng màu tím!
-          const rotText = t.offMembers.length > 0 ? ` ON ⚡ (${t.offMembers.length} xoay ca)` : " ON ⚡";
-          const tip = t.offMembers.length > 0
-            ? `Nhóm Lưu Lượng đang ON AIR đi làm trên Timeline • Xoay ca nghỉ: ${t.offMembers.map(x => x.emp.name).join(", ")}`
-            : `Nhóm Lưu Lượng đang ON AIR đi làm trên Timeline (100% đi làm)`;
+          // Nhóm Lưu Lượng vẫn đi làm (ON AIR) -> Màu XANH LÁ (ON), hiện rõ số người nghỉ thay vì "xoay ca"
+          const offSummaryTxt = offCnt > 0 ? ` ON ⚡ (${offCnt} người nghỉ)` : " ON ⚡";
+          const tip = offCnt > 0
+            ? `Nhóm Lưu Lượng đang ON AIR đi làm trên Timeline • Có ${offCnt} người nghỉ: ${names}`
+            : `Nhóm Lưu Lượng đang ON AIR đi làm trên Timeline (0 người nghỉ)`;
           html += `<button type="button" class="tr-team-chip on-air" title="${escHtml(tip)}" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
-            <span>🟢</span><span>${escHtml(t.label)}${escHtml(rotText)}</span>
+            <span>🟢</span><span>${escHtml(t.label)}${escHtml(offSummaryTxt)}</span>
           </button>`;
-        } else if (t.offMembers.length > 0) {
-          const names = t.offMembers.map(x => x.emp.name).join(", ");
+        } else if (offCnt > 0) {
           const allSpecial = t.offMembers.every(x => x.lv.offType === "SPECIAL");
           if (allSpecial) {
             // Màu TÍM chỉ dành riêng cho OFF ĐẶC BIỆT
-            html += `<button type="button" class="tr-team-chip spec-air" title="OFF ĐẶC BIỆT (${escHtml(names)})" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
-              <span>🟣</span><span>${escHtml(t.label)} OFF ĐB</span>
+            html += `<button type="button" class="tr-team-chip spec-air" title="OFF ĐẶC BIỆT — ${offCnt} người nghỉ (${escHtml(names)})" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
+              <span>🟣</span><span>${escHtml(t.label)} OFF ĐB (${offCnt} người nghỉ)</span>
             </button>`;
           } else {
             // Màu ĐỎ cho OFF thường
-            html += `<button type="button" class="tr-team-chip off-air" title="TẮT LỊCH LIVE TRÊN TIMELINE (${escHtml(names)} nghỉ)" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
-              <span>🔴</span><span>${escHtml(t.label)} OFF</span>
+            html += `<button type="button" class="tr-team-chip off-air" title="TẮT LỊCH LIVE TRÊN TIMELINE — ${offCnt} người nghỉ (${escHtml(names)})" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
+              <span>🔴</span><span>${escHtml(t.label)} OFF (${offCnt} người nghỉ)</span>
             </button>`;
           }
         } else {
-          html += `<button type="button" class="tr-team-chip on-air" title="Đang ON AIR đi làm bình thường trên Timeline" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
+          html += `<button type="button" class="tr-team-chip on-air" title="Đang ON AIR đi làm bình thường trên Timeline (0 người nghỉ)" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
             <span>🟢</span><span>${escHtml(t.label)} ON</span>
           </button>`;
         }
@@ -3793,7 +3841,7 @@
       return outMap;
     }
 
-    function renderCellInnerHtml(lv, isDraft, empMeta, dow, outSwap = null) {
+    function renderCellInnerHtml(lv, isDraft, empMeta, dow, outSwap = null, empName = "", dateStr = "", cloudLv = null) {
       if (!lv) {
         return isDraft ? `<span class="draft-tag-corner del">XÓA</span>` : "";
       }
@@ -3803,12 +3851,16 @@
       else if (lv.offType === "SPECIAL") { iconSrc = "./icon/OFF%20DB.jpg"; altTxt = "ĐB"; }
       const isAnnual = lv.offType === "ANNUAL";
 
-      const hasNote = Boolean(String(lv.reason || lv.note || "").trim());
-      const missingWknd = !isAnnual && empMeta.isLivestream && (dow === 0 || dow === 6) && !hasNote;
+      const visibleReason = getVisibleLeaveReasonOffPro(empName || lv.name, dateStr || lv.date, lv);
+      const hasNote = Boolean(visibleReason);
+      const missingWknd = !isAnnual && empMeta.isLivestream && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note);
+      const isApprovingPending = Boolean(isDraft && lv.status === "Approved" && cloudLv && cloudLv.status === "Pending");
 
       let badges = "";
       const swapDDMM = lv.swapFrom ? `${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}` : "";
-      if (lv.status === "Pending") {
+      if (isApprovingPending) {
+        badges += `<span class="draft-tag-corner approve" title="Đã chọn DUYỆT đơn chờ — bấm Lưu Lên Cloud để chốt">DUYỆT</span>`;
+      } else if (lv.status === "Pending") {
         badges += `<span class="draft-tag-corner half" title="${lv.swapFrom ? `Xin đổi từ ${escHtml(formatHumanDate(lv.swapFrom))} sang ngày này` : "Chờ duyệt"}">${lv.swapFrom ? `←${swapDDMM}` : "CHỜ"}</span>`;
       } else if (lv.swapFrom) {
         badges += `<span class="draft-tag-corner spec" title="Đổi từ ngày ${escHtml(formatHumanDate(lv.swapFrom))}">⇄${swapDDMM}</span>`;
@@ -3821,7 +3873,7 @@
       if (missingWknd) {
         badges += `<span class="cell-note-pin missing-note" title="Nghỉ T7/CN chưa có lý do!">!</span>`;
       } else if (hasNote) {
-        badges += `<span class="cell-note-pin has-note" title="${escHtml(lv.reason || lv.note)}">📝</span>`;
+        badges += `<span class="cell-note-pin has-note" title="${escHtml(visibleReason)}">📝</span>`;
       }
 
       const stampHtml = isAnnual
@@ -3959,6 +4011,7 @@
             const dateStr = `${ym}-${pad2(d)}`;
             const dow = getDowIndex(curYear, curMonth, d);
             const lv = getEffectiveCellLeave(emp.name, dateStr);
+            const cloudLv = leavesByKey.get(cellMapKey(emp.name, dateStr)) || null;
             const outSwap = outSwaps.get(dateStr) || null;
             const isDraft = isCellDrafted(emp.name, dateStr);
 
@@ -3973,11 +4026,12 @@
             const swapNoteTip = lv?.swapFrom
               ? ` • Đổi từ ${formatHumanDate(lv.swapFrom)} → ${formatHumanDate(dateStr)}`
               : (outSwap?.status === "Pending" ? ` • Đang chờ đổi sang ${formatHumanDate(outSwap.targetDate)}` : "");
+            const visReason = getVisibleLeaveReasonOffPro(emp.name, dateStr, lv);
             const tip = lv
-              ? `${emp.name} • ${formatHumanDate(dateStr)} (${lv.offType === "ANNUAL" ? "Phép Năm" : lv.offType}${lv.status === "Pending" ? " - Chờ duyệt" : ""})${swapNoteTip}${lv.reason ? " • Lý do: " + lv.reason : ""}`
+              ? `${emp.name} • ${formatHumanDate(dateStr)} (${lv.offType === "ANNUAL" ? "Phép Năm" : lv.offType}${lv.status === "Pending" ? " - Chờ duyệt" : (isDraft && cloudLv?.status === "Pending" ? " - Chờ bấm Lưu để duyệt" : "")})${swapNoteTip}${visReason ? " • Lý do: " + visReason : ""}`
               : `${emp.name} • ${formatHumanDate(dateStr)}`;
 
-            bHtml += `<td class="${tdClasses}" id="cell-${safeID(emp.name)}-${d}" data-emp="${escHtml(emp.name)}" data-date="${dateStr}" data-day="${d}" title="${escHtml(tip)}">${renderCellInnerHtml(lv, isDraft, meta, dow, outSwap)}</td>`;
+            bHtml += `<td class="${tdClasses}" id="cell-${safeID(emp.name)}-${d}" data-emp="${escHtml(emp.name)}" data-date="${dateStr}" data-day="${d}" title="${escHtml(tip)}">${renderCellInnerHtml(lv, isDraft, meta, dow, outSwap, emp.name, dateStr, cloudLv)}</td>`;
           }
           bHtml += `</tr>`;
         }
@@ -3998,12 +4052,29 @@
       const meta = parseGroupMeta(emp);
       const dow = getDowIndex(curYear, curMonth, dayNum);
       const lv = getEffectiveCellLeave(emp.name, dateStr);
+      const cloudLv = leavesByKey.get(cellMapKey(emp.name, dateStr)) || null;
       const isDraft = isCellDrafted(emp.name, dateStr);
 
       const outSwap = getEmployeeOutgoingSwapsOffPro(emp.name, ymKey()).get(dateStr) || null;
       if (td) {
         td.classList.toggle("is-draft-del", isDraft && !lv);
-        td.innerHTML = renderCellInnerHtml(lv, isDraft, meta, dow, outSwap);
+        td.innerHTML = renderCellInnerHtml(lv, isDraft, meta, dow, outSwap, emp.name, dateStr, cloudLv);
+      }
+      // Patch adjacent cells if consecutive-leave reason visibility changed
+      for (const adjDelta of [-1, 1]) {
+        const adjDate = shiftDateYMD(dateStr, adjDelta);
+        if (adjDate && adjDate.startsWith(`${ymKey()}-`)) {
+          const adjDay = Number(adjDate.slice(8, 10));
+          const adjTd = document.getElementById(`cell-${safeID(emp.name)}-${adjDay}`);
+          const adjLv = getEffectiveCellLeave(emp.name, adjDate);
+          if (adjTd && adjLv) {
+            const adjCloudLv = leavesByKey.get(cellMapKey(emp.name, adjDate)) || null;
+            const adjIsDraft = isCellDrafted(emp.name, adjDate);
+            const adjDow = getDowIndex(curYear, curMonth, adjDay);
+            const adjOutSwap = getEmployeeOutgoingSwapsOffPro(emp.name, ymKey()).get(adjDate) || null;
+            adjTd.innerHTML = renderCellInnerHtml(adjLv, adjIsDraft, meta, adjDow, adjOutSwap, emp.name, adjDate, adjCloudLv);
+          }
+        }
       }
 
       // Patch quota pill
@@ -4100,26 +4171,32 @@
             const dow = getDowIndex(curYear, curMonth, d);
             const lv = getEffectiveCellLeave(emp.name, dateStr);
             if (!lv) continue;
+            const cloudLv = leavesByKey.get(cellMapKey(emp.name, dateStr)) || null;
+            const isApprovingPend = isCellDrafted(emp.name, dateStr) && lv.status === "Approved" && cloudLv?.status === "Pending";
             const cls = lv.status === "Pending"
               ? "pend"
-              : lv.offType === "HALF"
-                ? "half"
-                : lv.offType === "SPECIAL"
-                  ? "spec"
-                  : lv.offType === "ANNUAL"
-                    ? "annual"
-                    : "off";
+              : isApprovingPend
+                ? "annual"
+                : lv.offType === "HALF"
+                  ? "half"
+                  : lv.offType === "SPECIAL"
+                    ? "spec"
+                    : lv.offType === "ANNUAL"
+                      ? "annual"
+                      : "off";
             const tag = lv.status === "Pending"
               ? " • Chờ"
-              : lv.offType === "HALF"
-                ? " • 1/2"
-                : lv.offType === "SPECIAL"
-                  ? " • ĐB"
-                  : lv.offType === "ANNUAL"
-                    ? " • PN"
-                    : "";
-            const hasNote = Boolean(String(lv.reason || lv.note || "").trim());
-            const missingWknd = lv.offType !== "ANNUAL" && meta.isLivestream && (dow === 0 || dow === 6) && !hasNote;
+              : isApprovingPend
+                ? " • Duyệt"
+                : lv.offType === "HALF"
+                  ? " • 1/2"
+                  : lv.offType === "SPECIAL"
+                    ? " • ĐB"
+                    : lv.offType === "ANNUAL"
+                      ? " • PN"
+                      : "";
+            const hasNote = Boolean(getVisibleLeaveReasonOffPro(emp.name, dateStr, lv));
+            const missingWknd = lv.offType !== "ANNUAL" && meta.isLivestream && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note);
             const noteIcon = missingWknd ? " ⚠️" : hasNote ? " 📝" : "";
             chips += `<button type="button" class="m-chip ${cls}" onclick="event.stopPropagation(); openMobileChipQuickMenu('${escJsStr(emp.name)}','${dateStr}', this)">${pad2(d)}/${pad2(curMonth)} (${getDowShortVi(dow)})${tag}${noteIcon}</button>`;
           }
@@ -4210,10 +4287,39 @@
 
     function syncDraftIslandUI() {
       const cnt = draftChanges.size;
+      let approveCnt = 0;
+      for (const item of draftChanges.values()) {
+        if (item.action === "SET" && item.status === "Approved") {
+          const cLv = leavesByKey.get(cellMapKey(item.empName, item.date));
+          if (cLv && cLv.status === "Pending") approveCnt++;
+        }
+      }
       const island = document.getElementById("floatingDraftIsland");
-      const cntLbl = document.getElementById("draftCountLabel");
+      const summaryEl = document.getElementById("draftStatusSummary");
+      const dotEl = document.getElementById("draftIslandDot");
+      const saveBtn = document.getElementById("btnCommitDrafts");
       const redoBtn = document.getElementById("btnRedoDraft");
-      if (cntLbl) cntLbl.textContent = cnt;
+
+      if (summaryEl) {
+        if (approveCnt > 0 && approveCnt === cnt) {
+          summaryEl.innerHTML = `Đang chọn duyệt <b class="mono-num" id="draftCountLabel">${approveCnt}</b> đơn chờ`;
+        } else if (approveCnt > 0) {
+          summaryEl.innerHTML = `Đang giữ <b class="mono-num" id="draftCountLabel">${cnt}</b> thay đổi (${approveCnt} đơn duyệt)`;
+        } else {
+          summaryEl.innerHTML = `Đang giữ <b class="mono-num" id="draftCountLabel">${cnt}</b> thay đổi nháp`;
+        }
+      }
+      if (dotEl) {
+        dotEl.style.background = approveCnt > 0 && approveCnt === cnt ? "#10b981" : "#f59e0b";
+        dotEl.style.boxShadow = approveCnt > 0 && approveCnt === cnt ? "0 0 10px #10b981" : "0 0 10px #f59e0b";
+      }
+      if (saveBtn && !isSavingBatch) {
+        saveBtn.textContent = approveCnt > 0 && approveCnt === cnt
+          ? "✅ Duyệt & Lưu Lên Cloud"
+          : approveCnt > 0
+            ? "💾 Lưu & Duyệt Lên Cloud"
+            : "💾 Lưu Lên Cloud";
+      }
       if (island) island.classList.toggle("visible", cnt > 0);
       if (redoBtn) redoBtn.style.display = redoStack.length > 0 ? "inline-flex" : "none";
 
@@ -4316,6 +4422,14 @@
                 await commitIfFull();
               }
             }
+            // Nếu đang duyệt 1 đơn xin đổi ngày (swapFrom), tự động xóa ngày nghỉ gốc cũ!
+            if ((item.status || "Approved") === "Approved" && item.swapFrom && item.swapFrom !== item.date) {
+              for (const oldSwapId of candidateLeaveDocIds(item.empName, item.swapFrom)) {
+                batch.delete(window.fs.doc(window.db, "off_leaves", oldSwapId));
+                opsInBatch++;
+                await commitIfFull();
+              }
+            }
             const payload = {
               name: item.empName,
               role: item.role || "LIVESTEAM",
@@ -4348,6 +4462,11 @@
             for (const id of existingMerged.docIds) leavesRawMap.delete(id);
           }
           if (item.action === "SET") {
+            if ((item.status || "Approved") === "Approved" && item.swapFrom && item.swapFrom !== item.date) {
+              for (const oldSwapId of candidateLeaveDocIds(item.empName, item.swapFrom)) {
+                leavesRawMap.delete(oldSwapId);
+              }
+            }
             leavesRawMap.set(canonicalId, {
               name: item.empName,
               role: item.role || "LIVESTEAM",
@@ -4404,6 +4523,34 @@
       }
 
       const curLv = getEffectiveCellLeave(empName, dateStr);
+      const cloudLv = leavesByKey.get(cellMapKey(empName, dateStr)) || null;
+
+      // Bấm vào ô đang CHỜ -> Chuyển ngay sang nhãn DUYỆT (màu xanh lá), bấm Lưu Lên Cloud là chốt duyệt!
+      if (curLv && curLv.status === "Pending") {
+        stageDraftMutation(empName, dateStr, {
+          action: "SET",
+          offType: curLv.offType || "FULL",
+          status: "Approved",
+          reason: curLv.reason || "",
+          swapFrom: curLv.swapFrom || ""
+        });
+        showToast(`Đã chọn DUYỆT đơn của ${empName} (${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)}) — bấm "Duyệt & Lưu Lên Cloud" để chốt!`, "success");
+        return;
+      }
+
+      // Nếu ô gốc trên Cloud là đơn CHỜ và vừa bấm chọn DUYỆT, bấm lần nữa sẽ trả lại trạng thái CHỜ ban đầu (tránh lỡ tay xóa mất đơn nhân sự!)
+      if (cloudLv && cloudLv.status === "Pending" && isCellDrafted(empName, dateStr) && curLv && curLv.status === "Approved") {
+        stageDraftMutation(empName, dateStr, {
+          action: "SET",
+          offType: cloudLv.offType || "FULL",
+          status: "Pending",
+          reason: cloudLv.reason || "",
+          swapFrom: cloudLv.swapFrom || ""
+        });
+        showToast(`Đã hoàn lại trạng thái CHỜ cho đơn của ${empName} (${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)})`, "info");
+        return;
+      }
+
       if (brushMode === "ASK") {
         if (curLv) {
           stageDraftMutation(empName, dateStr, { action: "DELETE" });
@@ -4416,17 +4563,7 @@
       }
 
       if (curLv) {
-        if (curLv.status === "Pending") {
-          // Clicking a Pending leave approves it immediately in draft!
-          stageDraftMutation(empName, dateStr, {
-            action: "SET",
-            offType: curLv.offType || "FULL",
-            status: "Approved",
-            reason: curLv.reason || "",
-            swapFrom: curLv.swapFrom || ""
-          });
-          showToast(`Đã chuyển đơn ${empName} (${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)}) sang Duyệt nháp`, "info");
-        } else if (curLv.offType !== brushMode) {
+        if (curLv.offType !== brushMode) {
           stageDraftMutation(empName, dateStr, {
             action: "SET",
             offType: brushMode,
@@ -4505,17 +4642,20 @@
       html += `<button type="button" class="fp-item" onclick="quickSetCellFromPopover('${escJsStr(empName)}','${dateStr}','SPECIAL','Approved')">✨ Chấm OFF Đặc Biệt</button>`;
       html += `<button type="button" class="fp-item emerald" onclick="quickSetCellFromPopover('${escJsStr(empName)}','${dateStr}','ANNUAL','Approved')">🌿 Chấm Phép Năm (không xuất ảnh)</button>`;
 
+      const canUseReason = isReasonApplicableOffPro(empName, dateStr, lv);
       if (lv) {
         html += `<div class="cm-sep"></div>`;
         if (lv.status === "Pending") {
-          html += `<button type="button" class="fp-item emerald" onclick="quickSetCellFromPopover('${escJsStr(empName)}','${dateStr}','${lv.offType}','Approved')">✅ Duyệt Đơn Này Ngay</button>`;
+          html += `<button type="button" class="fp-item emerald" onclick="closeAllMenus(); decideSinglePending('${escJsStr(empName)}','${dateStr}', true)">✅ Duyệt Ngay Lên Cloud</button>`;
         } else {
           html += `<button type="button" class="fp-item amber" onclick="quickSetCellFromPopover('${escJsStr(empName)}','${dateStr}','${lv.offType}','Pending')">⏳ Chuyển Về Chờ Duyệt</button>`;
         }
-        html += `<button type="button" class="fp-item" onclick="openLeaveNoteModal('${escJsStr(empName)}','${dateStr}')">📝 Ghi chú / Lý do nghỉ...</button>`;
+        if (canUseReason) {
+          html += `<button type="button" class="fp-item" onclick="openLeaveNoteModal('${escJsStr(empName)}','${dateStr}')">📝 Ghi chú / Lý do nghỉ...</button>`;
+        }
         html += `<button type="button" class="fp-item" onclick="startMoveLeaveMode('${escJsStr(empName)}','${dateStr}')">🔄 Dời sang ngày khác...</button>`;
         html += `<button type="button" class="fp-item danger" onclick="quickDeleteCellFromPopover('${escJsStr(empName)}','${dateStr}')">🗑️ Xóa Ngày Nghỉ Này</button>`;
-      } else {
+      } else if (canUseReason) {
         html += `<div class="cm-sep"></div>`;
         html += `<button type="button" class="fp-item" onclick="openLeaveNoteModal('${escJsStr(empName)}','${dateStr}')">📝 Chấm OFF kèm Lý do...</button>`;
       }
@@ -5133,10 +5273,14 @@
 
         let subTag = "";
         if (lv) {
-          const txt = lv.swapFrom
-            ? `⇄${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}`
-            : (lv.status === "Pending" ? "CHỜ" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "OFF ĐB" : lv.offType === "ANNUAL" ? "PHÉP NĂM" : "OFF");
-          subTag = `<span style="font-size:0.62rem;font-weight:900;">${txt}</span>`;
+          const cloudLv = leavesByKey.get(cellMapKey(emp.name, dateStr)) || null;
+          const isApprovingPend = isDraft && lv.status === "Approved" && cloudLv?.status === "Pending";
+          const txt = isApprovingPend
+            ? "DUYỆT"
+            : lv.swapFrom
+              ? `⇄${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}`
+              : (lv.status === "Pending" ? "CHỜ" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "OFF ĐB" : lv.offType === "ANNUAL" ? "PHÉP NĂM" : "OFF");
+          subTag = `<span style="font-size:0.62rem;font-weight:900;${isApprovingPend ? "color:#10b981;" : ""}">${txt}</span>`;
         }
         html += `<div class="${cls}" onclick="handleCellPrimaryTap('${escJsStr(emp.name)}', '${dateStr}')">
           <span class="pcal-num">${pad2(d)}</span>
@@ -5169,7 +5313,8 @@
       for (const lv of pendingList) {
         const typeTxt = lv.offType === "HALF" ? "Nghỉ Nửa Ngày (0.5)" : lv.offType === "SPECIAL" ? "Nghỉ Đặc Biệt" : lv.offType === "ANNUAL" ? "Phép Năm" : "Nghỉ Cả Ngày (1.0)";
         const swapTxt = lv.swapFrom ? `<div style="font-size:0.73rem;color:#38bdf8;font-weight:700;margin-top:2px;">⇄ Xin đổi từ ngày ${escHtml(formatHumanDate(lv.swapFrom))} sang ${escHtml(formatHumanDate(lv.date))}</div>` : "";
-        const reasonTxt = lv.reason ? `<div style="font-size:0.73rem;color:var(--text-secondary);margin-top:2px;overflow-wrap:anywhere;word-break:break-word;">📝 Lý do: ${escHtml(lv.reason)}</div>` : "";
+        const visPendReason = getVisibleLeaveReasonOffPro(lv.name, lv.date, lv);
+        const reasonTxt = visPendReason ? `<div style="font-size:0.73rem;color:var(--text-secondary);margin-top:2px;overflow-wrap:anywhere;word-break:break-word;">📝 Lý do: ${escHtml(visPendReason)}</div>` : "";
 
         html += `<div style="padding:11px 12px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div style="min-width:0;flex:1;">
@@ -6466,6 +6611,62 @@
       return items;
     }
 
+    function getExportBilingualDeptTitle(deptKey, deptTitle) {
+      const k = String(deptKey || "").toUpperCase();
+      if (k === "LIVESTREAM") return "BỘ PHẬN LIVESTREAM / 直播部";
+      if (k === "MEDIA") return "BỘ PHẬN MEDIA & KỸ THUẬT / 媒体与技术部";
+      if (k === "TEACHER") return "BỘ PHẬN GIÁO VIÊN (TEACHER) / 舞蹈导师部";
+      if (k === "MANAGER") return "BỘ PHẬN QUẢN LÝ (MANAGER) / 管理部";
+      if (k === "ACCOUNTANT") return "BỘ PHẬN KẾ TOÁN (ACCOUNTANT) / 财务部";
+      return `${deptTitle} / 部门`;
+    }
+
+    // Vẽ thanh Chú Thích có HÌNH ICON MÀU thực tế (OFF, 1/2, ĐB, PEND) kèm song ngữ Việt - Trung
+    function drawOffExportLegendBar(ctx, boxX, boxY, boxW) {
+      const barH = 38;
+      roundRectPath(ctx, boxX, boxY, boxW, barH, 9);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.stroke();
+
+      let curX = boxX + 12;
+      const midY = boxY + barH / 2;
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "800 10.5px 'Inter', sans-serif";
+      const titleLbl = "Chú thích / 图例:";
+      ctx.fillText(titleLbl, curX, midY + 3.5);
+      curX += ctx.measureText(titleLbl).width + 14;
+
+      const items = [
+        { code: "OFF", bg: "#e11d48", pillW: 32, desc: "Nghỉ cả ngày (全休)" },
+        { code: "1/2", bg: "#ea580c", pillW: 30, desc: "Nửa ngày (半休)" },
+        { code: "ĐB", bg: "#7c3aed", pillW: 30, desc: "Đặc biệt (特休)" },
+        { code: "PEND", bg: "#f59e0b", pillW: 40, desc: "Đơn chờ duyệt (待审批)" }
+      ];
+
+      for (const it of items) {
+        roundRectPath(ctx, curX, midY - 10, it.pillW, 20, 5);
+        ctx.fillStyle = it.bg;
+        ctx.fill();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = it.code === "PEND" ? "900 8.5px 'Inter', sans-serif" : "900 9.5px 'Inter', sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(it.code, curX + it.pillW / 2, midY + 3.2);
+
+        curX += it.pillW + 6;
+        ctx.fillStyle = "#334155";
+        ctx.font = "700 10.5px 'Inter', sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(it.desc, curX, midY + 3.5);
+        curX += ctx.measureText(it.desc).width + 16;
+      }
+    }
+
     function renderPersonalCalendarCanvas2D(emp, year, month) {
       const dpr = 3;
       const W = 820;
@@ -6477,12 +6678,12 @@
       const ym = `${year}-${pad2(month)}`;
 
       const padX = 32;
-      const headerH = 106;
+      const headerH = 108;
       const dowH = 34;
       const cellGap = 8;
       const cellW = Math.floor((W - padX * 2 - cellGap * 6) / 7);
       const cellH = 82;
-      const footerH = 52;
+      const footerH = 60;
       const H = headerH + dowH + weeks * (cellH + cellGap) + footerH;
 
       const canvas = document.createElement("canvas");
@@ -6508,12 +6709,12 @@
 
       ctx.fillStyle = "#ffffff";
       ctx.font = "900 26px 'Plus Jakarta Sans', 'Inter', sans-serif";
-      ctx.fillText(`${emp.name}`, padX, 62);
+      ctx.fillText(`${emp.name}`, padX, 60);
 
       const meta = parseGroupMeta(emp);
       ctx.fillStyle = "#cbd5e1";
-      ctx.font = "600 13px 'Inter', sans-serif";
-      ctx.fillText(`${meta.teacherLabel} • ${meta.groupTitle}   |   Tháng ${pad2(month)}/${year} (${year}年${pad2(month)}月)`, padX, 82);
+      ctx.font = "600 12px 'Inter', sans-serif";
+      ctx.fillText(`${meta.teacherLabel} • ${meta.groupTitle}   |   Tháng ${pad2(month)}/${year} (${year}年${pad2(month)}月)   •   Xuất lúc / 导出时间: ${new Date().toLocaleString("vi-VN")}`, padX, 82);
 
       // Days of week row (Mon..Sun)
       const dowLabels = ["THỨ 2 / 一", "THỨ 3 / 二", "THỨ 4 / 三", "THỨ 5 / 四", "THỨ 6 / 五", "THỨ 7 / 六", "CN / 日"];
@@ -6554,7 +6755,7 @@
         ctx.fill();
 
         ctx.lineWidth = dateStr === todayStr ? 2 : 1;
-        ctx.strokeStyle = dateStr === todayStr ? "#0284c7" : lv ? (lv.offType === "SPECIAL" ? "#c084fc" : "#fda4af") : "#e2e8f0";
+        ctx.strokeStyle = dateStr === todayStr ? "#0284c7" : lv ? (lv.status === "Pending" ? "#fcd34d" : lv.offType === "SPECIAL" ? "#c084fc" : "#fda4af") : "#e2e8f0";
         ctx.stroke();
 
         // Day number
@@ -6573,18 +6774,15 @@
           ctx.fill();
 
           ctx.fillStyle = "#ffffff";
-          ctx.font = "900 11px 'Inter', sans-serif";
+          ctx.font = "900 11.5px 'Inter', sans-serif";
           ctx.textAlign = "center";
-          const stTxt = lv.status === "Pending" ? "CHỜ DUYỆT" : lv.offType === "HALF" ? "OFF 1/2" : lv.offType === "SPECIAL" ? "OFF ĐB" : "OFF / 休";
+          const stTxt = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "ĐB" : "OFF";
           ctx.fillText(stTxt, pillX + pillW / 2, pillY + 18);
         }
       }
 
-      // Footer
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#64748b";
-      ctx.font = "600 11px 'Inter', sans-serif";
-      ctx.fillText(`Chú thích:  [OFF / 休] Nghỉ cả ngày   •   [OFF 1/2] Nửa ngày   •   [OFF ĐB] Đặc biệt   •   Xuất lúc ${new Date().toLocaleString("vi-VN")}`, padX, H - 18);
+      // Visual Colored Bilingual Legend Bar
+      drawOffExportLegendBar(ctx, padX, H - 50, W - padX * 2);
 
       return canvas;
     }
@@ -6597,14 +6795,14 @@
       const nameColW = 206;
       const dayColW = 42;
       const tableW = nameColW + dateList.length * dayColW;
-      const W = Math.max(760, tableW + padX * 2);
+      const W = Math.max(780, tableW + padX * 2);
 
       const headerBannerH = 88;
       const thH = 48;
       const deptRowH = 28;
       const grpRowH = 30;
       const empRowH = 38;
-      const footerH = 48;
+      const footerH = 56;
 
       let uniqueDepts = new Set();
       for (const g of grouped) uniqueDepts.add(g.meta.deptKey);
@@ -6639,7 +6837,7 @@
 
       ctx.fillStyle = "#94a3b8";
       ctx.font = "600 11px 'Inter', sans-serif";
-      ctx.fillText(`Tổng số: ${targetEmps.length} nhân sự  •  Xuất lúc ${new Date().toLocaleString("vi-VN")}`, padX, 69);
+      ctx.fillText(`Tổng số / 总人数: ${targetEmps.length} nhân sự (人)  •  Xuất lúc / 导出时间: ${new Date().toLocaleString("vi-VN")}`, padX, 69);
 
       const startX = padX;
       let curY = headerBannerH;
@@ -6701,7 +6899,7 @@
           ctx.fillStyle = "#38bdf8";
           ctx.textAlign = "left";
           ctx.font = "800 10.5px 'Inter', sans-serif";
-          ctx.fillText(`✦ ${meta.deptTitle}`, startX + 12, curY + 18);
+          ctx.fillText(`✦ ${getExportBilingualDeptTitle(meta.deptKey, meta.deptTitle)}`, startX + 12, curY + 18);
           curY += deptRowH;
         }
 
@@ -6759,10 +6957,10 @@
               else ctx.fillStyle = "#e11d48";
               ctx.fill();
 
+              const tag = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "ĐB" : "OFF";
               ctx.fillStyle = "#ffffff";
-              ctx.font = "900 9.5px 'Inter', sans-serif";
+              ctx.font = tag === "PEND" ? "900 8.5px 'Inter', sans-serif" : "900 9.5px 'Inter', sans-serif";
               ctx.textAlign = "center";
-              const tag = lv.status === "Pending" ? "CHỜ" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "ĐB" : "OFF";
               ctx.fillText(tag, cx + dayColW / 2, curY + 23);
             }
 
@@ -6777,11 +6975,8 @@
         }
       }
 
-      // Legend Footer (KHÔNG HIỆN LÝ DO OFF TRÊN ẢNH XUẤT — CHỈ HIỆN TRÊN WEB)
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#475569";
-      ctx.font = "700 11px 'Inter', sans-serif";
-      ctx.fillText("Chú thích / 图例:   [OFF] Nghỉ cả ngày (全休)   •   [1/2] Nghỉ nửa ngày (半休)   •   [ĐB] Nghỉ đặc biệt (特休)   •   [CHỜ] Đơn chờ duyệt (待审)", startX, curY + 28);
+      // Visual Colored Bilingual Legend Bar (KHÔNG HIỆN LÝ DO OFF TRÊN ẢNH XUẤT)
+      drawOffExportLegendBar(ctx, startX, curY + 12, Math.max(730, tableW));
 
       return canvas;
     }
