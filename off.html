@@ -2954,11 +2954,90 @@
       return merged;
     }
 
+    function stripViAccentsOff(str) {
+      return String(str || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/gi, "d")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toUpperCase();
+    }
+
+    // Trường hợp đặc biệt được miễn bắt buộc ghi lý do khi nghỉ T7 / Chủ Nhật: Yi Lê, Bunie, Trúc
+    function isWeekendReasonExemptEmpOff(empNameOrObj) {
+      const raw = typeof empNameOrObj === "string" ? empNameOrObj : (empNameOrObj?.name || "");
+      const fullClean = stripViAccentsOff(raw);
+      const baseClean = stripViAccentsOff(String(raw || "").split("(")[0]);
+      const exemptSet = new Set(["YI LE", "BUNIE", "TRUC"]);
+      return exemptSet.has(fullClean) || exemptSet.has(baseClean);
+    }
+
+    // Phân loại vị trí trong nhóm Livestream / Lưu lượng: MC (1) -> Operation (2) -> Idol (3)
+    function getTrafficMemberSubRoleOff(emp) {
+      const nUp = String(emp?.name || "").toUpperCase();
+      const bUp = String(emp?.customBadge || "").trim().toUpperCase();
+      const rUp = String(emp?.role || "").trim().toUpperCase();
+      if (bUp === "MC" || rUp === "MC" || /\(\s*MC\s*\)|\bMC\b/.test(nUp)) {
+        return "MC";
+      }
+      if (
+        bUp === "OPERATION" || bUp === "VẬN HÀNH" || bUp === "VAN HANH" ||
+        rUp === "OPERATION" ||
+        /\(\s*OPERATION\s*\)|\bOPERATION\s*\)|\bOPERATION\b|VẬN\s*HÀNH|VAN\s*HANH/.test(nUp)
+      ) {
+        return "OPERATION";
+      }
+      return "IDOL";
+    }
+
+    function getMemberSortRankOff(emp) {
+      const subRole = getTrafficMemberSubRoleOff(emp);
+      if (subRole === "MC") return 1;
+      if (subRole === "OPERATION") return 2;
+      return 3;
+    }
+
     function getBadgeStyleForEmp(emp) {
       const badgeKey = String(emp?.customBadge || "").trim().toUpperCase() || parseGroupMeta(emp).canonKey;
       const allBadges = getActiveBadgesMap();
       const grad = sanitizeCssGradient(allBadges[badgeKey] || allBadges[badgeKey.replace(/\s+/g, "")] || "linear-gradient(135deg, #6366f1, #4f46e5)");
       return { label: badgeKey || "MEMBER", gradient: grad };
+    }
+
+    // Trong các Nhóm Lưu Lượng: MC & Operation luôn có thêm 1 Badge riêng [MC] / [OPERATION] bên cạnh Badge nhóm
+    function getEmpDisplayBadgesOff(emp, meta = null) {
+      const m = meta || parseGroupMeta(emp);
+      const allBadges = getActiveBadgesMap();
+      const primary = getBadgeStyleForEmp(emp);
+      const isTraffic = m.isLivestream && (isTrafficGroupKey(m.canonKey) || isTrafficGroupKey(m.fullGroup));
+      if (!isTraffic) return [primary];
+
+      const subRole = getTrafficMemberSubRoleOff(emp);
+      if (subRole !== "MC" && subRole !== "OPERATION") return [primary];
+
+      const grpKey = m.canonKey.toUpperCase();
+      const grpGrad = sanitizeCssGradient(allBadges[grpKey] || DEFAULT_BADGES[grpKey] || primary.gradient);
+      const roleGrad = subRole === "MC"
+        ? sanitizeCssGradient(allBadges["MC"] || "linear-gradient(135deg, #f59e0b, #ea580c)")
+        : sanitizeCssGradient(allBadges["OPERATION"] || "linear-gradient(135deg, #0ea5e9, #0284c7)");
+
+      if (primary.label === subRole && grpKey && grpKey !== subRole) {
+        return [
+          { label: grpKey, gradient: grpGrad },
+          { label: subRole, gradient: roleGrad }
+        ];
+      }
+      if (primary.label !== subRole) {
+        return [primary, { label: subRole, gradient: roleGrad }];
+      }
+      return [primary];
+    }
+
+    function renderEmpBadgesHtmlOff(emp, meta = null, extraStyle = "") {
+      return getEmpDisplayBadgesOff(emp, meta)
+        .map(b => `<span class="vip-badge" style="background:${escHtml(b.gradient)};${extraStyle}">${escHtml(b.label)}</span>`)
+        .join("");
     }
 
     function getActiveMonthQuota(ym = ymKey()) {
@@ -3200,7 +3279,7 @@
         if (lv.status === "Pending") pendingCount++;
 
         const dow = getDowIndex(curYear, curMonth, d);
-        if (meta.isLivestream && lv.offType !== "ANNUAL" && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note)) {
+        if (meta.isLivestream && !isWeekendReasonExemptEmpOff(emp.name) && lv.offType !== "ANNUAL" && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note)) {
           missingWeekendNote++;
         }
       }
@@ -3427,7 +3506,12 @@
       });
 
       for (const g of groups) {
-        g.members.sort((a, b) => a.name.localeCompare(b.name, "vi"));
+        g.members.sort((a, b) => {
+          const rA = getMemberSortRankOff(a);
+          const rB = getMemberSortRankOff(b);
+          if (rA !== rB) return rA - rB;
+          return a.name.localeCompare(b.name, "vi");
+        });
       }
       return groups;
     }
@@ -3750,10 +3834,9 @@
 
       let html = "";
       for (const { emp, lv, meta } of offItems) {
-        const badge = getBadgeStyleForEmp(emp);
         const allowReason = isReasonApplicableOffPro(emp.name, dateStr, lv);
         const reasonStr = getVisibleLeaveReasonOffPro(emp.name, dateStr, lv);
-        const missingWknd = meta.isLivestream && isWknd && lv.offType !== "ANNUAL" && !cleanSpecificReasonOffPro(lv.reason || lv.note);
+        const missingWknd = meta.isLivestream && !isWeekendReasonExemptEmpOff(emp.name) && isWknd && lv.offType !== "ANNUAL" && !cleanSpecificReasonOffPro(lv.reason || lv.note);
 
         let statusBg = "rgba(239,68,68,0.14)";
         let statusCol = "#ef4444";
@@ -3780,7 +3863,7 @@
           <div style="min-width:0;flex:1;">
             <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
               <b style="font-size:0.86rem;">${escHtml(emp.name)}</b>
-              <span class="vip-badge" style="background:${escHtml(badge.gradient)};">${escHtml(badge.label)}</span>
+              ${renderEmpBadgesHtmlOff(emp, meta)}
               <span style="font-size:0.71rem;color:var(--text-muted);font-weight:600;">• ${escHtml(meta.teacherLabel)} (${escHtml(meta.shortGroup)})</span>
             </div>
             ${reasonStr ? `<div style="font-size:0.75rem;color:var(--text-secondary);margin-top:4px;font-weight:600;overflow-wrap:anywhere;word-break:break-word;">📝 Lý do: ${escHtml(reasonStr)}</div>` : ""}
@@ -4071,7 +4154,7 @@
 
       const visibleReason = getVisibleLeaveReasonOffPro(empName || lv.name, dateStr || lv.date, lv);
       const hasNote = Boolean(visibleReason);
-      const missingWknd = !isAnnual && empMeta.isLivestream && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note);
+      const missingWknd = !isAnnual && empMeta.isLivestream && !isWeekendReasonExemptEmpOff(empName || lv.name) && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note);
       const isApprovingPending = Boolean(isDraft && lv.status === "Approved" && cloudLv && cloudLv.status === "Pending");
 
       let badges = "";
@@ -4201,7 +4284,6 @@
         </tr>`;
 
         for (const emp of members) {
-          const badge = getBadgeStyleForEmp(emp);
           const st = calcEmployeeMonthStats(emp, ym);
           const qCls = st.usedQuota > quotaLimit ? "over-limit" : st.usedQuota === quotaLimit ? "at-limit" : "";
           const qTxt = `${Number.isInteger(st.usedQuota) ? st.usedQuota : st.usedQuota.toFixed(1)}/${quotaLimit}`;
@@ -4213,7 +4295,7 @@
                 <div class="emp-cell-main">
                   <div class="emp-name-txt">${escHtml(emp.name)}</div>
                   <div class="emp-sub-line">
-                    <span class="vip-badge" style="background:${escHtml(badge.gradient)};">${escHtml(badge.label)}</span>
+                    ${renderEmpBadgesHtmlOff(emp, meta)}
                     <span class="emp-quota-pill ${qCls}" id="qPill-${safeID(emp.name)}">${qTxt}</span>
                   </div>
                 </div>
@@ -4414,7 +4496,7 @@
                       ? " • PN"
                       : "";
             const hasNote = Boolean(getVisibleLeaveReasonOffPro(emp.name, dateStr, lv));
-            const missingWknd = lv.offType !== "ANNUAL" && meta.isLivestream && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note);
+            const missingWknd = lv.offType !== "ANNUAL" && meta.isLivestream && !isWeekendReasonExemptEmpOff(emp.name) && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note);
             const noteIcon = missingWknd ? " ⚠️" : hasNote ? " 📝" : "";
             chips += `<button type="button" class="m-chip ${cls}" onclick="event.stopPropagation(); openMobileChipQuickMenu('${escJsStr(emp.name)}','${dateStr}', this)">${pad2(d)}/${pad2(curMonth)} (${getDowShortVi(dow)})${tag}${noteIcon}</button>`;
           }
@@ -4424,9 +4506,9 @@
 
           html += `<div class="m-smart-card" onclick="openPersonalCalModal('${escJsStr(emp.name)}')">
             <div class="m-smart-top">
-              <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1;">
+              <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;flex-wrap:wrap;">
                 <span class="m-smart-name">${escHtml(emp.name)}</span>
-                <span class="vip-badge" style="background:${escHtml(badge.gradient)};">${escHtml(badge.label)}</span>
+                ${renderEmpBadgesHtmlOff(emp, meta)}
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
                 <span class="emp-quota-pill ${qCls}">${qTxt}</span>
@@ -5603,7 +5685,7 @@
       const dow = getDowIndex(y, m, d);
 
       document.getElementById("leaveNoteMetaSub").textContent = `${empName} • Ngày ${formatHumanDate(dateStr)} (${getDowShortVi(dow)})`;
-      document.getElementById("leaveNoteWeekendAlert").style.display = (meta.isLivestream && (dow === 0 || dow === 6)) ? "block" : "none";
+      document.getElementById("leaveNoteWeekendAlert").style.display = (meta.isLivestream && !isWeekendReasonExemptEmpOff(empName) && (dow === 0 || dow === 6)) ? "block" : "none";
       document.getElementById("leaveNoteTextarea").value = lv?.reason || lv?.note || "";
       openModalById("leaveNoteModal");
       setTimeout(() => document.getElementById("leaveNoteTextarea").focus(), 60);
@@ -5657,11 +5739,10 @@
       const emp = emps.find(e => normName(e.name) === normName(activePersonalCalEmp));
       if (!emp) return;
 
-      const badge = getBadgeStyleForEmp(emp);
       const st = calcEmployeeMonthStats(emp);
       const quotaLimit = getActiveMonthQuota();
 
-      document.getElementById("pcalEmpTitle").innerHTML = `<span>${escHtml(emp.name)}</span><span class="vip-badge" style="background:${escHtml(badge.gradient)};">${escHtml(badge.label)}</span>`;
+      document.getElementById("pcalEmpTitle").innerHTML = `<span>${escHtml(emp.name)}</span>${renderEmpBadgesHtmlOff(emp)}`;
       document.getElementById("pcalEmpSubtitle").textContent = `Tháng ${pad2(curMonth)}/${curYear} • Đã xếp ${Number.isInteger(st.usedQuota) ? st.usedQuota : st.usedQuota.toFixed(1)}/${quotaLimit} ngày phép`;
 
       const grid = document.getElementById("pcalGrid");
@@ -7161,6 +7242,7 @@
           const lv = getExportCellLeave(emp.name, dStr);
           if (!lv || lv.swapFrom === dStr) continue;
           const reasonTxt = String(lv.reason || lv.note || "").trim();
+          if (!reasonTxt && isWeekendReasonExemptEmpOff(emp.name)) continue;
           items.push({
             empName: emp.name,
             groupShort: parseGroupMeta(emp).shortGroup,
@@ -7488,7 +7570,7 @@
 
           ctx.fillStyle = "#4f46e5";
           ctx.font = "800 9px 'Inter', sans-serif";
-          const badgeTxt = (emp.customBadge || meta.shortGroup).toUpperCase().slice(0, 16);
+          const badgeTxt = getEmpDisplayBadgesOff(emp, meta).map(b => b.label).join(" • ").slice(0, 24);
           ctx.fillText(badgeTxt, startX + 10, curY + 30);
 
           // Day cells
