@@ -2307,22 +2307,28 @@
 
   <!-- EXPORT PREVIEW + CLIPBOARD COPY + DOWNLOAD MODAL -->
   <div id="exportPreviewModal" class="c-modal-backdrop" onclick="if(event.target===this) closeModalById('exportPreviewModal')">
-    <div class="c-modal-dialog" style="max-width:760px;">
+    <div class="c-modal-dialog" style="max-width:min(1380px, 96vw); width:96vw;">
       <div class="c-modal-header">
         <div>
-          <h3 class="c-modal-title">📸 Ảnh Lịch Nghỉ Đã Sẵn Sàng</h3>
-          <p class="c-modal-sub">Bấm <b>Copy Ảnh</b> để dán thẳng vào Zalo / Telegram hoặc <b>Tải File PNG</b> về máy</p>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <h3 class="c-modal-title">📸 Ảnh Lịch Nghỉ Ultra-HD Đã Sẵn Sàng</h3>
+            <span id="exportResBadge" style="padding:2px 8px; border-radius:999px; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.4); color:#10b981; font-size:0.7rem; font-weight:800; font-family:'JetBrains Mono',monospace;">Ultra-HD PNG</span>
+          </div>
+          <p class="c-modal-sub">Bấm vào ảnh hoặc nút <b>🔍 Phóng to đọc rõ chữ</b> để xem độ nét gốc • Khi gửi Zalo bảng rộng hãy chọn <b>HD / Gửi File PNG</b> để giữ nguyên 100% pixel</p>
         </div>
-        <button type="button" class="c-modal-close" onclick="closeModalById('exportPreviewModal')">✕</button>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button type="button" class="c-btn" id="btnToggleExportZoom" onclick="toggleExportPreviewZoom()" style="font-size:0.74rem; padding:6px 10px;">🔍 Phóng to đọc rõ chữ</button>
+          <button type="button" class="c-modal-close" onclick="closeModalById('exportPreviewModal')">✕</button>
+        </div>
       </div>
-      <div style="max-height:58dvh; overflow:auto; border-radius:12px; border:1px solid var(--border-strong); background:#f8fafc; padding:8px;">
-        <img id="exportPreviewImg" src="" alt="Export Preview" style="max-width:100%; height:auto; display:block; margin:0 auto; border-radius:8px;">
+      <div id="exportPreviewViewport" style="max-height:68dvh; overflow:auto; border-radius:12px; border:1px solid var(--border-strong); background:#f1f5f9; padding:10px;">
+        <img id="exportPreviewImg" src="" alt="Export Preview" onclick="toggleExportPreviewZoom()" title="Bấm để phóng to / thu nhỏ kiểm tra độ nét" style="max-width:100%; height:auto; display:block; margin:0 auto; border-radius:8px; cursor:zoom-in; box-shadow:0 8px 28px rgba(15,23,42,0.12);">
       </div>
       <div class="c-modal-footer" style="justify-content:space-between; flex-wrap:wrap;">
         <button type="button" class="c-btn" onclick="closeModalById('exportPreviewModal')">Đóng</button>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="c-btn c-btn-primary" id="btnCopyExportClipboard">📋 Copy Ảnh Vào Clipboard</button>
-          <button type="button" class="c-btn c-btn-emerald" id="btnDownloadExportPng">⬇️ Tải File PNG</button>
+          <button type="button" class="c-btn c-btn-emerald" id="btnDownloadExportPng">⬇️ Tải File PNG Gốc (Nét Nhất)</button>
         </div>
       </div>
     </div>
@@ -8400,20 +8406,50 @@
       return rawItems;
     }
 
+    // Tính toán tỉ lệ nhân Pixel tối đa (Ultra-HD 5x trên PC, tự động giới hạn an toàn theo bộ nhớ GPU của trình duyệt)
+    function computeMaxUltraHdCanvasDpr(logicalW, logicalH) {
+      const isMobileWebkit = typeof navigator !== "undefined" && navigator.maxTouchPoints > 1 && /iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+      const maxEdge = isMobileWebkit ? 4096 : 16000;
+      const maxArea = isMobileWebkit ? 16500000 : 144000000;
+      const targetDpr = 5;
+      const byEdge = Math.min(maxEdge / Math.max(1, logicalW), maxEdge / Math.max(1, logicalH));
+      const byArea = Math.sqrt(maxArea / Math.max(1, logicalW * logicalH));
+      return Math.max(2, Math.min(targetDpr, byEdge, byArea));
+    }
+
+    function createUltraHdExportCanvas(logicalW, logicalH) {
+      const dpr = computeMaxUltraHdCanvasDpr(logicalW, logicalH);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(logicalW * dpr);
+      canvas.height = Math.round(logicalH * dpr);
+      canvas.dataset.logicalW = String(Math.round(logicalW));
+      canvas.dataset.logicalH = String(Math.round(logicalH));
+      canvas.dataset.dpr = dpr.toFixed(2);
+      const ctx = canvas.getContext("2d", { alpha: false }) || canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      if ("imageSmoothingQuality" in ctx) ctx.imageSmoothingQuality = "high";
+      ctx.scale(canvas.width / logicalW, canvas.height / logicalH);
+      return { canvas, ctx, dpr };
+    }
+
     function measureOffExportBilingualReasonsBox(reasonItems, boxW, attachReasons = false) {
-      if (!attachReasons) return { totalH: 0, layouts: [], isEmptyNotice: false };
+      if (!attachReasons) return { totalH: 0, rows: [], cols: 1, isEmptyNotice: false };
       if (!Array.isArray(reasonItems) || reasonItems.length === 0) {
-        return { totalH: 42, layouts: [], isEmptyNotice: true };
+        return { totalH: 46, rows: [], cols: 1, isEmptyNotice: true };
       }
 
       const mCanvas = document.createElement("canvas");
       const mCtx = mCanvas.getContext("2d");
-      const innerPadX = 14;
-      const cardPadX = 12;
-      const textMaxW = Math.max(260, boxW - innerPadX * 2 - cardPadX * 2 - 6);
+      const innerPadX = 16;
+      const cardPadX = 14;
+      const colGap = 12;
+      const cols = (boxW >= 1120 && reasonItems.length > 1) ? 2 : 1;
+      const innerW = boxW - innerPadX * 2;
+      const cardW = cols === 2 ? Math.floor((innerW - colGap) / 2) : innerW;
+      const textMaxW = Math.max(240, cardW - cardPadX * 2 - 6);
 
-      mCtx.font = "600 11px 'Inter', sans-serif";
-      const layouts = reasonItems.map(it => {
+      mCtx.font = "700 12.6px 'Inter', sans-serif";
+      const cards = reasonItems.map(it => {
         const swapVi = it.swapDates.length > 0
           ? ` [Đổi từ ${it.swapDates.map(s => `${s.slice(8, 10)}/${s.slice(5, 7)}`).join(", ")}]`
           : "";
@@ -8429,23 +8465,34 @@
 
         const safeVi = viLines.length > 0 ? viLines : [`• Lý do (VI): ${it.reasonVi}`];
         const totalLines = safeVi.length + zhLines.length;
-        const cardH = 29 + totalLines * 15.5 + 8;
+        const cardH = 34 + totalLines * 18.5 + 10;
         return { item: it, viLines: safeVi, zhLines, cardH };
       });
 
-      const headerH = 36;
-      const bodyTopPad = 10;
-      const bodyBotPad = 12;
-      const gapY = 7;
-      const cardsSumH = layouts.reduce((acc, x) => acc + x.cardH, 0) + Math.max(0, layouts.length - 1) * gapY;
+      const rows = [];
+      for (let i = 0; i < cards.length; i += cols) {
+        const slice = cards.slice(i, i + cols);
+        const rowH = Math.max(...slice.map(c => c.cardH));
+        rows.push({ items: slice, rowH });
+      }
+
+      const headerH = 40;
+      const bodyTopPad = 12;
+      const bodyBotPad = 14;
+      const gapY = 9;
+      const rowsSumH = rows.reduce((acc, r) => acc + r.rowH, 0) + Math.max(0, rows.length - 1) * gapY;
       return {
-        totalH: headerH + bodyTopPad + cardsSumH + bodyBotPad,
+        totalH: headerH + bodyTopPad + rowsSumH + bodyBotPad,
         headerH,
         bodyTopPad,
         gapY,
+        colGap,
+        cols,
+        cardW,
         innerPadX,
         cardPadX,
-        layouts,
+        totalCount: cards.length,
+        rows,
         isEmptyNotice: false
       };
     }
@@ -8454,181 +8501,188 @@
       if (!measured || measured.totalH <= 0) return 0;
 
       if (measured.isEmptyNotice) {
-        roundRectPath(ctx, boxX, boxY, boxW, measured.totalH, 9);
+        roundRectPath(ctx, boxX, boxY, boxW, measured.totalH, 10);
         ctx.fillStyle = "#f0fdf4";
         ctx.fill();
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = 1.3;
         ctx.strokeStyle = "#86efac";
         ctx.stroke();
 
         ctx.textAlign = "left";
         ctx.textBaseline = "alphabetic";
         ctx.fillStyle = "#15803d";
-        ctx.font = "800 11px 'Inter', sans-serif";
-        ctx.fillText("✅ Kỳ xuất này không có nhân sự nghỉ T7/CN (ngoài diện miễn trừ) hoặc nghỉ liên tiếp / 本期无周末或连续休假记录", boxX + 14, boxY + 25);
+        ctx.font = "800 12.5px 'Inter', sans-serif";
+        ctx.fillText("✅ Kỳ xuất này không có nhân sự nghỉ T7/CN (ngoài diện miễn trừ) hoặc nghỉ liên tiếp / 本期无周末或连续休假记录", boxX + 16, boxY + 28);
         return measured.totalH;
       }
 
       // Khung ngoài
-      roundRectPath(ctx, boxX, boxY, boxW, measured.totalH, 10);
+      roundRectPath(ctx, boxX, boxY, boxW, measured.totalH, 11);
       ctx.fillStyle = "#ffffff";
       ctx.fill();
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.4;
       ctx.strokeStyle = "#cbd5e1";
       ctx.stroke();
 
       // Thanh tiêu đề song ngữ Việt - Trung
       ctx.save();
-      roundRectPath(ctx, boxX, boxY, boxW, measured.headerH, 10);
+      roundRectPath(ctx, boxX, boxY, boxW, measured.headerH, 11);
       ctx.clip();
       ctx.fillStyle = "#0f172a";
       ctx.fillRect(boxX, boxY, boxW, measured.headerH);
       ctx.restore();
       ctx.fillStyle = "#0f172a";
-      ctx.fillRect(boxX, boxY + measured.headerH - 10, boxW, 10);
+      ctx.fillRect(boxX, boxY + measured.headerH - 11, boxW, 11);
 
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
       ctx.fillStyle = "#fda4af";
-      ctx.font = "800 11.5px 'Inter', sans-serif";
-      ctx.fillText(`📌 CHI TIẾT LÝ DO NGHỈ T7/CN & NGHỈ LIÊN TIẾP / 周末及连续休假原因明细 (${measured.layouts.length})`, boxX + 14, boxY + 22.5);
+      ctx.font = "800 13px 'Inter', sans-serif";
+      ctx.fillText(`📌 CHI TIẾT LÝ DO NGHỈ T7/CN & NGHỈ LIÊN TIẾP / 周末及连续休假原因明细 (${measured.totalCount})`, boxX + 16, boxY + 25.5);
 
       let ry = boxY + measured.headerH + measured.bodyTopPad;
-      const innerW = boxW - measured.innerPadX * 2;
 
-      for (const entry of measured.layouts) {
-        const { item: it, viLines, zhLines, cardH } = entry;
-        const rx = boxX + measured.innerPadX;
-        const isRed = Boolean(it.hasRedWeekend);
+      for (const rowObj of measured.rows) {
+        const { items: rowCards, rowH } = rowObj;
+        rowCards.forEach((entry, colIdx) => {
+          const { item: it, viLines, zhLines } = entry;
+          const rx = boxX + measured.innerPadX + colIdx * (measured.cardW + measured.colGap);
+          const cw = measured.cardW;
+          const isRed = Boolean(it.hasRedWeekend);
 
-        roundRectPath(ctx, rx, ry, innerW, cardH, 8);
-        ctx.fillStyle = isRed ? "#fff1f2" : "#fff7ed";
-        ctx.fill();
-        ctx.lineWidth = 1.1;
-        ctx.strokeStyle = isRed ? "#fda4af" : "#fed7aa";
-        ctx.stroke();
-
-        // Vạch nhấn bên trái (Đỏ cho T7/CN, Cam cho Nghỉ liên tiếp ngày thường)
-        ctx.fillStyle = isRed ? "#dc2626" : "#ea580c";
-        roundRectPath(ctx, rx, ry, 4.5, cardH, 3);
-        ctx.fill();
-
-        let tx = rx + measured.cardPadX + 3;
-        const topLineY = ry + 18.5;
-
-        // 1. Huy hiệu ngày song ngữ
-        const fmtD = (ymd, dow) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)} (${getDowShortVi(dow)}/${getDowShortZh(dow)})`;
-        const dateBadgeTxt = it.startDate === it.endDate
-          ? fmtD(it.startDate, it.startDow)
-          : `${fmtD(it.startDate, it.startDow)} → ${fmtD(it.endDate, it.endDow)}`;
-
-        ctx.font = "800 10px 'JetBrains Mono', 'Inter', sans-serif";
-        const dbW = ctx.measureText(dateBadgeTxt).width + 12;
-        roundRectPath(ctx, tx, ry + 6, dbW, 18.5, 5);
-        ctx.fillStyle = isRed ? "#ffe4e6" : "#ffedd5";
-        ctx.fill();
-        ctx.fillStyle = isRed ? "#be123c" : "#c2410c";
-        ctx.textAlign = "left";
-        ctx.fillText(dateBadgeTxt, tx + 6, topLineY);
-        tx += dbW + 8;
-
-        // 2. Tên nhân sự + Nhóm
-        ctx.fillStyle = "#0f172a";
-        ctx.font = "800 11.5px 'Inter', sans-serif";
-        const nameGrpTxt = `${it.empName} (${it.groupShort})`;
-        ctx.fillText(nameGrpTxt, tx, topLineY);
-        tx += ctx.measureText(nameGrpTxt).width + 8;
-
-        // 3. Nhãn phân loại T7/CN / Liên tiếp song ngữ
-        let catTxt = "";
-        if (it.hasRedWeekend && it.isConsecutive) {
-          catTxt = `Nghỉ T7/CN & Liên tiếp (${it.streakDays} ngày) • 周末及连休(${it.streakDays}天)`;
-        } else if (it.hasRedWeekend) {
-          const wkVi = it.startDow === 6 ? "Thứ 7" : "Chủ Nhật";
-          const wkZh = it.startDow === 6 ? "周六" : "周日";
-          catTxt = `Nghỉ ${wkVi} • ${wkZh}休假`;
-        } else {
-          catTxt = `Nghỉ liên tiếp (${it.streakDays} ngày) • 连续休假(${it.streakDays}天)`;
-        }
-        ctx.font = "800 9.5px 'Inter', sans-serif";
-        const catW = ctx.measureText(catTxt).width + 12;
-        roundRectPath(ctx, tx, ry + 6, catW, 18.5, 5);
-        ctx.fillStyle = isRed ? "#dc2626" : "#ea580c";
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText(catTxt, tx + 6, topLineY);
-        tx += catW + 7;
-
-        // 4. Nhãn <5 Idol nếu có
-        if (it.underInfo) {
-          const uTxt = `<5 Idol (${it.underInfo.workingIdols}/${it.underInfo.totalIdols} • 在岗<5人)`;
-          ctx.font = "800 9.2px 'Inter', sans-serif";
-          const uW = ctx.measureText(uTxt).width + 10;
-          roundRectPath(ctx, tx, ry + 6, uW, 18.5, 5);
-          ctx.fillStyle = "#881337";
+          roundRectPath(ctx, rx, ry, cw, rowH, 9);
+          ctx.fillStyle = isRed ? "#fff1f2" : "#fff7ed";
           ctx.fill();
-          ctx.fillStyle = "#ffffff";
-          ctx.fillText(uTxt, tx + 5, topLineY);
-          tx += uW + 7;
-        }
+          ctx.lineWidth = 1.25;
+          ctx.strokeStyle = isRed ? "#fda4af" : "#fdba74";
+          ctx.stroke();
 
-        // 5. Trạng thái Duyệt / Chờ duyệt song ngữ
-        const stTxt = it.status === "Pending" ? "Chờ duyệt / 待审批" : "Đã duyệt / 已批";
-        ctx.font = "800 9.2px 'Inter', sans-serif";
-        const stW = ctx.measureText(stTxt).width + 10;
-        if (tx + stW <= rx + innerW - 8) {
-          roundRectPath(ctx, tx, ry + 6, stW, 18.5, 5);
-          ctx.fillStyle = it.status === "Pending" ? "#fef3c7" : "#dcfce7";
+          // Vạch nhấn bên trái (Đỏ cho T7/CN, Cam cho Nghỉ liên tiếp ngày thường)
+          ctx.fillStyle = isRed ? "#dc2626" : "#ea580c";
+          roundRectPath(ctx, rx, ry, 5, rowH, 3);
           ctx.fill();
-          ctx.fillStyle = it.status === "Pending" ? "#b45309" : "#15803d";
-          ctx.fillText(stTxt, tx + 5, topLineY);
-        }
 
-        // Dòng Lý do Tiếng Việt & Tiếng Trung
-        let lineCursorY = ry + 39;
-        ctx.font = "600 11px 'Inter', sans-serif";
-        ctx.fillStyle = it.isMissingReason ? "#dc2626" : "#1e293b";
-        for (const ln of viLines) {
-          ctx.fillText(ln, rx + measured.cardPadX + 3, lineCursorY);
-          lineCursorY += 15.5;
-        }
-        ctx.fillStyle = it.isMissingReason ? "#e11d48" : "#0369a1";
-        for (const ln of zhLines) {
-          ctx.fillText(ln, rx + measured.cardPadX + 3, lineCursorY);
-          lineCursorY += 15.5;
-        }
+          let tx = rx + measured.cardPadX + 3;
+          const topLineY = ry + 21;
 
-        ry += cardH + measured.gapY;
+          // 1. Huy hiệu ngày song ngữ
+          const fmtD = (ymd, dow) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)} (${getDowShortVi(dow)}/${getDowShortZh(dow)})`;
+          const dateBadgeTxt = it.startDate === it.endDate
+            ? fmtD(it.startDate, it.startDow)
+            : `${fmtD(it.startDate, it.startDow)} → ${fmtD(it.endDate, it.endDow)}`;
+
+          ctx.font = "800 11px 'JetBrains Mono', 'Inter', sans-serif";
+          const dbW = ctx.measureText(dateBadgeTxt).width + 13;
+          roundRectPath(ctx, tx, ry + 7, dbW, 21, 5.5);
+          ctx.fillStyle = isRed ? "#ffe4e6" : "#ffedd5";
+          ctx.fill();
+          ctx.fillStyle = isRed ? "#be123c" : "#c2410c";
+          ctx.textAlign = "left";
+          ctx.fillText(dateBadgeTxt, tx + 6.5, topLineY);
+          tx += dbW + 8;
+
+          // 2. Tên nhân sự + Nhóm
+          ctx.fillStyle = "#0f172a";
+          ctx.font = "800 13px 'Inter', sans-serif";
+          const nameGrpTxt = `${it.empName} (${it.groupShort})`;
+          ctx.fillText(nameGrpTxt, tx, topLineY);
+          tx += ctx.measureText(nameGrpTxt).width + 8;
+
+          // 3. Nhãn phân loại T7/CN / Liên tiếp song ngữ
+          let catTxt = "";
+          if (it.hasRedWeekend && it.isConsecutive) {
+            catTxt = `T7/CN & Liên tiếp (${it.streakDays} ngày) • 周末及连休(${it.streakDays}天)`;
+          } else if (it.hasRedWeekend) {
+            const wkVi = it.startDow === 6 ? "Thứ 7" : "Chủ Nhật";
+            const wkZh = it.startDow === 6 ? "周六" : "周日";
+            catTxt = `Nghỉ ${wkVi} • ${wkZh}休假`;
+          } else {
+            catTxt = `Nghỉ liên tiếp (${it.streakDays} ngày) • 连续休假(${it.streakDays}天)`;
+          }
+          ctx.font = "800 10.5px 'Inter', sans-serif";
+          const catW = ctx.measureText(catTxt).width + 13;
+          if (tx + catW <= rx + cw - 8) {
+            roundRectPath(ctx, tx, ry + 7, catW, 21, 5.5);
+            ctx.fillStyle = isRed ? "#dc2626" : "#ea580c";
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(catTxt, tx + 6.5, topLineY);
+            tx += catW + 7;
+          }
+
+          // 4. Nhãn <5 Idol nếu có
+          if (it.underInfo) {
+            const uTxt = `<5 Idol (${it.underInfo.workingIdols}/${it.underInfo.totalIdols})`;
+            ctx.font = "800 10px 'Inter', sans-serif";
+            const uW = ctx.measureText(uTxt).width + 10;
+            if (tx + uW <= rx + cw - 8) {
+              roundRectPath(ctx, tx, ry + 7, uW, 21, 5.5);
+              ctx.fillStyle = "#881337";
+              ctx.fill();
+              ctx.fillStyle = "#ffffff";
+              ctx.fillText(uTxt, tx + 5, topLineY);
+              tx += uW + 7;
+            }
+          }
+
+          // 5. Trạng thái Duyệt / Chờ duyệt song ngữ
+          const stTxt = it.status === "Pending" ? "Chờ duyệt / 待审批" : "Đã duyệt / 已批";
+          ctx.font = "800 10px 'Inter', sans-serif";
+          const stW = ctx.measureText(stTxt).width + 11;
+          if (tx + stW <= rx + cw - 8) {
+            roundRectPath(ctx, tx, ry + 7, stW, 21, 5.5);
+            ctx.fillStyle = it.status === "Pending" ? "#fef3c7" : "#dcfce7";
+            ctx.fill();
+            ctx.fillStyle = it.status === "Pending" ? "#b45309" : "#15803d";
+            ctx.fillText(stTxt, tx + 5.5, topLineY);
+          }
+
+          // Dòng Lý do Tiếng Việt & Tiếng Trung (chữ đậm rõ nét cao)
+          let lineCursorY = ry + 45;
+          ctx.font = "700 12.6px 'Inter', sans-serif";
+          ctx.fillStyle = it.isMissingReason ? "#dc2626" : "#0f172a";
+          for (const ln of viLines) {
+            ctx.fillText(ln, rx + measured.cardPadX + 3, lineCursorY);
+            lineCursorY += 18.5;
+          }
+          ctx.fillStyle = it.isMissingReason ? "#e11d48" : "#0369a1";
+          for (const ln of zhLines) {
+            ctx.fillText(ln, rx + measured.cardPadX + 3, lineCursorY);
+            lineCursorY += 18.5;
+          }
+        });
+
+        ry += rowH + measured.gapY;
       }
 
       return measured.totalH;
     }
 
-    // Vẽ huy hiệu góc phải dưới "<5" sắc nét chuẩn Retina (giống hệt Hình 1)
+    // Vẽ huy hiệu góc phải dưới "<5" sắc nét chuẩn Ultra-HD
     function drawExportUnderFiveBadge(ctx, bx, by, bw, bh, isPending = false) {
       ctx.save();
-      roundRectPath(ctx, bx, by, bw, bh, Math.min(3.5, bh / 2));
+      roundRectPath(ctx, bx, by, bw, bh, Math.min(4, bh / 2));
       ctx.fillStyle = isPending ? "#dc2626" : "#e11d48";
       ctx.fill();
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.2;
       ctx.strokeStyle = "#ffffff";
       ctx.stroke();
 
       ctx.fillStyle = "#ffffff";
-      ctx.font = `900 ${Math.max(7, Math.round(bh * 0.68 * 10) / 10)}px 'JetBrains Mono', 'Inter', sans-serif`;
+      ctx.font = `900 ${Math.max(8, Math.round(bh * 0.72 * 10) / 10)}px 'JetBrains Mono', 'Inter', sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("<5", bx + bw / 2, by + bh / 2 + 0.35);
       ctx.restore();
     }
 
-    // Vẽ huy hiệu ghim 📌 nền xanh nhạt ở góc phải trên (vector sắc nét 100% trên mọi thiết bị, giống hệt Hình 1)
+    // Vẽ huy hiệu ghim 📌 nền xanh nhạt ở góc phải trên (vector sắc nét 100%)
     function drawExportAdminPinBadge(ctx, bx, by, bw, bh) {
       ctx.save();
-      roundRectPath(ctx, bx, by, bw, bh, Math.min(3.5, bh / 2));
+      roundRectPath(ctx, bx, by, bw, bh, Math.min(4, bh / 2));
       ctx.fillStyle = "#e0f2fe";
       ctx.fill();
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.1;
       ctx.strokeStyle = "#7dd3fc";
       ctx.stroke();
 
@@ -8638,16 +8692,14 @@
       ctx.translate(cx, cy);
       ctx.rotate(Math.PI / 4);
 
-      // Kim ghim bạc phía dưới
       ctx.strokeStyle = "#64748b";
-      ctx.lineWidth = 1.15 * sc;
+      ctx.lineWidth = 1.2 * sc;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(0, 1.2 * sc);
       ctx.lineTo(0, 4.3 * sc);
       ctx.stroke();
 
-      // Thân & mũ ghim đỏ hồng
       ctx.fillStyle = "#e11d48";
       ctx.beginPath();
       ctx.moveTo(-2.3 * sc, -3.6 * sc);
@@ -8659,7 +8711,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // Điểm sáng nhẹ trên đầu ghim
       ctx.fillStyle = "#fda4af";
       ctx.beginPath();
       ctx.ellipse(-0.6 * sc, -2.5 * sc, 1.1 * sc, 0.55 * sc, 0, 0, Math.PI * 2);
@@ -8669,18 +8720,18 @@
 
     function buildOffExportLegendEntries(legendFlags = {}) {
       const entries = [
-        { type: "pill", code: "OFF", bg: "#e11d48", pillW: 30, desc: "Nghỉ cả ngày (全休)" },
-        { type: "pill", code: "1/2", bg: "#ea580c", pillW: 28, desc: "Nửa ngày (半休)" },
-        { type: "pill", code: "PEND", bg: "#f59e0b", pillW: 38, desc: "Đơn chờ duyệt (待审批)" }
+        { type: "pill", code: "OFF", bg: "#e11d48", pillW: 36, desc: "Nghỉ cả ngày (全休)" },
+        { type: "pill", code: "1/2", bg: "#ea580c", pillW: 34, desc: "Nửa ngày (半休)" },
+        { type: "pill", code: "PEND", bg: "#f59e0b", pillW: 44, desc: "Đơn chờ duyệt (待审批)" }
       ];
       if (legendFlags?.hasRedWeekend) {
-        entries.push({ type: "redwknd", pillW: 36, desc: "Nghỉ T7/CN tô đỏ (周末休假标红 • trừ Bunie, Trúc, Yi Lê)" });
+        entries.push({ type: "redwknd", pillW: 44, desc: "Nghỉ T7/CN tô đỏ (周末休假标红 • trừ Bunie, Trúc, Yi Lê)" });
       }
       if (legendFlags?.hasUnderFive) {
-        entries.push({ type: "under5", pillW: 22, desc: "Ngoại lệ <5 Idol (在岗<5人)" });
+        entries.push({ type: "under5", pillW: 26, desc: "Ngoại lệ <5 Idol (在岗<5人)" });
       }
       if (legendFlags?.hasAdminPin) {
-        entries.push({ type: "pin", pillW: 18, desc: "Đã duyệt có lưu ý (特批备注)" });
+        entries.push({ type: "pin", pillW: 21, desc: "Đã duyệt có lưu ý (特批备注)" });
       }
       return entries;
     }
@@ -8688,18 +8739,18 @@
     function layoutOffExportLegendRows(boxW, legendFlags = {}) {
       const mCanvas = document.createElement("canvas");
       const mCtx = mCanvas.getContext("2d");
-      mCtx.font = "800 10.5px 'Inter', sans-serif";
-      const titleW = mCtx.measureText("Chú thích / 图例:").width + 12;
-      const maxInnerW = Math.max(320, boxW - 24);
+      mCtx.font = "800 12px 'Inter', sans-serif";
+      const titleW = mCtx.measureText("Chú thích / 图例:").width + 14;
+      const maxInnerW = Math.max(340, boxW - 28);
       const entries = buildOffExportLegendEntries(legendFlags);
 
-      mCtx.font = "700 10px 'Inter', sans-serif";
+      mCtx.font = "700 11.5px 'Inter', sans-serif";
       const rows = [[]];
       let curRowW = titleW;
 
       for (const it of entries) {
         const descW = mCtx.measureText(it.desc).width;
-        const itemW = it.pillW + 6 + descW + 14;
+        const itemW = it.pillW + 7 + descW + 18;
         if (rows[rows.length - 1].length > 0 && curRowW + itemW > maxInnerW) {
           rows.push([it]);
           curRowW = itemW;
@@ -8708,70 +8759,70 @@
           curRowW += itemW;
         }
       }
-      const barH = rows.length > 1 ? 14 + rows.length * 24 : 38;
+      const barH = rows.length > 1 ? 16 + rows.length * 28 : 44;
       return { rows, barH, titleW };
     }
 
-    // Vẽ thanh Chú Thích có HÌNH ICON MÀU thực tế (OFF, 1/2, PEND, T7/CN, <5, 📌) kèm song ngữ Việt - Trung
+    // Vẽ thanh Chú Thích có HÌNH ICON MÀU thực tế kèm song ngữ Việt - Trung cỡ chữ lớn rõ nét
     function drawOffExportLegendBar(ctx, boxX, boxY, boxW, legendFlags = {}) {
       const { rows, barH } = layoutOffExportLegendRows(boxW, legendFlags);
-      roundRectPath(ctx, boxX, boxY, boxW, barH, 9);
+      roundRectPath(ctx, boxX, boxY, boxW, barH, 10);
       ctx.fillStyle = "#ffffff";
       ctx.fill();
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.25;
       ctx.strokeStyle = "#cbd5e1";
       ctx.stroke();
 
       rows.forEach((rowItems, rIdx) => {
-        let curX = boxX + 12;
-        const midY = rows.length === 1 ? (boxY + barH / 2) : (boxY + 19 + rIdx * 24);
+        let curX = boxX + 14;
+        const midY = rows.length === 1 ? (boxY + barH / 2) : (boxY + 22 + rIdx * 28);
 
         if (rIdx === 0) {
           ctx.textAlign = "left";
-          ctx.textBaseline = "alphabetic";
+          ctx.textBaseline = "middle";
           ctx.fillStyle = "#0f172a";
-          ctx.font = "800 10.5px 'Inter', sans-serif";
+          ctx.font = "800 12px 'Inter', sans-serif";
           const titleLbl = "Chú thích / 图例:";
-          ctx.fillText(titleLbl, curX, midY + 3.5);
-          curX += ctx.measureText(titleLbl).width + 12;
+          ctx.fillText(titleLbl, curX, midY + 0.5);
+          curX += ctx.measureText(titleLbl).width + 14;
         }
 
         for (const it of rowItems) {
           if (it.type === "redwknd") {
-            roundRectPath(ctx, curX, midY - 9, it.pillW, 18, 4.5);
+            roundRectPath(ctx, curX, midY - 10.5, it.pillW, 21, 5.5);
             ctx.fillStyle = "#fecdd3";
             ctx.fill();
-            ctx.lineWidth = 1.6;
+            ctx.lineWidth = 1.8;
             ctx.strokeStyle = "#dc2626";
             ctx.stroke();
             ctx.fillStyle = "#b91c1c";
-            ctx.font = "900 7.8px 'Inter', sans-serif";
+            ctx.font = "900 9px 'Inter', sans-serif";
             ctx.textAlign = "center";
-            ctx.textBaseline = "alphabetic";
-            ctx.fillText("T7/CN", curX + it.pillW / 2, midY + 2.8);
+            ctx.textBaseline = "middle";
+            ctx.fillText("T7/CN", curX + it.pillW / 2, midY + 0.5);
           } else if (it.type === "under5") {
-            drawExportUnderFiveBadge(ctx, curX, midY - 7.5, it.pillW, 15, false);
+            drawExportUnderFiveBadge(ctx, curX, midY - 8.5, it.pillW, 17, false);
           } else if (it.type === "pin") {
-            drawExportAdminPinBadge(ctx, curX, midY - 8, it.pillW, 16);
+            drawExportAdminPinBadge(ctx, curX, midY - 9, it.pillW, 18);
           } else {
-            roundRectPath(ctx, curX, midY - 9.5, it.pillW, 19, 5);
+            roundRectPath(ctx, curX, midY - 11, it.pillW, 22, 5.5);
             ctx.fillStyle = it.bg;
             ctx.fill();
 
             ctx.fillStyle = "#ffffff";
-            ctx.font = it.code === "PEND" ? "900 8.2px 'Inter', sans-serif" : "900 9.2px 'Inter', sans-serif";
+            ctx.font = it.code === "PEND" ? "900 9.5px 'Inter', sans-serif" : "900 10.5px 'Inter', sans-serif";
             ctx.textAlign = "center";
-            ctx.textBaseline = "alphabetic";
-            ctx.fillText(it.code, curX + it.pillW / 2, midY + 3.1);
+            ctx.textBaseline = "middle";
+            ctx.fillText(it.code, curX + it.pillW / 2, midY + 0.5);
           }
 
-          curX += it.pillW + 6;
-          ctx.fillStyle = it.type === "redwknd" ? "#b91c1c" : it.type === "under5" ? "#be123c" : it.type === "pin" ? "#0369a1" : "#334155";
-          ctx.font = "700 10px 'Inter', sans-serif";
+          curX += it.pillW + 7;
+          ctx.fillStyle = it.type === "redwknd" ? "#b91c1c" : it.type === "under5" ? "#be123c" : it.type === "pin" ? "#0369a1" : "#1e293b";
+          ctx.font = "700 11.5px 'Inter', sans-serif";
           ctx.textAlign = "left";
-          ctx.textBaseline = "alphabetic";
-          ctx.fillText(it.desc, curX, midY + 3.4);
-          curX += ctx.measureText(it.desc).width + 14;
+          ctx.textBaseline = "middle";
+          ctx.fillText(it.desc, curX, midY + 0.5);
+          curX += ctx.measureText(it.desc).width + 18;
         }
       });
     }
@@ -8779,8 +8830,7 @@
     function renderPersonalCalendarCanvas2D(emp, year, month, opts = {}) {
       const attachReasons = Boolean(opts?.attachReasons);
       const reasonItems = Array.isArray(opts?.reasonItems) ? opts.reasonItems : [];
-      const dpr = 3;
-      const W = 820;
+      const W = 900;
       const days = daysInMonth(year, month);
       const firstSun0 = getDowIndex(year, month, 1);
       const lead = (firstSun0 + 6) % 7;
@@ -8789,26 +8839,22 @@
       const ym = `${year}-${pad2(month)}`;
       const monthDateList = buildDateArrayBetween(`${ym}-01`, `${ym}-${pad2(days)}`);
 
-      const padX = 32;
+      const padX = 34;
       const contentW = W - padX * 2;
       const legendFlags = collectExportLegendVisualFlags([emp], monthDateList, attachReasons);
       const legendLayout = layoutOffExportLegendRows(contentW, legendFlags);
       const measuredReasons = measureOffExportBilingualReasonsBox(reasonItems, contentW, attachReasons);
-      const reasonsExtraH = measuredReasons.totalH > 0 ? measuredReasons.totalH + 12 : 0;
+      const reasonsExtraH = measuredReasons.totalH > 0 ? measuredReasons.totalH + 14 : 0;
 
-      const headerH = 108;
-      const dowH = 34;
-      const cellGap = 8;
+      const headerH = 114;
+      const dowH = 38;
+      const cellGap = 9;
       const cellW = Math.floor((contentW - cellGap * 6) / 7);
-      const cellH = 88;
-      const footerH = legendLayout.barH + 22;
+      const cellH = 94;
+      const footerH = legendLayout.barH + 24;
       const H = headerH + dowH + weeks * (cellH + cellGap) + reasonsExtraH + footerH;
 
-      const canvas = document.createElement("canvas");
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
-      const ctx = canvas.getContext("2d");
-      ctx.scale(dpr, dpr);
+      const { canvas, ctx } = createUltraHdExportCanvas(W, H);
 
       // Clean Studio White Background
       ctx.fillStyle = "#f8fafc";
@@ -8822,26 +8868,28 @@
       ctx.fillRect(0, 0, W, headerH - 14);
 
       ctx.fillStyle = "#38bdf8";
-      ctx.font = "800 12px 'Inter', sans-serif";
-      ctx.fillText("PASSION STAR • OFF SCHEDULE — LỊCH NGHỈ CÁ NHÂN (个人休假月历)", padX, 30);
+      ctx.font = "800 13px 'Inter', sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText("PASSION STAR • OFF SCHEDULE — LỊCH NGHỈ CÁ NHÂN (个人休假月历)", padX, 32);
 
       ctx.fillStyle = "#ffffff";
-      ctx.font = "900 26px 'Plus Jakarta Sans', 'Inter', sans-serif";
-      ctx.fillText(`${emp.name}`, padX, 60);
+      ctx.font = "900 28px 'Plus Jakarta Sans', 'Inter', sans-serif";
+      ctx.fillText(`${emp.name}`, padX, 64);
 
       const meta = parseGroupMeta(emp);
-      ctx.fillStyle = "#cbd5e1";
-      ctx.font = "600 12px 'Inter', sans-serif";
-      ctx.fillText(`${meta.teacherLabel} • ${meta.groupTitle}   |   Tháng ${pad2(month)}/${year} (${year}年${pad2(month)}月)   •   Xuất lúc / 导出时间: ${new Date().toLocaleString("vi-VN")}`, padX, 82);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 13px 'Inter', sans-serif";
+      ctx.fillText(`${meta.teacherLabel} • ${meta.groupTitle}   |   Tháng ${pad2(month)}/${year} (${year}年${pad2(month)}月)   •   Xuất lúc / 导出时间: ${new Date().toLocaleString("vi-VN")}`, padX, 87);
 
       // Days of week row (Mon..Sun)
       const dowLabels = ["THỨ 2 / 一", "THỨ 3 / 二", "THỨ 4 / 三", "THỨ 5 / 四", "THỨ 6 / 五", "THỨ 7 / 六", "CN / 日"];
       for (let c = 0; c < 7; c++) {
         const cx = padX + c * (cellW + cellGap);
-        ctx.fillStyle = c >= 5 ? "#e11d48" : "#475569";
-        ctx.font = "800 11px 'Inter', sans-serif";
+        ctx.fillStyle = c >= 5 ? "#e11d48" : "#334155";
+        ctx.font = "800 12px 'Inter', sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText(dowLabels[c], cx + cellW / 2, headerH + 14);
+        ctx.fillText(dowLabels[c], cx + cellW / 2, headerH + 16);
       }
 
       const startY = headerH + dowH;
@@ -8879,17 +8927,17 @@
         ctx.fill();
 
         if (vFlags.isRedWeekend) {
-          ctx.lineWidth = 2.4;
+          ctx.lineWidth = 2.5;
           ctx.strokeStyle = "#dc2626";
         } else if (vFlags.isUnderFive) {
           ctx.lineWidth = 2;
           ctx.strokeStyle = "#fb7185";
         } else if (vFlags.isConsecutive) {
-          ctx.lineWidth = 1.8;
+          ctx.lineWidth = 1.9;
           ctx.strokeStyle = "#fb923c";
         } else {
-          ctx.lineWidth = dateStr === todayStr ? 2 : 1;
-          ctx.strokeStyle = dateStr === todayStr ? "#0284c7" : lv ? (lv.status === "Pending" ? "#fcd34d" : "#fda4af") : "#e2e8f0";
+          ctx.lineWidth = dateStr === todayStr ? 2 : 1.1;
+          ctx.strokeStyle = dateStr === todayStr ? "#0284c7" : lv ? (lv.status === "Pending" ? "#fcd34d" : "#fda4af") : "#cbd5e1";
         }
         ctx.stroke();
 
@@ -8897,50 +8945,51 @@
         ctx.textAlign = "left";
         ctx.textBaseline = "alphabetic";
         ctx.fillStyle = vFlags.isRedWeekend ? "#b91c1c" : (c === 6 ? "#e11d48" : c === 5 ? "#d97706" : "#0f172a");
-        ctx.font = "800 15px 'JetBrains Mono', monospace";
-        ctx.fillText(pad2(dNum), cx + 10, cy + 21);
+        ctx.font = "800 16.5px 'JetBrains Mono', monospace";
+        ctx.fillText(pad2(dNum), cx + 11, cy + 23);
 
         if (lv) {
-          const pillW = Math.min(54, cellW - 24);
-          const pillH = 28;
+          const pillW = Math.min(62, cellW - 24);
+          const pillH = 30;
           const pillX = cx + (cellW - pillW) / 2;
-          const pillY = cy + 36;
-          roundRectPath(ctx, pillX, pillY, pillW, pillH, 7);
+          const pillY = cy + 38;
+          roundRectPath(ctx, pillX, pillY, pillW, pillH, 8);
           ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : lv.offType === "HALF" ? "#ea580c" : (vFlags.isRedWeekend ? "#dc2626" : "#e11d48");
           ctx.fill();
           if (vFlags.isRedWeekend) {
-            ctx.lineWidth = 1.3;
+            ctx.lineWidth = 1.4;
             ctx.strokeStyle = "#ffffff";
             ctx.stroke();
           }
 
           ctx.fillStyle = "#ffffff";
-          ctx.font = "900 11.5px 'Inter', sans-serif";
+          ctx.font = "900 12.5px 'Inter', sans-serif";
           ctx.textAlign = "center";
-          ctx.textBaseline = "alphabetic";
+          ctx.textBaseline = "middle";
           const stTxt = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : "OFF";
-          ctx.fillText(stTxt, pillX + pillW / 2, pillY + 18.2);
+          ctx.fillText(stTxt, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
 
           if (vFlags.isRedWeekend) {
             ctx.textAlign = "left";
+            ctx.textBaseline = "alphabetic";
             ctx.fillStyle = "#991b1b";
-            ctx.font = "800 8px 'Inter', sans-serif";
-            ctx.fillText("T7/CN • 周末", cx + 8, cy + cellH - 8);
+            ctx.font = "800 9px 'Inter', sans-serif";
+            ctx.fillText("T7/CN • 周末", cx + 9, cy + cellH - 8);
           }
 
           if (vFlags.hasAdminPin) {
-            drawExportAdminPinBadge(ctx, cx + cellW - 24, cy + 6, 17, 15);
+            drawExportAdminPinBadge(ctx, cx + cellW - 26, cy + 6, 19, 17);
           }
           if (vFlags.isUnderFive) {
-            drawExportUnderFiveBadge(ctx, cx + cellW - 28, cy + cellH - 20, 21, 14, lv.status === "Pending");
+            drawExportUnderFiveBadge(ctx, cx + cellW - 30, cy + cellH - 22, 23, 15.5, lv.status === "Pending");
           }
         }
       }
 
-      let curFootY = startY + weeks * (cellH + cellGap) + 4;
+      let curFootY = startY + weeks * (cellH + cellGap) + 6;
       if (measuredReasons.totalH > 0) {
         drawOffExportBilingualReasonsBox(ctx, padX, curFootY, contentW, measuredReasons);
-        curFootY += measuredReasons.totalH + 12;
+        curFootY += measuredReasons.totalH + 14;
       }
       drawOffExportLegendBar(ctx, padX, curFootY, contentW, legendFlags);
 
@@ -8951,38 +9000,33 @@
       const attachReasons = Boolean(opts?.attachReasons);
       const reasonItems = Array.isArray(opts?.reasonItems) ? opts.reasonItems : [];
       const grouped = buildGroupedStructure(targetEmps);
-      const dpr = dateList.length > 22 ? 2.5 : 3;
 
-      const padX = 24;
-      const nameColW = 206;
-      const dayColW = 42;
+      const padX = 28;
+      const nameColW = 236;
+      const dayColW = 48;
       const tableW = nameColW + dateList.length * dayColW;
-      const W = Math.max(780, tableW + padX * 2);
-      const boxContentW = Math.max(730, tableW);
+      const W = Math.max(860, tableW + padX * 2);
+      const boxContentW = Math.max(804, tableW);
 
       const legendFlags = collectExportLegendVisualFlags(targetEmps, dateList, attachReasons);
       const legendLayout = layoutOffExportLegendRows(boxContentW, legendFlags);
       const measuredReasons = measureOffExportBilingualReasonsBox(reasonItems, boxContentW, attachReasons);
-      const reasonsExtraH = measuredReasons.totalH > 0 ? measuredReasons.totalH + 12 : 0;
+      const reasonsExtraH = measuredReasons.totalH > 0 ? measuredReasons.totalH + 14 : 0;
 
-      const headerBannerH = 88;
-      const thH = 48;
-      const deptRowH = 28;
-      const grpRowH = 30;
-      const empRowH = 38;
-      const footerH = legendLayout.barH + 18;
+      const headerBannerH = 96;
+      const thH = 54;
+      const deptRowH = 34;
+      const grpRowH = 36;
+      const empRowH = 44;
+      const footerH = legendLayout.barH + 22;
 
       let uniqueDepts = new Set();
       for (const g of grouped) uniqueDepts.add(g.meta.deptKey);
 
       const tableBodyH = uniqueDepts.size * deptRowH + grouped.length * grpRowH + targetEmps.length * empRowH;
-      const H = headerBannerH + thH + tableBodyH + reasonsExtraH + footerH + 16;
+      const H = headerBannerH + thH + tableBodyH + reasonsExtraH + footerH + 18;
 
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(H * dpr);
-      const ctx = canvas.getContext("2d");
-      ctx.scale(dpr, dpr);
+      const { canvas, ctx } = createUltraHdExportCanvas(W, H);
 
       // Studio crisp background
       ctx.fillStyle = "#f8fafc";
@@ -8995,17 +9039,19 @@
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, W, headerBannerH - 12);
 
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
       ctx.fillStyle = "#38bdf8";
-      ctx.font = "800 11px 'Inter', sans-serif";
-      ctx.fillText("PASSION STAR • OFF SCHEDULE — BẢNG LỊCH NGHỈ PHÉP (排班休假表)", padX, 26);
+      ctx.font = "800 12px 'Inter', sans-serif";
+      ctx.fillText("PASSION STAR • OFF SCHEDULE — BẢNG LỊCH NGHỈ PHÉP (排班休假表)", padX, 28);
 
       ctx.fillStyle = "#ffffff";
-      ctx.font = "900 20px 'Plus Jakarta Sans', 'Inter', sans-serif";
-      ctx.fillText(`${scopeSubtitle} (${formatHumanDate(dateList[0])} → ${formatHumanDate(dateList[dateList.length - 1])})`, padX, 52);
+      ctx.font = "900 23px 'Plus Jakarta Sans', 'Inter', sans-serif";
+      ctx.fillText(`${scopeSubtitle} (${formatHumanDate(dateList[0])} → ${formatHumanDate(dateList[dateList.length - 1])})`, padX, 56);
 
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "600 11px 'Inter', sans-serif";
-      ctx.fillText(`Tổng số / 总人数: ${targetEmps.length} nhân sự (人)  •  Xuất lúc / 导出时间: ${new Date().toLocaleString("vi-VN")}`, padX, 69);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "700 12.5px 'Inter', sans-serif";
+      ctx.fillText(`Tổng số / 总人数: ${targetEmps.length} nhân sự (人)  •  Xuất lúc / 导出时间: ${new Date().toLocaleString("vi-VN")}`, padX, 75);
 
       const startX = padX;
       let curY = headerBannerH;
@@ -9015,9 +9061,10 @@
       ctx.fillRect(startX, curY, tableW, thH);
 
       ctx.fillStyle = "#ffffff";
-      ctx.font = "800 11px 'Inter', sans-serif";
+      ctx.font = "800 12.5px 'Inter', sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText("NHÂN SỰ / 姓名", startX + 12, curY + 28);
+      ctx.textBaseline = "middle";
+      ctx.fillText("NHÂN SỰ / 姓名", startX + 14, curY + thH / 2);
 
       const todayStr = getTodayYMD();
       dateList.forEach((dStr, idx) => {
@@ -9036,7 +9083,7 @@
           ctx.fillRect(cx, curY, dayColW, thH);
         }
 
-        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+        ctx.strokeStyle = "rgba(255,255,255,0.15)";
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(cx, curY);
@@ -9044,13 +9091,14 @@
         ctx.stroke();
 
         ctx.textAlign = "center";
+        ctx.textBaseline = "alphabetic";
         ctx.fillStyle = "#ffffff";
-        ctx.font = "800 12px 'JetBrains Mono', monospace";
-        ctx.fillText(pad2(d), cx + dayColW / 2, curY + 19);
+        ctx.font = "900 14px 'JetBrains Mono', monospace";
+        ctx.fillText(pad2(d), cx + dayColW / 2, curY + 22);
 
-        ctx.fillStyle = dow === 0 ? "#fda4af" : dow === 6 ? "#fcd34d" : "#cbd5e1";
-        ctx.font = "700 9.5px 'Inter', sans-serif";
-        ctx.fillText(`${getDowShortVi(dow)}/${getDowShortZh(dow)}`, cx + dayColW / 2, curY + 36);
+        ctx.fillStyle = dow === 0 ? "#fda4af" : dow === 6 ? "#fcd34d" : "#e2e8f0";
+        ctx.font = "800 10.8px 'Inter', sans-serif";
+        ctx.fillText(`${getDowShortVi(dow)}/${getDowShortZh(dow)}`, cx + dayColW / 2, curY + 41);
       });
       curY += thH;
 
@@ -9066,19 +9114,21 @@
           ctx.fillRect(startX, curY, tableW, deptRowH);
           ctx.fillStyle = "#38bdf8";
           ctx.textAlign = "left";
-          ctx.font = "800 10.5px 'Inter', sans-serif";
-          ctx.fillText(`✦ ${getExportBilingualDeptTitle(meta.deptKey, meta.deptTitle)}`, startX + 12, curY + 18);
+          ctx.textBaseline = "middle";
+          ctx.font = "800 12px 'Inter', sans-serif";
+          ctx.fillText(`✦ ${getExportBilingualDeptTitle(meta.deptKey, meta.deptTitle)}`, startX + 14, curY + deptRowH / 2 + 0.5);
           curY += deptRowH;
         }
 
         const isTraffic = meta.isLivestream && (isTrafficGroupKey(meta.canonKey) || isTrafficGroupKey(meta.fullGroup));
         ctx.fillStyle = "#e2e8f0";
         ctx.fillRect(startX, curY, tableW, grpRowH);
-        ctx.fillStyle = "#1e293b";
+        ctx.fillStyle = "#0f172a";
         ctx.textAlign = "left";
-        ctx.font = "800 11px 'Inter', sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.font = "800 12.5px 'Inter', sans-serif";
         const trTag = isTraffic ? "  [⚡ NHÓM LƯU LƯỢNG / 流量组]" : "";
-        ctx.fillText(`${meta.teacherLabel} — ${meta.groupTitle} (${members.length})${trTag}`, startX + 12, curY + 19);
+        ctx.fillText(`${meta.teacherLabel} — ${meta.groupTitle} (${members.length})${trTag}`, startX + 14, curY + grpRowH / 2 + 0.5);
         curY += grpRowH;
 
         for (const emp of members) {
@@ -9091,18 +9141,18 @@
           ctx.fillStyle = empHasRedWkndInView ? "#fff5f6" : (isEven ? "#ffffff" : "#f8fafc");
           ctx.fillRect(startX, curY, tableW, empRowH);
 
-          // Employee Name + Badge ONLY (tô đỏ nổi bật tên nhân sự nghỉ T7/CN trừ Bunie, Trúc, Yi Lê khi bật tùy chọn)
+          // Employee Name + Badge ONLY (chữ lớn đậm sắc nét)
           ctx.textAlign = "left";
           ctx.textBaseline = "alphabetic";
           ctx.fillStyle = empHasRedWkndInView ? "#dc2626" : "#0f172a";
-          ctx.font = empHasRedWkndInView ? "800 12px 'Inter', sans-serif" : "700 12px 'Inter', sans-serif";
-          const dispName = emp.name.length > 24 ? emp.name.slice(0, 23) + "…" : emp.name;
-          ctx.fillText(dispName, startX + 10, curY + 16);
+          ctx.font = empHasRedWkndInView ? "800 13.8px 'Inter', sans-serif" : "800 13.5px 'Inter', sans-serif";
+          const dispName = emp.name.length > 25 ? emp.name.slice(0, 24) + "…" : emp.name;
+          ctx.fillText(dispName, startX + 12, curY + 18.5);
 
           ctx.fillStyle = empHasRedWkndInView ? "#be123c" : "#4f46e5";
-          ctx.font = "800 9px 'Inter', sans-serif";
-          const badgeTxt = getEmpDisplayBadgesOff(emp, meta).map(b => b.label).join(" • ").slice(0, 24);
-          ctx.fillText(badgeTxt, startX + 10, curY + 30);
+          ctx.font = "800 10.2px 'Inter', sans-serif";
+          const badgeTxt = getEmpDisplayBadgesOff(emp, meta).map(b => b.label).join(" • ").slice(0, 26);
+          ctx.fillText(badgeTxt, startX + 12, curY + 34.5);
 
           // Day cells
           dateList.forEach((dStr, idx) => {
@@ -9121,60 +9171,60 @@
               ctx.fillStyle = "#fff1f2";
               ctx.fillRect(cx, curY, dayColW, empRowH);
             } else if (dow === 0) {
-              ctx.fillStyle = "rgba(244, 63, 94, 0.05)";
+              ctx.fillStyle = "rgba(244, 63, 94, 0.055)";
               ctx.fillRect(cx, curY, dayColW, empRowH);
             } else if (dow === 6) {
-              ctx.fillStyle = "rgba(245, 158, 11, 0.05)";
+              ctx.fillStyle = "rgba(245, 158, 11, 0.055)";
               ctx.fillRect(cx, curY, dayColW, empRowH);
             }
 
-            ctx.strokeStyle = "#e2e8f0";
+            ctx.strokeStyle = "#cbd5e1";
             ctx.lineWidth = 1;
             ctx.strokeRect(cx, curY, dayColW, empRowH);
 
             if (vFlags.isRedWeekend) {
               ctx.strokeStyle = "#dc2626";
-              ctx.lineWidth = 2;
-              ctx.strokeRect(cx + 1, curY + 1, dayColW - 2, empRowH - 2);
+              ctx.lineWidth = 2.2;
+              ctx.strokeRect(cx + 1.1, curY + 1.1, dayColW - 2.2, empRowH - 2.2);
             } else if (vFlags.isUnderFive) {
               ctx.strokeStyle = "#fb7185";
-              ctx.lineWidth = 1.4;
-              ctx.strokeRect(cx + 0.7, curY + 0.7, dayColW - 1.4, empRowH - 1.4);
+              ctx.lineWidth = 1.6;
+              ctx.strokeRect(cx + 0.8, curY + 0.8, dayColW - 1.6, empRowH - 1.6);
             } else if (vFlags.isConsecutive) {
               ctx.strokeStyle = "#fb923c";
-              ctx.lineWidth = 1.3;
-              ctx.strokeRect(cx + 0.7, curY + 0.7, dayColW - 1.4, empRowH - 1.4);
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect(cx + 0.8, curY + 0.8, dayColW - 1.6, empRowH - 1.6);
             }
 
             if (lv) {
               const tag = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : "OFF";
-              const pw = tag === "PEND" ? 30 : 26;
-              const ph = 24;
+              const pw = tag === "PEND" ? 37 : 32;
+              const ph = 27;
               const px = cx + (dayColW - pw) / 2;
               const py = curY + (empRowH - ph) / 2;
 
-              roundRectPath(ctx, px, py, pw, ph, 5.5);
+              roundRectPath(ctx, px, py, pw, ph, 6.5);
               if (lv.status === "Pending") ctx.fillStyle = "#f59e0b";
               else if (lv.offType === "HALF") ctx.fillStyle = "#ea580c";
               else ctx.fillStyle = vFlags.isRedWeekend ? "#dc2626" : "#e11d48";
               ctx.fill();
               if (vFlags.isRedWeekend) {
-                ctx.lineWidth = 1.2;
+                ctx.lineWidth = 1.3;
                 ctx.strokeStyle = "#ffffff";
                 ctx.stroke();
               }
 
               ctx.fillStyle = "#ffffff";
-              ctx.font = tag === "PEND" ? "900 8px 'Inter', sans-serif" : "900 9px 'Inter', sans-serif";
+              ctx.font = tag === "PEND" ? "900 9.6px 'Inter', sans-serif" : "900 11px 'Inter', sans-serif";
               ctx.textAlign = "center";
-              ctx.textBaseline = "alphabetic";
-              ctx.fillText(tag, cx + dayColW / 2, curY + 22.3);
+              ctx.textBaseline = "middle";
+              ctx.fillText(tag, cx + dayColW / 2, py + ph / 2 + 0.4);
 
               if (vFlags.hasAdminPin) {
-                drawExportAdminPinBadge(ctx, cx + dayColW - 14, curY + 1.5, 12.5, 11.5);
+                drawExportAdminPinBadge(ctx, cx + dayColW - 16, curY + 2, 14.5, 13.5);
               }
               if (vFlags.isUnderFive) {
-                drawExportUnderFiveBadge(ctx, cx + dayColW - 16.5, curY + empRowH - 11.5, 15, 10, lv.status === "Pending");
+                drawExportUnderFiveBadge(ctx, cx + dayColW - 19, curY + empRowH - 13, 17.5, 11.5, lv.status === "Pending");
               }
             }
           });
@@ -9186,40 +9236,83 @@
         }
       }
 
-      let footY = curY + 12;
+      let footY = curY + 14;
       if (measuredReasons.totalH > 0) {
         drawOffExportBilingualReasonsBox(ctx, startX, footY, boxContentW, measuredReasons);
-        footY += measuredReasons.totalH + 12;
+        footY += measuredReasons.totalH + 14;
       }
       drawOffExportLegendBar(ctx, startX, footY, boxContentW, legendFlags);
 
       return canvas;
     }
 
-    function presentExportCanvasResult(canvas, filename) {
+    let lastExportBlobUrl = "";
+    let isExportPreviewZoomed = false;
+
+    function applyExportPreviewZoomState() {
+      const previewImg = document.getElementById("exportPreviewImg");
+      const btnZoom = document.getElementById("btnToggleExportZoom");
+      if (!previewImg || !lastExportCanvas) return;
+      const logicalW = Number(lastExportCanvas.dataset.logicalW) || Math.round(lastExportCanvas.width / 3);
+      if (isExportPreviewZoomed) {
+        previewImg.style.maxWidth = "none";
+        previewImg.style.width = `${Math.round(logicalW * 1.35)}px`;
+        previewImg.style.cursor = "zoom-out";
+        if (btnZoom) btnZoom.innerHTML = "📐 Thu gọn vừa khung";
+      } else {
+        previewImg.style.maxWidth = "100%";
+        previewImg.style.width = "auto";
+        previewImg.style.cursor = "zoom-in";
+        if (btnZoom) btnZoom.innerHTML = "🔍 Phóng to đọc rõ chữ";
+      }
+    }
+
+    function toggleExportPreviewZoom() {
+      isExportPreviewZoomed = !isExportPreviewZoomed;
+      applyExportPreviewZoomState();
+    }
+
+    async function presentExportCanvasResult(canvas, filename) {
       lastExportCanvas = canvas;
       lastExportFilename = filename;
-      const dataUrl = canvas.toDataURL("image/png");
+      isExportPreviewZoomed = false;
+
+      if (lastExportBlobUrl) {
+        try { URL.revokeObjectURL(lastExportBlobUrl); } catch (_) {}
+        lastExportBlobUrl = "";
+      }
+
+      const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+      const imgUrl = blob ? URL.createObjectURL(blob) : canvas.toDataURL("image/png");
+      if (blob) lastExportBlobUrl = imgUrl;
+
       const previewImg = document.getElementById("exportPreviewImg");
-      previewImg.src = dataUrl;
+      previewImg.src = imgUrl;
+      applyExportPreviewZoomState();
+
+      const resBadge = document.getElementById("exportResBadge");
+      if (resBadge) {
+        const mp = ((canvas.width * canvas.height) / 1000000).toFixed(1);
+        resBadge.textContent = `💎 Ultra-HD ${canvas.width} × ${canvas.height} px (${mp} MP)`;
+      }
 
       document.getElementById("btnDownloadExportPng").onclick = () => {
         const a = document.createElement("a");
-        a.href = dataUrl;
+        a.href = imgUrl;
         a.download = filename;
         document.body.appendChild(a);
         a.click();
         a.remove();
-        showToast("Đã tải file ảnh lịch nghỉ PNG!", "success");
+        showToast(`Đã tải ảnh gốc Ultra-HD (${canvas.width}×${canvas.height} px)!`, "success");
       };
 
       document.getElementById("btnCopyExportClipboard").onclick = async () => {
         try {
-          const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
-          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          showToast("Đã Copy ảnh vào Clipboard! Bạn có thể Ctrl+V dán thẳng vào Zalo.", "success");
+          const clipBlob = blob || await new Promise(res => canvas.toBlob(res, "image/png"));
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": clipBlob })]);
+          showToast(`Đã Copy ảnh Ultra-HD (${canvas.width}×${canvas.height} px)! Khi gửi Zalo bảng rộng nên bật chế độ HD để không bị Zalo nén mờ.`, "success");
         } catch (err) {
-          showToast("Trình duyệt hạn chế Copy trực tiếp — hãy bấm 'Tải File PNG' bên cạnh!", "warn");
+          showToast("Trình duyệt hạn chế Copy trực tiếp — hãy bấm 'Tải File PNG Gốc' bên cạnh!", "warn");
         }
       };
 
@@ -9292,28 +9385,28 @@
           canvas = renderTableCanvas2D(targetEmps, dateList, subtitle, { attachReasons, reasonItems });
           fname = `Bang_Off_${safeID(subtitle)}_${startYmd}_den_${endYmd}${attachReasons ? "_Kem_Ly_Do" : ""}.png`;
         }
-        presentExportCanvasResult(canvas, fname);
-        showToast(attachReasons ? "Đã tạo ảnh lịch nghỉ kèm lý do song ngữ Việt – Trung!" : "Đã tạo ảnh lịch nghỉ thành công!", "success");
+        await presentExportCanvasResult(canvas, fname);
+        showToast(attachReasons ? `Đã xuất ảnh Ultra-HD (${canvas.width}×${canvas.height} px) kèm lý do song ngữ!` : `Đã xuất ảnh Ultra-HD (${canvas.width}×${canvas.height} px)!`, "success");
       } catch (err) {
         console.error("[Export PNG Error]", err);
         showToast("Lỗi tạo ảnh: " + err.message, "error");
       }
     }
 
-    function exportSinglePersonQuick(empName) {
+    async function exportSinglePersonQuick(empName) {
       const emp = getActiveMonthEmployees().find(e => normName(e.name) === normName(empName));
       if (!emp) return;
       const canvas = renderPersonalCalendarCanvas2D(emp, curYear, curMonth);
-      presentExportCanvasResult(canvas, `Lich_Nghi_${safeID(emp.name)}_${curYear}_${pad2(curMonth)}.png`);
-      showToast(`Đã xuất lịch tháng cá nhân của ${emp.name}!`, "success");
+      await presentExportCanvasResult(canvas, `Lich_Nghi_${safeID(emp.name)}_${curYear}_${pad2(curMonth)}.png`);
+      showToast(`Đã xuất lịch tháng cá nhân Ultra-HD của ${emp.name}!`, "success");
     }
 
-    function quickExportCurrentGroup() {
+    async function quickExportCurrentGroup() {
       const filtered = filterEmployeesForView(getActiveMonthEmployees());
       const grouped = buildGroupedStructure(filtered);
       if (filtered.length === 0) return;
       if (filtered.length === 1) {
-        exportSinglePersonQuick(filtered[0].name);
+        await exportSinglePersonQuick(filtered[0].name);
         return;
       }
       const ym = ymKey();
@@ -9322,8 +9415,8 @@
         ? (grouped[0].meta.isLivestream ? `${grouped[0].meta.teacherLabel} — ${grouped[0].meta.groupTitle}` : grouped[0].meta.groupTitle)
         : "Nhóm Đang Lọc";
       const canvas = renderTableCanvas2D(filtered, dateList, sub);
-      presentExportCanvasResult(canvas, `Bang_Off_${safeID(sub)}_${ym}.png`);
-      showToast(`Đã xuất ảnh ${sub}!`, "success");
+      await presentExportCanvasResult(canvas, `Bang_Off_${safeID(sub)}_${ym}.png`);
+      showToast(`Đã xuất ảnh Ultra-HD ${sub}!`, "success");
     }
 
     /* =========================================================================

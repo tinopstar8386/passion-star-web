@@ -5091,8 +5091,16 @@
       }
     }
 
+    function computePortalUltraHdDpr(logicalW, logicalH) {
+      const isMobileWebkit = typeof navigator !== "undefined" && navigator.maxTouchPoints > 1 && /iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+      const maxEdge = isMobileWebkit ? 4096 : 16000;
+      const maxArea = isMobileWebkit ? 16500000 : 144000000;
+      const byEdge = Math.min(maxEdge / Math.max(1, logicalW), maxEdge / Math.max(1, logicalH));
+      const byArea = Math.sqrt(maxArea / Math.max(1, logicalW * logicalH));
+      return Math.max(2, Math.min(5, byEdge, byArea));
+    }
+
     function renderPersonalExportCanvas(emp, empsContext) {
-      const dpr = 3;
       const W = 820;
       const days = daysInMonth(curYear, curMonth);
       const lead = (getDow(curYear, curMonth, 1) + 6) % 7;
@@ -5106,12 +5114,15 @@
       const cellW = Math.floor((W - padX * 2 - gap * 6) / 7);
       const cellH = 82;
       const H = hdrH + dowH + weeks * (cellH + gap) + 60;
+      const dpr = computePortalUltraHdDpr(W, H);
 
       const canvas = document.createElement("canvas");
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
-      const ctx = canvas.getContext("2d");
-      ctx.scale(dpr, dpr);
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      const ctx = canvas.getContext("2d", { alpha: false }) || canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      if ("imageSmoothingQuality" in ctx) ctx.imageSmoothingQuality = "high";
+      ctx.scale(canvas.width / W, canvas.height / H);
 
       ctx.fillStyle = "#f8fafc";
       ctx.fillRect(0, 0, W, H);
@@ -5212,23 +5223,25 @@
         ? dateList
         : buildPortalDateRange(`${ym}-01`, `${ym}-${pad2(maxD)}`);
 
-      const dpr = dates.length > 22 ? 2.5 : 3;
       const padX = 24;
       const nameColW = 196;
-      const dayColW = 40;
+      const dayColW = 44;
       const tableW = nameColW + dates.length * dayColW;
       const W = Math.max(780, tableW + padX * 2);
 
       const hdrH = 88;
       const thH = 44;
-      const rowH = 38;
+      const rowH = 40;
       const H = hdrH + thH + groupMembers.length * rowH + 62;
+      const dpr = computePortalUltraHdDpr(W, H);
 
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
-      const ctx = canvas.getContext("2d");
-      ctx.scale(dpr, dpr);
+      const ctx = canvas.getContext("2d", { alpha: false }) || canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      if ("imageSmoothingQuality" in ctx) ctx.imageSmoothingQuality = "high";
+      ctx.scale(canvas.width / W, canvas.height / H);
 
       ctx.fillStyle = "#f8fafc";
       ctx.fillRect(0, 0, W, H);
