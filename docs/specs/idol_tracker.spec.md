@@ -1,7 +1,7 @@
-# Đặc tả kỹ thuật — `idol_tracker.html` (Passion Media — Quản Lý Kênh Idol & Nhóm TikTok)
+# Đặc tả kỹ thuật — `idol_tracker.html` (Passion Tracker Carbon — Quản Trị KPI & Media TikTok)
 
-- **File nguồn:** `idol_tracker.html` (~12,812 dòng, Vanilla HTML/Tailwind/JS + Chart.js + SheetJS `xlsx` + Firebase 11.6.1 Firestore/Auth)
-- **Mục đích:** Hệ thống theo dõi tiến độ đăng bài TikTok hàng tuần của các kênh nhóm & idol cá nhân (Angelik, Fashion, Royen:One, Bnart, BEE, Orion, v.v.), tự động dò video qua **Apify TikTok Scraper** (3 tài khoản xoay vòng) và fallback TikWM/Snowflake, tính KPI tuần, xuất báo cáo Google Sheets / Excel / Zalo / Telegram và cấp link vận hành riêng theo nhóm (`?group=<GroupName>`).
+- **File nguồn:** `idol_tracker.html` (đồng bộ 100% cùng `idol_tracker_new.html`, ~7,332 dòng, kiến trúc Carbon Core Dark/Light 0ms + SheetJS `xlsx` + Firebase 11.6.1 Firestore/Auth)
+- **Mục đích:** Hệ thống theo dõi tiến độ đăng bài TikTok hàng tuần của các kênh nhóm & idol cá nhân (Angelik, Fashion, Royen:One, Bnart, BEE, Orion, v.v.), tự động dò video qua **Apify TikTok Scraper** (3 tài khoản xoay vòng) và fallback TikWM/Snowflake, đánh dấu & khóa vĩnh viễn bài không hợp lệ khỏi KPI (`settings/invalid_links`), tính KPI tuần, xuất báo cáo Google Sheets / Excel / Zalo / WeChat và cấp link vận hành có chữ ký định danh riêng theo nhóm (`?group=<GroupName>&k=<6Digits>`).
 
 ---
 
@@ -27,6 +27,7 @@
   - `artifacts/passion-media-tracker/public/data/accounts/{accId}`: Hồ sơ 43 tài khoản mặc định across 6 `GROUP_THEMES` (`Angelik` gồm 5 idol + `@angelik_276`, `Fashion` `@novarch_here`, `Royen:One` `@royen.one_here`, `Bnart` `@bnart.foryou`, `BEE` `@psbee.official`, `Orion` `@orion.here`, cùng các idol con). Hỗ trợ `handle`, `subHandle`, `role` (`'GROUP' | 'IDOL'`), `groupHistory` (chuyển nhóm có hiệu lực theo tuần), `bypassedWeeks` (object theo `weekMonday`).
   - `artifacts/passion-media-tracker/public/data/posts/{postId}`: Bài đăng (`weekMonday`, `date`, `accountId`, `category`, `link`, `status` `'ĐÃ ĐĂNG'` / hẹn lịch, `note`, `sheet`, `updatedAt`).
   - `artifacts/passion-media-tracker/public/data/settings/group_aliases`: Lưu lịch sử đổi tên hiển thị nhóm có hiệu lực từ mốc tuần (`groupAliases[rawGroupName][effWeek] = newName`).
+  - `artifacts/passion-media-tracker/public/data/settings/invalid_links`: Sổ đen khóa vĩnh viễn các bài đăng TikTok không hợp lệ KPI theo `vid_<videoId>` và `url_<hash32>` (kèm `reason`, `link`, `markedAt`), chặn vĩnh viễn nộp lại qua mọi cổng dán link, nhập Excel hoặc quét lại Apify (chỉ Admin mới được bấm `restoreInvalidPost` để khôi phục).
 - **`localStorage` & `sessionStorage` Keys:**
   - `ps_theme`: Light/Dark mode (`D` shortcut).
   - `ps_group_aliases`: Cache bản đồ đổi tên nhóm theo tuần.
