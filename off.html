@@ -779,6 +779,21 @@
       background-color: #ffe4e6 !important;
       box-shadow: inset 0 0 0 2px #e11d48 !important;
     }
+    /* ĐÁNH DẤU ĐỂ Ý ĐƠN ĐÃ DUYỆT DƯỚI 5 IDOL HOẶC CÓ GHI CHÚ DUYỆT CỦA QUẢN LÝ */
+    td.day-cell.is-approved-understaffed {
+      background-color: rgba(244, 63, 94, 0.11) !important;
+      box-shadow: inset 0 0 0 1.5px rgba(244, 63, 94, 0.58) !important;
+    }
+    html[data-theme="light"] td.day-cell.is-approved-understaffed {
+      background-color: #fff1f2 !important;
+      box-shadow: inset 0 0 0 1.5px rgba(225, 29, 72, 0.5) !important;
+    }
+    td.day-cell.has-admin-note-cell:not(.is-pending-understaffed):not(.is-approved-understaffed) {
+      box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.52);
+    }
+    html[data-theme="light"] td.day-cell.has-admin-note-cell:not(.is-pending-understaffed):not(.is-approved-understaffed) {
+      box-shadow: inset 0 0 0 1.5px rgba(2, 132, 199, 0.42);
+    }
 
     .cell-stamp-wrap {
       width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
@@ -811,6 +826,7 @@
     .draft-tag-corner.spec { background: #8b5cf6; }
     .draft-tag-corner.half { background: #f59e0b; }
     .draft-tag-corner.understaffed-pend { background: #dc2626; color: #ffffff; box-shadow: 0 1px 5px rgba(220, 38, 38, 0.55); }
+    .draft-tag-corner.understaffed-app { background: #e11d48; color: #ffffff; box-shadow: 0 1px 4px rgba(225, 29, 72, 0.45); }
     .draft-tag-corner.approve { background: #10b981; color: #ffffff; box-shadow: 0 1px 4px rgba(16, 185, 129, 0.45); }
     .is-draft-del .stamp-img { opacity: 0.3; filter: grayscale(0.85); }
 
@@ -819,6 +835,14 @@
       padding: 1px 3px; border-radius: 4px; z-index: 3; cursor: pointer;
     }
     .cell-note-pin.has-note { background: rgba(16, 185, 129, 0.22); color: #34d399; }
+    .cell-note-pin.has-admin-note {
+      background: rgba(14, 165, 233, 0.28); color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 1px 4px rgba(2, 132, 199, 0.3);
+    }
+    html[data-theme="light"] .cell-note-pin.has-admin-note {
+      background: #e0f2fe; color: #0284c7; border-color: #7dd3fc;
+    }
     .cell-note-pin.missing-note { background: rgba(245, 158, 11, 0.28); color: #fbbf24; font-weight: 800; font-size: 0.49rem; }
     html[data-theme="light"] .cell-note-pin.missing-note { color: #b45309; background: #fef3c7; }
 
@@ -1142,7 +1166,8 @@
     .pcal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-top: 8px; }
     .pcal-dow { text-align: center; font-size: 0.67rem; font-weight: 800; color: var(--text-muted); padding: 3px 0; }
     .pcal-cell {
-      height: 52px; border-radius: 10px; border: 1px solid var(--border-hairline); background: var(--bg-subtle);
+      height: 52px; min-height: 52px; max-height: 52px; box-sizing: border-box; overflow: hidden;
+      border-radius: 10px; border: 1.5px solid var(--border-hairline); background: var(--bg-subtle);
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer;
     }
     .pcal-cell:hover { border-color: var(--accent-indigo); }
@@ -1152,7 +1177,7 @@
     .pcal-cell.is-half { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.42); }
     .pcal-cell.is-spec { background: rgba(139, 92, 246, 0.18); border-color: rgba(139, 92, 246, 0.45); }
     .pcal-cell.is-pend { background: rgba(245, 158, 11, 0.24); border-color: #f59e0b; }
-    .pcal-cell.is-draft { border-style: dashed; border-width: 2px; border-color: #38bdf8; }
+    .pcal-cell.is-draft { border-style: dashed; border-color: #38bdf8; box-shadow: inset 0 0 0 1px #38bdf8; }
     .pcal-num { font-family: var(--font-mono); font-size: 0.78rem; font-weight: 800; color: var(--text-primary); }
 
     .mobile-only { display: none !important; }
@@ -1761,30 +1786,37 @@
   </div>
 
   <div id="leaveNoteModal" class="c-modal-backdrop" onclick="if(event.target===this) closeModalById('leaveNoteModal')">
-    <div class="c-modal-dialog" style="max-width:450px;">
+    <div class="c-modal-dialog" style="max-width:480px;">
       <div class="c-modal-header">
-        <div><h3 class="c-modal-title">📝 Ghi Chú Lý Do Nghỉ Phép</h3><p class="c-modal-sub" id="leaveNoteMetaSub"></p></div>
+        <div><h3 class="c-modal-title" id="leaveNoteModalTitle">📝 Ghi Chú Duyệt & Lưu Ý Lịch Nghỉ</h3><p class="c-modal-sub" id="leaveNoteMetaSub"></p></div>
         <button type="button" class="c-modal-close" onclick="closeModalById('leaveNoteModal')">✕</button>
       </div>
+      <div id="leaveNoteUnderstaffedAlert" style="display:none; margin-bottom:10px; padding:9px 12px; border-radius:10px; background:rgba(225,29,72,0.14); border:1px solid rgba(225,29,72,0.45); color:#fb7185; font-size:0.75rem; font-weight:700; line-height:1.45;"></div>
       <div id="leaveNoteWeekendAlert" style="display:none; margin-bottom:10px; padding:8px 11px; border-radius:9px; background:rgba(245,158,11,0.16); border:1px solid rgba(245,158,11,0.4); color:#fbbf24; font-size:0.75rem; font-weight:700;">
         ⚠️ Quy định Livestream: Nghỉ Thứ 7 / Chủ Nhật bắt buộc ghi rõ lý do báo sếp duyệt!
       </div>
+      <div id="leaveNoteEmpOrigBox" style="display:none; margin-bottom:10px; padding:8px 11px; border-radius:9px; background:var(--bg-subtle); border:1px solid var(--border-hairline); font-size:0.74rem; color:var(--text-secondary); line-height:1.4; overflow-wrap:anywhere;"></div>
       <div class="c-field">
-        <label class="c-label">Lý do / Ghi chú:</label>
-        <textarea id="leaveNoteTextarea" rows="3" class="c-textarea" placeholder="Ví dụ: Việc gia đình, Đám cưới, Ốm đau, Sếp duyệt..."></textarea>
+        <label class="c-label" id="leaveNoteInputLabel">📌 Ghi chú duyệt / Lý do để biết & theo dõi:</label>
+        <textarea id="leaveNoteTextarea" rows="3" class="c-textarea" placeholder="Nhập ghi chú duyệt / lý do để ý (ví dụ: Đã báo sếp duyệt ngoại lệ <5 Idol, Ốm đột xuất...)"></textarea>
       </div>
-      <div style="display:flex; flex-wrap:wrap; gap:6px;">
-        <button type="button" class="micro-btn" onclick="appendNotePreset('Bận việc gia đình')">Gia đình</button>
-        <button type="button" class="micro-btn" onclick="appendNotePreset('Đám cưới')">Đám cưới</button>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
+        <button type="button" class="micro-btn" onclick="appendNotePreset('Đã báo cấp trên duyệt')">Đã báo cấp trên</button>
+        <button type="button" class="micro-btn" onclick="appendNotePreset('Sếp duyệt ngoại lệ (<5 Idol)')">Duyệt ngoại lệ &lt;5 Idol</button>
         <button type="button" class="micro-btn" onclick="appendNotePreset('Ốm đau / Khám bệnh')">Ốm đau</button>
-        <button type="button" class="micro-btn" onclick="appendNotePreset('Sếp duyệt')">Sếp duyệt</button>
-        <button type="button" class="micro-btn" onclick="appendNotePreset('Việc riêng')">Việc riêng</button>
+        <button type="button" class="micro-btn" onclick="appendNotePreset('Bận việc gia đình gấp')">Gia đình</button>
+        <button type="button" class="micro-btn" onclick="appendNotePreset('Đám cưới')">Đám cưới</button>
+        <button type="button" class="micro-btn" onclick="appendNotePreset('Đổi ca có báo trước')">Đổi ca</button>
       </div>
-      <div class="c-modal-footer" style="justify-content:space-between;">
-        <button type="button" class="c-btn" style="color:#fb7185;" onclick="saveLeaveNoteModal(true)">🗑️ Xóa Note</button>
-        <div style="display:flex; gap:8px;">
+      <label style="display:flex; align-items:center; gap:8px; padding:8px 11px; border-radius:9px; background:rgba(16,185,129,0.09); border:1px solid rgba(16,185,129,0.32); font-size:0.75rem; font-weight:700; color:var(--text-primary); cursor:pointer;">
+        <input type="checkbox" id="chkExportLeaveNote" checked style="accent-color:#10b981; width:15px; height:15px; flex-shrink:0;">
+        <span>📸 Hiển thị ghi chú này khi Xuất Ảnh PNG (để biết lý do tại sao nghỉ / được duyệt)</span>
+      </label>
+      <div class="c-modal-footer" style="justify-content:space-between; flex-wrap:wrap;">
+        <button type="button" class="c-btn" id="btnDeleteLeaveNote" style="color:#fb7185;" onclick="saveLeaveNoteModal(true)">🗑️ Xóa Note</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="c-btn" onclick="closeModalById('leaveNoteModal')">Đóng</button>
-          <button type="button" class="c-btn c-btn-primary" onclick="saveLeaveNoteModal(false)">💾 Lưu Ghi Chú</button>
+          <button type="button" class="c-btn c-btn-emerald" id="btnSaveLeaveNotePrimary" onclick="saveLeaveNoteModal(false)">💾 Lưu Ghi Chú</button>
         </div>
       </div>
     </div>
@@ -3055,10 +3087,11 @@
         .join("");
     }
 
-    // Kiểm tra đơn chờ duyệt của Idol nhóm lưu lượng làm quân số Idol đi làm < 5 người (cần tô đỏ để báo cáo cấp trên)
-    function getPendingUnderstaffedIdolInfoOffPro(empName, dateStr, lv = null) {
+    // Kiểm tra đơn nghỉ (cả Chờ duyệt lẫn Đã duyệt) của Idol nhóm lưu lượng khi quân số Idol đi làm < 5 người
+    function getUnderstaffedIdolInfoOffPro(empName, dateStr, lv = null, includeApproved = false) {
       const targetLv = lv || getEffectiveCellLeave(empName, dateStr);
-      if (!targetLv || targetLv.status !== "Pending") return null;
+      if (!targetLv) return null;
+      if (!includeApproved && targetLv.status !== "Pending") return null;
       const ym = String(dateStr || "").slice(0, 7);
       const emps = getActiveMonthEmployees(ym);
       const emp = emps.find(e => normName(e.name) === normName(empName));
@@ -3068,6 +3101,9 @@
 
       const idols = emps.filter(e => parseGroupMeta(e).canonKey === meta.canonKey && getTrafficMemberSubRoleOff(e) === "IDOL");
       if (idols.length < 5 && !targetLv.understaffedAlert) return null;
+
+      const outSelf = getEmployeeOutgoingSwapsOffPro(emp.name, ym).get(dateStr);
+      if (outSelf && outSelf.status === "Approved") return null;
 
       let offCount = 0;
       for (const idol of idols) {
@@ -3088,6 +3124,10 @@
         };
       }
       return null;
+    }
+
+    function getPendingUnderstaffedIdolInfoOffPro(empName, dateStr, lv = null) {
+      return getUnderstaffedIdolInfoOffPro(empName, dateStr, lv, false);
     }
 
     function getActiveMonthQuota(ym = ymKey()) {
@@ -3199,6 +3239,8 @@
         if (!raw || !raw.name || !raw.date) continue;
         const k = cellMapKey(raw.name, raw.date);
         const existing = nextMap.get(k);
+        const rawAdminNote = String(raw.adminNote || "").trim();
+        const hasExplicitExportFlag = typeof raw.exportNote === "boolean";
         const normalized = {
           docId,
           docIds: existing ? [...new Set([...existing.docIds, docId])] : [docId],
@@ -3210,6 +3252,8 @@
           offType: ["FULL", "HALF", "SPECIAL", "ANNUAL"].includes(raw.offType) ? raw.offType : "FULL",
           swapFrom: String(raw.swapFrom || "").trim(),
           understaffedAlert: Boolean(raw.understaffedAlert),
+          adminNote: rawAdminNote,
+          exportNote: hasExplicitExportFlag ? raw.exportNote : Boolean(rawAdminNote || raw.understaffedAlert),
           reason: String(raw.reason || raw.note || "").trim(),
           note: String(raw.note || raw.reason || "").trim(),
           updatedAt: String(raw.updatedAt || "")
@@ -3238,6 +3282,7 @@
       if (draftChanges.has(dKey)) {
         const d = draftChanges.get(dKey);
         if (d.action === "DELETE") return null;
+        const admNote = String(d.adminNote || "").trim();
         return {
           name: empName,
           role: d.role || "LIVESTEAM",
@@ -3246,6 +3291,9 @@
           status: d.status || "Approved",
           offType: d.offType || "FULL",
           swapFrom: d.swapFrom || "",
+          understaffedAlert: Boolean(d.understaffedAlert),
+          adminNote: admNote,
+          exportNote: typeof d.exportNote === "boolean" ? d.exportNote : Boolean(admNote || d.understaffedAlert),
           reason: d.reason || d.note || "",
           note: d.note || d.reason || "",
           isDraft: true
@@ -3281,12 +3329,13 @@
       return validNeighbor(prevLv, prevD) || validNeighbor(nextLv, nextD);
     }
 
-    // CHỈ BẮT BUỘC & HIỆN LÝ DO KHI: Đổi ngày (swapFrom), Ngoại lệ <5 Idol (understaffedAlert), Thứ 7 / Chủ Nhật, hoặc Nghỉ liên tiếp >= 2 ngày!
+    // HIỆN LÝ DO / NOTE TRÊN OFF.HTML KHI: Có Admin Note (duyệt/ghi chú của quản lý), Ngoại lệ <5 Idol, Đổi ngày, T7/CN, hoặc Nghỉ liên tiếp >= 2 ngày!
     function isReasonApplicableOffPro(empName, dateStr, lv = null) {
       const targetLv = lv || (empName && dateStr ? getEffectiveCellLeave(empName, dateStr) : null);
       if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
       if (targetLv && targetLv.offType === "ANNUAL") return false;
-      if (targetLv && targetLv.understaffedAlert) return true;
+      if (targetLv && (String(targetLv.adminNote || "").trim() || targetLv.exportNote === true)) return true;
+      if (targetLv && (targetLv.understaffedAlert || getUnderstaffedIdolInfoOffPro(empName || targetLv.name, dateStr, targetLv, true))) return true;
       if (targetLv && targetLv.swapFrom && targetLv.swapFrom !== dateStr) return true;
       const [y, m, d] = dateStr.split("-").map(Number);
       const dow = getDowIndex(y, m, d);
@@ -3298,8 +3347,33 @@
     function getVisibleLeaveReasonOffPro(empName, dateStr, lv = null) {
       const targetLv = lv || (empName && dateStr ? getEffectiveCellLeave(empName, dateStr) : null);
       if (!targetLv) return "";
+      const adm = String(targetLv.adminNote || "").trim();
+      if (adm) return adm;
       if (!isReasonApplicableOffPro(empName || targetLv.name, dateStr || targetLv.date, targetLv)) return "";
       return cleanSpecificReasonOffPro(targetLv.reason || targetLv.note);
+    }
+
+    // Ghi chú được phép hiển thị trên Ảnh Xuất PNG (khi Quản lý duyệt có ghi chú / bật hiển thị, hoặc ca ngoại lệ < 5 Idol đi làm)
+    function getExportVisibleNoteInfoOffPro(empName, dateStr, lv = null) {
+      const targetLv = lv || getExportCellLeave(empName, dateStr);
+      if (!targetLv || targetLv.offType === "ANNUAL" || targetLv.offType === "SPECIAL") return null;
+      if (targetLv.exportNote === false) return null;
+
+      const underInfo = getUnderstaffedIdolInfoOffPro(empName || targetLv.name, dateStr || targetLv.date, targetLv, true);
+      const adm = String(targetLv.adminNote || "").trim();
+      const empReason = cleanSpecificReasonOffPro(targetLv.reason || targetLv.note);
+
+      const shouldExport = Boolean(adm) || targetLv.exportNote === true || Boolean(underInfo);
+      if (!shouldExport) return null;
+
+      const finalNote = adm || empReason || (underInfo ? `Ngoại lệ dưới 5 Idol (${underInfo.workingIdols}/${underInfo.totalIdols} đi làm)` : "");
+      if (!finalNote) return null;
+
+      return {
+        noteText: finalNote,
+        isAdminNoted: Boolean(adm || targetLv.exportNote === true),
+        underInfo
+      };
     }
 
     function calcEmployeeMonthStats(emp, ym = ymKey()) {
@@ -3886,14 +3960,14 @@
 
       let html = "";
       for (const { emp, lv, meta } of offItems) {
-        const allowReason = isReasonApplicableOffPro(emp.name, dateStr, lv);
         const reasonStr = getVisibleLeaveReasonOffPro(emp.name, dateStr, lv);
-        const missingWknd = meta.isLivestream && !isWeekendReasonExemptEmpOff(emp.name) && isWknd && lv.offType !== "ANNUAL" && !cleanSpecificReasonOffPro(lv.reason || lv.note);
-        const underInfo = getPendingUnderstaffedIdolInfoOffPro(emp.name, dateStr, lv);
+        const hasAdminNote = Boolean(String(lv.adminNote || "").trim() || lv.exportNote === true);
+        const missingWknd = meta.isLivestream && !isWeekendReasonExemptEmpOff(emp.name) && isWknd && lv.offType !== "ANNUAL" && !cleanSpecificReasonOffPro(lv.adminNote || lv.reason || lv.note);
+        const underInfo = getUnderstaffedIdolInfoOffPro(emp.name, dateStr, lv, true);
 
         let statusBg = "rgba(239,68,68,0.14)";
         let statusCol = "#ef4444";
-        let statusTxt = "🔴 OFF Cả Ngày";
+        let statusTxt = underInfo ? `🔴 OFF (<5 Idol: ${underInfo.workingIdols}/${underInfo.totalIdols})` : "🔴 OFF Cả Ngày";
         if (lv.status === "Pending") {
           statusBg = underInfo ? "rgba(225,29,72,0.2)" : "rgba(245,158,11,0.18)";
           statusCol = underInfo ? "#e11d48" : "#d97706";
@@ -3912,20 +3986,20 @@
           statusTxt = "🌿 Phép Năm";
         }
 
-        html += `<div style="padding:10px 12px;border-radius:11px;background:var(--bg-subtle);border:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        html += `<div style="padding:10px 12px;border-radius:11px;background:var(--bg-subtle);border:${underInfo ? "1.5px solid rgba(225,29,72,0.45)" : "1px solid var(--border-hairline)"};display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div style="min-width:0;flex:1;">
             <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
               <b style="font-size:0.86rem;">${escHtml(emp.name)}</b>
               ${renderEmpBadgesHtmlOff(emp, meta)}
               <span style="font-size:0.71rem;color:var(--text-muted);font-weight:600;">• ${escHtml(meta.teacherLabel)} (${escHtml(meta.shortGroup)})</span>
             </div>
-            ${reasonStr ? `<div style="font-size:0.75rem;color:var(--text-secondary);margin-top:4px;font-weight:600;overflow-wrap:anywhere;word-break:break-word;">📝 Lý do: ${escHtml(reasonStr)}</div>` : ""}
+            ${reasonStr ? `<div style="font-size:0.75rem;color:${hasAdminNote ? "#38bdf8" : "var(--text-secondary)"};margin-top:4px;font-weight:${hasAdminNote ? "700" : "600"};overflow-wrap:anywhere;word-break:break-word;">${hasAdminNote ? "📌 Ghi chú duyệt:" : "📝 Lý do:"} ${escHtml(reasonStr)}${lv.exportNote ? " <span style='font-size:0.66rem;color:#10b981;font-weight:800;'>(Hiện khi xuất ảnh)</span>" : ""}</div>` : ""}
             ${missingWknd ? `<div style="font-size:0.72rem;color:#ef4444;margin-top:4px;font-weight:700;">⚠️ Nghỉ ${getDowShortVi(dow)} nhưng chưa ghi lý do!</div>` : ""}
             ${lv.swapFrom ? `<div style="font-size:0.71rem;color:#0284c7;margin-top:3px;font-weight:700;">⇄ Đổi ca từ ngày ${escHtml(formatHumanDate(lv.swapFrom))}</div>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
             <span style="padding:4px 9px;border-radius:999px;background:${statusBg};color:${statusCol};font-size:0.71rem;font-weight:800;">${statusTxt}</span>
-            ${allowReason ? `<button type="button" class="micro-btn" onclick="closeModalById('dailyOffModal'); openLeaveNoteModal('${escJsStr(emp.name)}','${dateStr}')" title="Sửa lý do nghỉ">📝</button>` : ""}
+            <button type="button" class="micro-btn" onclick="closeModalById('dailyOffModal'); openLeaveNoteModal('${escJsStr(emp.name)}','${dateStr}')" title="Thêm / Sửa ghi chú duyệt">📝 Note</button>
           </div>
         </div>`;
       }
@@ -4205,13 +4279,16 @@
       else if (lv.offType === "SPECIAL") { iconSrc = "./icon/OFF%20DB.jpg"; altTxt = "ĐB"; }
       const isAnnual = lv.offType === "ANNUAL";
 
-      const visibleReason = getVisibleLeaveReasonOffPro(empName || lv.name, dateStr || lv.date, lv);
+      const targetEmpName = empName || lv.name;
+      const targetDateStr = dateStr || lv.date;
+      const visibleReason = getVisibleLeaveReasonOffPro(targetEmpName, targetDateStr, lv);
+      const hasAdminNote = Boolean(String(lv.adminNote || "").trim() || lv.exportNote === true);
       const hasNote = Boolean(visibleReason);
-      const missingWknd = !isAnnual && empMeta.isLivestream && !isWeekendReasonExemptEmpOff(empName || lv.name) && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note);
+      const missingWknd = !isAnnual && empMeta.isLivestream && !isWeekendReasonExemptEmpOff(targetEmpName) && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.adminNote || lv.reason || lv.note);
       const isApprovingPending = Boolean(isDraft && lv.status === "Approved" && cloudLv && cloudLv.status === "Pending");
-      const understaffedPend = (!isApprovingPending && lv.status === "Pending")
-        ? getPendingUnderstaffedIdolInfoOffPro(empName || lv.name, dateStr || lv.date, lv)
-        : null;
+      const understaffedAny = getUnderstaffedIdolInfoOffPro(targetEmpName, targetDateStr, lv, true);
+      const understaffedPend = (!isApprovingPending && lv.status === "Pending") ? understaffedAny : null;
+      const understaffedApp = (!understaffedPend && lv.status === "Approved") ? understaffedAny : null;
 
       let badges = "";
       const swapDDMM = lv.swapFrom ? `${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}` : "";
@@ -4221,6 +4298,8 @@
         const pendCls = understaffedPend ? "understaffed-pend" : "half";
         const pendLbl = lv.swapFrom ? `←${swapDDMM}` : (understaffedPend ? "CHỜ<5" : "CHỜ");
         badges += `<span class="draft-tag-corner ${pendCls}" title="${understaffedPend ? `CẦN BÁO CẤP TRÊN: Nhóm chỉ còn ${understaffedPend.workingIdols}/${understaffedPend.totalIdols} Idol đi làm!` : (lv.swapFrom ? `Xin đổi từ ${escHtml(formatHumanDate(lv.swapFrom))} sang ngày này` : "Chờ duyệt")}">${pendLbl}</span>`;
+      } else if (understaffedApp) {
+        badges += `<span class="draft-tag-corner understaffed-app" title="Đã duyệt ngoại lệ dưới 5 Idol (${understaffedApp.workingIdols}/${understaffedApp.totalIdols} Idol đi làm)">&lt;5</span>`;
       } else if (lv.swapFrom) {
         badges += `<span class="draft-tag-corner spec" title="Đổi từ ngày ${escHtml(formatHumanDate(lv.swapFrom))}">⇄${swapDDMM}</span>`;
       } else if (outSwap && outSwap.status === "Pending") {
@@ -4229,10 +4308,13 @@
       } else if (isDraft) {
         badges += `<span class="draft-tag-corner">NHÁP</span>`;
       }
+      const noteClickAttr = `data-note-pin="1" onclick="event.stopPropagation(); openLeaveNoteModal('${escJsStr(targetEmpName)}','${targetDateStr}')"`;
       if (missingWknd) {
-        badges += `<span class="cell-note-pin missing-note" title="Nghỉ T7/CN chưa có lý do!">!</span>`;
+        badges += `<span class="cell-note-pin missing-note" ${noteClickAttr} title="Nghỉ T7/CN chưa có lý do — Bấm để ghi chú!">!</span>`;
+      } else if (hasAdminNote && hasNote) {
+        badges += `<span class="cell-note-pin has-admin-note" ${noteClickAttr} title="📌 Ghi chú duyệt (có hiện khi xuất ảnh): ${escHtml(visibleReason)}">📌</span>`;
       } else if (hasNote) {
-        badges += `<span class="cell-note-pin has-note" title="${escHtml(visibleReason)}">📝</span>`;
+        badges += `<span class="cell-note-pin has-note" ${noteClickAttr} title="📝 Lý do: ${escHtml(visibleReason)}">📝</span>`;
       }
 
       const stampHtml = isAnnual
@@ -4374,9 +4456,10 @@
             const isDraft = isCellDrafted(emp.name, dateStr);
 
             const isApprovingPendCell = Boolean(isDraft && lv?.status === "Approved" && cloudLv?.status === "Pending");
-            const underPendInfo = (!isApprovingPendCell && lv?.status === "Pending")
-              ? getPendingUnderstaffedIdolInfoOffPro(emp.name, dateStr, lv)
-              : null;
+            const underAnyInfo = lv ? getUnderstaffedIdolInfoOffPro(emp.name, dateStr, lv, true) : null;
+            const underPendInfo = (!isApprovingPendCell && lv?.status === "Pending") ? underAnyInfo : null;
+            const underAppInfo = (!underPendInfo && lv?.status === "Approved") ? underAnyInfo : null;
+            const hasAdmNoteCell = Boolean(lv && (String(lv.adminNote || "").trim() || lv.exportNote === true));
 
             const tdClasses = [
               "day-cell",
@@ -4384,18 +4467,23 @@
               dateStr === todayStr ? "is-today" : "",
               isDraft && !lv ? "is-draft-del" : "",
               underPendInfo ? "is-pending-understaffed" : "",
+              underAppInfo ? "is-approved-understaffed" : "",
+              hasAdmNoteCell ? "has-admin-note-cell" : "",
               moveLeaveModeSource && moveLeaveModeSource.empName === emp.name && moveLeaveModeSource.date === dateStr ? "move-source" : ""
             ].filter(Boolean).join(" ");
 
             const swapNoteTip = lv?.swapFrom
               ? ` • Đổi từ ${formatHumanDate(lv.swapFrom)} → ${formatHumanDate(dateStr)}`
               : (outSwap?.status === "Pending" ? ` • Đang chờ đổi sang ${formatHumanDate(outSwap.targetDate)}` : "");
-            const visReason = getVisibleLeaveReasonOffPro(emp.name, dateStr, lv) || (underPendInfo ? cleanSpecificReasonOffPro(lv?.reason || lv?.note) : "");
+            const visReason = getVisibleLeaveReasonOffPro(emp.name, dateStr, lv) || (underAnyInfo ? cleanSpecificReasonOffPro(lv?.adminNote || lv?.reason || lv?.note) : "");
             const underAlertTip = underPendInfo
               ? `🚨 CẦN BÁO CÁO CẤP TRÊN (${underPendInfo.groupTitle} chỉ còn ${underPendInfo.workingIdols}/${underPendInfo.totalIdols} Idol đi làm < 5 Idol) • `
-              : "";
+              : underAppInfo
+                ? `⚠️ ĐÃ DUYỆT NGOẠI LỆ < 5 IDOL (${underAppInfo.groupTitle} còn ${underAppInfo.workingIdols}/${underAppInfo.totalIdols} Idol đi làm) • `
+                : "";
+            const notePrefixLbl = hasAdmNoteCell ? "Ghi chú duyệt" : "Lý do";
             const tip = lv
-              ? `${underAlertTip}${emp.name} • ${formatHumanDate(dateStr)} (${lv.offType === "ANNUAL" ? "Phép Năm" : lv.offType}${lv.status === "Pending" ? " - Chờ duyệt" : (isDraft && cloudLv?.status === "Pending" ? " - Chờ bấm Lưu để duyệt" : "")})${swapNoteTip}${visReason ? " • Lý do: " + visReason : ""}`
+              ? `${underAlertTip}${emp.name} • ${formatHumanDate(dateStr)} (${lv.offType === "ANNUAL" ? "Phép Năm" : lv.offType}${lv.status === "Pending" ? " - Chờ duyệt" : (isDraft && cloudLv?.status === "Pending" ? " - Chờ bấm Lưu để duyệt" : "")})${swapNoteTip}${visReason ? ` • ${notePrefixLbl}: ` + visReason : ""}`
               : `${emp.name} • ${formatHumanDate(dateStr)}`;
 
             bHtml += `<td class="${tdClasses}" id="cell-${safeID(emp.name)}-${d}" data-emp="${escHtml(emp.name)}" data-date="${dateStr}" data-day="${d}" title="${escHtml(tip)}">${renderCellInnerHtml(lv, isDraft, meta, dow, outSwap, emp.name, dateStr, cloudLv)}</td>`;
@@ -4425,11 +4513,14 @@
       const outSwap = getEmployeeOutgoingSwapsOffPro(emp.name, ymKey()).get(dateStr) || null;
       if (td) {
         const isApprovingPend = Boolean(isDraft && lv?.status === "Approved" && cloudLv?.status === "Pending");
-        const underPend = (!isApprovingPend && lv?.status === "Pending")
-          ? getPendingUnderstaffedIdolInfoOffPro(emp.name, dateStr, lv)
-          : null;
+        const underAny = lv ? getUnderstaffedIdolInfoOffPro(emp.name, dateStr, lv, true) : null;
+        const underPend = (!isApprovingPend && lv?.status === "Pending") ? underAny : null;
+        const underApp = (!underPend && lv?.status === "Approved") ? underAny : null;
+        const hasAdmNote = Boolean(lv && (String(lv.adminNote || "").trim() || lv.exportNote === true));
         td.classList.toggle("is-draft-del", isDraft && !lv);
         td.classList.toggle("is-pending-understaffed", Boolean(underPend));
+        td.classList.toggle("is-approved-understaffed", Boolean(underApp));
+        td.classList.toggle("has-admin-note-cell", hasAdmNote);
         td.innerHTML = renderCellInnerHtml(lv, isDraft, meta, dow, outSwap, emp.name, dateStr, cloudLv);
       }
       // Patch adjacent cells if consecutive-leave reason visibility changed
@@ -4445,6 +4536,29 @@
             const adjDow = getDowIndex(curYear, curMonth, adjDay);
             const adjOutSwap = getEmployeeOutgoingSwapsOffPro(emp.name, ymKey()).get(adjDate) || null;
             adjTd.innerHTML = renderCellInnerHtml(adjLv, adjIsDraft, meta, adjDow, adjOutSwap, emp.name, adjDate, adjCloudLv);
+          }
+        }
+      }
+
+      // Patch sibling Idols in the same Traffic Group on the same date so <5 Idol badges stay 100% synced immediately
+      if (meta.isLivestream && (isTrafficGroupKey(meta.canonKey) || isTrafficGroupKey(meta.fullGroup))) {
+        for (const sib of emps) {
+          if (normName(sib.name) === normName(emp.name)) continue;
+          const sibMeta = parseGroupMeta(sib);
+          if (sibMeta.canonKey !== meta.canonKey) continue;
+          const sibTd = document.getElementById(`cell-${safeID(sib.name)}-${dayNum}`);
+          const sibLv = getEffectiveCellLeave(sib.name, dateStr);
+          if (sibTd && sibLv) {
+            const sibCloudLv = leavesByKey.get(cellMapKey(sib.name, dateStr)) || null;
+            const sibIsDraft = isCellDrafted(sib.name, dateStr);
+            const sibOutSwap = getEmployeeOutgoingSwapsOffPro(sib.name, ymKey()).get(dateStr) || null;
+            const sibApprovingPend = Boolean(sibIsDraft && sibLv.status === "Approved" && sibCloudLv?.status === "Pending");
+            const sibUnderAny = getUnderstaffedIdolInfoOffPro(sib.name, dateStr, sibLv, true);
+            const sibUnderPend = (!sibApprovingPend && sibLv.status === "Pending") ? sibUnderAny : null;
+            const sibUnderApp = (!sibUnderPend && sibLv.status === "Approved") ? sibUnderAny : null;
+            sibTd.classList.toggle("is-pending-understaffed", Boolean(sibUnderPend));
+            sibTd.classList.toggle("is-approved-understaffed", Boolean(sibUnderApp));
+            sibTd.innerHTML = renderCellInnerHtml(sibLv, sibIsDraft, sibMeta, dow, sibOutSwap, sib.name, dateStr, sibCloudLv);
           }
         }
       }
@@ -4616,6 +4730,12 @@
 
       // Compare against original cloud state so toggling back to cloud state cleanly removes draft!
       const cloudLv = leavesByKey.get(cellMapKey(emp.name, dateStr)) || null;
+      const nextAdminNote = nextSpec.adminNote !== undefined ? String(nextSpec.adminNote || "").trim() : String(prevDraft?.adminNote ?? cloudLv?.adminNote ?? "").trim();
+      const nextUnderAlert = nextSpec.understaffedAlert !== undefined ? Boolean(nextSpec.understaffedAlert) : Boolean(prevDraft?.understaffedAlert ?? cloudLv?.understaffedAlert);
+      const nextExportNote = nextSpec.exportNote !== undefined
+        ? Boolean(nextSpec.exportNote)
+        : (prevDraft?.exportNote !== undefined ? Boolean(prevDraft.exportNote) : Boolean(cloudLv?.exportNote || nextAdminNote || nextUnderAlert));
+      const nextReasonVal = nextSpec.reason !== undefined ? String(nextSpec.reason || "") : String(prevDraft?.reason ?? cloudLv?.reason ?? "");
 
       let matchesCloud = false;
       if (nextSpec.action === "DELETE" && !cloudLv) {
@@ -4625,8 +4745,10 @@
         cloudLv &&
         cloudLv.offType === (nextSpec.offType || "FULL") &&
         cloudLv.status === (nextSpec.status || "Approved") &&
-        String(cloudLv.reason || "") === String(nextSpec.reason || "") &&
-        String(cloudLv.swapFrom || "") === String(nextSpec.swapFrom || "")
+        String(cloudLv.reason || "") === nextReasonVal &&
+        String(cloudLv.adminNote || "") === nextAdminNote &&
+        Boolean(cloudLv.exportNote) === nextExportNote &&
+        String(cloudLv.swapFrom || "") === String(nextSpec.swapFrom ?? cloudLv.swapFrom ?? "")
       ) {
         matchesCloud = true;
       }
@@ -4648,9 +4770,12 @@
           action: nextSpec.action,
           offType: nextSpec.offType || "FULL",
           status: nextSpec.status || "Approved",
-          reason: nextSpec.reason ?? (cloudLv?.reason || ""),
-          note: nextSpec.note ?? nextSpec.reason ?? (cloudLv?.note || ""),
-          swapFrom: nextSpec.swapFrom ?? (cloudLv?.swapFrom || "")
+          understaffedAlert: nextUnderAlert,
+          adminNote: nextAdminNote,
+          exportNote: nextExportNote,
+          reason: nextReasonVal,
+          note: nextSpec.note ?? nextReasonVal,
+          swapFrom: nextSpec.swapFrom ?? (prevDraft?.swapFrom ?? cloudLv?.swapFrom ?? "")
         });
       }
 
@@ -4802,6 +4927,9 @@
                 await commitIfFull();
               }
             }
+            const itemAdminNote = String(item.adminNote || "").trim();
+            const itemUnderAlert = Boolean(item.understaffedAlert);
+            const itemExportNote = typeof item.exportNote === "boolean" ? item.exportNote : Boolean(itemAdminNote || itemUnderAlert);
             const payload = {
               name: item.empName,
               role: item.role || "LIVESTEAM",
@@ -4810,6 +4938,9 @@
               status: item.status || "Approved",
               offType: item.offType || "FULL",
               swapFrom: item.swapFrom || "",
+              understaffedAlert: itemUnderAlert,
+              adminNote: itemAdminNote,
+              exportNote: itemExportNote,
               reason: item.reason || item.note || "",
               note: item.note || item.reason || "",
               updatedAt: nowIso
@@ -4839,6 +4970,9 @@
                 leavesRawMap.delete(oldSwapId);
               }
             }
+            const itemAdminNote = String(item.adminNote || "").trim();
+            const itemUnderAlert = Boolean(item.understaffedAlert);
+            const itemExportNote = typeof item.exportNote === "boolean" ? item.exportNote : Boolean(itemAdminNote || itemUnderAlert);
             leavesRawMap.set(canonicalId, {
               name: item.empName,
               role: item.role || "LIVESTEAM",
@@ -4847,6 +4981,9 @@
               status: item.status || "Approved",
               offType: item.offType || "FULL",
               swapFrom: item.swapFrom || "",
+              understaffedAlert: itemUnderAlert,
+              adminNote: itemAdminNote,
+              exportNote: itemExportNote,
               reason: item.reason || item.note || "",
               note: item.note || item.reason || "",
               updatedAt: nowIso
@@ -4897,16 +5034,24 @@
       const curLv = getEffectiveCellLeave(empName, dateStr);
       const cloudLv = leavesByKey.get(cellMapKey(empName, dateStr)) || null;
 
-      // Bấm vào ô đang CHỜ -> Chuyển ngay sang nhãn DUYỆT (màu xanh lá), bấm Lưu Lên Cloud là chốt duyệt!
+      // Bấm vào ô đang CHỜ -> nếu là ngoại lệ dưới 5 Idol (CHỜ<5) thì mở hộp thoại Duyệt & Ghi chú ngay để quản lý lưu note để ý & xuất ảnh!
       if (curLv && curLv.status === "Pending") {
+        const underPend = getPendingUnderstaffedIdolInfoOffPro(empName, dateStr, curLv);
+        if (underPend) {
+          openApproveWithNoteModal(empName, dateStr);
+          return;
+        }
         stageDraftMutation(empName, dateStr, {
           action: "SET",
           offType: curLv.offType || "FULL",
           status: "Approved",
+          understaffedAlert: Boolean(curLv.understaffedAlert),
+          adminNote: curLv.adminNote || "",
+          exportNote: Boolean(curLv.exportNote || curLv.adminNote || curLv.understaffedAlert),
           reason: curLv.reason || "",
           swapFrom: curLv.swapFrom || ""
         });
-        showToast(`Đã chọn DUYỆT đơn của ${empName} (${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)}) — bấm "Duyệt & Lưu Lên Cloud" để chốt!`, "success");
+        showToast(`Đã chọn DUYỆT đơn của ${empName} (${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)}) — chuột phải chọn "📝 Ghi chú" nếu muốn thêm note xuất ảnh!`, "success");
         return;
       }
 
@@ -4916,6 +5061,9 @@
           action: "SET",
           offType: cloudLv.offType || "FULL",
           status: "Pending",
+          understaffedAlert: Boolean(cloudLv.understaffedAlert),
+          adminNote: cloudLv.adminNote || "",
+          exportNote: Boolean(cloudLv.exportNote),
           reason: cloudLv.reason || "",
           swapFrom: cloudLv.swapFrom || ""
         });
@@ -4978,6 +5126,9 @@
         action: "SET",
         offType: srcLv.offType || "FULL",
         status: "Approved",
+        understaffedAlert: Boolean(srcLv.understaffedAlert),
+        adminNote: srcLv.adminNote || "",
+        exportNote: Boolean(srcLv.exportNote),
         reason: srcLv.reason || srcLv.note || "",
         swapFrom: fromDate
       });
@@ -5014,22 +5165,20 @@
       html += `<button type="button" class="fp-item" onclick="quickSetCellFromPopover('${escJsStr(empName)}','${dateStr}','SPECIAL','Approved')">✨ Chấm OFF Đặc Biệt</button>`;
       html += `<button type="button" class="fp-item emerald" onclick="quickSetCellFromPopover('${escJsStr(empName)}','${dateStr}','ANNUAL','Approved')">🌿 Chấm Phép Năm (không xuất ảnh)</button>`;
 
-      const canUseReason = isReasonApplicableOffPro(empName, dateStr, lv);
       if (lv) {
         html += `<div class="cm-sep"></div>`;
         if (lv.status === "Pending") {
-          html += `<button type="button" class="fp-item emerald" onclick="closeAllMenus(); decideSinglePending('${escJsStr(empName)}','${dateStr}', true)">✅ Duyệt Ngay Lên Cloud</button>`;
+          html += `<button type="button" class="fp-item emerald" onclick="closeAllMenus(); openApproveWithNoteModal('${escJsStr(empName)}','${dateStr}')">📝 Duyệt & Ghi Chú (Hiện khi xuất ảnh)...</button>`;
+          html += `<button type="button" class="fp-item emerald" onclick="closeAllMenus(); decideSinglePending('${escJsStr(empName)}','${dateStr}', true)">✅ Duyệt Nhanh Lên Cloud</button>`;
         } else {
           html += `<button type="button" class="fp-item amber" onclick="quickSetCellFromPopover('${escJsStr(empName)}','${dateStr}','${lv.offType}','Pending')">⏳ Chuyển Về Chờ Duyệt</button>`;
         }
-        if (canUseReason) {
-          html += `<button type="button" class="fp-item" onclick="openLeaveNoteModal('${escJsStr(empName)}','${dateStr}')">📝 Ghi chú / Lý do nghỉ...</button>`;
-        }
+        html += `<button type="button" class="fp-item" onclick="openLeaveNoteModal('${escJsStr(empName)}','${dateStr}')">📌 Ghi chú duyệt / Lý do (hiện khi xuất ảnh)...</button>`;
         html += `<button type="button" class="fp-item" onclick="startMoveLeaveMode('${escJsStr(empName)}','${dateStr}')">🔄 Dời sang ngày khác...</button>`;
         html += `<button type="button" class="fp-item danger" onclick="quickDeleteCellFromPopover('${escJsStr(empName)}','${dateStr}')">🗑️ Xóa Ngày Nghỉ Này</button>`;
-      } else if (canUseReason) {
+      } else {
         html += `<div class="cm-sep"></div>`;
-        html += `<button type="button" class="fp-item" onclick="openLeaveNoteModal('${escJsStr(empName)}','${dateStr}')">📝 Chấm OFF kèm Lý do...</button>`;
+        html += `<button type="button" class="fp-item" onclick="openLeaveNoteModal('${escJsStr(empName)}','${dateStr}')">📌 Chấm OFF kèm Ghi chú (hiện khi xuất ảnh)...</button>`;
       }
 
       pop.innerHTML = html;
@@ -5085,20 +5234,20 @@
         if (e.button !== 0) return;
         const td = e.target.closest("td.day-cell");
         if (!td) return;
-        // If user starts dragging an existing stamp image, let native HTML5 drag handle moving dates
-        if (e.target.closest("[data-drag-leave]")) return;
+        // If user starts dragging an existing stamp image or clicks the note pin directly, skip cell primary tap
+        if (e.target.closest("[data-drag-leave]") || e.target.closest("[data-note-pin]")) return;
 
         didTriggerNativeDrag = false;
         const empName = td.dataset.emp;
         const dateStr = td.dataset.date;
         if (!empName || !dateStr) return;
 
-        if (moveLeaveModeSource || brushMode === "ASK" || !isAdminUnlocked()) {
+        const curLv = getEffectiveCellLeave(empName, dateStr);
+        if (moveLeaveModeSource || brushMode === "ASK" || !isAdminUnlocked() || (curLv && curLv.status === "Pending")) {
           handleCellPrimaryTap(empName, dateStr);
           return;
         }
 
-        const curLv = getEffectiveCellLeave(empName, dateStr);
         isPaintDragging = true;
         if (curLv && curLv.status === "Approved" && curLv.offType === brushMode) {
           paintDragAction = "DELETE";
@@ -5745,20 +5894,78 @@
     /* =========================================================================
        LEAVE NOTE MODAL & PERSONAL CALENDAR INSPECTOR
        ========================================================================= */
-    function openLeaveNoteModal(empName, dateStr) {
+    let noteModalApproveImmediate = false;
+
+    function openApproveWithNoteModal(empName, dateStr) {
+      openLeaveNoteModal(empName, dateStr, true);
+    }
+
+    function openLeaveNoteModal(empName, dateStr, approveImmediate = false) {
       closeAllMenus();
-      if (!requireAdminPin(() => openLeaveNoteModal(empName, dateStr))) return;
+      if (!requireAdminPin(() => openLeaveNoteModal(empName, dateStr, approveImmediate))) return;
       noteModalTarget = { empName, dateStr };
+      noteModalApproveImmediate = Boolean(approveImmediate);
+
       const lv = getEffectiveCellLeave(empName, dateStr);
-      const emps = getActiveMonthEmployees();
+      const emps = getActiveMonthEmployees(dateStr.slice(0, 7));
       const emp = emps.find(e => normName(e.name) === normName(empName)) || { name: empName, role: "LIVESTEAM" };
       const meta = parseGroupMeta(emp);
       const [y, m, d] = dateStr.split("-").map(Number);
       const dow = getDowIndex(y, m, d);
+      const underInfo = getUnderstaffedIdolInfoOffPro(empName, dateStr, lv || { status: "Approved", offType: "FULL" }, true);
 
-      document.getElementById("leaveNoteMetaSub").textContent = `${empName} • Ngày ${formatHumanDate(dateStr)} (${getDowShortVi(dow)})`;
-      document.getElementById("leaveNoteWeekendAlert").style.display = (meta.isLivestream && !isWeekendReasonExemptEmpOff(empName) && (dow === 0 || dow === 6)) ? "block" : "none";
-      document.getElementById("leaveNoteTextarea").value = lv?.reason || lv?.note || "";
+      const titleEl = document.getElementById("leaveNoteModalTitle");
+      const saveBtn = document.getElementById("btnSaveLeaveNotePrimary");
+      const delBtn = document.getElementById("btnDeleteLeaveNote");
+      const underBox = document.getElementById("leaveNoteUnderstaffedAlert");
+      const origBox = document.getElementById("leaveNoteEmpOrigBox");
+      const chkExp = document.getElementById("chkExportLeaveNote");
+
+      if (titleEl) {
+        titleEl.textContent = noteModalApproveImmediate
+          ? "✅ Duyệt Đơn & Ghi Chú Đáng Chú Ý"
+          : "📌 Ghi Chú Duyệt & Lưu Ý Lịch Nghỉ";
+      }
+      if (saveBtn) {
+        saveBtn.textContent = noteModalApproveImmediate
+          ? "✅ Duyệt & Lưu Ngay"
+          : "💾 Lưu Ghi Chú";
+      }
+      if (delBtn) {
+        delBtn.style.display = noteModalApproveImmediate ? "none" : "inline-flex";
+      }
+
+      document.getElementById("leaveNoteMetaSub").textContent = `${empName} (${meta.shortGroup}) • Ngày ${formatHumanDate(dateStr)} (${getDowShortVi(dow)})`;
+
+      if (underBox) {
+        if (underInfo) {
+          underBox.style.display = "block";
+          underBox.innerHTML = `🚨 <b>Ngoại lệ dưới 5 Idol đi làm (${escHtml(underInfo.groupTitle)}):</b> Ngày này nhóm chỉ còn <b>${underInfo.workingIdols}/${underInfo.totalIdols} Idol đi làm</b>. Ghi chú dưới đây sẽ được lưu trên bảng lịch và <b>hiển thị khi Xuất Ảnh PNG</b> để mọi người biết rõ lý do.`;
+        } else {
+          underBox.style.display = "none";
+        }
+      }
+
+      document.getElementById("leaveNoteWeekendAlert").style.display = (!underInfo && meta.isLivestream && !isWeekendReasonExemptEmpOff(empName) && (dow === 0 || dow === 6)) ? "block" : "none";
+
+      const empOrigReason = cleanSpecificReasonOffPro(lv?.reason || lv?.note);
+      const curAdminNote = String(lv?.adminNote || "").trim();
+      if (origBox) {
+        if (empOrigReason) {
+          origBox.style.display = "block";
+          origBox.innerHTML = `💬 <b>Lý do nhân sự đã gửi:</b> ${escHtml(empOrigReason)}`;
+        } else {
+          origBox.style.display = "none";
+        }
+      }
+
+      document.getElementById("leaveNoteTextarea").value = curAdminNote || empOrigReason || "";
+      if (chkExp) {
+        chkExp.checked = lv && typeof lv.exportNote === "boolean" && !noteModalApproveImmediate && curAdminNote
+          ? lv.exportNote
+          : true;
+      }
+
       openModalById("leaveNoteModal");
       setTimeout(() => document.getElementById("leaveNoteTextarea").focus(), 60);
     }
@@ -5766,25 +5973,52 @@
     function appendNotePreset(txt) {
       const ta = document.getElementById("leaveNoteTextarea");
       const cur = ta.value.trim();
-      ta.value = cur ? `${cur}, ${txt}` : txt;
+      ta.value = cur ? `${cur} — ${txt}` : txt;
     }
 
-    function saveLeaveNoteModal(clearNote = false) {
+    async function saveLeaveNoteModal(clearNote = false) {
       if (!noteModalTarget) return;
       const { empName, dateStr } = noteModalTarget;
       const cur = getEffectiveCellLeave(empName, dateStr);
-      const reasonTxt = clearNote ? "" : document.getElementById("leaveNoteTextarea").value.trim();
+      const noteTxt = clearNote ? "" : document.getElementById("leaveNoteTextarea").value.trim();
+      const chkExp = document.getElementById("chkExportLeaveNote");
+      const wantExport = clearNote ? false : Boolean(chkExp ? chkExp.checked : true);
 
+      // Nếu đang mở từ luồng Duyệt đơn (Duyệt & Ghi chú) -> lưu thẳng lên Firebase Cloud 1 chạm!
+      if (noteModalApproveImmediate && !clearNote) {
+        const cloudPend = leavesByKey.get(cellMapKey(empName, dateStr));
+        closeModalById("leaveNoteModal");
+        noteModalApproveImmediate = false;
+        if (cloudPend && cloudPend.status === "Pending") {
+          await decideSinglePending(empName, dateStr, true, {
+            adminNote: noteTxt,
+            exportNote: wantExport
+          });
+          return;
+        }
+      }
+
+      const preservedEmpReason = cur?.reason || cur?.note || "";
+      const finalReason = clearNote ? "" : (preservedEmpReason || noteTxt);
       stageDraftMutation(empName, dateStr, {
         action: "SET",
         offType: cur?.offType || (brushMode === "ASK" ? "FULL" : brushMode),
-        status: cur?.status || "Approved",
-        reason: reasonTxt,
-        note: reasonTxt,
+        status: noteModalApproveImmediate ? "Approved" : (cur?.status || "Approved"),
+        understaffedAlert: Boolean(cur?.understaffedAlert),
+        adminNote: noteTxt,
+        exportNote: wantExport && Boolean(noteTxt || cur?.understaffedAlert),
+        reason: finalReason,
+        note: noteTxt || finalReason,
         swapFrom: cur?.swapFrom || ""
       });
+      noteModalApproveImmediate = false;
       closeModalById("leaveNoteModal");
-      showToast(clearNote ? "Đã xóa ghi chú (Nháp)" : "Đã cập nhật ghi chú nghỉ phép (Nháp)", "info");
+      showToast(
+        clearNote
+          ? "Đã xóa ghi chú (Nháp) — bấm Lưu Lên Cloud để đồng bộ"
+          : "Đã cập nhật ghi chú duyệt (Nháp) — bấm Lưu Lên Cloud để đồng bộ!",
+        "info"
+      );
     }
 
     function openPersonalCalModal(empName) {
@@ -5902,8 +6136,11 @@
             ${swapTxt}
             ${reasonTxt}
           </div>
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="c-btn c-btn-emerald" style="padding:6px 10px;" onclick="decideSinglePending('${escJsStr(lv.name)}','${lv.date}', true)">✅ Duyệt</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            ${underPend
+              ? `<button type="button" class="c-btn c-btn-emerald" style="padding:6px 11px;" onclick="openApproveWithNoteModal('${escJsStr(lv.name)}','${lv.date}')">✅ Duyệt & Note</button>`
+              : `<button type="button" class="c-btn" style="padding:6px 9px;color:#38bdf8;border-color:rgba(56,189,248,0.4);" onclick="openApproveWithNoteModal('${escJsStr(lv.name)}','${lv.date}')" title="Duyệt kèm ghi chú (hiện trên lịch & khi xuất ảnh PNG)">📝 Duyệt + Note</button>
+                 <button type="button" class="c-btn c-btn-emerald" style="padding:6px 10px;" onclick="decideSinglePending('${escJsStr(lv.name)}','${lv.date}', true)">✅ Duyệt</button>`}
             <button type="button" class="c-btn" style="padding:6px 10px;color:#fb7185;" onclick="decideSinglePending('${escJsStr(lv.name)}','${lv.date}', false)">✕ Từ chối</button>
           </div>
         </div>`;
@@ -5911,8 +6148,8 @@
       wrap.innerHTML = html;
     }
 
-    async function decideSinglePending(empName, dateStr, approve) {
-      if (!requireAdminPin(() => decideSinglePending(empName, dateStr, approve))) return;
+    async function decideSinglePending(empName, dateStr, approve, noteOpts = null) {
+      if (!requireAdminPin(() => decideSinglePending(empName, dateStr, approve, noteOpts))) return;
       const lv = leavesByKey.get(cellMapKey(empName, dateStr));
       if (!lv) return;
 
@@ -5932,6 +6169,16 @@
               batch.delete(window.fs.doc(window.db, "off_leaves", oldId));
             }
           }
+          const underInfo = getUnderstaffedIdolInfoOffPro(empName, dateStr, lv, true);
+          const isUnder = Boolean(lv.understaffedAlert || underInfo);
+          const finalAdminNote = noteOpts && noteOpts.adminNote !== undefined
+            ? String(noteOpts.adminNote || "").trim()
+            : String(lv.adminNote || (isUnder ? (lv.reason || lv.note || "") : "")).trim();
+          const finalExportNote = noteOpts && typeof noteOpts.exportNote === "boolean"
+            ? noteOpts.exportNote
+            : Boolean(lv.exportNote || finalAdminNote || isUnder);
+          const finalReason = lv.reason || finalAdminNote || "";
+
           const updated = {
             name: lv.name,
             role: lv.role || "LIVESTEAM",
@@ -5940,13 +6187,17 @@
             status: "Approved",
             offType: lv.offType || "FULL",
             swapFrom: lv.swapFrom || "",
-            reason: lv.reason || "",
-            note: lv.note || lv.reason || "",
+            understaffedAlert: isUnder,
+            adminNote: finalAdminNote,
+            exportNote: finalExportNote,
+            reason: finalReason,
+            note: finalAdminNote || lv.note || finalReason,
             updatedAt: new Date().toISOString()
           };
           batch.set(window.fs.doc(window.db, "off_leaves", canonicalId), updated);
           await batch.commit();
 
+          draftChanges.delete(`${lv.name}__${dateStr}`);
           for (const extra of allIds) leavesRawMap.delete(extra);
           if (lv.swapFrom) {
             for (const oldId of candidateLeaveDocIds(empName, lv.swapFrom)) leavesRawMap.delete(oldId);
@@ -5957,12 +6208,13 @@
             batch.delete(window.fs.doc(window.db, "off_leaves", id));
           }
           await batch.commit();
+          draftChanges.delete(`${lv.name}__${dateStr}`);
           for (const id of allIds) leavesRawMap.delete(id);
         }
 
         rebuildLeavesIndex();
         renderAllViews();
-        showToast(approve ? `Đã duyệt đơn của ${empName}!` : `Đã từ chối đơn của ${empName}`, approve ? "success" : "info");
+        showToast(approve ? `Đã duyệt đơn của ${empName}${noteOpts?.adminNote ? " (kèm ghi chú xuất ảnh)" : ""}!` : `Đã từ chối đơn của ${empName}`, approve ? "success" : "info");
       } catch (err) {
         showToast("Lỗi xử lý đơn: " + err.message, "error");
       } finally {
@@ -5997,10 +6249,21 @@
               batch.delete(window.fs.doc(window.db, "off_leaves", oldId));
             }
           }
-          const updated = { ...lv, status: "Approved", updatedAt: nowIso };
+          const underInfo = getUnderstaffedIdolInfoOffPro(lv.name, lv.date, lv, true);
+          const isUnder = Boolean(lv.understaffedAlert || underInfo);
+          const preservedAdmNote = String(lv.adminNote || (isUnder ? (lv.reason || lv.note || "") : "")).trim();
+          const updated = {
+            ...lv,
+            status: "Approved",
+            understaffedAlert: isUnder,
+            adminNote: preservedAdmNote,
+            exportNote: Boolean(lv.exportNote || preservedAdmNote || isUnder),
+            updatedAt: nowIso
+          };
           delete updated.docId;
           delete updated.docIds;
           batch.set(window.fs.doc(window.db, "off_leaves", canonicalId), updated);
+          draftChanges.delete(`${lv.name}__${lv.date}`);
           for (const extra of allIds) leavesRawMap.delete(extra);
           if (lv.swapFrom) {
             for (const oldId of candidateLeaveDocIds(lv.name, lv.swapFrom)) leavesRawMap.delete(oldId);
@@ -7345,8 +7608,247 @@
       return `${deptTitle} / 部门`;
     }
 
+    function wrapOffCanvasTextLines(ctx, text, maxW) {
+      const raw = String(text || "").replace(/\s+/g, " ").trim();
+      if (!raw) return [];
+      const words = raw.split(" ");
+      const lines = [];
+      let cur = "";
+
+      for (const word of words) {
+        const test = cur ? `${cur} ${word}` : word;
+        if (ctx.measureText(test).width <= maxW) {
+          cur = test;
+        } else {
+          if (cur) lines.push(cur);
+          if (ctx.measureText(word).width <= maxW) {
+            cur = word;
+          } else {
+            let chunk = "";
+            for (const ch of word) {
+              if (ctx.measureText(chunk + ch).width <= maxW) chunk += ch;
+              else {
+                if (chunk) lines.push(chunk);
+                chunk = ch;
+              }
+            }
+            cur = chunk;
+          }
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    }
+
+    function collectExportHighlightNotes(emps, dateList) {
+      const items = [];
+      for (const emp of emps) {
+        const meta = parseGroupMeta(emp);
+        let prevItem = null;
+        for (const dStr of dateList) {
+          const ym = dStr.slice(0, 7);
+          const outSwap = getEmployeeOutgoingSwapsOffPro(emp.name, ym).get(dStr);
+          if (outSwap && outSwap.status === "Approved") { prevItem = null; continue; }
+
+          const lv = getExportCellLeave(emp.name, dStr);
+          if (!lv) { prevItem = null; continue; }
+
+          const noteInfo = getExportVisibleNoteInfoOffPro(emp.name, dStr, lv);
+          if (!noteInfo) { prevItem = null; continue; }
+
+          const [y, m, d] = dStr.split("-").map(Number);
+          const dow = getDowIndex(y, m, d);
+
+          // Gộp gọn các ngày liên tiếp của cùng 1 nhân sự có chung nội dung ghi chú (nếu không khác thông số <5 Idol)
+          if (
+            prevItem &&
+            !prevItem.underInfo &&
+            !noteInfo.underInfo &&
+            prevItem.status === lv.status &&
+            prevItem.noteText === noteInfo.noteText &&
+            shiftDateYMD(prevItem.endDate, 1) === dStr
+          ) {
+            prevItem.endDate = dStr;
+            prevItem.endDow = dow;
+            continue;
+          }
+
+          const entry = {
+            empName: emp.name,
+            groupShort: meta.shortGroup,
+            startDate: dStr,
+            endDate: dStr,
+            startDow: dow,
+            endDow: dow,
+            status: lv.status,
+            swapFrom: lv.swapFrom && lv.swapFrom !== dStr ? lv.swapFrom : "",
+            noteText: noteInfo.noteText,
+            underInfo: noteInfo.underInfo
+          };
+          items.push(entry);
+          prevItem = entry;
+        }
+      }
+
+      items.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.empName.localeCompare(b.empName, "vi"));
+      return items;
+    }
+
+    function measureOffExportNotesBox(noteItems, boxW) {
+      if (!Array.isArray(noteItems) || noteItems.length === 0) {
+        return { totalH: 0, layouts: [] };
+      }
+      const mCanvas = document.createElement("canvas");
+      const mCtx = mCanvas.getContext("2d");
+      const innerPadX = 14;
+      const cardPadX = 11;
+      const textMaxW = Math.max(240, boxW - innerPadX * 2 - cardPadX * 2 - 4);
+
+      mCtx.font = "600 11px 'Inter', sans-serif";
+      const layouts = noteItems.map(it => {
+        const swapPrefix = it.swapFrom ? `[Đổi từ ${it.swapFrom.slice(8, 10)}/${it.swapFrom.slice(5, 7)}] ` : "";
+        const lines = wrapOffCanvasTextLines(mCtx, `📝 Lý do / Ghi chú: ${swapPrefix}${it.noteText}`, textMaxW);
+        const safeLines = lines.length > 0 ? lines : [`📝 Lý do / Ghi chú: ${it.noteText}`];
+        const cardH = 26 + safeLines.length * 15 + 7;
+        return { item: it, lines: safeLines, cardH };
+      });
+
+      const headerH = 34;
+      const bodyTopPad = 10;
+      const bodyBotPad = 12;
+      const gapY = 7;
+      const cardsSumH = layouts.reduce((acc, x) => acc + x.cardH, 0) + Math.max(0, layouts.length - 1) * gapY;
+      return {
+        totalH: headerH + bodyTopPad + cardsSumH + bodyBotPad,
+        headerH,
+        bodyTopPad,
+        gapY,
+        innerPadX,
+        cardPadX,
+        layouts
+      };
+    }
+
+    function drawOffExportNotesBox(ctx, boxX, boxY, boxW, measured) {
+      if (!measured || measured.totalH <= 0) return 0;
+
+      // Outer container
+      roundRectPath(ctx, boxX, boxY, boxW, measured.totalH, 10);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.stroke();
+
+      // Header bar
+      ctx.save();
+      roundRectPath(ctx, boxX, boxY, boxW, measured.headerH, 10);
+      ctx.clip();
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(boxX, boxY, boxW, measured.headerH);
+      ctx.restore();
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(boxX, boxY + measured.headerH - 10, boxW, 10);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "800 11.5px 'Inter', sans-serif";
+      ctx.fillText(`📌 GHI CHÚ DUYỆT & LÝ DO ĐẶC BIỆT / 审批备注与特殊说明 (${measured.layouts.length})`, boxX + 14, boxY + 21);
+
+      let ry = boxY + measured.headerH + measured.bodyTopPad;
+      const innerW = boxW - measured.innerPadX * 2;
+
+      for (const entry of measured.layouts) {
+        const { item: it, lines, cardH } = entry;
+        const rx = boxX + measured.innerPadX;
+        const isUnder = Boolean(it.underInfo);
+
+        roundRectPath(ctx, rx, ry, innerW, cardH, 8);
+        ctx.fillStyle = isUnder ? "#fff1f2" : "#f8fafc";
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = isUnder ? "#fda4af" : "#e2e8f0";
+        ctx.stroke();
+
+        // Left accent stripe
+        ctx.fillStyle = isUnder ? "#e11d48" : "#0284c7";
+        roundRectPath(ctx, rx, ry, 4, cardH, 3);
+        ctx.fill();
+
+        let tx = rx + measured.cardPadX + 3;
+        const topLineY = ry + 18;
+
+        // Date badge
+        const dateBadgeTxt = it.startDate === it.endDate
+          ? `${it.startDate.slice(8, 10)}/${it.startDate.slice(5, 7)} (${getDowShortVi(it.startDow)})`
+          : `${it.startDate.slice(8, 10)}/${it.startDate.slice(5, 7)} (${getDowShortVi(it.startDow)}) → ${it.endDate.slice(8, 10)}/${it.endDate.slice(5, 7)} (${getDowShortVi(it.endDow)})`;
+
+        ctx.font = "800 10px 'JetBrains Mono', 'Inter', sans-serif";
+        const dbW = ctx.measureText(dateBadgeTxt).width + 12;
+        roundRectPath(ctx, tx, ry + 6, dbW, 18, 5);
+        ctx.fillStyle = isUnder ? "#ffe4e6" : "#e0f2fe";
+        ctx.fill();
+        ctx.fillStyle = isUnder ? "#be123c" : "#0369a1";
+        ctx.textAlign = "left";
+        ctx.fillText(dateBadgeTxt, tx + 6, topLineY - 1);
+        tx += dbW + 8;
+
+        // Employee Name + Group
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "800 11.5px 'Inter', sans-serif";
+        const nameGrpTxt = `${it.empName} (${it.groupShort})`;
+        ctx.fillText(nameGrpTxt, tx, topLineY);
+        tx += ctx.measureText(nameGrpTxt).width + 8;
+
+        // Status pill if Pending, or <5 Idol warning tag
+        if (isUnder) {
+          const uTxt = `⚠️ Dưới 5 Idol (${it.underInfo.workingIdols}/${it.underInfo.totalIdols} Idol đi làm / 在岗<5人)`;
+          ctx.font = "800 9.5px 'Inter', sans-serif";
+          const uW = ctx.measureText(uTxt).width + 12;
+          roundRectPath(ctx, tx, ry + 6, uW, 18, 5);
+          ctx.fillStyle = "#e11d48";
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(uTxt, tx + 6, topLineY - 1);
+          tx += uW + 8;
+        }
+
+        if (it.status === "Pending") {
+          const pTxt = "Chờ duyệt / 待审批";
+          ctx.font = "800 9.5px 'Inter', sans-serif";
+          const pW = ctx.measureText(pTxt).width + 10;
+          roundRectPath(ctx, tx, ry + 6, pW, 18, 5);
+          ctx.fillStyle = "#fef3c7";
+          ctx.fill();
+          ctx.fillStyle = "#b45309";
+          ctx.fillText(pTxt, tx + 5, topLineY - 1);
+        } else {
+          const aTxt = "Đã duyệt / 已批";
+          ctx.font = "800 9.5px 'Inter', sans-serif";
+          const aW = ctx.measureText(aTxt).width + 10;
+          roundRectPath(ctx, tx, ry + 6, aW, 18, 5);
+          ctx.fillStyle = "#dcfce7";
+          ctx.fill();
+          ctx.fillStyle = "#15803d";
+          ctx.fillText(aTxt, tx + 5, topLineY - 1);
+        }
+
+        // Wrapped Note Lines
+        ctx.fillStyle = "#334155";
+        ctx.font = "600 11px 'Inter', sans-serif";
+        ctx.textAlign = "left";
+        lines.forEach((ln, lIdx) => {
+          ctx.fillText(ln, rx + measured.cardPadX + 3, ry + 38 + lIdx * 15);
+        });
+
+        ry += cardH + measured.gapY;
+      }
+
+      return measured.totalH;
+    }
+
     // Vẽ thanh Chú Thích có HÌNH ICON MÀU thực tế (OFF, 1/2, PEND) kèm song ngữ Việt - Trung (không hiện Phép năm & OFF ĐB)
-    function drawOffExportLegendBar(ctx, boxX, boxY, boxW) {
+    function drawOffExportLegendBar(ctx, boxX, boxY, boxW, hasNoteIndicator = false) {
       const barH = 38;
       roundRectPath(ctx, boxX, boxY, boxW, barH, 9);
       ctx.fillStyle = "#ffffff";
@@ -7388,6 +7890,22 @@
         ctx.fillText(it.desc, curX, midY + 3.5);
         curX += ctx.measureText(it.desc).width + 16;
       }
+
+      if (hasNoteIndicator) {
+        ctx.beginPath();
+        ctx.arc(curX + 6, midY, 5, 0, Math.PI * 2);
+        ctx.fillStyle = "#38bdf8";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#0284c7";
+        ctx.stroke();
+
+        curX += 16;
+        ctx.fillStyle = "#0369a1";
+        ctx.font = "700 10.5px 'Inter', sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText("Có ghi chú duyệt ở khung trên (见上方备注)", curX, midY + 3.5);
+      }
     }
 
     function renderPersonalCalendarCanvas2D(emp, year, month) {
@@ -7399,15 +7917,21 @@
       const totalSlots = lead + days;
       const weeks = Math.ceil(totalSlots / 7);
       const ym = `${year}-${pad2(month)}`;
+      const monthDateList = buildDateArrayBetween(`${ym}-01`, `${ym}-${pad2(days)}`);
 
       const padX = 32;
+      const contentW = W - padX * 2;
+      const noteItems = collectExportHighlightNotes([emp], monthDateList);
+      const measuredNotes = measureOffExportNotesBox(noteItems, contentW);
+      const notesExtraH = measuredNotes.totalH > 0 ? measuredNotes.totalH + 12 : 0;
+
       const headerH = 108;
       const dowH = 34;
       const cellGap = 8;
-      const cellW = Math.floor((W - padX * 2 - cellGap * 6) / 7);
-      const cellH = 82;
+      const cellW = Math.floor((contentW - cellGap * 6) / 7);
+      const cellH = 88;
       const footerH = 60;
-      const H = headerH + dowH + weeks * (cellH + cellGap) + footerH;
+      const H = headerH + dowH + weeks * (cellH + cellGap) + notesExtraH + footerH;
 
       const canvas = document.createElement("canvas");
       canvas.width = W * dpr;
@@ -7419,7 +7943,7 @@
       ctx.fillStyle = "#f8fafc";
       ctx.fillRect(0, 0, W, H);
 
-      // Header Banner (NO QUOTA, NO REASONS ON EXPORT)
+      // Header Banner (NO QUOTA)
       const hdrGrad = ctx.createLinearGradient(0, 0, W, headerH);
       hdrGrad.addColorStop(0, "#0f172a");
       hdrGrad.addColorStop(1, "#1e1b4b");
@@ -7449,7 +7973,6 @@
         ctx.fillText(dowLabels[c], cx + cellW / 2, headerH + 14);
       }
 
-      // Grid cells (KHÔNG HIỆN LÝ DO OFF KHI XUẤT ẢNH)
       const startY = headerH + dowH;
       const todayStr = getTodayYMD();
 
@@ -7469,43 +7992,64 @@
 
         const dateStr = `${ym}-${pad2(dNum)}`;
         const lv = getExportCellLeave(emp.name, dateStr);
+        const cellNoteInfo = lv ? getExportVisibleNoteInfoOffPro(emp.name, dateStr, lv) : null;
 
         if (lv) {
-          ctx.fillStyle = lv.status === "Pending" ? "#fef3c7" : lv.offType === "HALF" ? "#ffedd5" : lv.offType === "SPECIAL" ? "#f3e8ff" : "#ffe4e6";
+          ctx.fillStyle = lv.status === "Pending" ? "#fef3c7" : lv.offType === "HALF" ? "#ffedd5" : "#ffe4e6";
         } else {
           ctx.fillStyle = c >= 5 ? "#fffafb" : "#ffffff";
         }
         ctx.fill();
 
-        ctx.lineWidth = dateStr === todayStr ? 2 : 1;
-        ctx.strokeStyle = dateStr === todayStr ? "#0284c7" : lv ? (lv.status === "Pending" ? "#fcd34d" : lv.offType === "SPECIAL" ? "#c084fc" : "#fda4af") : "#e2e8f0";
+        ctx.lineWidth = cellNoteInfo?.underInfo ? 2 : (dateStr === todayStr ? 2 : 1);
+        ctx.strokeStyle = cellNoteInfo?.underInfo ? "#e11d48" : (dateStr === todayStr ? "#0284c7" : lv ? (lv.status === "Pending" ? "#fcd34d" : "#fda4af") : "#e2e8f0");
         ctx.stroke();
 
         // Day number
         ctx.textAlign = "left";
         ctx.fillStyle = c === 6 ? "#e11d48" : c === 5 ? "#d97706" : "#0f172a";
         ctx.font = "800 15px 'JetBrains Mono', monospace";
-        ctx.fillText(pad2(dNum), cx + 10, cy + 23);
+        ctx.fillText(pad2(dNum), cx + 10, cy + 21);
 
         if (lv) {
           const pillX = cx + 8;
-          const pillY = cy + 38;
+          const pillY = cellNoteInfo ? cy + 30 : cy + 38;
           const pillW = cellW - 16;
-          const pillH = 28;
+          const pillH = cellNoteInfo ? 25 : 28;
           roundRectPath(ctx, pillX, pillY, pillW, pillH, 7);
-          ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : lv.offType === "HALF" ? "#ea580c" : lv.offType === "SPECIAL" ? "#7c3aed" : "#e11d48";
+          ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : lv.offType === "HALF" ? "#ea580c" : "#e11d48";
           ctx.fill();
 
           ctx.fillStyle = "#ffffff";
-          ctx.font = "900 11.5px 'Inter', sans-serif";
+          ctx.font = "900 11px 'Inter', sans-serif";
           ctx.textAlign = "center";
-          const stTxt = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "ĐB" : "OFF";
-          ctx.fillText(stTxt, pillX + pillW / 2, pillY + 18);
+          const stTxt = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : "OFF";
+          ctx.fillText(stTxt, pillX + pillW / 2, pillY + (cellNoteInfo ? 16.5 : 18));
+
+          if (cellNoteInfo) {
+            // Note indicator dot at top-right of cell + short preview below pill
+            ctx.beginPath();
+            ctx.arc(cx + cellW - 11, cy + 13, 4.2, 0, Math.PI * 2);
+            ctx.fillStyle = "#38bdf8";
+            ctx.fill();
+
+            ctx.textAlign = "center";
+            ctx.fillStyle = cellNoteInfo.underInfo ? "#be123c" : "#0369a1";
+            ctx.font = "700 8.5px 'Inter', sans-serif";
+            const shortNote = fitOffCanvasText(ctx, `📌 ${cellNoteInfo.noteText}`, cellW - 12);
+            ctx.fillText(shortNote, cx + cellW / 2, cy + 72);
+          }
         }
       }
 
+      let curFootY = startY + weeks * (cellH + cellGap) + 4;
+      if (measuredNotes.totalH > 0) {
+        drawOffExportNotesBox(ctx, padX, curFootY, contentW, measuredNotes);
+        curFootY += measuredNotes.totalH + 12;
+      }
+
       // Visual Colored Bilingual Legend Bar
-      drawOffExportLegendBar(ctx, padX, H - 50, W - padX * 2);
+      drawOffExportLegendBar(ctx, padX, curFootY, contentW, measuredNotes.totalH > 0);
 
       return canvas;
     }
@@ -7519,6 +8063,11 @@
       const dayColW = 42;
       const tableW = nameColW + dateList.length * dayColW;
       const W = Math.max(780, tableW + padX * 2);
+      const boxContentW = Math.max(730, tableW);
+
+      const noteItems = collectExportHighlightNotes(targetEmps, dateList);
+      const measuredNotes = measureOffExportNotesBox(noteItems, boxContentW);
+      const notesExtraH = measuredNotes.totalH > 0 ? measuredNotes.totalH + 12 : 0;
 
       const headerBannerH = 88;
       const thH = 48;
@@ -7531,7 +8080,7 @@
       for (const g of grouped) uniqueDepts.add(g.meta.deptKey);
 
       const tableBodyH = uniqueDepts.size * deptRowH + grouped.length * grpRowH + targetEmps.length * empRowH;
-      const H = headerBannerH + thH + tableBodyH + footerH + 16;
+      const H = headerBannerH + thH + tableBodyH + notesExtraH + footerH + 16;
 
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(W * dpr);
@@ -7658,8 +8207,13 @@
             const cx = startX + nameColW + idx * dayColW;
             const [y, m, d] = dStr.split("-").map(Number);
             const dow = getDowIndex(y, m, d);
+            const lv = getExportCellLeave(emp.name, dStr);
+            const cellNoteInfo = lv ? getExportVisibleNoteInfoOffPro(emp.name, dStr, lv) : null;
 
-            if (dow === 0) {
+            if (cellNoteInfo?.underInfo) {
+              ctx.fillStyle = "rgba(244, 63, 94, 0.1)";
+              ctx.fillRect(cx, curY, dayColW, empRowH);
+            } else if (dow === 0) {
               ctx.fillStyle = "rgba(244, 63, 94, 0.05)";
               ctx.fillRect(cx, curY, dayColW, empRowH);
             } else if (dow === 6) {
@@ -7667,7 +8221,6 @@
               ctx.fillRect(cx, curY, dayColW, empRowH);
             }
 
-            const lv = getExportCellLeave(emp.name, dStr);
             if (lv) {
               const px = cx + 4;
               const py = curY + 7;
@@ -7676,30 +8229,47 @@
               roundRectPath(ctx, px, py, pw, ph, 6);
               if (lv.status === "Pending") ctx.fillStyle = "#f59e0b";
               else if (lv.offType === "HALF") ctx.fillStyle = "#ea580c";
-              else if (lv.offType === "SPECIAL") ctx.fillStyle = "#7c3aed";
               else ctx.fillStyle = "#e11d48";
               ctx.fill();
 
-              const tag = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "ĐB" : "OFF";
+              const tag = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : "OFF";
               ctx.fillStyle = "#ffffff";
               ctx.font = tag === "PEND" ? "900 8.5px 'Inter', sans-serif" : "900 9.5px 'Inter', sans-serif";
               ctx.textAlign = "center";
               ctx.fillText(tag, cx + dayColW / 2, curY + 23);
+
+              if (cellNoteInfo) {
+                // Chấm xanh da trời viền trắng đánh dấu ô này có ghi chú giải thích ở khung bên dưới
+                ctx.beginPath();
+                ctx.arc(px + pw - 2.5, py + 2.5, 4.2, 0, Math.PI * 2);
+                ctx.fillStyle = "#38bdf8";
+                ctx.fill();
+                ctx.lineWidth = 1.4;
+                ctx.strokeStyle = "#ffffff";
+                ctx.stroke();
+              }
             }
 
-            ctx.strokeStyle = "#e2e8f0";
-            ctx.lineWidth = 1;
+            ctx.strokeStyle = cellNoteInfo?.underInfo ? "#fda4af" : "#e2e8f0";
+            ctx.lineWidth = cellNoteInfo?.underInfo ? 1.4 : 1;
             ctx.strokeRect(cx, curY, dayColW, empRowH);
           });
 
           ctx.strokeStyle = "#cbd5e1";
+          ctx.lineWidth = 1;
           ctx.strokeRect(startX, curY, nameColW, empRowH);
           curY += empRowH;
         }
       }
 
-      // Visual Colored Bilingual Legend Bar (KHÔNG HIỆN LÝ DO OFF TRÊN ẢNH XUẤT)
-      drawOffExportLegendBar(ctx, startX, curY + 12, Math.max(730, tableW));
+      let footY = curY + 12;
+      if (measuredNotes.totalH > 0) {
+        drawOffExportNotesBox(ctx, startX, footY, boxContentW, measuredNotes);
+        footY += measuredNotes.totalH + 12;
+      }
+
+      // Visual Colored Bilingual Legend Bar
+      drawOffExportLegendBar(ctx, startX, footY, boxContentW, measuredNotes.totalH > 0);
 
       return canvas;
     }
