@@ -17,6 +17,7 @@
      - Chặn lưu nếu link TikTok thuộc tài khoản ngoài hệ thống (`!accounts.find(...)`).
      - Khi đang ở `currentOperatorGroup`, chặn tuyệt đối việc chọn kênh hoặc dán link TikTok thuộc nhóm khác (`extractCleanGroupName(targetAcc).toUpperCase() !== currentOperatorGroup.toUpperCase()`).
      - Kiểm tra "đúng Idol đúng ID": handle trong URL phải khớp `handle` hoặc `subHandle` của `accountId` đang chọn (`isHandleMatchAccount`).
+   - **Không có chức năng dò Apify trên link nhân sự vận hành (`?group=...`):** Toàn bộ nút/hộp thoại Apify (`#topApifyOpenBtn`, `#pmScanBtn`, `scanGroupApify`, `scanSingleApify`, `runBulkApifyScan`, `#apifyModal`, Command Palette) đều bị ẩn hoàn toàn (`html.operator-link .admin-only`, `!isOperatorSession()`) và khóa cứng ở tầng hàm JS đối với link gửi cho nhân sự điền bài.
 
 ---
 

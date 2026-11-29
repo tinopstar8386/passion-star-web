@@ -26,6 +26,7 @@
         const grp = params.get('group');
         const urlKey = (params.get('k') || params.get('token') || '').trim();
         if (grp) {
+          document.documentElement.classList.add('operator-link');
           // Luôn khóa trước cho tới khi xác thực khớp cả mã URL k=... lẫn mã Code nhóm
           if (!/^\d{6}$/.test(urlKey)) {
             document.documentElement.classList.add('auth-locked');
@@ -133,7 +134,8 @@
       visibility: hidden !important;
     }
 
-    /* Chế độ Vận Hành Nhóm (?group=...) tinh gọn tối đa */
+    /* Chế độ Vận Hành Nhóm (?group=...) tinh gọn tối đa — ẩn 100% tính năng quản trị & dò Apify */
+    html.operator-link .admin-only,
     body.operator-mode .admin-only {
       display: none !important;
     }
@@ -1781,7 +1783,7 @@
 
         <!-- RIGHT: FOCUSED PRIMARY ACTIONS -->
         <div class="tb-right">
-          <button type="button" id="topApifyOpenBtn" class="c-btn c-btn-cyan" onclick="openApifyModal()" title="Tự động dò bài TikTok qua 3 tài khoản Apify">
+          <button type="button" id="topApifyOpenBtn" class="c-btn c-btn-cyan admin-only" onclick="openApifyModal()" title="Tự động dò bài TikTok qua 3 tài khoản Apify">
             <span id="topApifyStatusDot" style="width:7px;height:7px;border-radius:50%;background:#10b981;flex-shrink:0;"></span>
             <i id="topApifyIcon" class="fa-solid fa-wand-magic-sparkles"></i>
             <span>Dò Bài Apify</span>
@@ -1945,7 +1947,7 @@
   <!-- =========================================================================
        3. DYNAMIC ISLAND (APIFY LIVE PROGRESS) & TOAST CONTAINER
        ========================================================================= -->
-  <div id="dynamicIslandBar" class="dynamic-island hidden">
+  <div id="dynamicIslandBar" class="dynamic-island admin-only hidden">
     <i class="fa-solid fa-circle-notch fa-spin" style="color:#22d3ee;"></i>
     <div style="min-width:0;">
       <div id="islandTitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Đang dò bài TikTok qua Apify...</div>
@@ -1981,7 +1983,7 @@
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:6px;">
-          <button type="button" id="pmScanBtn" class="c-btn c-btn-sm c-btn-cyan" onclick="scanModalAccountApify()">
+          <button type="button" id="pmScanBtn" class="c-btn c-btn-sm c-btn-cyan admin-only" onclick="scanModalAccountApify()">
             <i class="fa-solid fa-wand-magic-sparkles"></i>
             <span>Dò Apify</span>
           </button>
@@ -2628,8 +2630,8 @@
     </div>
   </div>
 
-  <!-- 4.7 MODAL TỰ ĐỘNG DÒ BÀI APIFY (3 TÀI KHOẢN XOAY VÒNG) -->
-  <div id="apifyModal" class="c-modal-backdrop hidden" onclick="if(event.target===this)closeApifyModal()">
+  <!-- 4.7 MODAL TỰ ĐỘNG DÒ BÀI APIFY (3 TÀI KHOẢN XOAY VÒNG — CHỈ DÀNH CHO ADMIN) -->
+  <div id="apifyModal" class="c-modal-backdrop admin-only hidden" onclick="if(event.target===this)closeApifyModal()">
     <div class="c-modal-card" style="max-width:660px;">
       <div style="padding:15px 20px;background:linear-gradient(135deg,rgba(6,182,212,0.16),rgba(99,102,241,0.16));border-bottom:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -2878,6 +2880,15 @@
 
     let currentOperatorGroup = null;
     window.currentOperatorGroup = null;
+
+    function isOperatorSession() {
+      if (currentOperatorGroup) return true;
+      try {
+        return Boolean(new URLSearchParams(window.location.search).get('group'));
+      } catch (e) {
+        return false;
+      }
+    }
     let currentPostModalAccountId = null;
     let postModalTab = 'WEEK';
     let pendingSmartPasteItems = [];
@@ -3783,10 +3794,10 @@
               </div>
 
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto;" onclick="event.stopPropagation()">
-                <button type="button" class="c-btn c-btn-sm c-btn-cyan" onclick="scanGroupApify('${safeJsG}')" title="Dò bài TikTok tự động cho nhóm này">
+                ${!isOperatorSession() ? `<button type="button" class="c-btn c-btn-sm c-btn-cyan admin-only" onclick="scanGroupApify('${safeJsG}')" title="Dò bài TikTok tự động cho nhóm này">
                   <i class="fa-solid fa-wand-magic-sparkles"></i>
                   <span>Dò nhóm</span>
-                </button>
+                </button>` : ''}
                 <button type="button" class="c-btn c-btn-sm" onclick="copyQuickGroupReport('${safeJsG}')">
                   <i class="fa-solid fa-copy" style="color:#ec4899;"></i>
                   <span>Báo cáo</span>
@@ -3950,10 +3961,10 @@
               <button type="button" class="c-btn c-btn-xs" onclick="toggleAccountPrivateQuick('${safeId}')" title="Bật/Tắt đánh dấu Riêng tư"><i class="fa-solid ${acc.isPrivate ? 'fa-lock' : 'fa-lock-open'}" style="color:${acc.isPrivate ? '#fbbf24' : 'inherit'};"></i></button>
             </div>
             <div style="display:flex;align-items:center;gap:4px;margin-left:auto;">
-              <button type="button" class="c-btn c-btn-xs c-btn-cyan" onclick="scanSingleApify('${safeId}')" title="Dò bài tự động qua Apify">
+              ${!isOperatorSession() ? `<button type="button" class="c-btn c-btn-xs c-btn-cyan admin-only" onclick="scanSingleApify('${safeId}')" title="Dò bài tự động qua Apify">
                 <i class="fa-solid fa-wand-magic-sparkles"></i>
                 <span>Dò</span>
-              </button>
+              </button>` : ''}
               <button type="button" class="c-btn c-btn-xs c-btn-primary" onclick="openPostModal('${safeId}', true)">
                 <i class="fa-solid fa-plus"></i>
                 <span>Thêm</span>
@@ -4039,7 +4050,7 @@
                   ${prog.invalidCount > 0 ? `<div style="margin-top:4px;"><span class="status-chip chip-invalid" style="font-size:0.58rem;padding:1.5px 6px;cursor:pointer;" onclick="openPostModal('${safeId}', false)">🚫 ${prog.invalidCount} ko tính</span></div>` : ''}
                 </td>
                 <td style="text-align:right;white-space:nowrap;">
-                  <button type="button" class="c-btn c-btn-xs c-btn-cyan" onclick="scanSingleApify('${safeId}')">Dò</button>
+                  ${!isOperatorSession() ? `<button type="button" class="c-btn c-btn-xs c-btn-cyan admin-only" onclick="scanSingleApify('${safeId}')">Dò</button>` : ''}
                   <button type="button" class="c-btn c-btn-xs c-btn-primary" onclick="openPostModal('${safeId}', true)">+ Bài</button>
                 </td>
               </tr>
@@ -4175,7 +4186,7 @@
               </div>
               <div style="display:flex;align-items:center;gap:6px;margin-left:auto;">
                 <button type="button" class="c-btn c-btn-xs" onclick="quickDropClipboardLink('${safeId}')">⚡ Dán link</button>
-                <button type="button" class="c-btn c-btn-xs c-btn-cyan" onclick="scanSingleApify('${safeId}')">Dò Apify</button>
+                ${!isOperatorSession() ? `<button type="button" class="c-btn c-btn-xs c-btn-cyan admin-only" onclick="scanSingleApify('${safeId}')">Dò Apify</button>` : ''}
                 <button type="button" class="c-btn c-btn-xs c-btn-primary" onclick="openPostModal('${safeId}', true)">+ Điền bài</button>
               </div>
             </div>
@@ -4191,7 +4202,7 @@
                 <span class="status-chip chip-miss">${missingList.length} kênh thiếu</span>
               </div>
               <div style="display:flex;gap:6px;">
-                <button type="button" class="c-btn c-btn-xs c-btn-cyan" onclick="scanGroupApify('${safeJsG}')">🤖 Dò nhóm này</button>
+                ${!isOperatorSession() ? `<button type="button" class="c-btn c-btn-xs c-btn-cyan admin-only" onclick="scanGroupApify('${safeJsG}')">🤖 Dò nhóm này</button>` : ''}
                 <button type="button" class="c-btn c-btn-xs" onclick="copyQuickGroupReport('${safeJsG}')">📋 Copy nhắc nhóm</button>
               </div>
             </div>
@@ -6176,6 +6187,7 @@
     }
 
     function openApifyModal() {
+      if (isOperatorSession()) return;
       try {
         const wkSel = document.getElementById('apifyWeekSelect');
         if (wkSel) {
@@ -6201,6 +6213,7 @@
     }
 
     function switchApifyAcc(idx) {
+      if (isOperatorSession()) return;
       if (idx < 0 || idx >= APIFY_ACCOUNTS.length) return;
       activeApifyIndex = idx;
       try { localStorage.setItem('apify_active_account_index', String(idx)); } catch (e) {}
@@ -6209,7 +6222,7 @@
     }
 
     async function refreshApifyQuotas(manual = false) {
-      if (isRefreshingApifyQuota) return;
+      if (isOperatorSession() || isRefreshingApifyQuota) return;
       isRefreshingApifyQuota = true;
       const ic = document.getElementById('apifyRefreshIcon');
       if (ic) ic.classList.add('fa-spin');
@@ -6395,6 +6408,7 @@
     }
 
     async function scanSingleApify(accId) {
+      if (isOperatorSession()) return;
       const acc = getAccountById(accId);
       if (!acc) return;
       if (acc.isPrivate) {
@@ -6423,11 +6437,12 @@
     }
 
     function scanModalAccountApify() {
+      if (isOperatorSession()) return;
       if (currentPostModalAccountId) scanSingleApify(currentPostModalAccountId);
     }
 
     async function scanGroupApify(grpName) {
-      if (isApifyScanning) return;
+      if (isOperatorSession() || isApifyScanning) return;
       const targets = getAccountsForWeek(selectedWeekMonday).filter(a => extractCleanGroupName(a, selectedWeekMonday).toUpperCase() === grpName.toUpperCase() && !a.isPrivate);
       if (targets.length === 0) {
         showToast('🔒 Không có kênh công khai nào trong nhóm để quét!', 'warning');
@@ -6437,7 +6452,7 @@
     }
 
     async function runBulkApifyScan(scope) {
-      if (isApifyScanning) return;
+      if (isOperatorSession() || isApifyScanning) return;
       const targetWk = document.getElementById('apifyWeekSelect')?.value || selectedWeekMonday;
       const selGrp = document.getElementById('apifyGroupSelect')?.value || '';
       let list = getAccountsForWeek(targetWk).filter(a => !a.isPrivate);
@@ -6458,6 +6473,7 @@
     }
 
     async function executeChunkedApifyScan(targetAccs, weekMon, label) {
+      if (isOperatorSession()) return;
       isApifyScanning = true;
       stopApifyRequested = false;
       let totalAdded = 0;

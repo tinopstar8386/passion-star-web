@@ -2288,6 +2288,16 @@
         </div>
       </div>
 
+      <div class="c-field" style="margin-top:4px; margin-bottom:10px;">
+        <label style="display:flex; align-items:flex-start; gap:9px; padding:10px 12px; border-radius:11px; background:rgba(225,29,72,0.08); border:1px solid rgba(225,29,72,0.3); cursor:pointer; user-select:none;">
+          <input type="checkbox" id="chkExportAttachReasons" style="accent-color:#e11d48; width:16px; height:16px; margin-top:2px; flex-shrink:0;">
+          <div style="min-width:0; line-height:1.4;">
+            <div style="font-size:0.78rem; font-weight:800; color:var(--text-primary);">🔴 Tô đỏ nghỉ T7/CN &amp; Đính kèm lý do nghỉ (Liên tiếp / T7–CN) song ngữ Việt – Trung</div>
+            <div style="font-size:0.69rem; color:var(--text-muted); margin-top:2px;">Tô đỏ ô nghỉ T7/CN (trừ <b>Bunie, Trúc, Yi Lê</b>) và in khung lý do nghỉ liên tiếp / T7–CN kèm Tiếng Việt &amp; Tiếng Trung ở phía dưới ảnh. Không chọn sẽ xuất ảnh gọn bình thường.</div>
+          </div>
+        </label>
+      </div>
+
       <div class="c-modal-footer">
         <button type="button" class="c-btn" onclick="closeModalById('exportModal')">Hủy</button>
         <button type="button" class="c-btn c-btn-emerald" onclick="executeExportHighResPNG()">📸 Tạo Ảnh & Tải Ngay</button>
@@ -3238,11 +3248,11 @@
         .toUpperCase();
     }
 
-    // Trường hợp đặc biệt được miễn bắt buộc ghi lý do khi nghỉ T7 / Chủ Nhật: Yi Lê, Bunie, Trúc
+    // Trường hợp đặc biệt được miễn bắt buộc ghi lý do & miễn tô đỏ khi nghỉ T7 / Chủ Nhật: Yi Lê, Bunie, Trúc
     function isWeekendReasonExemptEmpOff(empNameOrObj) {
       const raw = typeof empNameOrObj === "string" ? empNameOrObj : (empNameOrObj?.name || "");
       const fullClean = stripViAccentsOff(raw);
-      const baseClean = stripViAccentsOff(String(raw || "").split("(")[0]);
+      const baseClean = stripViAccentsOff(String(raw || "").split(/[(\-–—]/)[0]);
       const exemptSet = new Set(["YI LE", "BUNIE", "TRUC"]);
       return exemptSet.has(fullClean) || exemptSet.has(baseClean);
     }
@@ -8091,35 +8101,507 @@
       return `${deptTitle} / 部门`;
     }
 
-    // Lấy cờ hiển thị huy hiệu trực quan trên ô Xuất Ảnh PNG (GIỐNG HỆT Hình 1: khung hồng + <5 + ghim 📌, KHÔNG in chữ lý do dài dòng)
-    function getExportCellVisualFlags(empName, dateStr, lv) {
-      if (!lv) return { isUnderFive: false, hasAdminPin: false };
+    function wrapOffCanvasTextLines(ctx, text, maxW) {
+      const raw = String(text || "").replace(/\s+/g, " ").trim();
+      if (!raw) return [];
+      const words = raw.split(" ");
+      const lines = [];
+      let cur = "";
+
+      for (const word of words) {
+        const test = cur ? `${cur} ${word}` : word;
+        if (ctx.measureText(test).width <= maxW) {
+          cur = test;
+        } else {
+          if (cur) lines.push(cur);
+          if (ctx.measureText(word).width <= maxW) {
+            cur = word;
+          } else {
+            let chunk = "";
+            for (const ch of word) {
+              if (ctx.measureText(chunk + ch).width <= maxW) chunk += ch;
+              else {
+                if (chunk) lines.push(chunk);
+                chunk = ch;
+              }
+            }
+            cur = chunk;
+          }
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    }
+
+    // Bộ đệm & từ điển dịch nhanh Lý do nghỉ Việt -> Trung (hoạt động tức thì cả Online lẫn Offline)
+    const OFF_REASON_ZH_CACHE_KEY = "ps_off_zh_reason_cache_v1";
+    let offReasonZhCache = (() => {
+      try { return JSON.parse(localStorage.getItem(OFF_REASON_ZH_CACHE_KEY) || "{}") || {}; } catch (_) { return {}; }
+    })();
+
+    function fallbackTranslateReasonViToZh(rawVi) {
+      const s = String(rawVi || "").trim();
+      if (!s) return "未填写请假原因";
+      if (/[\u4e00-\u9fff]/.test(s)) return s;
+      const low = stripViAccentsOff(s);
+      if (low === "CHUA BO SUNG LY DO" || low === "CHUA GHI LY DO") return "未填写请假原因";
+
+      const rules = [
+        [/\bDOI\s+(?:CA\s+)?CHO\s+([A-Z0-9 _.-]+)/i, (_, who) => `与 ${who.trim()} 调班`],
+        [/\bVE QUE\b/, "回老家"],
+        [/\bVIEC GIA DINH\b|\bVIEC NHA\b|\bCO VIEC NHA\b/, "家里有事"],
+        [/\bVIEC CA NHAN\b|\bVIEC RIENG\b|\bBAN VIEC RIENG\b/, "处理个人事务"],
+        [/\bKHAM BENH\b|\bDI KHAM\b|\bBENH VIEN\b|\bDI VIEN\b/, "去医院看病"],
+        [/\bBI OM\b|\bBI BENH\b|\bSOT\b|\bMET\b|\bSUC KHOE\b/, "身体不适休息"],
+        [/\bDAM CUOI\b|\bCUOI HOI\b/, "参加婚礼"],
+        [/\bDAM GIO\b/, "家里祭祀"],
+        [/\bTANG SU\b|\bDAM TANG\b/, "家里丧事"],
+        [/\bDI HOC\b|\bLICH HOC\b|\bHOC O TRUONG\b/, "学校上课"],
+        [/\bDI THI\b|\bLICH THI\b|\bTHI CU\b|\bTHI HOC KY\b/, "学校考试"],
+        [/\bDU LICH\b/, "外出旅游"],
+        [/\bCHUYEN NHA\b|\bCHUYEN TRO\b/, "搬家"],
+        [/\bGIAY TO\b|\bCAN CUOC\b|\bHO CHIEU\b|\bVISA\b/, "办理证件"],
+        [/\bSINH NHAT\b/, "过生日"],
+        [/\bCHAM NGUOI NHA\b|\bCHAM ME\b|\bCHAM BA\b/, "照顾家人"],
+        [/\bNGHI BU\b/, "补休"],
+        [/\bNGOAI LE DUOI 5 IDOL\b/, "在岗Idol不足5人特批"]
+      ];
+      const matched = [];
+      for (const [re, zh] of rules) {
+        const m = low.match(re);
+        if (m) {
+          matched.push(typeof zh === "function" ? zh(...m) : zh);
+        }
+      }
+      if (matched.length > 0) return [...new Set(matched)].join("，");
+      return "个人/家庭原因请假";
+    }
+
+    async function translateLeaveReasonViToZh(rawVi) {
+      const clean = String(rawVi || "").replace(/\s+/g, " ").trim();
+      if (!clean) return "未填写请假原因";
+      if (/[\u4e00-\u9fff]/.test(clean)) return clean;
+      if (offReasonZhCache[clean]) return offReasonZhCache[clean];
+
+      let zhOut = "";
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 1800);
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=vi&tl=zh-CN&dt=t&q=${encodeURIComponent(clean)}`;
+        const res = await fetch(url, { signal: ctrl.signal });
+        clearTimeout(timer);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.[0])) {
+            zhOut = data[0].map(seg => seg?.[0] || "").join("").trim();
+          }
+        }
+      } catch (_) {}
+
+      if (!zhOut || stripViAccentsOff(zhOut) === stripViAccentsOff(clean)) {
+        zhOut = fallbackTranslateReasonViToZh(clean);
+      }
+      offReasonZhCache[clean] = zhOut;
+      try { localStorage.setItem(OFF_REASON_ZH_CACHE_KEY, JSON.stringify(offReasonZhCache)); } catch (_) {}
+      return zhOut;
+    }
+
+    function getValidExportLeaveOff(empName, dateStr) {
+      if (!empName || !dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+      const ym = dateStr.slice(0, 7);
+      const outSwap = getEmployeeOutgoingSwapsOffPro(empName, ym).get(dateStr);
+      if (outSwap && outSwap.status === "Approved") return null;
+      return getExportCellLeave(empName, dateStr);
+    }
+
+    // Tô đỏ ô nghỉ Thứ 7 / Chủ Nhật (TRỪ 3 nhân sự miễn trừ: Bunie, Trúc, Yi Lê) khi bật tùy chọn xuất kèm lý do
+    function isExportRedWeekendCell(empName, dateStr, lv, attachReasons = false) {
+      if (!attachReasons || !lv || !dateStr) return false;
+      if (isWeekendReasonExemptEmpOff(empName)) return false;
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dow = getDowIndex(y, m, d);
+      return dow === 0 || dow === 6;
+    }
+
+    function isExemptPureWeekendPairOff(empName, dateStr) {
+      if (!isWeekendReasonExemptEmpOff(empName)) return false;
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dow = getDowIndex(y, m, d);
+      if (dow !== 0 && dow !== 6) return false;
+      // Kiểm tra nếu chuỗi nghỉ của Bunie/Trúc/Yi Lê chỉ gói gọn trong cặp T7–CN mà không nối sang T6 hay T2
+      const satStr = dow === 6 ? dateStr : shiftDateYMD(dateStr, -1);
+      const sunStr = dow === 6 ? shiftDateYMD(dateStr, 1) : dateStr;
+      const friLv = getValidExportLeaveOff(empName, shiftDateYMD(satStr, -1));
+      const monLv = getValidExportLeaveOff(empName, shiftDateYMD(sunStr, 1));
+      if (friLv || monLv) return false;
+      const satLv = getValidExportLeaveOff(empName, satStr);
+      const sunLv = getValidExportLeaveOff(empName, sunStr);
+      const hasExplicitNote = [satLv, sunLv].some(x => x && (String(x.adminNote || "").trim() || cleanSpecificReasonOffPro(x.reason || x.note)));
+      return !hasExplicitNote;
+    }
+
+    // Lấy cờ hiển thị huy hiệu trực quan trên ô Xuất Ảnh PNG
+    function getExportCellVisualFlags(empName, dateStr, lv, attachReasons = false) {
+      if (!lv) return { isUnderFive: false, hasAdminPin: false, isRedWeekend: false, isConsecutive: false };
       const underInfo = getUnderstaffedIdolInfoOffPro(empName, dateStr, lv, true);
       const hasAdminNote = Boolean(String(lv.adminNote || "").trim());
       const allowExportPin = lv.exportNote !== false;
+      const isRedWeekend = isExportRedWeekendCell(empName, dateStr, lv, attachReasons);
+      const isConsecutive = Boolean(attachReasons && hasAdjacentLeaveOffPro(empName, dateStr) && !isExemptPureWeekendPairOff(empName, dateStr));
       return {
         isUnderFive: Boolean(underInfo),
-        hasAdminPin: Boolean(hasAdminNote && allowExportPin)
+        hasAdminPin: Boolean(hasAdminNote && allowExportPin),
+        isRedWeekend,
+        isConsecutive
       };
     }
 
-    function collectExportLegendVisualFlags(emps, dateList) {
+    function collectExportLegendVisualFlags(emps, dateList, attachReasons = false) {
       let hasUnderFive = false;
       let hasAdminPin = false;
+      let hasRedWeekend = false;
       for (const emp of emps) {
         for (const dStr of dateList) {
-          const ym = dStr.slice(0, 7);
-          const outSwap = getEmployeeOutgoingSwapsOffPro(emp.name, ym).get(dStr);
-          if (outSwap && outSwap.status === "Approved") continue;
-          const lv = getExportCellLeave(emp.name, dStr);
+          const lv = getValidExportLeaveOff(emp.name, dStr);
           if (!lv) continue;
-          const flags = getExportCellVisualFlags(emp.name, dStr, lv);
+          const flags = getExportCellVisualFlags(emp.name, dStr, lv, attachReasons);
           if (flags.isUnderFive) hasUnderFive = true;
           if (flags.hasAdminPin) hasAdminPin = true;
-          if (hasUnderFive && hasAdminPin) return { hasUnderFive, hasAdminPin };
+          if (flags.isRedWeekend) hasRedWeekend = true;
         }
       }
-      return { hasUnderFive, hasAdminPin };
+      return { hasUnderFive, hasAdminPin, hasRedWeekend };
+    }
+
+    // Thu thập danh sách Lý do nghỉ Liên tiếp (>=2 ngày) & T7/CN (trừ Bunie, Trúc, Yi Lê) để in song ngữ Việt - Trung
+    async function collectExportAttachedReasonItems(emps, dateList) {
+      const rawItems = [];
+
+      for (const emp of emps) {
+        const meta = parseGroupMeta(emp);
+        const isExemptEmp = isWeekendReasonExemptEmpOff(emp.name);
+        const runs = [];
+        let curRun = [];
+
+        for (const dStr of dateList) {
+          const lv = getValidExportLeaveOff(emp.name, dStr);
+          if (!lv) {
+            if (curRun.length > 0) { runs.push(curRun); curRun = []; }
+            continue;
+          }
+          const [y, m, d] = dStr.split("-").map(Number);
+          const dow = getDowIndex(y, m, d);
+          if (curRun.length > 0 && shiftDateYMD(curRun[curRun.length - 1].dStr, 1) === dStr) {
+            curRun.push({ dStr, dow, lv });
+          } else {
+            if (curRun.length > 0) runs.push(curRun);
+            curRun = [{ dStr, dow, lv }];
+          }
+        }
+        if (curRun.length > 0) runs.push(curRun);
+
+        for (const run of runs) {
+          // Mở rộng kiểm tra chuỗi liền kề sát mép khoảng xuất (để nhận diện chuẩn chuỗi >=2 ngày & kế thừa lý do chuỗi)
+          const fullStreak = [...run];
+          let prevCursor = shiftDateYMD(run[0].dStr, -1);
+          let guardB = 0;
+          while (prevCursor && guardB < 15) {
+            const pLv = getValidExportLeaveOff(emp.name, prevCursor);
+            if (!pLv) break;
+            const [py, pm, pd] = prevCursor.split("-").map(Number);
+            fullStreak.unshift({ dStr: prevCursor, dow: getDowIndex(py, pm, pd), lv: pLv });
+            prevCursor = shiftDateYMD(prevCursor, -1);
+            guardB++;
+          }
+          let nextCursor = shiftDateYMD(run[run.length - 1].dStr, 1);
+          let guardF = 0;
+          while (nextCursor && guardF < 15) {
+            const nLv = getValidExportLeaveOff(emp.name, nextCursor);
+            if (!nLv) break;
+            const [ny, nm, nd] = nextCursor.split("-").map(Number);
+            fullStreak.push({ dStr: nextCursor, dow: getDowIndex(ny, nm, nd), lv: nLv });
+            nextCursor = shiftDateYMD(nextCursor, 1);
+            guardF++;
+          }
+
+          const totalStreakDays = fullStreak.length;
+          const isConsecutive = totalStreakDays >= 2;
+          const hasWeekendInRun = run.some(x => x.dow === 0 || x.dow === 6);
+          const hasRedWeekend = hasWeekendInRun && !isExemptEmp;
+          const allFullStreakWeekendOnly = fullStreak.every(x => x.dow === 0 || x.dow === 6);
+
+          // Gom lý do từ các ngày trong run (nếu trống thì kế thừa từ các ngày cùng chuỗi liên tiếp)
+          const reasonSet = [];
+          const collectFrom = list => {
+            for (const x of list) {
+              const adm = String(x.lv.adminNote || "").trim();
+              const sp = cleanSpecificReasonOffPro(x.lv.reason || x.lv.note);
+              const txt = adm || sp;
+              if (txt && !reasonSet.includes(txt)) reasonSet.push(txt);
+            }
+          };
+          collectFrom(run);
+          if (reasonSet.length === 0 && isConsecutive) collectFrom(fullStreak);
+
+          // Luật miễn trừ cho Bunie, Trúc, Yi Lê:
+          // - Nghỉ T7/CN đơn lẻ hoặc cả cặp T7-CN mà không dính ngày thường & không ghi note riêng -> Miễn hoàn toàn, không liệt kê
+          if (isExemptEmp) {
+            if (!isConsecutive && reasonSet.length === 0) continue;
+            if (allFullStreakWeekendOnly && reasonSet.length === 0) continue;
+            if (!isConsecutive && allFullStreakWeekendOnly) continue;
+          } else {
+            if (!hasRedWeekend && !isConsecutive) continue;
+          }
+
+          const swapList = [...new Set(run.map(x => (x.lv.swapFrom && x.lv.swapFrom !== x.dStr ? x.lv.swapFrom : "")).filter(Boolean))];
+          let underInfo = null;
+          for (const x of run) {
+            const u = getUnderstaffedIdolInfoOffPro(emp.name, x.dStr, x.lv, true);
+            if (u) { underInfo = u; break; }
+          }
+          const anyPending = run.some(x => x.lv.status === "Pending");
+          const rawReasonVi = reasonSet.join(" • ");
+
+          rawItems.push({
+            empName: emp.name,
+            groupShort: meta.shortGroup,
+            startDate: run[0].dStr,
+            endDate: run[run.length - 1].dStr,
+            startDow: run[0].dow,
+            endDow: run[run.length - 1].dow,
+            streakDays: totalStreakDays,
+            isConsecutive,
+            hasRedWeekend,
+            status: anyPending ? "Pending" : "Approved",
+            swapDates: swapList,
+            underInfo,
+            reasonVi: rawReasonVi || "Chưa bổ sung lý do",
+            isMissingReason: !rawReasonVi
+          });
+        }
+      }
+
+      rawItems.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.empName.localeCompare(b.empName, "vi"));
+
+      // Dịch song ngữ Việt -> Trung song song cho toàn bộ lý do duy nhất
+      const uniqueReasons = [...new Set(rawItems.filter(it => !it.isMissingReason).map(it => it.reasonVi))];
+      const zhMap = {};
+      await Promise.all(uniqueReasons.map(async rVi => {
+        zhMap[rVi] = await translateLeaveReasonViToZh(rVi);
+      }));
+
+      for (const it of rawItems) {
+        if (it.isMissingReason) {
+          it.reasonZh = "未填写请假原因";
+        } else {
+          it.reasonZh = zhMap[it.reasonVi] || fallbackTranslateReasonViToZh(it.reasonVi);
+        }
+      }
+      return rawItems;
+    }
+
+    function measureOffExportBilingualReasonsBox(reasonItems, boxW, attachReasons = false) {
+      if (!attachReasons) return { totalH: 0, layouts: [], isEmptyNotice: false };
+      if (!Array.isArray(reasonItems) || reasonItems.length === 0) {
+        return { totalH: 42, layouts: [], isEmptyNotice: true };
+      }
+
+      const mCanvas = document.createElement("canvas");
+      const mCtx = mCanvas.getContext("2d");
+      const innerPadX = 14;
+      const cardPadX = 12;
+      const textMaxW = Math.max(260, boxW - innerPadX * 2 - cardPadX * 2 - 6);
+
+      mCtx.font = "600 11px 'Inter', sans-serif";
+      const layouts = reasonItems.map(it => {
+        const swapVi = it.swapDates.length > 0
+          ? ` [Đổi từ ${it.swapDates.map(s => `${s.slice(8, 10)}/${s.slice(5, 7)}`).join(", ")}]`
+          : "";
+        const swapZh = it.swapDates.length > 0
+          ? ` [调休自 ${it.swapDates.map(s => `${s.slice(8, 10)}/${s.slice(5, 7)}`).join(", ")}]`
+          : "";
+
+        const alreadyBilingual = /[\u4e00-\u9fff]/.test(it.reasonVi) && !it.isMissingReason;
+        const viLines = wrapOffCanvasTextLines(mCtx, `• Lý do (VI): ${it.reasonVi}${swapVi}`, textMaxW);
+        const zhLines = alreadyBilingual
+          ? []
+          : wrapOffCanvasTextLines(mCtx, `• 中文原因: ${it.reasonZh}${swapZh}`, textMaxW);
+
+        const safeVi = viLines.length > 0 ? viLines : [`• Lý do (VI): ${it.reasonVi}`];
+        const totalLines = safeVi.length + zhLines.length;
+        const cardH = 29 + totalLines * 15.5 + 8;
+        return { item: it, viLines: safeVi, zhLines, cardH };
+      });
+
+      const headerH = 36;
+      const bodyTopPad = 10;
+      const bodyBotPad = 12;
+      const gapY = 7;
+      const cardsSumH = layouts.reduce((acc, x) => acc + x.cardH, 0) + Math.max(0, layouts.length - 1) * gapY;
+      return {
+        totalH: headerH + bodyTopPad + cardsSumH + bodyBotPad,
+        headerH,
+        bodyTopPad,
+        gapY,
+        innerPadX,
+        cardPadX,
+        layouts,
+        isEmptyNotice: false
+      };
+    }
+
+    function drawOffExportBilingualReasonsBox(ctx, boxX, boxY, boxW, measured) {
+      if (!measured || measured.totalH <= 0) return 0;
+
+      if (measured.isEmptyNotice) {
+        roundRectPath(ctx, boxX, boxY, boxW, measured.totalH, 9);
+        ctx.fillStyle = "#f0fdf4";
+        ctx.fill();
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = "#86efac";
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
+        ctx.fillStyle = "#15803d";
+        ctx.font = "800 11px 'Inter', sans-serif";
+        ctx.fillText("✅ Kỳ xuất này không có nhân sự nghỉ T7/CN (ngoài diện miễn trừ) hoặc nghỉ liên tiếp / 本期无周末或连续休假记录", boxX + 14, boxY + 25);
+        return measured.totalH;
+      }
+
+      // Khung ngoài
+      roundRectPath(ctx, boxX, boxY, boxW, measured.totalH, 10);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.stroke();
+
+      // Thanh tiêu đề song ngữ Việt - Trung
+      ctx.save();
+      roundRectPath(ctx, boxX, boxY, boxW, measured.headerH, 10);
+      ctx.clip();
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(boxX, boxY, boxW, measured.headerH);
+      ctx.restore();
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(boxX, boxY + measured.headerH - 10, boxW, 10);
+
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = "#fda4af";
+      ctx.font = "800 11.5px 'Inter', sans-serif";
+      ctx.fillText(`📌 CHI TIẾT LÝ DO NGHỈ T7/CN & NGHỈ LIÊN TIẾP / 周末及连续休假原因明细 (${measured.layouts.length})`, boxX + 14, boxY + 22.5);
+
+      let ry = boxY + measured.headerH + measured.bodyTopPad;
+      const innerW = boxW - measured.innerPadX * 2;
+
+      for (const entry of measured.layouts) {
+        const { item: it, viLines, zhLines, cardH } = entry;
+        const rx = boxX + measured.innerPadX;
+        const isRed = Boolean(it.hasRedWeekend);
+
+        roundRectPath(ctx, rx, ry, innerW, cardH, 8);
+        ctx.fillStyle = isRed ? "#fff1f2" : "#fff7ed";
+        ctx.fill();
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = isRed ? "#fda4af" : "#fed7aa";
+        ctx.stroke();
+
+        // Vạch nhấn bên trái (Đỏ cho T7/CN, Cam cho Nghỉ liên tiếp ngày thường)
+        ctx.fillStyle = isRed ? "#dc2626" : "#ea580c";
+        roundRectPath(ctx, rx, ry, 4.5, cardH, 3);
+        ctx.fill();
+
+        let tx = rx + measured.cardPadX + 3;
+        const topLineY = ry + 18.5;
+
+        // 1. Huy hiệu ngày song ngữ
+        const fmtD = (ymd, dow) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)} (${getDowShortVi(dow)}/${getDowShortZh(dow)})`;
+        const dateBadgeTxt = it.startDate === it.endDate
+          ? fmtD(it.startDate, it.startDow)
+          : `${fmtD(it.startDate, it.startDow)} → ${fmtD(it.endDate, it.endDow)}`;
+
+        ctx.font = "800 10px 'JetBrains Mono', 'Inter', sans-serif";
+        const dbW = ctx.measureText(dateBadgeTxt).width + 12;
+        roundRectPath(ctx, tx, ry + 6, dbW, 18.5, 5);
+        ctx.fillStyle = isRed ? "#ffe4e6" : "#ffedd5";
+        ctx.fill();
+        ctx.fillStyle = isRed ? "#be123c" : "#c2410c";
+        ctx.textAlign = "left";
+        ctx.fillText(dateBadgeTxt, tx + 6, topLineY);
+        tx += dbW + 8;
+
+        // 2. Tên nhân sự + Nhóm
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "800 11.5px 'Inter', sans-serif";
+        const nameGrpTxt = `${it.empName} (${it.groupShort})`;
+        ctx.fillText(nameGrpTxt, tx, topLineY);
+        tx += ctx.measureText(nameGrpTxt).width + 8;
+
+        // 3. Nhãn phân loại T7/CN / Liên tiếp song ngữ
+        let catTxt = "";
+        if (it.hasRedWeekend && it.isConsecutive) {
+          catTxt = `Nghỉ T7/CN & Liên tiếp (${it.streakDays} ngày) • 周末及连休(${it.streakDays}天)`;
+        } else if (it.hasRedWeekend) {
+          const wkVi = it.startDow === 6 ? "Thứ 7" : "Chủ Nhật";
+          const wkZh = it.startDow === 6 ? "周六" : "周日";
+          catTxt = `Nghỉ ${wkVi} • ${wkZh}休假`;
+        } else {
+          catTxt = `Nghỉ liên tiếp (${it.streakDays} ngày) • 连续休假(${it.streakDays}天)`;
+        }
+        ctx.font = "800 9.5px 'Inter', sans-serif";
+        const catW = ctx.measureText(catTxt).width + 12;
+        roundRectPath(ctx, tx, ry + 6, catW, 18.5, 5);
+        ctx.fillStyle = isRed ? "#dc2626" : "#ea580c";
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(catTxt, tx + 6, topLineY);
+        tx += catW + 7;
+
+        // 4. Nhãn <5 Idol nếu có
+        if (it.underInfo) {
+          const uTxt = `<5 Idol (${it.underInfo.workingIdols}/${it.underInfo.totalIdols} • 在岗<5人)`;
+          ctx.font = "800 9.2px 'Inter', sans-serif";
+          const uW = ctx.measureText(uTxt).width + 10;
+          roundRectPath(ctx, tx, ry + 6, uW, 18.5, 5);
+          ctx.fillStyle = "#881337";
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(uTxt, tx + 5, topLineY);
+          tx += uW + 7;
+        }
+
+        // 5. Trạng thái Duyệt / Chờ duyệt song ngữ
+        const stTxt = it.status === "Pending" ? "Chờ duyệt / 待审批" : "Đã duyệt / 已批";
+        ctx.font = "800 9.2px 'Inter', sans-serif";
+        const stW = ctx.measureText(stTxt).width + 10;
+        if (tx + stW <= rx + innerW - 8) {
+          roundRectPath(ctx, tx, ry + 6, stW, 18.5, 5);
+          ctx.fillStyle = it.status === "Pending" ? "#fef3c7" : "#dcfce7";
+          ctx.fill();
+          ctx.fillStyle = it.status === "Pending" ? "#b45309" : "#15803d";
+          ctx.fillText(stTxt, tx + 5, topLineY);
+        }
+
+        // Dòng Lý do Tiếng Việt & Tiếng Trung
+        let lineCursorY = ry + 39;
+        ctx.font = "600 11px 'Inter', sans-serif";
+        ctx.fillStyle = it.isMissingReason ? "#dc2626" : "#1e293b";
+        for (const ln of viLines) {
+          ctx.fillText(ln, rx + measured.cardPadX + 3, lineCursorY);
+          lineCursorY += 15.5;
+        }
+        ctx.fillStyle = it.isMissingReason ? "#e11d48" : "#0369a1";
+        for (const ln of zhLines) {
+          ctx.fillText(ln, rx + measured.cardPadX + 3, lineCursorY);
+          lineCursorY += 15.5;
+        }
+
+        ry += cardH + measured.gapY;
+      }
+
+      return measured.totalH;
     }
 
     // Vẽ huy hiệu góc phải dưới "<5" sắc nét chuẩn Retina (giống hệt Hình 1)
@@ -8191,6 +8673,9 @@
         { type: "pill", code: "1/2", bg: "#ea580c", pillW: 28, desc: "Nửa ngày (半休)" },
         { type: "pill", code: "PEND", bg: "#f59e0b", pillW: 38, desc: "Đơn chờ duyệt (待审批)" }
       ];
+      if (legendFlags?.hasRedWeekend) {
+        entries.push({ type: "redwknd", pillW: 36, desc: "Nghỉ T7/CN tô đỏ (周末休假标红 • trừ Bunie, Trúc, Yi Lê)" });
+      }
       if (legendFlags?.hasUnderFive) {
         entries.push({ type: "under5", pillW: 22, desc: "Ngoại lệ <5 Idol (在岗<5人)" });
       }
@@ -8227,7 +8712,7 @@
       return { rows, barH, titleW };
     }
 
-    // Vẽ thanh Chú Thích có HÌNH ICON MÀU thực tế (OFF, 1/2, PEND, <5, 📌) kèm song ngữ Việt - Trung (không hiện Phép năm, OFF ĐB & không in lý do dài dòng)
+    // Vẽ thanh Chú Thích có HÌNH ICON MÀU thực tế (OFF, 1/2, PEND, T7/CN, <5, 📌) kèm song ngữ Việt - Trung
     function drawOffExportLegendBar(ctx, boxX, boxY, boxW, legendFlags = {}) {
       const { rows, barH } = layoutOffExportLegendRows(boxW, legendFlags);
       roundRectPath(ctx, boxX, boxY, boxW, barH, 9);
@@ -8252,7 +8737,19 @@
         }
 
         for (const it of rowItems) {
-          if (it.type === "under5") {
+          if (it.type === "redwknd") {
+            roundRectPath(ctx, curX, midY - 9, it.pillW, 18, 4.5);
+            ctx.fillStyle = "#fecdd3";
+            ctx.fill();
+            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = "#dc2626";
+            ctx.stroke();
+            ctx.fillStyle = "#b91c1c";
+            ctx.font = "900 7.8px 'Inter', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "alphabetic";
+            ctx.fillText("T7/CN", curX + it.pillW / 2, midY + 2.8);
+          } else if (it.type === "under5") {
             drawExportUnderFiveBadge(ctx, curX, midY - 7.5, it.pillW, 15, false);
           } else if (it.type === "pin") {
             drawExportAdminPinBadge(ctx, curX, midY - 8, it.pillW, 16);
@@ -8269,7 +8766,7 @@
           }
 
           curX += it.pillW + 6;
-          ctx.fillStyle = it.type === "under5" ? "#be123c" : it.type === "pin" ? "#0369a1" : "#334155";
+          ctx.fillStyle = it.type === "redwknd" ? "#b91c1c" : it.type === "under5" ? "#be123c" : it.type === "pin" ? "#0369a1" : "#334155";
           ctx.font = "700 10px 'Inter', sans-serif";
           ctx.textAlign = "left";
           ctx.textBaseline = "alphabetic";
@@ -8279,7 +8776,9 @@
       });
     }
 
-    function renderPersonalCalendarCanvas2D(emp, year, month) {
+    function renderPersonalCalendarCanvas2D(emp, year, month, opts = {}) {
+      const attachReasons = Boolean(opts?.attachReasons);
+      const reasonItems = Array.isArray(opts?.reasonItems) ? opts.reasonItems : [];
       const dpr = 3;
       const W = 820;
       const days = daysInMonth(year, month);
@@ -8292,8 +8791,10 @@
 
       const padX = 32;
       const contentW = W - padX * 2;
-      const legendFlags = collectExportLegendVisualFlags([emp], monthDateList);
+      const legendFlags = collectExportLegendVisualFlags([emp], monthDateList, attachReasons);
       const legendLayout = layoutOffExportLegendRows(contentW, legendFlags);
+      const measuredReasons = measureOffExportBilingualReasonsBox(reasonItems, contentW, attachReasons);
+      const reasonsExtraH = measuredReasons.totalH > 0 ? measuredReasons.totalH + 12 : 0;
 
       const headerH = 108;
       const dowH = 34;
@@ -8301,7 +8802,7 @@
       const cellW = Math.floor((contentW - cellGap * 6) / 7);
       const cellH = 88;
       const footerH = legendLayout.barH + 22;
-      const H = headerH + dowH + weeks * (cellH + cellGap) + footerH;
+      const H = headerH + dowH + weeks * (cellH + cellGap) + reasonsExtraH + footerH;
 
       const canvas = document.createElement("canvas");
       canvas.width = W * dpr;
@@ -8361,10 +8862,14 @@
         }
 
         const dateStr = `${ym}-${pad2(dNum)}`;
-        const lv = getExportCellLeave(emp.name, dateStr);
-        const vFlags = lv ? getExportCellVisualFlags(emp.name, dateStr, lv) : { isUnderFive: false, hasAdminPin: false };
+        const lv = getValidExportLeaveOff(emp.name, dateStr);
+        const vFlags = lv
+          ? getExportCellVisualFlags(emp.name, dateStr, lv, attachReasons)
+          : { isUnderFive: false, hasAdminPin: false, isRedWeekend: false, isConsecutive: false };
 
-        if (vFlags.isUnderFive) {
+        if (vFlags.isRedWeekend) {
+          ctx.fillStyle = "#fecdd3";
+        } else if (vFlags.isUnderFive) {
           ctx.fillStyle = "#fff1f2";
         } else if (lv) {
           ctx.fillStyle = lv.status === "Pending" ? "#fef3c7" : lv.offType === "HALF" ? "#ffedd5" : "#ffe4e6";
@@ -8373,14 +8878,25 @@
         }
         ctx.fill();
 
-        ctx.lineWidth = vFlags.isUnderFive ? 2 : (dateStr === todayStr ? 2 : 1);
-        ctx.strokeStyle = vFlags.isUnderFive ? "#fb7185" : (dateStr === todayStr ? "#0284c7" : lv ? (lv.status === "Pending" ? "#fcd34d" : "#fda4af") : "#e2e8f0");
+        if (vFlags.isRedWeekend) {
+          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = "#dc2626";
+        } else if (vFlags.isUnderFive) {
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#fb7185";
+        } else if (vFlags.isConsecutive) {
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = "#fb923c";
+        } else {
+          ctx.lineWidth = dateStr === todayStr ? 2 : 1;
+          ctx.strokeStyle = dateStr === todayStr ? "#0284c7" : lv ? (lv.status === "Pending" ? "#fcd34d" : "#fda4af") : "#e2e8f0";
+        }
         ctx.stroke();
 
         // Day number
         ctx.textAlign = "left";
         ctx.textBaseline = "alphabetic";
-        ctx.fillStyle = c === 6 ? "#e11d48" : c === 5 ? "#d97706" : "#0f172a";
+        ctx.fillStyle = vFlags.isRedWeekend ? "#b91c1c" : (c === 6 ? "#e11d48" : c === 5 ? "#d97706" : "#0f172a");
         ctx.font = "800 15px 'JetBrains Mono', monospace";
         ctx.fillText(pad2(dNum), cx + 10, cy + 21);
 
@@ -8390,8 +8906,13 @@
           const pillX = cx + (cellW - pillW) / 2;
           const pillY = cy + 36;
           roundRectPath(ctx, pillX, pillY, pillW, pillH, 7);
-          ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : lv.offType === "HALF" ? "#ea580c" : "#e11d48";
+          ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : lv.offType === "HALF" ? "#ea580c" : (vFlags.isRedWeekend ? "#dc2626" : "#e11d48");
           ctx.fill();
+          if (vFlags.isRedWeekend) {
+            ctx.lineWidth = 1.3;
+            ctx.strokeStyle = "#ffffff";
+            ctx.stroke();
+          }
 
           ctx.fillStyle = "#ffffff";
           ctx.font = "900 11.5px 'Inter', sans-serif";
@@ -8399,6 +8920,13 @@
           ctx.textBaseline = "alphabetic";
           const stTxt = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : "OFF";
           ctx.fillText(stTxt, pillX + pillW / 2, pillY + 18.2);
+
+          if (vFlags.isRedWeekend) {
+            ctx.textAlign = "left";
+            ctx.fillStyle = "#991b1b";
+            ctx.font = "800 8px 'Inter', sans-serif";
+            ctx.fillText("T7/CN • 周末", cx + 8, cy + cellH - 8);
+          }
 
           if (vFlags.hasAdminPin) {
             drawExportAdminPinBadge(ctx, cx + cellW - 24, cy + 6, 17, 15);
@@ -8409,13 +8937,19 @@
         }
       }
 
-      const curFootY = startY + weeks * (cellH + cellGap) + 4;
+      let curFootY = startY + weeks * (cellH + cellGap) + 4;
+      if (measuredReasons.totalH > 0) {
+        drawOffExportBilingualReasonsBox(ctx, padX, curFootY, contentW, measuredReasons);
+        curFootY += measuredReasons.totalH + 12;
+      }
       drawOffExportLegendBar(ctx, padX, curFootY, contentW, legendFlags);
 
       return canvas;
     }
 
-    function renderTableCanvas2D(targetEmps, dateList, scopeSubtitle) {
+    function renderTableCanvas2D(targetEmps, dateList, scopeSubtitle, opts = {}) {
+      const attachReasons = Boolean(opts?.attachReasons);
+      const reasonItems = Array.isArray(opts?.reasonItems) ? opts.reasonItems : [];
       const grouped = buildGroupedStructure(targetEmps);
       const dpr = dateList.length > 22 ? 2.5 : 3;
 
@@ -8426,8 +8960,10 @@
       const W = Math.max(780, tableW + padX * 2);
       const boxContentW = Math.max(730, tableW);
 
-      const legendFlags = collectExportLegendVisualFlags(targetEmps, dateList);
+      const legendFlags = collectExportLegendVisualFlags(targetEmps, dateList, attachReasons);
       const legendLayout = layoutOffExportLegendRows(boxContentW, legendFlags);
+      const measuredReasons = measureOffExportBilingualReasonsBox(reasonItems, boxContentW, attachReasons);
+      const reasonsExtraH = measuredReasons.totalH > 0 ? measuredReasons.totalH + 12 : 0;
 
       const headerBannerH = 88;
       const thH = 48;
@@ -8440,7 +8976,7 @@
       for (const g of grouped) uniqueDepts.add(g.meta.deptKey);
 
       const tableBodyH = uniqueDepts.size * deptRowH + grouped.length * grpRowH + targetEmps.length * empRowH;
-      const H = headerBannerH + thH + tableBodyH + footerH + 16;
+      const H = headerBannerH + thH + tableBodyH + reasonsExtraH + footerH + 16;
 
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(W * dpr);
@@ -8547,31 +9083,41 @@
 
         for (const emp of members) {
           const isEven = rowCounter++ % 2 === 0;
-          ctx.fillStyle = isEven ? "#ffffff" : "#f8fafc";
+          const empHasRedWkndInView = attachReasons && !isWeekendReasonExemptEmpOff(emp.name) && dateList.some(ds => {
+            const [yy, mm, dd] = ds.split("-").map(Number);
+            const dw = getDowIndex(yy, mm, dd);
+            return (dw === 0 || dw === 6) && Boolean(getValidExportLeaveOff(emp.name, ds));
+          });
+          ctx.fillStyle = empHasRedWkndInView ? "#fff5f6" : (isEven ? "#ffffff" : "#f8fafc");
           ctx.fillRect(startX, curY, tableW, empRowH);
 
-          // Employee Name + Badge ONLY (NO QUOTA SHOWN PER REQUIREMENT #4)
+          // Employee Name + Badge ONLY (tô đỏ nổi bật tên nhân sự nghỉ T7/CN trừ Bunie, Trúc, Yi Lê khi bật tùy chọn)
           ctx.textAlign = "left";
           ctx.textBaseline = "alphabetic";
-          ctx.fillStyle = "#0f172a";
-          ctx.font = "700 12px 'Inter', sans-serif";
+          ctx.fillStyle = empHasRedWkndInView ? "#dc2626" : "#0f172a";
+          ctx.font = empHasRedWkndInView ? "800 12px 'Inter', sans-serif" : "700 12px 'Inter', sans-serif";
           const dispName = emp.name.length > 24 ? emp.name.slice(0, 23) + "…" : emp.name;
           ctx.fillText(dispName, startX + 10, curY + 16);
 
-          ctx.fillStyle = "#4f46e5";
+          ctx.fillStyle = empHasRedWkndInView ? "#be123c" : "#4f46e5";
           ctx.font = "800 9px 'Inter', sans-serif";
           const badgeTxt = getEmpDisplayBadgesOff(emp, meta).map(b => b.label).join(" • ").slice(0, 24);
           ctx.fillText(badgeTxt, startX + 10, curY + 30);
 
-          // Day cells (chuẩn giao diện Hình 1: nền hồng nhạt + khung viền hồng + icon OFF vuông bo góc + <5 góc dưới + ghim 📌 góc trên)
+          // Day cells
           dateList.forEach((dStr, idx) => {
             const cx = startX + nameColW + idx * dayColW;
             const [y, m, d] = dStr.split("-").map(Number);
             const dow = getDowIndex(y, m, d);
-            const lv = getExportCellLeave(emp.name, dStr);
-            const vFlags = lv ? getExportCellVisualFlags(emp.name, dStr, lv) : { isUnderFive: false, hasAdminPin: false };
+            const lv = getValidExportLeaveOff(emp.name, dStr);
+            const vFlags = lv
+              ? getExportCellVisualFlags(emp.name, dStr, lv, attachReasons)
+              : { isUnderFive: false, hasAdminPin: false, isRedWeekend: false, isConsecutive: false };
 
-            if (vFlags.isUnderFive) {
+            if (vFlags.isRedWeekend) {
+              ctx.fillStyle = "#fecdd3";
+              ctx.fillRect(cx, curY, dayColW, empRowH);
+            } else if (vFlags.isUnderFive) {
               ctx.fillStyle = "#fff1f2";
               ctx.fillRect(cx, curY, dayColW, empRowH);
             } else if (dow === 0) {
@@ -8586,9 +9132,17 @@
             ctx.lineWidth = 1;
             ctx.strokeRect(cx, curY, dayColW, empRowH);
 
-            if (vFlags.isUnderFive) {
+            if (vFlags.isRedWeekend) {
+              ctx.strokeStyle = "#dc2626";
+              ctx.lineWidth = 2;
+              ctx.strokeRect(cx + 1, curY + 1, dayColW - 2, empRowH - 2);
+            } else if (vFlags.isUnderFive) {
               ctx.strokeStyle = "#fb7185";
               ctx.lineWidth = 1.4;
+              ctx.strokeRect(cx + 0.7, curY + 0.7, dayColW - 1.4, empRowH - 1.4);
+            } else if (vFlags.isConsecutive) {
+              ctx.strokeStyle = "#fb923c";
+              ctx.lineWidth = 1.3;
               ctx.strokeRect(cx + 0.7, curY + 0.7, dayColW - 1.4, empRowH - 1.4);
             }
 
@@ -8602,8 +9156,13 @@
               roundRectPath(ctx, px, py, pw, ph, 5.5);
               if (lv.status === "Pending") ctx.fillStyle = "#f59e0b";
               else if (lv.offType === "HALF") ctx.fillStyle = "#ea580c";
-              else ctx.fillStyle = "#e11d48";
+              else ctx.fillStyle = vFlags.isRedWeekend ? "#dc2626" : "#e11d48";
               ctx.fill();
+              if (vFlags.isRedWeekend) {
+                ctx.lineWidth = 1.2;
+                ctx.strokeStyle = "#ffffff";
+                ctx.stroke();
+              }
 
               ctx.fillStyle = "#ffffff";
               ctx.font = tag === "PEND" ? "900 8px 'Inter', sans-serif" : "900 9px 'Inter', sans-serif";
@@ -8620,14 +9179,18 @@
             }
           });
 
-          ctx.strokeStyle = "#cbd5e1";
+          ctx.strokeStyle = empHasRedWkndInView ? "#fda4af" : "#cbd5e1";
           ctx.lineWidth = 1;
           ctx.strokeRect(startX, curY, nameColW, empRowH);
           curY += empRowH;
         }
       }
 
-      const footY = curY + 12;
+      let footY = curY + 12;
+      if (measuredReasons.totalH > 0) {
+        drawOffExportBilingualReasonsBox(ctx, startX, footY, boxContentW, measuredReasons);
+        footY += measuredReasons.totalH + 12;
+      }
       drawOffExportLegendBar(ctx, startX, footY, boxContentW, legendFlags);
 
       return canvas;
@@ -8664,7 +9227,7 @@
       openModalById("exportPreviewModal");
     }
 
-    function executeExportHighResPNG() {
+    async function executeExportHighResPNG() {
       const startYmd = document.getElementById("exportStartDateInput").value;
       const endYmd = document.getElementById("exportEndDateInput").value;
       if (!startYmd || !endYmd || startYmd > endYmd) {
@@ -8672,6 +9235,7 @@
         return;
       }
 
+      const attachReasons = Boolean(document.getElementById("chkExportAttachReasons")?.checked);
       const allEmps = getActiveMonthEmployees();
       const mode = document.querySelector("input[name='exportTargetMode']:checked")?.value || "group";
       let targetEmps = [];
@@ -8717,15 +9281,19 @@
         let fname;
         if (targetEmps.length === 1) {
           const [y, m] = startYmd.split("-").map(Number);
-          canvas = renderPersonalCalendarCanvas2D(targetEmps[0], y, m);
-          fname = `Lich_Nghi_${safeID(targetEmps[0].name)}_${y}_${pad2(m)}.png`;
+          const ym = `${y}-${pad2(m)}`;
+          const monthDateList = buildDateArrayBetween(`${ym}-01`, `${ym}-${pad2(daysInMonth(y, m))}`);
+          const reasonItems = attachReasons ? await collectExportAttachedReasonItems([targetEmps[0]], monthDateList) : [];
+          canvas = renderPersonalCalendarCanvas2D(targetEmps[0], y, m, { attachReasons, reasonItems });
+          fname = `Lich_Nghi_${safeID(targetEmps[0].name)}_${y}_${pad2(m)}${attachReasons ? "_Kem_Ly_Do" : ""}.png`;
         } else {
           const dateList = buildDateArrayBetween(startYmd, endYmd);
-          canvas = renderTableCanvas2D(targetEmps, dateList, subtitle);
-          fname = `Bang_Off_${safeID(subtitle)}_${startYmd}_den_${endYmd}.png`;
+          const reasonItems = attachReasons ? await collectExportAttachedReasonItems(targetEmps, dateList) : [];
+          canvas = renderTableCanvas2D(targetEmps, dateList, subtitle, { attachReasons, reasonItems });
+          fname = `Bang_Off_${safeID(subtitle)}_${startYmd}_den_${endYmd}${attachReasons ? "_Kem_Ly_Do" : ""}.png`;
         }
         presentExportCanvasResult(canvas, fname);
-        showToast("Đã tạo ảnh lịch nghỉ thành công!", "success");
+        showToast(attachReasons ? "Đã tạo ảnh lịch nghỉ kèm lý do song ngữ Việt – Trung!" : "Đã tạo ảnh lịch nghỉ thành công!", "success");
       } catch (err) {
         console.error("[Export PNG Error]", err);
         showToast("Lỗi tạo ảnh: " + err.message, "error");
