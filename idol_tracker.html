@@ -1465,6 +1465,25 @@
       color: var(--text-muted);
       background: transparent;
     }
+    .post-time-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 2.5px;
+      padding: 0.5px 5px;
+      border-radius: 5px;
+      font-size: 0.64rem;
+      font-weight: 800;
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      white-space: nowrap;
+      vertical-align: baseline;
+    }
+    html[data-theme="light"] .post-time-tag {
+      color: #0369a1;
+      background: rgba(14, 165, 233, 0.11);
+      border-color: rgba(14, 165, 233, 0.3);
+    }
 
     /* =========================================================================
        MATRIX TABLE VIEW & 7-DAY CADENCE TIMELINE VIEW
@@ -2293,7 +2312,7 @@
             </div>
           </div>
 
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;">
             <div>
               <label class="c-field-label">Kênh / Idol *</label>
               <select id="postAccountSelect" required class="c-select"></select>
@@ -2301,6 +2320,10 @@
             <div>
               <label class="c-field-label">Ngày Đăng *</label>
               <input type="date" id="postDateInput" required class="c-input mono">
+            </div>
+            <div>
+              <label class="c-field-label">Giờ Đăng (Tự tách)</label>
+              <input type="time" id="postTimeInput" class="c-input mono" title="Tự động điền giờ đăng chính xác từ link TikTok (VD: 22:11)">
             </div>
             <div>
               <label class="c-field-label">Trạng Thái *</label>
@@ -3560,6 +3583,26 @@
       return null;
     }
 
+    function extractPostTimeHHMM(p) {
+      if (!p) return '';
+      const direct = String(p.postTime || p.time || '').trim();
+      const mDirect = direct.match(/^([01]?\d|2[0-3]):([0-5]\d)/);
+      if (mDirect) return `${mDirect[1].padStart(2, '0')}:${mDirect[2]}`;
+
+      const vid = extractTikTokVideoId(p.link);
+      if (vid) {
+        const tsMs = decodeSnowflakeTimestamp(vid);
+        if (tsMs) return formatTimeHHMM(new Date(tsMs)).slice(0, 5);
+      }
+
+      const noteStr = String(p.note || '');
+      const mParen = noteStr.match(/\((\d{1,2}):([0-5]\d)\)/);
+      if (mParen && Number(mParen[1]) <= 23) return `${mParen[1].padStart(2, '0')}:${mParen[2]}`;
+      const mAny = noteStr.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+      if (mAny) return `${mAny[1].padStart(2, '0')}:${mAny[2]}`;
+      return '';
+    }
+
     function getPostWeekMonday(p) {
       if (p.weekMonday) return p.weekMonday;
       if (p.date) return getMondayOfWeekStr(p.date);
@@ -4032,12 +4075,14 @@
       const sunStr = addDaysStr(selectedWeekMonday, 6);
       if (selectedWeekMonday < currentRealtimeMonday) {
         badge.className = 'deadline-pill expired';
-        txt.textContent = `Đã chốt sổ CN ${formatShortDateVN(sunStr)}`;
+        txt.textContent = `Đã chốt sổ CN ${formatShortDateVN(sunStr)} (23:59)`;
+        badge.title = `Tuần đã kết thúc lúc 23:59 Chủ Nhật ${formatDateVN(sunStr)}`;
         return;
       }
       if (selectedWeekMonday > currentRealtimeMonday) {
         badge.className = 'deadline-pill';
-        txt.textContent = `Tuần tới • Hạn CN ${formatShortDateVN(sunStr)}`;
+        txt.textContent = `Tuần tới • Hạn CN ${formatShortDateVN(sunStr)} (23:59)`;
+        badge.title = `Hạn chót 23:59 Chủ Nhật ${formatDateVN(sunStr)}`;
         return;
       }
       const now = new Date();
@@ -4045,14 +4090,23 @@
       const diffMs = deadline - now;
       if (diffMs <= 0) {
         badge.className = 'deadline-pill expired';
-        txt.textContent = `Quá hạn CN ${formatShortDateVN(sunStr)}`;
+        txt.textContent = `Quá hạn CN ${formatShortDateVN(sunStr)} (23:59)`;
+        badge.title = `Đã quá hạn chót 23:59 Chủ Nhật ${formatDateVN(sunStr)}`;
       } else {
-        const d = Math.floor(diffMs / 86400000);
-        const h = Math.floor((diffMs % 86400000) / 3600000);
-        badge.className = 'deadline-pill';
-        txt.textContent = d > 0
-          ? `Hạn CN (${formatShortDateVN(sunStr)}): còn ${d}n ${h}g`
-          : `Hạn tối nay (${formatShortDateVN(sunStr)}): còn ${h} giờ!`;
+        const totalMins = Math.max(0, Math.floor(diffMs / 60000));
+        const d = Math.floor(totalMins / 1440);
+        const h = Math.floor((totalMins % 1440) / 60);
+        const m = totalMins % 60;
+        const padM = String(m).padStart(2, '0');
+        badge.className = (d === 0 && h < 4) ? 'deadline-pill expired' : 'deadline-pill';
+        if (d > 0) {
+          txt.textContent = `Hạn CN (${formatShortDateVN(sunStr)}): còn ${d}n ${h}g ${padM}p`;
+        } else if (h > 0) {
+          txt.textContent = `Hạn tối nay (${formatShortDateVN(sunStr)}): còn ${h} giờ ${padM} phút!`;
+        } else {
+          txt.textContent = `Hạn tối nay (${formatShortDateVN(sunStr)}): còn ${m} phút!`;
+        }
+        badge.title = `Deadline 23:59 Chủ Nhật ${formatDateVN(sunStr)} — Còn ${d > 0 ? d + ' ngày ' : ''}${h} giờ ${m} phút`;
       }
     }
 
@@ -4211,12 +4265,15 @@
             const isPosted = p.status === 'ĐÃ ĐĂNG';
             const postHandle = extractTikTokHandleFromUrl(p.link);
             const isFromSub = Boolean(postHandle && acc.handle && postHandle.toLowerCase() !== String(acc.handle).toLowerCase());
-            const slotTooltip = `#${i + 1} • ${formatShortDateVN(p.date)} • ${p.category || ''}${postHandle ? ' (' + postHandle + ')' : ''}`;
+            const pTime = extractPostTimeHHMM(p);
+            const slotTooltip = `#${i + 1} • ${formatShortDateVN(p.date)}${pTime ? ' lúc ' + pTime : ''} • ${p.category || ''}${postHandle ? ' (' + postHandle + ')' : ''}`;
             slotsHtml += `
               <div class="post-slot" title="${escapeHtml(slotTooltip)}">
                 <div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                   <strong class="mono" style="color:${isPosted ? '#34d399' : '#38bdf8'};">#${i + 1}</strong>
-                  <span style="margin-left:4px;">${formatShortDateVN(p.date)} • ${escapeHtml(p.category)}</span>
+                  <span style="margin-left:4px;">${formatShortDateVN(p.date)}</span>
+                  ${pTime ? `<span class="post-time-tag mono" style="margin-left:4px;" title="Giờ đăng bài: ${escapeHtml(pTime)}">${escapeHtml(pTime)}</span>` : ''}
+                  <span style="margin-left:4px;">• ${escapeHtml(p.category)}</span>
                   ${isFromSub ? `<span class="mono" style="color:var(--text-muted);font-size:0.63rem;margin-left:3px;">(${escapeHtml(postHandle)})</span>` : ''}
                 </div>
                 <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
@@ -4360,10 +4417,15 @@
           }
           return `<button type="button" class="c-btn c-btn-xs" style="border-style:dashed;color:var(--text-muted);" onclick="quickDropClipboardLink('${escapeJsAttr(accId)}')">⚡ Dán link nhanh</button>`;
         }
+        const pTime = extractPostTimeHHMM(p);
         return `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--bg-subtle);padding:6px 9px;border-radius:8px;border:1px solid var(--border-hairline);">
             <div style="min-width:0;">
-              <div style="font-weight:700;font-size:0.74rem;">${formatShortDateVN(p.date)} • ${escapeHtml(p.category)}</div>
+              <div style="font-weight:700;font-size:0.74rem;display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+                <span>${formatShortDateVN(p.date)}</span>
+                ${pTime ? `<span class="post-time-tag mono">${escapeHtml(pTime)}</span>` : ''}
+                <span>• ${escapeHtml(p.category)}</span>
+              </div>
               <div style="font-size:0.66rem;color:var(--text-muted);">${escapeHtml(p.status)}${p.note ? ' • ' + escapeHtml(p.note) : ''}</div>
             </div>
             <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
@@ -4466,11 +4528,12 @@
               const g = extractCleanGroupName(acc, selectedWeekMonday);
               const iName = acc?.role === 'GROUP' ? `${g} (Nhóm)` : extractCleanIdolName(acc);
               const st = getGroupStyle(g);
+              const pTime = extractPostTimeHHMM(p);
               return `
                 <div style="padding:8px 9px;border-radius:10px;background:var(--bg-panel-solid);border:1px solid var(--border-hairline);font-size:0.73rem;display:flex;flex-direction:column;gap:4px;">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                     <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${st.icon} ${escapeHtml(iName)}</strong>
-                    <span class="mono" style="font-size:0.62rem;color:${p.status === 'ĐÃ ĐĂNG' ? '#34d399' : '#38bdf8'};">${p.status === 'ĐÃ ĐĂNG' ? 'ĐÃ ĐĂNG' : 'LỊCH'}</span>
+                    <span class="mono" style="font-size:0.62rem;color:${p.status === 'ĐÃ ĐĂNG' ? '#34d399' : '#38bdf8'};white-space:nowrap;">${pTime ? `${escapeHtml(pTime)} • ` : ''}${p.status === 'ĐÃ ĐĂNG' ? 'ĐÃ ĐĂNG' : 'LỊCH'}</span>
                   </div>
                   <div style="color:var(--text-muted);font-size:0.69rem;display:flex;justify-content:space-between;gap:4px;">
                     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.category)}</span>
@@ -5411,7 +5474,7 @@
         banner.style.background = 'rgba(16,185,129,0.14)';
         banner.style.border = '1px solid rgba(16,185,129,0.36)';
         banner.style.color = '#34d399';
-        banner.textContent = `✅ Đã khớp kênh ${res.handleStr || acc.handle} • ${res.isPhoto ? 'Ảnh Photo' : 'Video'} đăng ngày ${formatDateVN(res.dateStr)}`;
+        banner.textContent = `✅ Đã khớp kênh ${res.handleStr || acc.handle} • ${res.isPhoto ? 'Ảnh Photo' : 'Video'} đăng ngày ${formatDateVN(res.dateStr)}${res.timeStr ? ' lúc ' + res.timeStr : ''}`;
         setCollapseOpen('qpPreviewWrap', true);
       }, 120);
     }
@@ -5452,6 +5515,7 @@
           id: postId,
           accountId: acc.id,
           date: finalDate,
+          postTime: res.timeStr || '',
           weekMonday: getMondayOfWeekStr(finalDate),
           category: finalCat,
           link: res.cleanUrl,
@@ -5538,6 +5602,7 @@
             <div>
               <strong style="font-size:0.84rem;">${it.isValid ? '✅' : '🚫'} [${escapeHtml(it.groupName)}] ${escapeHtml(it.idolName)}</strong>
               <span class="mono" style="font-size:0.72rem;color:#f472b6;margin-left:6px;">${escapeHtml(it.handleStr || '')}</span>
+              ${it.timeStr ? `<span class="post-time-tag mono" style="margin-left:6px;">🕒 ${escapeHtml(it.timeStr)}</span>` : ''}
               ${it.isInvalidBlocked ? `<span class="status-chip chip-invalid" style="margin-left:6px;">🚫 KHÔNG HỢP LỆ (KO TÍNH KPI)</span>` : (it.isDuplicate ? `<span class="status-chip chip-warn" style="margin-left:6px;">Trùng mã video (Sẽ cập nhật)</span>` : '')}
             </div>
             <button type="button" class="c-btn c-btn-xs c-btn-rose" onclick="removeSpItem(${idx})"><i class="fa-solid fa-trash-can"></i></button>
@@ -5584,6 +5649,7 @@
           id: postId,
           accountId: acc.id,
           date: it.dateStr,
+          postTime: it.timeStr || '',
           weekMonday: it.weekMon,
           category: it.category,
           link: it.cleanUrl,
@@ -5719,11 +5785,14 @@
           const isInv = isPostInvalidForKpi(p);
           if (!isInv) validIdx++;
           const invReason = isInv ? getPostInvalidReasonText(p) : '';
+          const pTime = extractPostTimeHHMM(p);
           return `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:10px;background:${isInv ? 'rgba(244,63,94,0.08)' : 'var(--bg-subtle)'};border:1px ${isInv ? 'dashed rgba(244,63,94,0.5)' : 'solid var(--border-hairline)'};">
             <div style="min-width:0;">
               <div style="font-weight:700;font-size:0.78rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span style="${isInv ? 'text-decoration:line-through;opacity:0.72;' : ''}">${isInv ? '🚫' : `#${validIdx}`} • ${formatDateVN(p.date)} • ${escapeHtml(p.category)}</span>
+                <span style="${isInv ? 'text-decoration:line-through;opacity:0.72;' : ''}">${isInv ? '🚫' : `#${validIdx}`} • ${formatDateVN(p.date)}</span>
+                ${pTime ? `<span class="post-time-tag mono">🕒 ${escapeHtml(pTime)}</span>` : ''}
+                <span style="${isInv ? 'text-decoration:line-through;opacity:0.72;' : ''}">• ${escapeHtml(p.category)}</span>
                 ${isInv
                   ? `<span class="status-chip chip-invalid">🚫 KHÔNG HỢP LỆ • KO TÍNH KPI</span>`
                   : `<span class="status-chip ${p.status === 'ĐÃ ĐĂNG' ? 'chip-done' : 'chip-warn'}">${escapeHtml(p.status)}</span>`}
@@ -5772,6 +5841,7 @@
         id: postId,
         accountId: acc.id,
         date: res.dateStr,
+        postTime: res.timeStr || '',
         weekMonday: res.weekMon,
         category: res.isPhoto ? 'Ảnh' : 'Clip nhảy',
         link: res.cleanUrl,
@@ -5815,15 +5885,24 @@
           accSel.value = res.matchedAcc.id;
         }
         if (res.dateStr) document.getElementById('postDateInput').value = res.dateStr;
+        if (res.timeStr) {
+          const tInp = document.getElementById('postTimeInput');
+          if (tInp) tInp.value = res.timeStr;
+        }
         const catInp = document.getElementById('postCategoryInput');
         if (catInp && !catInp.value.trim()) catInp.value = res.isPhoto ? 'Ảnh' : 'Clip nhảy';
         hint.style.background = 'rgba(16,185,129,0.14)';
         hint.style.color = '#34d399';
-        hint.textContent = `✅ Đã tự nhận diện: ${extractCleanIdolName(res.matchedAcc)} (${res.handleStr}) • Ngày đăng ${formatDateVN(res.dateStr)}`;
+        hint.textContent = `✅ Đã tự nhận diện: ${extractCleanIdolName(res.matchedAcc)} (${res.handleStr}) • Đăng ${formatDateVN(res.dateStr)}${res.timeStr ? ' lúc ' + res.timeStr : ''}`;
       } else {
+        if (res.dateStr) document.getElementById('postDateInput').value = res.dateStr;
+        if (res.timeStr) {
+          const tInp = document.getElementById('postTimeInput');
+          if (tInp) tInp.value = res.timeStr;
+        }
         hint.style.background = 'rgba(245,158,11,0.14)';
         hint.style.color = '#fbbf24';
-        hint.textContent = `ℹ️ Đã tách ngày ${formatDateVN(res.dateStr)} • Hãy chọn kênh Idol tương ứng bên dưới.`;
+        hint.textContent = `ℹ️ Đã tách ngày ${formatDateVN(res.dateStr)}${res.timeStr ? ' lúc ' + res.timeStr : ''} • Hãy chọn kênh Idol tương ứng bên dưới.`;
       }
     }
 
@@ -5833,6 +5912,8 @@
       setCollapseOpen('postLinkHintWrap', false);
       document.getElementById('postAccountSelect').value = keepAccId || currentPostModalAccountId || '';
       document.getElementById('postDateInput').value = todayStr;
+      const tInp = document.getElementById('postTimeInput');
+      if (tInp) tInp.value = '';
       document.getElementById('postStatusSelect').value = 'ĐÃ ĐĂNG';
       document.getElementById('postCategoryInput').value = '';
       document.getElementById('postNoteInput').value = '';
@@ -5849,6 +5930,8 @@
       document.getElementById('editingPostId').value = p.id;
       document.getElementById('postAccountSelect').value = p.accountId;
       document.getElementById('postDateInput').value = p.date || todayStr;
+      const tInp = document.getElementById('postTimeInput');
+      if (tInp) tInp.value = extractPostTimeHHMM(p);
       document.getElementById('postStatusSelect').value = p.status || 'ĐÃ ĐĂNG';
       document.getElementById('postCategoryInput').value = p.category || '';
       document.getElementById('postLinkInput').value = p.link || '';
@@ -5862,6 +5945,7 @@
       const editId = document.getElementById('editingPostId').value;
       const accId = document.getElementById('postAccountSelect').value;
       const dateVal = document.getElementById('postDateInput').value || todayStr;
+      const manualTimeVal = (document.getElementById('postTimeInput')?.value || '').trim();
       const statusVal = document.getElementById('postStatusSelect').value || 'ĐÃ ĐĂNG';
       const catVal = document.getElementById('postCategoryInput').value.trim() || 'Clip nhảy';
       const linkVal = cleanTikTokUrl(document.getElementById('postLinkInput').value.trim());
@@ -5874,13 +5958,20 @@
       }
       let resolvedLink = linkVal;
       let vid = extractTikTokVideoId(linkVal);
+      let resolvedTimeStr = '';
       if (linkVal && !vid && /tiktok\.com/i.test(linkVal)) {
         const rLink = await resolveTikTokLink(linkVal);
         if (rLink) {
           resolvedLink = rLink.cleanUrl || linkVal;
           vid = rLink.videoId || vid;
+          resolvedTimeStr = rLink.timeStr || '';
         }
       }
+      if (!resolvedTimeStr && vid) {
+        const tsMs = decodeSnowflakeTimestamp(vid);
+        if (tsMs) resolvedTimeStr = formatTimeHHMM(new Date(tsMs)).slice(0, 5);
+      }
+      const finalPostTime = manualTimeVal || resolvedTimeStr || '';
 
       const isMarkingInvalidStatus = statusVal === 'KHÔNG HỢP LỆ';
       if (resolvedLink && !isMarkingInvalidStatus) {
@@ -5905,6 +5996,7 @@
         id: postId,
         accountId: accId,
         date: dateVal,
+        postTime: finalPostTime,
         weekMonday: getMondayOfWeekStr(dateVal),
         category: catVal,
         link: resolvedLink,
@@ -6875,7 +6967,9 @@
         if (!acc) continue;
         const tsMs = item.createTime ? Number(item.createTime) * 1000 : (item.createTimeISO ? new Date(item.createTimeISO).getTime() : decodeSnowflakeTimestamp(vid));
         if (!tsMs) continue;
-        const dStr = toLocalDateStr(new Date(tsMs));
+        const postDateObj = new Date(tsMs);
+        const dStr = toLocalDateStr(postDateObj);
+        const pTimeStr = formatTimeHHMM(postDateObj).slice(0, 5);
         if (getMondayOfWeekStr(dStr) !== targetWeek) continue;
         const isPhoto = item.isSlideshow === true || (Array.isArray(item.mediaUrls) && item.mediaUrls.length > 0);
         const authorHandleClean = String(rawH || acc.handle || '').replace(/^@+/, '').trim();
@@ -6889,10 +6983,11 @@
           accountId: acc.id,
           weekMonday: targetWeek,
           date: dStr,
+          postTime: pTimeStr,
           category: isPhoto ? 'Ảnh (Photo Mode)' : 'Video / Clip',
           link: cleanUrl,
           status: 'ĐÃ ĐĂNG',
-          note: `Tự dò Apify${item.text ? ' • ' + String(item.text).trim().slice(0, 50) : ''}`,
+          note: `Tự dò Apify (${pTimeStr})${item.text ? ' • ' + String(item.text).trim().slice(0, 50) : ''}`,
           updatedAt: Date.now() + saved
         };
         posts.unshift(postObj);
@@ -7433,8 +7528,9 @@
         const a = getAccountById(p.accountId);
         const g = extractCleanGroupName(a, selectedWeekMonday);
         const isInv = isPostInvalidForKpi(p);
+        const pTime = extractPostTimeHHMM(p);
         return {
-          'NGÀY ĐĂNG': formatDateVN(p.date),
+          'NGÀY ĐĂNG': pTime ? `${formatDateVN(p.date)} ${pTime}` : formatDateVN(p.date),
           'NHÓM': g,
           'KÊNH / IDOL': a?.role === 'GROUP' ? `${g} (Kênh Nhóm)` : extractCleanIdolName(a),
           'ID TIKTOK': a?.handle || '',
@@ -7471,10 +7567,22 @@
         if (linkVal && getInvalidLinkRecord(extractTikTokVideoId(linkVal), linkVal)) continue;
 
         let stdDate = todayStr;
-        if (/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) stdDate = dateVal;
-        else if (/^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/.test(dateVal)) {
-          const [d, m, y] = dateVal.split(/[/-]/);
+        let impTime = '';
+        const dateTimeParts = dateVal.split(/\s+/);
+        const datePartOnly = dateTimeParts[0] || '';
+        const timePartOnly = dateTimeParts[1] || '';
+        if (/^([01]?\d|2[0-3]):[0-5]\d/.test(timePartOnly)) {
+          const [hh, mm] = timePartOnly.split(':');
+          impTime = `${hh.padStart(2, '0')}:${mm}`;
+        }
+        if (/^\d{4}-\d{2}-\d{2}$/.test(datePartOnly)) stdDate = datePartOnly;
+        else if (/^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/.test(datePartOnly)) {
+          const [d, m, y] = datePartOnly.split(/[/-]/);
           stdDate = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+        }
+        if (!impTime && linkVal) {
+          const tsMs = decodeSnowflakeTimestamp(extractTikTokVideoId(linkVal));
+          if (tsMs) impTime = formatTimeHHMM(new Date(tsMs)).slice(0, 5);
         }
 
         const linkH = extractTikTokHandleFromUrl(linkVal);
@@ -7489,6 +7597,7 @@
           id: postId,
           accountId: acc.id,
           date: stdDate,
+          postTime: impTime,
           weekMonday: getMondayOfWeekStr(stdDate),
           category: catVal,
           link: linkVal,
@@ -7847,7 +7956,7 @@
     setupOperatorModeFromUrl();
     renderAll();
     initCloudSync();
-    setInterval(updateDeadlineBadge, 60000);
+    setInterval(updateDeadlineBadge, 15000);
   </script>
 </body>
 </html>
