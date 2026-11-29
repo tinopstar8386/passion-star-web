@@ -1631,7 +1631,7 @@
           <h3 style="margin:0;font-family:var(--font-display);font-size:1.05rem;font-weight:800;" id="submitModalHeading">📝 Xác Nhận Đăng Ký Nghỉ Phép</h3>
           <p style="margin:4px 0 0;font-size:0.76rem;color:var(--text-muted);" id="submitModalSub"></p>
         </div>
-        <button type="button" onclick="closePortalModal('submitLeaveModal')" style="font-weight:800;padding:4px 8px;">✕</button>
+        <button type="button" onclick="closePortalModal('submitLeaveModal')" title="Đóng (Esc)" style="font-weight:800;padding:4px 8px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);font-size:0.76rem;">Esc ✕</button>
       </div>
 
       <div id="submitDatesChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;"></div>
@@ -1697,7 +1697,7 @@
           <h3 style="margin:0;font-family:var(--font-display);font-size:1.02rem;font-weight:800;">✅ Ngày Nghỉ Đã Được Duyệt</h3>
           <p style="margin:4px 0 0;font-size:0.78rem;color:var(--text-muted);" id="approvedModalDesc"></p>
         </div>
-        <button type="button" onclick="closePortalModal('approvedDetailModal')" style="font-weight:800;padding:4px 8px;">✕</button>
+        <button type="button" onclick="closePortalModal('approvedDetailModal')" title="Đóng (Esc)" style="font-weight:800;padding:4px 8px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);font-size:0.76rem;">Esc ✕</button>
       </div>
       <div style="padding:11px 13px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border-hairline);font-size:0.78rem;color:var(--text-secondary);margin-bottom:14px;overflow-wrap:anywhere;word-break:break-word;" id="approvedModalNoteBox"></div>
       <div style="display:flex;justify-content:space-between;gap:8px;">
@@ -1715,7 +1715,7 @@
           <h3 style="margin:0;font-family:var(--font-display);font-size:1.04rem;font-weight:800;">📸 Xuất Ảnh Lịch Nghỉ</h3>
           <p style="margin:3px 0 0;font-size:0.74rem;color:var(--text-muted);">Bấm Copy Ảnh để dán thẳng vào Zalo hoặc Tải File PNG về máy</p>
         </div>
-        <button type="button" onclick="closePortalModal('exportPreviewModal')" style="font-weight:800;padding:4px 8px;">✕</button>
+        <button type="button" onclick="closePortalModal('exportPreviewModal')" title="Đóng (Esc)" style="font-weight:800;padding:4px 8px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);font-size:0.76rem;">Esc ✕</button>
       </div>
 
       <div id="portalExportRangeBar" style="display:none;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:9px 12px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
@@ -5376,13 +5376,82 @@
 
     document.addEventListener("click", () => closeAllPortalPopovers());
     document.addEventListener("keydown", e => {
+      if (portalLockMode === "BLOCKED") return;
+      const activeEl = document.activeElement;
+      const inClosedModal = Boolean(activeEl?.closest && activeEl.closest(".p-modal-backdrop:not(.open)"));
+      const inInput = !inClosedModal && (["INPUT", "TEXTAREA", "SELECT"].includes(activeEl?.tagName) || activeEl?.isContentEditable);
+      const keyLow = String(e.key || "").toLowerCase();
+
+      const hasOpenPopover = Boolean(
+        document.getElementById("psDatePopover")?.classList.contains("open") ||
+        document.getElementById("portalMonthPopover")?.classList.contains("open") ||
+        document.getElementById("portalCustomSelectPopover")?.classList.contains("open")
+      );
+      const openModalEl = ["submitLeaveModal", "approvedDetailModal", "exportPreviewModal"]
+        .map(id => document.getElementById(id))
+        .find(el => el && el.classList.contains("open"));
+
       if (e.key === "Escape") {
-        closeAllPortalPopovers();
-        if (document.getElementById("submitLeaveModal")?.classList.contains("open")) {
-          closePortalModal("submitLeaveModal");
-        } else if (swapOriginInfo) {
+        if (hasOpenPopover) {
+          e.preventDefault();
+          closeAllPortalPopovers();
+          return;
+        }
+        if (openModalEl) {
+          e.preventDefault();
+          closePortalModal(openModalEl.id);
+          return;
+        }
+        if (swapOriginInfo) {
+          e.preventDefault();
           cancelSwapSelectionMode();
           showPortalToast("Đã hủy chế độ đổi ngày.", "info");
+          return;
+        }
+        if (selectedNewMap.size > 0 || selectedCancelMap.size > 0) {
+          e.preventDefault();
+          clearSelectedDates();
+        }
+        return;
+      }
+
+      if (openModalEl) {
+        if (openModalEl.id === "submitLeaveModal" && (e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          executeSubmitLeaveToCloud();
+        } else if (openModalEl.id === "exportPreviewModal") {
+          if ((e.ctrlKey || e.metaKey) && keyLow === "c" && !window.getSelection()?.toString()) {
+            e.preventDefault();
+            document.getElementById("btnPortalCopyClip")?.click();
+          } else if (e.key === "Enter" && !inInput) {
+            e.preventDefault();
+            document.getElementById("btnPortalDownloadPng")?.click();
+          }
+        }
+        return;
+      }
+
+      if (inInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && keyLow === "e") {
+        e.preventDefault();
+        exportCurrentPortalPNG();
+      } else if (e.altKey && keyLow === "t") {
+        e.preventDefault();
+        togglePortalTheme();
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "[") { e.preventDefault(); stepPortalMonth(-1); }
+        else if (e.key === "]") { e.preventDefault(); stepPortalMonth(1); }
+        else if (keyLow === "e") { e.preventDefault(); exportCurrentPortalPNG(); }
+        else if (e.key === "1" && document.getElementById("groupViewModeTabs")?.style.display !== "none") {
+          e.preventDefault();
+          setPortalDisplayMode("matrix");
+        } else if (e.key === "2" && document.getElementById("groupViewModeTabs")?.style.display !== "none") {
+          e.preventDefault();
+          setPortalDisplayMode("personal");
+        } else if (e.key === "Enter" && selectedNewMap.size > 0) {
+          e.preventDefault();
+          openSubmitLeaveModal();
         }
       }
     });
