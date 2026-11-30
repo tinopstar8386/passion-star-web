@@ -1581,6 +1581,8 @@
       <div class="mobile-group-cards" id="mobileGroupCards"></div>
     </section>
 
+    <div id="portalRejectedBanner" style="display:none;margin-bottom:12px;"></div>
+
     <!-- PERSONAL SQUARE MONTHLY CALENDAR VIEW -->
     <section class="cal-card" id="personalCalendarSection">
       <div class="cal-legend">
@@ -2728,7 +2730,8 @@
             badges: mergedBadges,
             portalLinkSalt: String(cd.portalLinkSalt || ""),
             portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
-            trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"]
+            trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
+            rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive : []
           };
         }
 
@@ -2774,7 +2777,8 @@
             badges: mergedBadges,
             portalLinkSalt: String(cd.portalLinkSalt || ""),
             portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
-            trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"]
+            trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
+            rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive : []
           };
           renderPortalAll();
         });
@@ -3164,6 +3168,51 @@
     /* =========================================================================
        RENDERING: HERO, GROUP MATRIX (MULTI-SELECT), PERSONAL CALENDAR & REASONS
        ========================================================================= */
+    function getDismissedRejectedIds() {
+      try {
+        const arr = JSON.parse(localStorage.getItem("ps_mcform_dismissed_rejects") || "[]");
+        return new Set(Array.isArray(arr) ? arr : []);
+      } catch (_) { return new Set(); }
+    }
+
+    function dismissPortalRejectedNotice(id) {
+      const set = getDismissedRejectedIds();
+      set.add(id);
+      try { localStorage.setItem("ps_mcform_dismissed_rejects", JSON.stringify([...set].slice(-100))); } catch (_) {}
+      renderPortalAll();
+    }
+
+    function renderPortalRejectedBanner(activeEmp, groupMembers, showMatrix) {
+      const box = document.getElementById("portalRejectedBanner");
+      if (!box) return;
+      const archive = Array.isArray(sysConfig?.rejectedArchive) ? sysConfig.rejectedArchive : [];
+      if (archive.length === 0) {
+        box.style.display = "none";
+        return;
+      }
+      const dismissed = getDismissedRejectedIds();
+      const targetNames = new Set(
+        showMatrix && Array.isArray(groupMembers)
+          ? groupMembers.map(m => normStr(m.name))
+          : [normStr(activeEmp?.name)]
+      );
+      const relevant = archive.filter(it => it && it.id && !dismissed.has(it.id) && targetNames.has(normStr(it.empName))).slice(0, 4);
+      if (relevant.length === 0) {
+        box.style.display = "none";
+        return;
+      }
+      box.style.display = "block";
+      box.innerHTML = `<div style="background:rgba(225,29,72,0.08);border:1px solid rgba(225,29,72,0.35);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;">
+        <div style="font-size:0.78rem;font-weight:800;color:#e11d48;">🚫 Thông báo đơn xin OFF đã bị từ chối:</div>
+        ${relevant.map(it => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.74rem;background:rgba(255,255,255,0.65);padding:6px 9px;border-radius:8px;border:1px solid rgba(225,29,72,0.18);">
+          <div style="min-width:0;flex:1;">
+            <b>${escHtml(it.empName)}</b> • Ngày <b>${escHtml(it.date)}</b> — <span style="color:#be123c;">${escHtml(it.rejectReason || "Không đủ điều kiện")}</span>
+          </div>
+          <button type="button" onclick="dismissPortalRejectedNotice('${escJs(it.id)}')" style="border:none;background:transparent;color:#94a3b8;font-weight:800;cursor:pointer;padding:2px 6px;" title="Ẩn thông báo">✕</button>
+        </div>`).join("")}
+      </div>`;
+    }
+
     function renderPortalAll() {
       document.getElementById("portalMonthLabel").textContent = `Tháng ${pad2(curMonth)} / ${curYear}`;
 
@@ -3228,6 +3277,7 @@
 
       document.getElementById("tabBtnPersonal")?.classList.toggle("active", !showMatrix);
       document.getElementById("tabBtnGroupMatrix")?.classList.toggle("active", showMatrix);
+      renderPortalRejectedBanner(activeEmp, groupMembers, showMatrix);
 
       // Render Hero Summary (Group Context when in Matrix mode, Individual Context when in Personal mode — NO QUOTA!)
       const fmtNum = n => Number.isInteger(n) ? String(n) : n.toFixed(1);
