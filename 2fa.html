@@ -1286,15 +1286,17 @@
                 body: JSON.stringify({ action: action, payload: payload })
             })
             .then(async res => {
+                // Nếu chạy trên local/static server không có /api/proxy (404/405/5xx), tự động chuyển sang JSONP
+                if (!res.ok) {
+                    return runScriptJSONP(action, payload);
+                }
                 const text = await res.text();
                 let jsonRes;
                 try {
                     jsonRes = JSON.parse(text);
                 } catch (parseErr) {
-                    const snippet = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-                    const err = new Error("Máy chủ trả về lỗi: " + (snippet || "Kiểm tra lại quyền Deploy API_URL"));
-                    err.isServerError = true;
-                    throw err;
+                    // Phản hồi không phải JSON (VD: trang HTML 404/rewrite của static host) -> fallback JSONP
+                    return runScriptJSONP(action, payload);
                 }
                 if (jsonRes.status === 'error') {
                     const err = new Error(jsonRes.message);
