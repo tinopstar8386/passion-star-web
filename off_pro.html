@@ -1801,6 +1801,7 @@
             <button type="button" class="tr-dp-btn active" id="mobViewSmartBtn" onclick="setMobileLayoutMode('smart')">📱 Thẻ</button>
             <button type="button" class="tr-dp-btn" id="mobViewTableBtn" onclick="setMobileLayoutMode('table')">📊 Bảng</button>
           </div>
+          <button type="button" class="micro-btn" id="btnViewIgnoredCompliance" style="display:none; color:#f59e0b; border-color:rgba(245,158,11,0.4); font-weight:800;" onclick="openComplianceIgnoredModal()">🙈 Đã bỏ qua (0)</button>
           <button type="button" class="micro-btn" id="btnQuickAddGroupEmp" style="display:none; color:#10b981; border-color:rgba(16,185,129,0.4); font-weight:800;" onclick="quickAddMemberToCurrentGroup()">➕ Thêm Idol / NS</button>
           <button type="button" class="micro-btn" id="btnCopyGroupFormLink" style="display:none;" onclick="copyCurrentGroupMCFormLink()">🔗 Chép Link Nhóm</button>
           <button type="button" class="micro-btn" id="btnOpenGroupFormDirect" style="display:none; color:#38bdf8;" onclick="openCurrentGroupMCFormDirect()">🚀 Mở Form Nhóm ↗</button>
@@ -2397,6 +2398,50 @@
     </div>
   </div>
 
+
+  <!-- COMPLIANCE IGNORED / EXEMPT MODAL -->
+  <div id="complianceIgnoredModal" class="c-modal-backdrop" onclick="if(event.target===this) closeModalById('complianceIgnoredModal')">
+    <div class="c-modal-dialog" style="max-width:540px;">
+      <div class="c-modal-header">
+        <div>
+          <h3 class="c-modal-title">🙈 Nhân Sự Được Bỏ Qua Kiểm Soát (<span class="curMonthLabelSpan"></span>)</h3>
+          <p class="c-modal-sub">Các nhân sự dưới đây có lý do đặc biệt nên được tạm bỏ qua khỏi danh sách Kiểm Soát Quy Định tháng này</p>
+        </div>
+        <button type="button" class="c-modal-close" onclick="closeModalById('complianceIgnoredModal')">✕</button>
+      </div>
+      <div id="complianceIgnoredList" style="display:flex; flex-direction:column; gap:8px; max-height:52dvh; overflow-y:auto;"></div>
+      <div class="c-modal-footer">
+        <button type="button" class="c-btn c-btn-primary" onclick="closeModalById('complianceIgnoredModal')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- IGNORE COMPLIANCE REASON MODAL -->
+  <div id="ignoreComplianceModal" class="c-modal-backdrop" onclick="if(event.target===this) closeModalById('ignoreComplianceModal')">
+    <div class="c-modal-dialog" style="max-width:450px;">
+      <div class="c-modal-header">
+        <div>
+          <h3 class="c-modal-title">🙈 Bỏ Qua Kiểm Soát Quy Định</h3>
+          <p class="c-modal-sub" id="ignoreComplianceTargetSub">Nhân sự: <b>--</b></p>
+        </div>
+        <button type="button" class="c-modal-close" onclick="closeModalById('ignoreComplianceModal')">✕</button>
+      </div>
+      <input type="hidden" id="ignoreComplianceEmpInput">
+      <div class="c-field">
+        <label class="c-label">Chọn nhanh hoặc nhập lý do đặc biệt (không bắt buộc):</label>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+          <button type="button" class="micro-btn" onclick="document.getElementById('ignoreComplianceReasonInput').value='Lý do đặc biệt — Sếp đã duyệt'">Lý do đặc biệt — Sếp đã duyệt</button>
+          <button type="button" class="micro-btn" onclick="document.getElementById('ignoreComplianceReasonInput').value='Nghỉ ốm / Thai sản / Gia đình'">Nghỉ ốm / Gia đình</button>
+          <button type="button" class="micro-btn" onclick="document.getElementById('ignoreComplianceReasonInput').value='Điều chỉnh lịch nội bộ'">Điều chỉnh lịch nội bộ</button>
+        </div>
+        <input type="text" id="ignoreComplianceReasonInput" class="c-input" placeholder="VD: Xin nghỉ thêm có phép của quản lý..." onkeydown="if(event.key==='Enter'){event.preventDefault();confirmIgnoreComplianceModal();}">
+      </div>
+      <div class="c-modal-footer">
+        <button type="button" class="c-btn" onclick="closeModalById('ignoreComplianceModal')">Hủy</button>
+        <button type="button" class="c-btn c-btn-amber" onclick="confirmIgnoreComplianceModal()">🙈 Xác Nhận Bỏ Qua</button>
+      </div>
+    </div>
+  </div>
 
   <!-- KEYBOARD SHORTCUTS CHEAT-SHEET MODAL -->
   <div id="shortcutsHelpModal" class="c-modal-backdrop" onclick="if(event.target===this) closeModalById('shortcutsHelpModal')">
@@ -3682,6 +3727,117 @@
       };
     }
 
+    const COMPLIANCE_IGNORED_LS_KEY = "ps_off_compliance_ignored_v1";
+
+    function loadComplianceIgnoredCache() {
+      try { return JSON.parse(localStorage.getItem(COMPLIANCE_IGNORED_LS_KEY) || "{}") || {}; } catch (_) { return {}; }
+    }
+
+    function getComplianceIgnoredMap(ym = ymKey()) {
+      const remote = (sysConfig && sysConfig.complianceIgnored && typeof sysConfig.complianceIgnored === "object")
+        ? sysConfig.complianceIgnored
+        : {};
+      const local = loadComplianceIgnoredCache();
+      return { ...(local[ym] || {}), ...(remote[ym] || {}) };
+    }
+
+    function isEmpComplianceIgnored(empName, ym = ymKey()) {
+      if (!empName) return false;
+      const map = getComplianceIgnoredMap(ym);
+      return Boolean(map[safeID(empName)]);
+    }
+
+    async function persistComplianceIgnoredMap(ym, ymMap) {
+      if (!sysConfig.complianceIgnored || typeof sysConfig.complianceIgnored !== "object") {
+        sysConfig.complianceIgnored = {};
+      }
+      sysConfig.complianceIgnored[ym] = ymMap;
+      try {
+        const local = loadComplianceIgnoredCache();
+        local[ym] = ymMap;
+        localStorage.setItem(COMPLIANCE_IGNORED_LS_KEY, JSON.stringify(local));
+      } catch (_) {}
+      if (window.db && window.fs) {
+        try {
+          await window.fs.setDoc(
+            window.fs.doc(window.db, "system_config", "general"),
+            { complianceIgnored: sysConfig.complianceIgnored },
+            { merge: true }
+          );
+        } catch (err) {
+          console.warn("[Compliance Ignore Persist Error]", err);
+        }
+      }
+    }
+
+    function openIgnoreComplianceModal(empName) {
+      if (!empName) return;
+      document.getElementById("ignoreComplianceEmpInput").value = empName;
+      document.getElementById("ignoreComplianceTargetSub").innerHTML = `Nhân sự: <b>${escHtml(empName)}</b> (Tháng ${pad2(curMonth)}/${curYear})`;
+      document.getElementById("ignoreComplianceReasonInput").value = "";
+      openModalById("ignoreComplianceModal");
+      setTimeout(() => document.getElementById("ignoreComplianceReasonInput")?.focus(), 40);
+    }
+
+    async function confirmIgnoreComplianceModal() {
+      const empName = document.getElementById("ignoreComplianceEmpInput")?.value?.trim();
+      const reason = document.getElementById("ignoreComplianceReasonInput")?.value?.trim() || "Lý do đặc biệt";
+      if (!empName) return;
+      closeModalById("ignoreComplianceModal");
+      await ignoreEmpCompliance(empName, reason);
+    }
+
+    async function ignoreEmpCompliance(empName, reason = "Lý do đặc biệt") {
+      if (!requireAdminPin(() => ignoreEmpCompliance(empName, reason))) return;
+      const ym = ymKey();
+      const ymMap = { ...getComplianceIgnoredMap(ym) };
+      ymMap[safeID(empName)] = {
+        name: empName,
+        reason: String(reason || "Lý do đặc biệt").trim(),
+        ignoredAt: new Date().toISOString()
+      };
+      await persistComplianceIgnoredMap(ym, ymMap);
+      renderAllViews();
+      showToast(`🙈 Đã bỏ qua "${empName}" khỏi Kiểm Soát Quy Định tháng ${pad2(curMonth)}/${curYear}.`, "info");
+    }
+
+    async function restoreEmpCompliance(empName) {
+      if (!requireAdminPin(() => restoreEmpCompliance(empName))) return;
+      const ym = ymKey();
+      const ymMap = { ...getComplianceIgnoredMap(ym) };
+      delete ymMap[safeID(empName)];
+      await persistComplianceIgnoredMap(ym, ymMap);
+      renderComplianceIgnoredModalList();
+      renderAllViews();
+      showToast(`🛡️ Đã bật lại kiểm soát quy định cho "${empName}".`, "success");
+    }
+
+    function renderComplianceIgnoredModalList() {
+      const listEl = document.getElementById("complianceIgnoredList");
+      if (!listEl) return;
+      const ym = ymKey();
+      const map = getComplianceIgnoredMap(ym);
+      const entries = Object.values(map);
+      if (entries.length === 0) {
+        listEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text-muted);font-weight:700;font-size:0.8rem;">Chưa có nhân sự nào được bỏ qua trong tháng này.</div>`;
+        return;
+      }
+      listEl.innerHTML = entries.map(item => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-hairline);">
+          <div style="min-width:0;">
+            <div style="font-weight:800;font-size:0.82rem;">${escHtml(item.name)}</div>
+            <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">📝 ${escHtml(item.reason || "Lý do đặc biệt")}</div>
+          </div>
+          <button type="button" class="micro-btn" style="color:#10b981;border-color:rgba(16,185,129,0.4);font-weight:800;flex-shrink:0;" onclick="restoreEmpCompliance('${escJsStr(item.name)}')">↩️ Theo dõi lại</button>
+        </div>
+      `).join("");
+    }
+
+    function openComplianceIgnoredModal() {
+      renderComplianceIgnoredModalList();
+      openModalById("complianceIgnoredModal");
+    }
+
     function calcEmployeeMonthStats(emp, ym = ymKey()) {
       const prefix = `${ym}-`;
       const days = daysInMonth(curYear, curMonth);
@@ -3964,6 +4120,7 @@
           return calcEmployeeMonthStats(emp).pendingCount > 0;
         }
         if (sidebarFilter === "SPECIAL:ALERTS") {
+          if (isEmpComplianceIgnored(emp.name)) return false;
           const st = calcEmployeeMonthStats(emp);
           return st.usedQuota > quotaLimit || st.missingWeekendNote > 0;
         }
@@ -4007,7 +4164,7 @@
       for (const emp of emps) {
         const meta = parseGroupMeta(emp);
         const st = calcEmployeeMonthStats(emp);
-        if (st.usedQuota > quotaLimit || st.missingWeekendNote > 0) alertEmps++;
+        if (!isEmpComplianceIgnored(emp.name) && (st.usedQuota > quotaLimit || st.missingWeekendNote > 0)) alertEmps++;
 
         if (meta.deptKey === "LIVESTREAM") {
           const tk = meta.teacherKey || "OTHER";
@@ -4136,8 +4293,10 @@
       for (const emp of emps) {
         const st = calcEmployeeMonthStats(emp);
         totalMonthLeaves += st.usedQuota;
-        if (st.usedQuota > quotaLimit) overQuotaCount++;
-        missingNoteCount += st.missingWeekendNote;
+        if (!isEmpComplianceIgnored(emp.name)) {
+          if (st.usedQuota > quotaLimit) overQuotaCount++;
+          missingNoteCount += st.missingWeekendNote;
+        }
       }
 
       let todayOffNames = [];
@@ -4171,10 +4330,11 @@
       document.getElementById("kpiSwapSub").textContent = `${monthSwap} lịch đổi ca/ngày`;
 
       const totalAlerts = overQuotaCount + missingNoteCount;
+      const ignoredCnt = Object.keys(getComplianceIgnoredMap()).length;
       document.getElementById("kpiAlertCount").textContent = totalAlerts;
       document.getElementById("kpiAlertSub").textContent = totalAlerts === 0
-        ? "100% đúng quy chuẩn"
-        : `${overQuotaCount} vượt quota • ${missingNoteCount} thiếu note T7/CN`;
+        ? (ignoredCnt > 0 ? `Đúng quy chuẩn • ${ignoredCnt} bỏ qua` : "100% đúng quy chuẩn")
+        : `${overQuotaCount} vượt quota • ${missingNoteCount} thiếu note T7/CN${ignoredCnt > 0 ? ` • ${ignoredCnt} bỏ qua` : ""}`;
 
       document.getElementById("kpiCardAll")?.classList.toggle("active-filter", sidebarFilter === "ALL");
       document.getElementById("kpiCardAlerts")?.classList.toggle("active-filter", sidebarFilter === "SPECIAL:ALERTS");
@@ -4501,14 +4661,14 @@
         } else if (offCnt > 0) {
           const allSpecial = t.offMembers.every(x => x.lv.offType === "SPECIAL");
           if (allSpecial) {
-            // Màu TÍM chỉ dành riêng cho OFF ĐẶC BIỆT
-            html += `<button type="button" class="tr-team-chip spec-air" title="OFF ĐẶC BIỆT — ${offCnt} người nghỉ (${escHtml(names)})" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
-              <span>🟣</span><span>${escHtml(t.label)} OFF ĐB (${offCnt} người nghỉ)</span>
+            // Màu TÍM chỉ dành riêng cho OFF ĐẶC BIỆT (nhóm đơn chỉ ghi OFF ĐB, không ghi số người nghỉ)
+            html += `<button type="button" class="tr-team-chip spec-air" title="OFF ĐẶC BIỆT (${escHtml(names)})" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
+              <span>🟣</span><span>${escHtml(t.label)} OFF ĐB</span>
             </button>`;
           } else {
-            // Màu ĐỎ cho OFF thường
-            html += `<button type="button" class="tr-team-chip off-air" title="TẮT LỊCH LIVE TRÊN TIMELINE — ${offCnt} người nghỉ (${escHtml(names)})" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
-              <span>🔴</span><span>${escHtml(t.label)} OFF (${offCnt} người nghỉ)</span>
+            // Màu ĐỎ cho OFF thường (nhóm đơn chỉ ghi OFF, không ghi số người nghỉ)
+            html += `<button type="button" class="tr-team-chip off-air" title="TẮT LỊCH LIVE TRÊN TIMELINE (${escHtml(names)})" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
+              <span>🔴</span><span>${escHtml(t.label)} OFF</span>
             </button>`;
           }
         } else {
@@ -4554,6 +4714,14 @@
       document.getElementById("bcGroupText").textContent = grpTxt;
       document.getElementById("bcCountText").textContent = `${filteredEmps.length} nhân sự`;
       document.getElementById("btnResetFilter").style.display = (sidebarFilter !== "ALL" || searchQuery.trim() !== "") ? "inline-flex" : "none";
+
+      const ignoredBtn = document.getElementById("btnViewIgnoredCompliance");
+      if (ignoredBtn) {
+        const ignoredCnt = Object.keys(getComplianceIgnoredMap()).length;
+        const showIgnoredBtn = sidebarFilter === "SPECIAL:ALERTS" || ignoredCnt > 0;
+        ignoredBtn.style.display = showIgnoredBtn ? "inline-flex" : "none";
+        if (showIgnoredBtn) ignoredBtn.textContent = `🙈 Đã bỏ qua (${ignoredCnt})`;
+      }
 
       const showGrpActions = grouped.length === 1 && filteredEmps.length > 0;
       const quickAddBcBtn = document.getElementById("btnQuickAddGroupEmp");
@@ -4743,7 +4911,11 @@
           const st = calcEmployeeMonthStats(emp, ym);
           const qCls = st.usedQuota > quotaLimit ? "over-limit" : st.usedQuota === quotaLimit ? "at-limit" : "";
           const qTxt = `${Number.isInteger(st.usedQuota) ? st.usedQuota : st.usedQuota.toFixed(1)}/${quotaLimit}`;
+          const hasCompIssueMob = st.usedQuota > quotaLimit || st.missingWeekendNote > 0;
+          const isCompIgnoredMob = isEmpComplianceIgnored(emp.name);
           const rowId = `empRow-${safeID(emp.name)}`;
+          const hasComplianceIssue = st.usedQuota > quotaLimit || st.missingWeekendNote > 0;
+          const isCompIgnored = isEmpComplianceIgnored(emp.name);
 
           bHtml += `<tr class="emp-row" id="${rowId}" data-emp="${escHtml(emp.name)}">
             <td class="emp-name-td" onclick="openPersonalCalModal('${escJsStr(emp.name)}')" title="Bấm để mở Lịch Tháng Cá Nhân của ${escHtml(emp.name)}">
@@ -4756,6 +4928,9 @@
                   </div>
                 </div>
                 <div class="emp-row-quick-btns" onclick="event.stopPropagation()">
+                  ${hasComplianceIssue ? (isCompIgnored
+                    ? `<button type="button" class="er-qbtn" title="Đang bỏ qua Kiểm Soát Quy Định (Bấm để theo dõi lại)" onclick="restoreEmpCompliance('${escJsStr(emp.name)}')">🛡️</button>`
+                    : `<button type="button" class="er-qbtn" title="Bỏ qua khỏi Kiểm Soát Quy Định tháng này" onclick="openIgnoreComplianceModal('${escJsStr(emp.name)}')">🙈</button>`) : ""}
                   <button type="button" class="er-qbtn" title="Chép link MCForm cá nhân" onclick="copyDirectPersonLink('${escJsStr(emp.name)}')">🔗</button>
                   <button type="button" class="er-qbtn" title="Sửa nhân sự" onclick="openEditEmployeeModal('${escJsStr(emp.name)}')">✏️</button>
                 </div>
@@ -4967,6 +5142,8 @@
           const st = calcEmployeeMonthStats(emp, ym);
           const qCls = st.usedQuota > quotaLimit ? "over-limit" : st.usedQuota === quotaLimit ? "at-limit" : "";
           const qTxt = `${Number.isInteger(st.usedQuota) ? st.usedQuota : st.usedQuota.toFixed(1)}/${quotaLimit}`;
+          const hasCompIssueMob = st.usedQuota > quotaLimit || st.missingWeekendNote > 0;
+          const isCompIgnoredMob = isEmpComplianceIgnored(emp.name);
 
           let chips = "";
           for (let d = 1; d <= days; d++) {
@@ -5022,6 +5199,7 @@
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
                 <span class="emp-quota-pill ${qCls}">${qTxt}</span>
+                ${hasCompIssueMob && !isCompIgnoredMob ? `<button type="button" class="micro-btn" style="padding:5px 7px;color:#f59e0b;border-color:rgba(245,158,11,0.4);font-weight:800;" onclick="event.stopPropagation(); openIgnoreComplianceModal('${escJsStr(emp.name)}')">🙈</button>` : ""}
                 <button type="button" class="micro-btn" style="padding:5px 8px;color:var(--accent-indigo);font-weight:800;" onclick="event.stopPropagation(); openPersonalCalModal('${escJsStr(emp.name)}')">📅 Chấm</button>
               </div>
             </div>
