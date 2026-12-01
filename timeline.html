@@ -1302,6 +1302,23 @@
                     </div>
                 </div>
 
+                <!-- LIÊN KẾT TRỰC TIẾP VỚI IDOL-COIN.HTML (DANH SÁCH THÀNH VIÊN CUỘC THI) -->
+                <div class="save-status-card" id="idolCoinLinkCard" style="border-color: rgba(124, 58, 237, 0.35); background: linear-gradient(135deg, rgba(124,58,237,0.06), rgba(219,39,119,0.05));">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                        <span style="font-weight: 800; font-size: 12px; color: #7c3aed;">🏆 LIÊN KẾT IDOL COIN</span>
+                        <span id="idolCoinSummaryBadge" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Đang đồng bộ...</span>
+                    </div>
+                    <details style="margin-top: 6px;">
+                        <summary style="cursor: pointer; font-size: 11px; font-weight: 700; color: var(--text-main); user-select: none;">👥 Xem thành viên thi đấu (trừ MC &amp; GV)</summary>
+                        <div id="idolCoinRosterPreview" style="margin-top: 6px; font-size: 11px; line-height: 1.45; color: var(--text-muted); max-height: 150px; overflow-y: auto;"></div>
+                    </details>
+                    <div style="display: flex; gap: 6px; margin-top: 8px;">
+                        <a href="idol-coin.html" target="_blank" style="flex: 1; text-decoration: none;">
+                            <button type="button" class="btn-sub-action" style="width: 100%; background: linear-gradient(135deg, #7c3aed, #db2777); color: #fff; border: none;">💰 Mở Bảng Điểm Idol Coin</button>
+                        </a>
+                    </div>
+                </div>
+
                 <div class="form-group" style="margin-top: 10px; margin-bottom: 12px; background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1.5px solid var(--border);">
                     <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; margin: 0; font-weight: 700; font-size: 12px; color: var(--text-main);">
                         <span>📍 Hiển thị Cột Phòng Makeup (Tầng G / Tầng 2)</span>
@@ -3074,7 +3091,7 @@
         window.updateDailyFooter = updateDailyFooter;
 
         // === TAB LỊCH THI ĐẤU ===
-        function changeRoomCount() { renderRoomsConfig(); generateEventTable(); }
+        function changeRoomCount() { renderRoomsConfig(); generateEventTable(); autoSaveEventTimeline(); }
         
         function renderRoomsConfig() {
             const count = parseInt(document.getElementById('modeSelect').value);
@@ -3111,6 +3128,7 @@
                 });
             }
             generateEventTable(); 
+            autoSaveEventTimeline();
         }
 
         window.updateRoomListTextarea = function(r, val) { 
@@ -3123,6 +3141,7 @@
                 return { name: name, voca: roomsData[r].voca, mkp: roomsData[r].mkp, live: roomsData[r].live };
             });
             generateEventTable(); 
+            autoSaveEventTimeline();
         }
 
         function syncTextareasFromData() {
@@ -3370,6 +3389,70 @@
             } else {
                 document.getElementById('tableContainerEvent').innerHTML = buildDesktopEventTableHTML();
             }
+            if (typeof updateIdolCoinRosterPreview === 'function') updateIdolCoinRosterPreview();
+        }
+
+        // === LIÊN KẾT DANH SÁCH THÀNH VIÊN CUỘC THI VỚI IDOL-COIN.HTML ===
+        window.globalIdolRosterGroups = [
+            { id: 'angelik', name: 'ANGELIK', aliases: [], members: ['SUNNY', 'CHLOE', 'DOLIA', 'SWEETIE', 'JENNY', 'NYA', 'DAMIE'] },
+            { id: 'fashion', name: 'FASHION', aliases: [], members: ['DYLAN', 'TAT', 'NAUL', 'TBOO', 'FENG', 'BEN'] },
+            { id: 'orion', name: 'ORION', aliases: [], members: ['WILLY', 'NEKO', 'ROY', 'CHRIST', 'TARMIX', 'ACET'] },
+            { id: 'royen_one', name: 'ROYEN:ONE', aliases: ['ROYEN'], members: ['KAI', 'COBRA', 'SUGAR', 'MARYZ', 'DRAKE', 'ZANE', 'WREN'] },
+            { id: 'miracle', name: 'MIRACLE', aliases: [], members: ['SURI', 'BAMBI', 'KONI', 'SOFIE', 'CARROT', 'ALICE', 'ANGEL'] },
+            { id: 'elris', name: 'ELRIS', aliases: ['LULLABY'], members: ['CHISTY', 'NINI', 'LILY', 'ANNA', 'ZUMI', 'NARI', 'MOKA'] }
+        ];
+
+        function updateIdolCoinRosterPreview() {
+            const badge = document.getElementById('idolCoinSummaryBadge');
+            const preview = document.getElementById('idolCoinRosterPreview');
+            if (!badge || !preview) return;
+
+            const norm = s => String(s || '').trim().toUpperCase().replace(/[\s:_\-.\(\)]+/g, '');
+            const isExcluded = raw => {
+                const s = String(raw || '').trim().toUpperCase();
+                if (!s) return true;
+                if (/^(?:\d+\s*)?MC\b/i.test(s) || /\bMC\b/i.test(s)) return true;
+                if (/\b(?:DANCE\s*TEACHERS?|TEACHERS?\s*DANCE|TEACHERS?|GIÁO\s*VIÊN|GIAO\s*VIEN|GV\s*NHẢY)\b/i.test(s)) return true;
+                return false;
+            };
+
+            const modeVal = document.getElementById('modeSelect')?.value || '1';
+            const rCount = modeVal === '1_split' ? 1 : Math.max(1, Math.min(roomsData.length, parseInt(modeVal, 10) || 1));
+            const rGroups = window.globalIdolRosterGroups || [];
+            let totalIdols = 0;
+            const linesHtml = [];
+            const groupTipMap = new Map();
+
+            for (let r = 0; r < rCount; r++) {
+                const list = roomsData[r]?.list || [];
+                list.forEach(item => {
+                    const rawName = (typeof item === 'object' ? item.name : item) || '';
+                    if (isExcluded(rawName)) return;
+                    const k = norm(rawName);
+                    const grp = rGroups.find(g => norm(g.name) === k) || rGroups.find(g => (g.aliases || []).some(a => norm(a) === k));
+                    if (grp) {
+                        const mems = grp.members || [];
+                        totalIdols += mems.length;
+                        const label = norm(rawName) !== norm(grp.name) ? `${escapeHtml(rawName)} (${escapeHtml(grp.name)})` : escapeHtml(grp.name);
+                        linesHtml.push(`<div style="margin-bottom:4px;"><b style="color:var(--text-main);">${label} (${mems.length}):</b> ${escapeHtml(mems.join(', '))}</div>`);
+                        groupTipMap.set(k, `Thành viên ${grp.name} (${mems.length}): ${mems.join(', ')}`);
+                    } else {
+                        totalIdols += 1;
+                        linesHtml.push(`<div style="margin-bottom:4px;"><b style="color:var(--text-main);">${escapeHtml(rawName)}</b> (Cá nhân)</div>`);
+                    }
+                });
+            }
+
+            badge.textContent = `${totalIdols} idol thi đấu`;
+            preview.innerHTML = linesHtml.length ? linesHtml.join('') : 'Chưa có nhóm/idol thi đấu.';
+
+            // Gắn tooltip thành viên khi rê chuột vào tên nhóm trên bảng Lịch Thi Đấu
+            document.querySelectorAll('#tableContainerEvent td.team-name').forEach(td => {
+                const k = norm(td.textContent);
+                if (groupTipMap.has(k)) {
+                    td.title = groupTipMap.get(k);
+                }
+            });
         }
 
         let lastWidth = window.innerWidth;
@@ -3633,10 +3716,13 @@
         checkLiveStatus();     
         updateDailyFooter();
 
-        // Tự động khôi phục đúng Tab trước khi người dùng bấm F5
+        // Tự động khôi phục đúng Tab trước khi người dùng bấm F5 (ưu tiên ?tab=event từ liên kết idol-coin.html)
         try {
+            const urlTab = new URLSearchParams(window.location.search).get('tab');
             const lastActiveTab = localStorage.getItem(LOCAL_STORAGE_KEY_ACTIVE_TAB);
-            if (lastActiveTab && (lastActiveTab === 'daily' || lastActiveTab === 'event')) {
+            if (urlTab === 'daily' || urlTab === 'event') {
+                switchTab(urlTab);
+            } else if (lastActiveTab && (lastActiveTab === 'daily' || lastActiveTab === 'event')) {
                 switchTab(lastActiveTab);
             }
         } catch(e) {}
@@ -3895,6 +3981,12 @@
                                         t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
                                     });
                                     updateDailyDateDisplay();
+                                });
+                                window.fs.onSnapshot(window.fs.doc(window.db, "system_config", "idol_roster"), (docSnap) => {
+                                    if (docSnap.exists() && Array.isArray(docSnap.data()?.groups)) {
+                                        window.globalIdolRosterGroups = docSnap.data().groups;
+                                        if (typeof updateIdolCoinRosterPreview === 'function') updateIdolCoinRosterPreview();
+                                    }
                                 });
                             }
                         } catch (listenerErr) {
