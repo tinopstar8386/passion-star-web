@@ -1225,7 +1225,7 @@ function updateTimelineBadgeUI() {
   btnText.textContent = `Lịch Thi Đấu (${dateLabel}): ${res.contestants.length} idol`;
 }
 
-// Đồng bộ danh sách thi đấu từ timeline.html vào kỳ thi hiện tại (bảo toàn 100% điểm coin đã nhập)
+// Đồng bộ danh sách thi đấu từ timeline.html vào kỳ thi hiện tại (khớp chính xác 100% số người bên Lịch Thi Đấu)
 function applyTimelineToCurrentContest(silent = false) {
   if (!latestTimelineEvent) {
     if (!silent) toast('Chưa tải được dữ liệu Lịch Thi Đấu từ Firebase');
@@ -1239,10 +1239,17 @@ function applyTimelineToCurrentContest(silent = false) {
     return;
   }
 
+  // Ghi nhớ điểm coin đã nhập vào bộ nhớ tạm của kỳ thi phòng trường hợp đổi lịch qua lại
+  if (!c.coinMemory || typeof c.coinMemory !== 'object') c.coinMemory = {};
+  c.rows.forEach(r => {
+    const k = normKey(r.name);
+    if (k) c.coinMemory[k] = Number(r.coin) || 0;
+  });
+
   const existingByKey = new Map();
   c.rows.forEach(r => existingByKey.set(normKey(r.name), r));
 
-  const targetKeys = new Set(res.contestants.map(x => normKey(x.name)));
+  // Chỉ lấy ĐÚNG danh sách người/nhóm đang có trong Lịch Thi Đấu (loại bỏ hoàn toàn người không thi)
   const newRows = res.contestants.map(item => {
     const k = normKey(item.name);
     const old = existingByKey.get(k);
@@ -1253,28 +1260,21 @@ function applyTimelineToCurrentContest(silent = false) {
         group: item.group || old.group || ''
       };
     }
+    const rememberedCoin = c.coinMemory[k] !== undefined ? Number(c.coinMemory[k]) : 0;
     return {
       id: uid(),
       name: item.name,
-      coin: 0,
+      coin: rememberedCoin,
       group: item.group || ''
     };
   });
 
-  // Giữ lại các idol ngoài lịch nếu đã lỡ nhập coin > 0 để không bao giờ mất điểm
-  c.rows.forEach(r => {
-    const k = normKey(r.name);
-    if (!targetKeys.has(k) && Number(r.coin) > 0) {
-      newRows.push(r);
-    }
-  });
-
   c.rows = newRows;
   c.linkedTimeline = true;
-  saveBoard();
+  saveBoard(true);
   render(true);
   if (!silent) {
-    toast(`Đã đồng bộ ${res.contestants.length} idol từ Lịch Thi Đấu (Đã lọc MC & Teacher Dance)`);
+    toast(`✅ Đã đồng bộ đúng ${res.contestants.length} idol từ Lịch Thi Đấu!`);
   }
 }
 
@@ -1377,9 +1377,24 @@ window.forcePushAllToFirebase = async function() {
 window.__onFirebaseReady = async function() {
   const { db, doc, getDoc, onSnapshot } = window.__fb;
   setCloudUI('sync', 'Đang đồng bộ...');
+  const fbReady = { roster: false, board: false, timeline: false };
+
+  function reconcileLinkedTimelineIfNeeded() {
+    if (!fbReady.roster || !fbReady.board || !fbReady.timeline || !latestTimelineEvent) return;
+    const c = cur();
+    if (!c || !c.linkedTimeline) return;
+    const res = resolveTimelineCompetition(latestTimelineEvent);
+    if (!res.contestants.length) return;
+    const curSig = c.rows.map(r => normKey(r.name) + ':' + (r.group || '')).join('|');
+    const tlSig = res.contestants.map(x => normKey(x.name) + ':' + (x.group || '')).join('|');
+    if (curSig !== tlSig) {
+      applyTimelineToCurrentContest(true);
+    }
+  }
 
   // 1. Lắng nghe danh sách nhóm & thành viên (system_config/idol_roster)
   onSnapshot(doc(db, 'system_config', 'idol_roster'), (snap) => {
+    fbReady.roster = true;
     if (snap.exists()) {
       const data = snap.data();
       if (data && Array.isArray(data.groups) && data.groups.length > 0) {
@@ -1387,11 +1402,13 @@ window.__onFirebaseReady = async function() {
           roster = { groups: data.groups, updatedAt: data.updatedAt || Date.now(), updatedBy: data.updatedBy };
           try { localStorage.setItem(STORAGE_ROSTER_KEY, JSON.stringify(roster)); } catch (e) {}
           autoAssignMissingGroupsInBoard();
+          updateTimelineBadgeUI();
           render(true);
           if ($('rosterModal').classList.contains('open')) renderRosterModal();
         }
       }
       setCloudUI('ok', 'Firebase Live');
+      reconcileLinkedTimelineIfNeeded();
     } else {
       // Chưa có trên Firebase -> Đẩy dữ liệu mặc định lên ngay lập tức
       saveRoster(true);
@@ -1403,11 +1420,13 @@ window.__onFirebaseReady = async function() {
 
   // 2. Lắng nghe bảng điểm các kỳ thi (system_config/idol_coin_board)
   onSnapshot(doc(db, 'system_config', 'idol_coin_board'), (snap) => {
+    const firstBoardLoad = !fbReady.board;
+    fbReady.board = true;
     if (snap.exists()) {
       const data = snap.data();
       if (data && Array.isArray(data.contests) && data.contests.length > 0) {
         const isTypingCoin = document.activeElement && document.activeElement.classList.contains('num');
-        if (data.updatedBy !== CLIENT_ID && (data.updatedAt || 0) >= (S.updatedAt || 0)) {
+        if (data.updatedBy !== CLIENT_ID && (firstBoardLoad || (data.updatedAt || 0) >= (S.updatedAt || 0))) {
           S = {
             cur: data.cur || data.contests[0].id,
             contests: data.contests,
@@ -1419,6 +1438,7 @@ window.__onFirebaseReady = async function() {
         }
       }
       setCloudUI('ok', 'Firebase Live');
+      reconcileLinkedTimelineIfNeeded();
     } else {
       saveBoard(true);
     }
@@ -1429,33 +1449,18 @@ window.__onFirebaseReady = async function() {
 
   // 3. Lắng nghe trực tiếp Lịch Thi Đấu từ timeline.html (system_config/timeline_event)
   onSnapshot(doc(db, 'system_config', 'timeline_event'), (snap) => {
+    fbReady.timeline = true;
     if (snap.exists()) {
       const prevJson = latestTimelineEvent ? JSON.stringify(latestTimelineEvent.roomsData) + latestTimelineEvent.mode : '';
       latestTimelineEvent = snap.data();
       const nextJson = JSON.stringify(latestTimelineEvent.roomsData) + latestTimelineEvent.mode;
       updateTimelineBadgeUI();
 
-      // Nếu kỳ thi hiện tại đang liên kết Lịch Thi Đấu và lịch bên timeline.html thay đổi -> tự động cập nhật danh sách (giữ nguyên điểm)
       const c = cur();
       if (c && c.linkedTimeline && prevJson && prevJson !== nextJson) {
         applyTimelineToCurrentContest(true);
-      } else if (c && c.linkedTimeline && !prevJson) {
-        // Lần đầu kết nối: bổ sung nếu có thành viên mới trong lịch thi đấu mà chưa có trong bảng
-        const res = resolveTimelineCompetition(latestTimelineEvent);
-        if (res.contestants.length > 0) {
-          const existingKeys = new Set(c.rows.map(r => normKey(r.name)));
-          let changed = false;
-          res.contestants.forEach(item => {
-            if (!existingKeys.has(normKey(item.name))) {
-              c.rows.push({ id: uid(), name: item.name, coin: 0, group: item.group || '' });
-              changed = true;
-            }
-          });
-          if (changed) {
-            saveBoard(true);
-            render(true);
-          }
-        }
+      } else {
+        reconcileLinkedTimelineIfNeeded();
       }
       if ($('timelineModal').classList.contains('open')) renderTimelineModalBody();
     }
@@ -1524,9 +1529,13 @@ function render(full = true) {
   $('names').innerHTML = allMembers.map(n => `<option value="${esc(n)}">`).join('');
 
   if (full) {
-    const curFilter = $('filterGroup').value;
+    let curFilter = $('filterGroup').value;
+    const activeGroupsForFilter = roster.groups.filter(g => c.rows.some(r => r.group === g.id));
+    const filterGroupsList = activeGroupsForFilter.length > 0 ? activeGroupsForFilter : roster.groups;
+    if (curFilter && !filterGroupsList.some(g => g.id === curFilter)) curFilter = '';
+
     $('filterGroup').innerHTML = `<option value="">🔍 Tất cả</option>` +
-      roster.groups.map(g => {
+      filterGroupsList.map(g => {
         const cnt = c.rows.filter(r => r.group === g.id).length;
         return `<option value="${esc(g.id)}" ${g.id === curFilter ? 'selected' : ''}>${esc(g.name)} (${cnt})</option>`;
       }).join('');
@@ -1575,9 +1584,9 @@ function render(full = true) {
     $('t2Right').innerHTML = sorted.slice(halfRk).map((r, i) => renderRankRowHTML(r, halfRk + i)).join('');
   }
 
-  // Bảng 3: Tổng điểm theo nhóm (tự sắp xếp nhóm điểm cao -> thấp)
+  // Bảng 3: Tổng điểm theo nhóm (chỉ hiển thị các nhóm đang có thành viên tham gia kỳ thi)
   const grandTotal = c.rows.reduce((a, r) => a + (Number(r.coin) || 0), 0);
-  const tot = roster.groups.map((g, idx) => {
+  const allTot = roster.groups.map((g, idx) => {
     const gRows = c.rows.filter(r => r.group === g.id);
     const sum = gRows.reduce((a, r) => a + (Number(r.coin) || 0), 0);
     return {
@@ -1587,6 +1596,8 @@ function render(full = true) {
       n: gRows.length
     };
   }).sort((a, b) => b.sum - a.sum);
+  const activeTot = allTot.filter(t => t.n > 0);
+  const tot = activeTot.length > 0 ? activeTot : allTot;
 
   const maxGroupSum = Math.max(1, ...tot.map(t => t.sum));
   $('groups').innerHTML = tot.map((t, rank) => {
@@ -1616,9 +1627,12 @@ function render(full = true) {
 window.onCoinLiveInput = function(inp, rowId) {
   const val = parseCoin(inp.value);
   inp.value = val ? fmt(val) : '';
-  const r = cur().rows.find(x => x.id === rowId);
+  const c = cur();
+  const r = c.rows.find(x => x.id === rowId);
   if (r) {
     r.coin = val;
+    if (!c.coinMemory || typeof c.coinMemory !== 'object') c.coinMemory = {};
+    c.coinMemory[normKey(r.name)] = val;
     saveBoard(false);
     render(false); // Cập nhật Bảng 2 & Bảng 3 tức thì mà không mất con trỏ ô đang gõ
   }
@@ -1707,7 +1721,10 @@ window.delRow = function(id) {
   const c = cur();
   const target = c.rows.find(r => r.id === id);
   if (!target) return;
+  if (!c.coinMemory || typeof c.coinMemory !== 'object') c.coinMemory = {};
+  c.coinMemory[normKey(target.name)] = Number(target.coin) || 0;
   c.rows = c.rows.filter(r => r.id !== id);
+  c.linkedTimeline = false;
   saveBoard(true);
   render(true);
   toast(`Đã xóa ${target.name} khỏi kỳ thi hiện tại`);
@@ -1819,6 +1836,7 @@ window.resetContestCoins = function() {
     { label: 'Hủy', cls: 'light', onClick: closeDialogModal },
     { label: 'Đặt về 0', cls: 'danger-soft', onClick: () => {
       c.rows.forEach(r => r.coin = 0);
+      c.coinMemory = {};
       saveBoard(true);
       render(true);
       closeDialogModal();
@@ -2098,6 +2116,9 @@ window.syncRosterToCurrentContest = function() {
     return;
   }
 
+  if (!c.coinMemory || typeof c.coinMemory !== 'object') c.coinMemory = {};
+  c.rows.forEach(r => { if (normKey(r.name)) c.coinMemory[normKey(r.name)] = Number(r.coin) || 0; });
+
   const nextRows = [];
   const addedKeys = new Set();
   roster.groups.forEach(g => {
@@ -2106,11 +2127,8 @@ window.syncRosterToCurrentContest = function() {
       if (addedKeys.has(k)) return;
       addedKeys.add(k);
       const ex = oldMap.get(k);
-      nextRows.push(ex ? { ...ex, name: m, group: g.id } : { id: uid(), name: m, coin: 0, group: g.id });
+      nextRows.push(ex ? { ...ex, name: m, group: g.id } : { id: uid(), name: m, coin: c.coinMemory[k] || 0, group: g.id });
     });
-  });
-  c.rows.forEach(r => {
-    if (!addedKeys.has(normKey(r.name)) && Number(r.coin) > 0) nextRows.push(r);
   });
   c.rows = nextRows;
   saveBoard(true);
