@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phiếu thu A5</title>
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Arial,sans-serif;background:#eef0f3;color:#222}
+.app{display:flex;gap:20px;padding:20px;align-items:flex-start}
+.panel{width:340px;flex:none;background:#fff;border-radius:10px;padding:18px;box-shadow:0 1px 4px #0002;position:sticky;top:20px;max-height:calc(100vh - 40px);overflow:auto}
+.panel h2{margin:0 0 6px;font-size:18px}
+.panel label{display:block;font-size:12px;font-weight:600;margin:10px 0 3px;color:#555}
+.panel input,.panel select,.panel textarea{width:100%;padding:7px 9px;border:1px solid #ccd;border-radius:6px;font:inherit;font-size:14px}
+.row{display:flex;gap:8px}.row>div{flex:1}
+.btns{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+button{padding:9px 14px;border:0;border-radius:6px;background:#1d4ed8;color:#fff;font-weight:600;cursor:pointer}
+button.sec{background:#e5e7eb;color:#222}
+.stage{flex:1;display:flex;justify-content:center;overflow:auto;padding-bottom:20px}
+
+/* A5 nằm ngang: 210 x 148 mm */
+.paper{flex:none;width:210mm;height:148mm;background:#fff;box-shadow:0 2px 10px #0003;padding:7mm 12mm;position:relative;overflow:hidden;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.paper>*:not(.wm){position:relative;z-index:1}
+.wm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:0;pointer-events:none}
+.wm img,.wm svg{height:78%;max-width:60%;object-fit:contain;opacity:.1}
+
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm}
+.org{font-size:12px;line-height:1.4;max-width:95mm}.org b{font-size:14px;text-transform:uppercase;white-space:nowrap}
+.nat{text-align:center;font-size:12px;font-weight:700;line-height:1.35;white-space:nowrap}
+.nat i{font-weight:400;display:block;font-size:11px}
+.title{text-align:center;margin:2mm 0 0}
+.title h1{margin:0;font-size:22px;letter-spacing:1px}
+.title div{font-size:12px;font-style:italic}
+.date{text-align:right;font-style:italic;font-size:12px;margin-top:-5mm}
+.body{display:flex;flex-direction:column;gap:2.6mm;margin-top:3.5mm}
+.line{display:flex;gap:6px;font-size:13px;line-height:1.35;align-items:baseline}
+.line span.v{flex:1;border-bottom:1px dotted #666;min-height:1.25em;font-weight:600}
+.line span.l{white-space:nowrap}
+.sign{flex:1;display:flex;justify-content:space-between;text-align:center;font-size:12.5px;margin-top:4.5mm;padding-bottom:1.5mm}
+.sign>div{flex:1;display:flex;flex-direction:column}
+.sign i{font-size:10.5px;display:block;color:#555}
+.sign .sp{flex:1;min-height:28mm}
+.sign .nm{font-weight:600;min-height:5mm}
+
+@media print{
+ @page{size:210mm 148mm;margin:0}
+ html,body{background:#fff;margin:0}
+ .panel{display:none}.app{display:block;padding:0}
+ .stage{display:block;overflow:visible;padding:0}
+ .paper{box-shadow:none;width:210mm;height:147.5mm;page-break-after:avoid}
+}
+</style>
+</head>
+<body>
+<div class="app">
+ <div class="panel">
+  <h2>Phiếu thu - A5 ngang</h2>
+  <div class="row">
+   <div><label>Số phiếu</label><input id="no"></div>
+   <div><label>Ngày</label><input type="date" id="date"></div>
+  </div>
+  <label>Tên đơn vị</label><input id="org" value="CÔNG TY TNHH PASSION STAR">
+  <label>Địa chỉ đơn vị</label><input id="addr" value="102 Bát Nàn, Phường Bình Trưng, TP.HCM">
+  <label>Họ tên người nộp tiền</label><input id="payer">
+  <label>Địa chỉ người nộp</label><input id="payaddr">
+  <label>Lý do nộp</label><textarea id="reason" rows="2"></textarea>
+  <div class="row">
+   <div><label>Số tiền (VNĐ)</label><input id="amount" inputmode="numeric"></div>
+   <div><label>Hình thức</label><select id="method"><option>Tiền mặt</option><option>Chuyển khoản</option></select></div>
+  </div>
+  <label>Kèm theo (chứng từ gốc)</label><input id="attach">
+  <label>Người lập phiếu</label><input id="maker">
+  <label>Watermark (logo)</label>
+  <select id="wmOn"><option value="1">Bật</option><option value="0">Tắt</option></select>
+  <input type="file" id="wmFile" accept="image/*" style="margin-top:6px">
+  <div class="btns">
+   <button onclick="doPrint()">In phiếu</button>
+   <button class="sec" onclick="newReceipt()">Phiếu mới</button>
+  </div>
+  <p style="font-size:12px;color:#666">Khi in: chọn khổ giấy A5, hướng ngang (Landscape), Scale 100%, Margins "None", tắt "Headers and footers".</p>
+ </div>
+ <div class="stage"><div class="paper" id="paper"></div></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const LOGO=`<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><circle cx="100" cy="95" r="62" fill="none" stroke="#111" stroke-width="7"/><circle cx="100" cy="95" r="54" fill="none" stroke="#ff2d55" stroke-width="7"/><circle cx="100" cy="95" r="45" fill="none" stroke="#ff8a3d" stroke-width="5"/><g stroke-linecap="round" stroke-width="7"><line x1="28" y1="118" x2="78" y2="98" stroke="#2bb4ff"/><line x1="34" y1="132" x2="84" y2="112" stroke="#1d6fff"/><line x1="148" y1="40" x2="172" y2="32" stroke="#111"/><line x1="152" y1="56" x2="176" y2="48" stroke="#111"/></g><polygon points="100,28 114,78 168,78 125,108 142,160 100,130 58,160 75,108 32,78 86,78" fill="#ff2d55" stroke="#111" stroke-width="7" stroke-linejoin="round" transform="translate(0,-4)"/><polygon points="100,70 107,92 130,92 112,105 119,127 100,114 81,127 88,105 70,92 93,92" fill="#111"/><text x="100" y="188" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="22" fill="#ff2d55">PASSION STAR</text></svg>`;
+const ids=["wmOn","no","date","org","addr","payer","payaddr","reason","amount","method","attach","maker"];
+const U=["không","một","hai","ba","bốn","năm","sáu","bảy","tám","chín"];
+function three(n,full){let t=Math.floor(n/100),c=Math.floor(n%100/10),u=n%10,s="";
+ if(full||t>0)s+=U[t]+" trăm ";
+ if(c>1){s+=U[c]+" mươi ";if(u==1)s+="mốt ";else if(u==5)s+="lăm ";else if(u>0)s+=U[u]+" "}
+ else if(c==1){s+="mười ";if(u==5)s+="lăm ";else if(u>0)s+=U[u]+" "}
+ else if(u>0){if(full||t>0)s+="lẻ ";s+=U[u]+" "}
+ return s}
+function words(n){n=Math.floor(n);if(!n)return"Không đồng";
+ const un=["","nghìn","triệu","tỷ"];let g=[];while(n>0){g.push(n%1000);n=Math.floor(n/1000)}
+ let s="";for(let i=g.length-1;i>=0;i--){if(g[i]==0)continue;
+  s+=three(g[i],i<g.length-1&&s!=="")+un[i%4]+" "}
+ s=s.trim().replace(/\s+/g," ");return s.charAt(0).toUpperCase()+s.slice(1)+" đồng"}
+const fmt=n=>n?Number(n).toLocaleString("vi-VN"):"";
+const esc=s=>String(s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function render(){
+ const v={};ids.forEach(i=>v[i]=$(i).value);
+ const amt=Number(String(v.amount).replace(/\D/g,""))||0;
+ const d=v.date?new Date(v.date):new Date();
+ const wmImg=localStorage.getItem("phieuthu_logo");
+ const wm=v.wmOn=="0"?"":`<div class="wm">${wmImg?`<img src="${wmImg}">`:LOGO}</div>`;
+ $("paper").innerHTML=wm+`
+ <div class="head">
+  <div class="org"><b>${esc(v.org)}</b><br>${esc(v.addr)}</div>
+  <div class="nat">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM<i>Độc lập - Tự do - Hạnh phúc</i></div>
+ </div>
+ <div class="title"><h1>PHIẾU THU</h1><div>Số: ${esc(v.no)}</div></div>
+ <div class="date">Ngày ${d.getDate()} tháng ${d.getMonth()+1} năm ${d.getFullYear()}</div>
+ <div class="body">
+  <div class="line"><span class="l">Họ tên người nộp tiền:</span><span class="v">${esc(v.payer)}</span></div>
+  <div class="line"><span class="l">Địa chỉ:</span><span class="v">${esc(v.payaddr)}</span></div>
+  <div class="line"><span class="l">Lý do nộp:</span><span class="v">${esc(v.reason)}</span></div>
+  <div class="line"><span class="l">Số tiền:</span><span class="v">${amt?fmt(amt)+" VNĐ":""} (${esc(v.method)})</span></div>
+  <div class="line"><span class="l">Viết bằng chữ:</span><span class="v">${amt?words(amt):""}</span></div>
+  <div class="line"><span class="l">Kèm theo:</span><span class="v">${esc(v.attach)}</span></div>
+ </div>
+ <div class="sign">
+  <div><b>Người nộp tiền</b><i>(Ký, ghi rõ họ tên)</i><div class="sp"></div><div class="nm"></div></div>
+  <div><b>Người lập phiếu</b><i>(Ký, ghi rõ họ tên)</i><div class="sp"></div><div class="nm">${esc(v.maker)}</div></div>
+  <div><b>Thủ quỹ</b><i>(Ký, ghi rõ họ tên)</i><div class="sp"></div><div class="nm"></div></div>
+ </div>`;
+ localStorage.setItem("phieuthu3",JSON.stringify(v));
+}
+function newReceipt(){
+ const n=(+localStorage.getItem("phieuthu_n")||0)+1;localStorage.setItem("phieuthu_n",n);
+ ["payer","payaddr","reason","amount","attach"].forEach(i=>$(i).value="");
+ $("no").value="PT"+String(n).padStart(4,"0");
+ $("date").value=new Date().toISOString().slice(0,10);render()}
+function doPrint(){render();window.print()}
+$("wmFile").addEventListener("change",e=>{const f=e.target.files[0];if(!f)return;
+ const r=new FileReader();r.onload=()=>{try{localStorage.setItem("phieuthu_logo",r.result)}catch(x){alert("Ảnh quá lớn, hãy chọn ảnh nhỏ hơn")}render()};r.readAsDataURL(f)});
+const saved=JSON.parse(localStorage.getItem("phieuthu3")||"null");
+if(saved)ids.forEach(i=>$(i).value=saved[i]??$(i).value);
+if(!$("no").value){newReceipt()}
+if(!$("date").value)$("date").value=new Date().toISOString().slice(0,10);
+ids.forEach(i=>$(i).addEventListener("input",render));
+$("amount").addEventListener("input",e=>{const n=e.target.value.replace(/\D/g,"");e.target.value=n?Number(n).toLocaleString("vi-VN"):"";render()});
+render();
+</script>
+</body>
+</html>
