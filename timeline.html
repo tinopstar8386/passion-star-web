@@ -1030,7 +1030,135 @@
             background: var(--bg-row);
         }
 
+        /* ================= CHẾ ĐỘ CHỈ XEM LỊCH — BỘ PHẬN MAKEUP (THUÝ UYÊN) ================= */
+        .viewer-only-block { display: none; }
+        .viewer-only-flex { display: none; }
+        #viewerBlockedOverlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 9999999;
+            background: rgba(15, 23, 42, 0.92);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        html[data-viewer-mode="blocked"] #viewerBlockedOverlay {
+            display: flex !important;
+        }
+        html[data-viewer-mode="blocked"] .top-nav-bar,
+        html[data-viewer-mode="blocked"] #view-daily,
+        html[data-viewer-mode="blocked"] #view-event {
+            filter: blur(10px);
+            pointer-events: none !important;
+            user-select: none !important;
+        }
+
+        html[data-viewer-mode="makeup"] .viewer-only-block {
+            display: block !important;
+        }
+        html[data-viewer-mode="makeup"] .viewer-only-flex {
+            display: inline-flex !important;
+        }
+        html[data-viewer-mode="makeup"] .global-settings,
+        html[data-viewer-mode="makeup"] #tab-event,
+        html[data-viewer-mode="makeup"] #view-event,
+        html[data-viewer-mode="makeup"] #saveStatusDailyCard,
+        html[data-viewer-mode="makeup"] #dailyCustomDateTitleEditRow,
+        html[data-viewer-mode="makeup"] #dailyRoomToggleCard,
+        html[data-viewer-mode="makeup"] #togglesContainer,
+        html[data-viewer-mode="makeup"] #dailyTimingConfigBox,
+        html[data-viewer-mode="makeup"] #dailyShiftAdjustDetails,
+        html[data-viewer-mode="makeup"] #dailyPdfOrientGroup,
+        html[data-viewer-mode="makeup"] #dailyFooterEditGroup,
+        html[data-viewer-mode="makeup"] .pc-only-actions,
+        html[data-viewer-mode="makeup"] .mobile-only-toolbar,
+        html[data-viewer-mode="makeup"] #capture-wrapper-daily .hide-on-capture {
+            display: none !important;
+        }
+        html[data-viewer-mode="makeup"] #display-date,
+        html[data-viewer-mode="makeup"] .daily-team-name,
+        html[data-viewer-mode="makeup"] .badge-room,
+        html[data-viewer-mode="makeup"] .badge-makeup {
+            cursor: default !important;
+            pointer-events: none !important;
+            text-decoration: none !important;
+        }
+
     </style>
+
+    <script>
+        // Khởi tạo sớm quyền truy cập Timeline để chống nháy giao diện chỉnh sửa
+        (function initEarlyViewerGate() {
+            const DEFAULT_MAKEUP_SALT = "PS_VIEW_MAKEUP_V1";
+            function computeViewerSig(deptCode, saltStr) {
+                const code = String(deptCode || "").trim().toUpperCase();
+                const salt = String(saltStr || "").trim();
+                const payload = `${salt}::VIEWER_${code}::PASSION_STAR_OFF`;
+                let h1 = 0x811c9dc5 >>> 0;
+                let h2 = 0x9e3779b9 >>> 0;
+                for (let i = 0; i < payload.length; i++) {
+                    const ch = payload.charCodeAt(i);
+                    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+                    h2 = Math.imul(h2 ^ ((ch << 5) | (ch >>> 3)), 0x85ebca6b) >>> 0;
+                }
+                h1 = Math.imul(h1 ^ (h1 >>> 16), 0x7feb352d) >>> 0;
+                h2 = Math.imul(h2 ^ (h2 >>> 13), 0xc2b2ae35) >>> 0;
+                return (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).slice(0, 12);
+            }
+            window.computeTimelineViewerLinkSig = computeViewerSig;
+
+            let cachedMakeupSalt = DEFAULT_MAKEUP_SALT;
+            try {
+                const rawCache = localStorage.getItem("ps_viewer_access_cache");
+                if (rawCache) {
+                    const parsed = JSON.parse(rawCache);
+                    if (parsed && parsed.makeupSalt) cachedMakeupSalt = String(parsed.makeupSalt);
+                }
+            } catch (_) {}
+
+            const params = new URLSearchParams(window.location.search);
+            const rawViewer = (params.get("viewer") || "").trim().toUpperCase();
+            const rawVsig = (params.get("vsig") || "").trim().toLowerCase();
+            window.__rawTimelineViewerParam = rawViewer;
+            window.__rawTimelineVsigParam = rawVsig;
+
+            let sessionRole = "";
+            try { sessionRole = sessionStorage.getItem("ps_off_role") || ""; } catch (_) {}
+
+            if (rawViewer === "HR" || (!rawViewer && sessionRole === "HR_VIEWER")) {
+                window.isMakeupViewerMode = false;
+                window.timelineBlockedReason = "Tài khoản Bộ phận Nhân sự không bao gồm quyền truy cập trang Timeline.";
+                document.documentElement.setAttribute("data-viewer-mode", "blocked");
+                return;
+            }
+
+            if (rawViewer === "MAKEUP") {
+                const expectedCached = computeViewerSig("MAKEUP", cachedMakeupSalt);
+                if (rawVsig && rawVsig === expectedCached) {
+                    window.isMakeupViewerMode = true;
+                    document.documentElement.setAttribute("data-viewer-mode", "makeup");
+                    try { sessionStorage.setItem("ps_off_role", "MAKEUP_VIEWER"); } catch (_) {}
+                } else {
+                    // Khóa tạm chờ đối chiếu khóa mới nhất trên Firebase Cloud
+                    window.isMakeupViewerMode = true;
+                    window.timelineBlockedReason = "Đang xác thực khóa truy cập hoặc Link xem Timeline đã hết hạn...";
+                    document.documentElement.setAttribute("data-viewer-mode", "blocked");
+                }
+                return;
+            }
+
+            if (sessionRole === "MAKEUP_VIEWER") {
+                window.isMakeupViewerMode = true;
+                document.documentElement.setAttribute("data-viewer-mode", "makeup");
+                return;
+            }
+
+            window.isMakeupViewerMode = false;
+        })();
+    </script>
 
     <!-- THÊM FIREBASE VÀO TRƯỚC THẺ </HEAD> -->
     <script type="module">
@@ -1059,8 +1187,21 @@
     <!-- BUỒNG CHỤP NGẦM CHUẨN PC (Đảm bảo Copy/Xuất ảnh từ Mobile giống 100% PC) -->
     <div id="pc-export-stage"></div>
 
+    <!-- MÀN HÌNH CHẶN KHI LINK HẾT HẠN HOẶC KHÔNG CÓ QUYỀN TRUY CẬP TIMELINE -->
+    <div id="viewerBlockedOverlay">
+        <div style="background: #111827; border: 1.5px solid rgba(244, 63, 94, 0.45); border-radius: 18px; padding: 28px 26px; max-width: 440px; width: 100%; text-align: center; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.65); color: #f8fafc;">
+            <div style="font-size: 40px; margin-bottom: 10px;">🔒</div>
+            <h3 style="margin: 0 0 8px 0; font-size: 18px; font-weight: 800; color: #f8fafc;">Không Có Quyền Truy Cập Timeline</h3>
+            <p id="viewerBlockedMsgText" style="margin: 0 0 20px 0; font-size: 13px; color: #94a3b8; line-height: 1.55;">Đường dẫn xem lịch đã hết hạn hoặc tài khoản của bạn không bao gồm quyền xem Timeline.</p>
+            <a href="./off.html" style="display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 20px; border-radius: 10px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: #ffffff; font-weight: 800; font-size: 13px; text-decoration: none; box-shadow: 0 6px 16px rgba(99, 102, 241, 0.35);">← Quay lại Bảng Nghỉ Phép</a>
+        </div>
+    </div>
+
     <!-- THANH MENU TRÊN CÙNG (GIỮ NGUYÊN BẢN GỐC PC) -->
     <div class="top-nav-bar">
+        <a href="./off.html" id="viewerBackToOffBtn" class="viewer-only-flex" style="align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; background: var(--bg-card); border: 1.5px solid var(--border); color: var(--text-main); font-size: 12px; font-weight: 800; text-decoration: none; box-shadow: 0 2px 6px rgba(0,0,0,0.06);">
+            <span>←</span> <span>Bảng Nghỉ Phép</span>
+        </a>
         <div class="global-settings">
             <div class="setting-group">
                 <span>🛠 Headers:</span>
@@ -1076,6 +1217,7 @@
         </div>
 
         <div class="live-clock-wrapper">
+            <span class="viewer-only-flex" style="align-items:center; gap:4px; padding:3px 9px; border-radius:999px; background:rgba(236,72,153,0.14); border:1px solid rgba(244,114,182,0.4); color:#ec4899; font-size:11px; font-weight:800; margin-right:6px;">💄 Thuý Uyên • Chỉ xem</span>
             <div class="pulse-dot"></div>
             <span style="color: var(--text-muted); font-size:12px;">Real-time:</span>
             <span id="realTimeClock" style="color: var(--text-main);">00:00:00</span>
@@ -1087,6 +1229,19 @@
         <div style="display: flex; gap: 20px; width: 100%; max-width: 1400px; margin: 0 auto; padding: 20px;">
             
             <div class="panel-left" style="flex: 0 0 390px;">
+                <!-- THẺ THÔNG BÁO CHẾ ĐỘ XEM CHO TRƯỞNG BP MAKEUP -->
+                <div class="save-status-card viewer-only-block" id="makeupViewerBannerCard" style="border-color: rgba(236, 72, 153, 0.4); background: linear-gradient(135deg, rgba(236, 72, 153, 0.09), rgba(99, 102, 241, 0.07));">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                        <span style="display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 12px; color: #db2777;">
+                            <span>💄</span> BP MAKEUP — THUÝ UYÊN
+                        </span>
+                        <span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(236, 72, 153, 0.16); color: #be185d;">Chỉ xem</span>
+                    </div>
+                    <div style="margin-top: 6px; font-size: 11px; color: var(--text-muted); line-height: 1.45; font-weight: 600;">
+                        Chọn ngày bất kỳ bên dưới để xem tự động lịch Makeup của các nhóm Livestream (nhóm có lịch nghỉ phép sẽ tự động ẩn/báo OFF).
+                    </div>
+                </div>
+
                 <!-- BẢO TOÀN DỮ LIỆU LỊCH HÀNG NGÀY (F5 KHÔNG MẤT) -->
                 <div class="save-status-card" id="saveStatusDailyCard">
                     <div style="display: flex; align-items: center; justify-content: space-between;">
@@ -1102,7 +1257,7 @@
                 </div>
 
                 <div class="team-list-header">
-                    <span>Cấu hình Timeline</span>
+                    <span id="dailyPanelHeaderTitle">Cấu hình Timeline</span>
                     <div style="display:flex; gap: 10px; align-items: center;">
                         <button class="theme-btn" onclick="toggleTheme()" style="padding: 4px; width: 36px; height: 36px;" title="Chuyển giao diện Sáng / Tối">🌙</button>
                     </div>
@@ -1159,14 +1314,23 @@
                         <input type="date" id="dailyDatePicker" onchange="onDailyDatePickerChange(this.value)" style="display:none;">
 
                         <!-- Trường chỉnh sửa dòng chữ tiêu đề -->
-                        <div style="display: flex; gap: 6px; align-items: center;">
+                        <div id="dailyCustomDateTitleEditRow" style="display: flex; gap: 6px; align-items: center;">
                             <input type="text" id="dailyCustomDateInput" placeholder="Sửa chữ tiêu đề (Ví dụ: Ngày 05/11/2026)" oninput="onDailyCustomDateTextChange(this.value)" style="flex: 1; min-width: 0; padding: 6px 10px; border-radius: 6px; border: 1.5px solid var(--border); background: var(--bg-input); color: var(--text-main); font-weight: 700; font-size: 11px; outline: none;" title="Sửa dòng chữ hiển thị trực tiếp trên bảng">
                         </div>
                     </div>
                 </div>
+
+                <!-- BẢNG TÓM TẮT TRẠNG THÁI NHÓM TRONG NGÀY (CHỈ HIỆN Ở CHẾ ĐỘ XEM MAKEUP) -->
+                <div id="makeupViewerTeamSummaryCard" class="viewer-only-block" style="margin-top: 12px; background: var(--bg-card); padding: 12px; border-radius: 10px; border: 1.5px solid var(--border);">
+                    <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
+                        <span>📋 Trạng thái các nhóm ngày chọn</span>
+                        <span id="viewerActiveTeamCountBadge" style="color: #10b981;">--</span>
+                    </div>
+                    <div id="viewerTeamsStatusList" style="display: flex; flex-direction: column; gap: 6px;"></div>
+                </div>
                 
                 <!-- BẬT / TẮT CỘT PHÒNG MAKEUP (TẦNG G & TẦNG 2) TRÊN DAILY TIMELINE -->
-                <div class="form-group" style="margin-top: 10px; margin-bottom: 12px; background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1.5px solid var(--border);">
+                <div id="dailyRoomToggleCard" class="form-group" style="margin-top: 10px; margin-bottom: 12px; background: var(--bg-card); padding: 10px 12px; border-radius: 8px; border: 1.5px solid var(--border);">
                     <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; margin: 0; font-weight: 700; font-size: 12px; color: var(--text-main);">
                         <span>Hiển thị Cột Phòng Makeup (Tầng G / Tầng 2)</span>
                         <input type="checkbox" id="showDailyMakeupRoom" onchange="toggleDailyMakeupRoom()" style="width: 18px; height: 18px; accent-color: #6366f1;" checked>
@@ -1176,7 +1340,7 @@
                 <div id="togglesContainer"></div>
 
                 <!-- CHẾ ĐỘ TÍNH GIỜ MAKEUP & 2 PHÒNG (TẦNG G & TẦNG 2) -->
-                <div style="background: var(--bg-input); padding: 12px; border-radius: 8px; border: 1px dashed var(--border-dark); margin-top: 15px;">
+                <div id="dailyTimingConfigBox" style="background: var(--bg-input); padding: 12px; border-radius: 8px; border: 1px dashed var(--border-dark); margin-top: 15px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                         <span style="font-size: 11px; font-weight: 800; color: #6366f1; text-transform: uppercase;">⚙️ Chế độ tính giờ Makeup</span>
                         <span id="badgeDailyRoomMode" class="badge" style="font-size: 10px; padding: 2px 6px; background: #6366f1; color: white;">2 Phòng Makeup</span>
@@ -1219,12 +1383,12 @@
                     </div>
                 </div>
                 
-                <details style="margin-top: 10px;">
+                <details id="dailyShiftAdjustDetails" style="margin-top: 10px;">
                     <summary style="font-weight: 700; font-size: 12px; cursor: pointer; padding: 10px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; text-align: center; color: var(--text-muted);">Điều chỉnh Giờ Vô Ca</summary>
                     <div id="shiftContainer" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 15px 0;"></div>
                 </details>
                 
-                <div class="form-group" style="margin-top: 15px; margin-bottom: 5px;">
+                <div id="dailyPdfOrientGroup" class="form-group" style="margin-top: 15px; margin-bottom: 5px;">
                     <label>Khổ giấy in PDF</label>
                     <select id="pdfOrientationDaily" onchange="autoSaveDailyTimeline()">
                         <option value="portrait" selected>A4 Dọc (Phù hợp bảng này)</option>
@@ -1232,7 +1396,7 @@
                     </select>
                 </div>
                 
-                <div class="form-group" style="margin-top: 15px; margin-bottom: 15px;">
+                <div id="dailyFooterEditGroup" class="form-group" style="margin-top: 15px; margin-bottom: 15px;">
                     <label>Ghi chú chân bảng</label>
                     <textarea id="dailyFooterInput" style="height: 50px;" oninput="updateDailyFooter()"></textarea>
                 </div>
@@ -1444,10 +1608,12 @@
         }
 
         function canDragNow() {
+            if (window.isMakeupViewerMode) return false;
             return !isMobileView() || mobileSortEnabled;
         }
 
         window.toggleMobileSort = function() {
+            if (window.isMakeupViewerMode) return;
             mobileSortEnabled = !mobileSortEnabled;
             document.body.classList.toggle('mobile-sort-enabled', mobileSortEnabled);
             const btn1 = document.getElementById('btnMobileSortDaily');
@@ -1466,6 +1632,7 @@
         };
 
         window.moveTeamMobile = function(index, dir) {
+            if (window.isMakeupViewerMode) return;
             let target = index + dir;
             while (target >= 0 && target < teams.length && !activeStatus[target]) {
                 target += dir;
@@ -1555,6 +1722,7 @@
         }
 
         function autoSaveEventTimeline(immediateFirestore = false) {
+            if (window.isMakeupViewerMode) return;
             const payload = getEventTimelinePayload();
             try {
                 localStorage.setItem(LOCAL_STORAGE_KEY_EVENT, JSON.stringify(payload));
@@ -1576,6 +1744,7 @@
         }
 
         function saveEventTimelineImmediate() {
+            if (window.isMakeupViewerMode) return;
             try {
                 const payload = getEventTimelinePayload();
                 localStorage.setItem(LOCAL_STORAGE_KEY_EVENT, JSON.stringify(payload));
@@ -1583,6 +1752,7 @@
         }
 
         async function syncEventTimelineToFirestore(payload) {
+            if (window.isMakeupViewerMode) return;
             if (!window.db || !window.fs) return;
             try {
                 const ref = window.fs.doc(window.db, "system_config", "timeline_event");
@@ -1594,6 +1764,7 @@
         }
 
         window.manualSaveEventTimeline = async function() {
+            if (window.isMakeupViewerMode) return;
             autoSaveEventTimeline(true);
             showToast("💾 Đã lưu lịch thi đấu vào máy & đồng bộ Cloud!", "success", 2200);
         };
@@ -1738,6 +1909,7 @@
         }
 
         function autoSaveDailyTimeline(immediateFirestore = false) {
+            if (window.isMakeupViewerMode) return;
             try {
                 const payload = getDailyTimelinePayload();
                 localStorage.setItem(LOCAL_STORAGE_KEY_DAILY, JSON.stringify(payload));
@@ -1758,6 +1930,7 @@
         }
 
         function saveDailyTimelineImmediate() {
+            if (window.isMakeupViewerMode) return;
             try {
                 const payload = getDailyTimelinePayload();
                 localStorage.setItem(LOCAL_STORAGE_KEY_DAILY, JSON.stringify(payload));
@@ -1765,6 +1938,7 @@
         }
 
         async function syncDailyTimelineToFirestore(payload) {
+            if (window.isMakeupViewerMode) return;
             if (!window.db || !window.fs) return;
             try {
                 const ref = window.fs.doc(window.db, "system_config", "timeline_daily");
@@ -1776,11 +1950,13 @@
         }
 
         window.manualSaveDailyTimeline = async function() {
+            if (window.isMakeupViewerMode) return;
             autoSaveDailyTimeline(true);
             showToast("💾 Đã lưu lịch hàng ngày vào máy & Cloud!", "success", 2000);
         };
 
         window.resetDefaultDailyTimeline = function() {
+            if (window.isMakeupViewerMode) return;
             showGlassConfirm(
                 "Khôi Phục Mẫu Gốc Hàng Ngày",
                 "Bạn có chắc chắn muốn đặt lại Lịch Hàng Ngày về cấu hình mặc định ban đầu không?\nToàn bộ chỉnh sửa giờ, phòng và ghi chú sẽ được làm mới.",
@@ -1838,19 +2014,21 @@
                             const offInp = document.getElementById('dailyMakeupOffset');
                             if (offInp) offInp.value = Number(data.makeupOffset) || 0;
                         }
-                        if (data.dateSelect) {
-                            const dSelect = document.getElementById('dailyDateSelect');
-                            if (dSelect) dSelect.value = data.dateSelect;
-                        }
-                        if (data.datePickerVal) {
-                            const dPicker = document.getElementById('dailyDatePicker');
-                            if (dPicker) dPicker.value = data.datePickerVal;
-                        }
-                        if (data.customDateText) {
-                            const dText = document.getElementById('dailyCustomDateInput');
-                            if (dText) dText.value = data.customDateText;
-                            const disp = document.getElementById('display-date');
-                            if (disp) disp.innerText = data.customDateText;
+                        if (!window.isMakeupViewerMode) {
+                            if (data.dateSelect) {
+                                const dSelect = document.getElementById('dailyDateSelect');
+                                if (dSelect) dSelect.value = data.dateSelect;
+                            }
+                            if (data.datePickerVal) {
+                                const dPicker = document.getElementById('dailyDatePicker');
+                                if (dPicker) dPicker.value = data.datePickerVal;
+                            }
+                            if (data.customDateText) {
+                                const dText = document.getElementById('dailyCustomDateInput');
+                                if (dText) dText.value = data.customDateText;
+                                const disp = document.getElementById('display-date');
+                                if (disp) disp.innerText = data.customDateText;
+                            }
                         }
                         if (data.footer !== undefined) {
                             const footerInp = document.getElementById('dailyFooterInput');
@@ -1890,6 +2068,7 @@
         };
 
         window.toggleTeamRoom = function(index) {
+            if (window.isMakeupViewerMode) return;
             if (!teams[index]) return;
             teams[index].room = (teams[index].room === '2') ? 'G' : '2';
             renderToggles();
@@ -1901,6 +2080,7 @@
         
         // === CHỨC NĂNG ĐỔI TÊN NHÓM VÀ LƯU LÊN FIREBASE CLOUD ===
         async function updateTeamNameFirebase(index, newName) {
+            if (window.isMakeupViewerMode) return;
             newName = String(newName || '').trim();
             if (!newName) {
                 showToast("Tên nhóm không được để trống!", "error");
@@ -1962,6 +2142,7 @@
         }
 
         window.openEditTeamNameModal = function(index) {
+            if (window.isMakeupViewerMode) return;
             if (!teams[index]) return;
             const team = teams[index];
             let modal = document.getElementById('ps-edit-team-name-modal');
@@ -2031,6 +2212,7 @@
         };
 
         window.cycleTeamCalcMode = function(index) {
+            if (window.isMakeupViewerMode) return;
             if (!teams[index]) return;
             const current = teams[index].calcMode || 'auto';
             if (current === 'auto') teams[index].calcMode = 'same';
@@ -2238,16 +2420,21 @@
 
         // === CHUNG: CHUYỂN TAB VÀ GHI NHỚ TAB HIỆN TẠI (F5 KHÔNG BỊ NHẢY TAB) ===
         function switchTab(tabId) {
+            if (window.isMakeupViewerMode && tabId !== 'daily') {
+                tabId = 'daily';
+            }
             document.querySelectorAll('.view-container').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
             const tabBtn = document.getElementById('tab-' + tabId);
             const viewContainer = document.getElementById('view-' + tabId);
             if (tabBtn) tabBtn.classList.add('active');
             if (viewContainer) viewContainer.classList.add('active');
-            if (tabId === 'event') generateEventTable();
-            try {
-                localStorage.setItem(LOCAL_STORAGE_KEY_ACTIVE_TAB, tabId);
-            } catch(e) {}
+            if (tabId === 'event' && !window.isMakeupViewerMode) generateEventTable();
+            if (!window.isMakeupViewerMode) {
+                try {
+                    localStorage.setItem(LOCAL_STORAGE_KEY_ACTIVE_TAB, tabId);
+                } catch(e) {}
+            }
         }
 
         function toggleTheme() {
@@ -2692,6 +2879,7 @@
         };
 
         window.onDisplayDateBlur = function(val) {
+            if (window.isMakeupViewerMode) return;
             const trimmed = (val || '').trim();
             const textEl = document.getElementById('dailyCustomDateInput');
             if (textEl) textEl.value = trimmed;
@@ -2731,8 +2919,35 @@
             showToast("Đã cập nhật tiêu đề cột!", "success", 1800);
         }
 
+        function renderViewerTeamsSummary() {
+            const listEl = document.getElementById('viewerTeamsStatusList');
+            const badgeEl = document.getElementById('viewerActiveTeamCountBadge');
+            if (!listEl) return;
+            let activeCnt = 0;
+            let html = '';
+            teams.forEach((team, idx) => {
+                const isOn = Boolean(activeStatus[idx]);
+                if (isOn) activeCnt++;
+                const roomLbl = (team.room === '2') ? 'Tầng 2' : 'Tầng G';
+                const statusBadge = isOn
+                    ? `<span style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:6px; background:rgba(16,185,129,0.14); color:#059669;">🟢 Makeup (${roomLbl})</span>`
+                    : `<span style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:6px; background:rgba(239,68,68,0.14); color:#ef4444;">🔴 Nghỉ OFF</span>`;
+                html += `
+                    <div style="display:flex; align-items:center; justify-content:space-between; padding:6px 10px; border-radius:7px; background:var(--bg-input); border:1px solid var(--border); opacity:${isOn ? '1' : '0.68'};">
+                        <span style="font-size:12px; font-weight:800; color:var(--text-main); display:flex; align-items:center; gap:5px;">
+                            <span>${escapeHtml(team.name)}</span>
+                            ${team.isTraffic ? '<span style="font-size:10px; color:#7c3aed;" title="Nhóm Lưu Lượng">⚡</span>' : ''}
+                        </span>
+                        ${statusBadge}
+                    </div>`;
+            });
+            listEl.innerHTML = html;
+            if (badgeEl) badgeEl.textContent = `${activeCnt}/${teams.length} nhóm hoạt động`;
+        }
+
         // === TAB LỊCH HÀNG NGÀY ===
         function renderToggles() {
+            renderViewerTeamsSummary();
             const container = document.getElementById('togglesContainer');
             const showDailyRoom = document.getElementById('showDailyMakeupRoom')?.checked ?? true;
             const shiftContainer = document.getElementById('shiftContainer');
@@ -2868,6 +3083,7 @@
         };
 
         window.updateDailyMakeupInline = function(index, rawText) {
+            if (window.isMakeupViewerMode) return;
             if (!teams[index]) return;
             const clean = String(rawText || '').trim();
             if (!clean || clean.toLowerCase() === 'auto') {
@@ -3055,12 +3271,13 @@
                     lastTeamStartTime = startMakeup;
                     lastTeamEndTime = endMakeup;
 
+                    const isViewer = Boolean(window.isMakeupViewerMode);
                     const roomBadgeHtml = room === '2'
-                        ? `<span class="badge badge-room badge-room-2" onclick="toggleTeamRoom(${index})" title="Bấm để đổi phòng: TẦNG G / TẦNG 2" style="cursor:pointer;">TẦNG&nbsp;2</span>`
-                        : `<span class="badge badge-room badge-room-g" onclick="toggleTeamRoom(${index})" title="Bấm để đổi phòng: TẦNG G / TẦNG 2" style="cursor:pointer;">TẦNG&nbsp;G</span>`;
+                        ? `<span class="badge badge-room badge-room-2" ${isViewer ? '' : `onclick="toggleTeamRoom(${index})" title="Bấm để đổi phòng: TẦNG G / TẦNG 2" style="cursor:pointer;"`}>TẦNG&nbsp;2</span>`
+                        : `<span class="badge badge-room badge-room-g" ${isViewer ? '' : `onclick="toggleTeamRoom(${index})" title="Bấm để đổi phòng: TẦNG G / TẦNG 2" style="cursor:pointer;"`}>TẦNG&nbsp;G</span>`;
 
                     tbody.innerHTML += `
-                        <tr class="animate-row time-row-daily drag-row" data-start="${startMakeup}" data-end="${endMakeup}" data-live="${liveTime}" style="animation-delay: ${index * 0.05}s" draggable="${draggableFlag}" ondragstart="startDragDailyTable(event, ${index})" ondragover="allowDropDailyTable(event)" ondragleave="dragLeaveDailyTable(event)" ondrop="dropDailyTable(event, ${index})" ondragend="endDragDailyTable(event)">
+                        <tr class="animate-row time-row-daily drag-row" data-start="${startMakeup}" data-end="${endMakeup}" data-live="${liveTime}" style="animation-delay: ${index * 0.05}s" draggable="${draggableFlag}" ${isViewer ? '' : `ondragstart="startDragDailyTable(event, ${index})" ondragover="allowDropDailyTable(event)" ondragleave="dragLeaveDailyTable(event)" ondrop="dropDailyTable(event, ${index})" ondragend="endDragDailyTable(event)"`}>
                             <td class="hide-on-capture" style="color: var(--text-muted); cursor: grab; font-size: 20px;">
                                 <span class="drag-icon-pc">⋮⋮</span>
                                 <div class="mobile-move-btns">
@@ -3068,14 +3285,15 @@
                                     <button class="btn-m-step" onclick="moveTeamMobile(${index}, 1)">🔽</button>
                                 </div>
                             </td>
-                            <td class="team-name daily-team-name" ondblclick="openEditTeamNameModal(${index})" title="Nhấp đúp để đổi tên nhóm" style="text-align: left; color: var(--text-main); font-weight: 900; padding-left: 20px; cursor: pointer;">${team.name}</td>
+                            <td class="team-name daily-team-name" ${isViewer ? 'style="text-align: left; color: var(--text-main); font-weight: 900; padding-left: 20px;"' : `ondblclick="openEditTeamNameModal(${index})" title="Nhấp đúp để đổi tên nhóm" style="text-align: left; color: var(--text-main); font-weight: 900; padding-left: 20px; cursor: pointer;"`}>${team.name}</td>
                             ${showDailyRoom ? `<td style="text-align: center;">${roomBadgeHtml}</td>` : ''}
                             <td><span class="badge badge-shift">${formatTime(displayShiftMinutes)}</span></td>
-                            <td><span class="badge badge-makeup" contenteditable="true" onfocus="const tr=this.closest('tr'); if(tr) tr.setAttribute('draggable','false');" onblur="const tr=this.closest('tr'); if(tr) tr.setAttribute('draggable', canDragNow()?'true':'false'); updateDailyMakeupInline(${index}, this.innerText);" onkeydown="handleContentEditableKey(event)" title="Nhấp để sửa giờ bắt đầu Makeup (vd: 7:35 hoặc 7:35 - 8:15)">${formatTime(startMakeup)} - ${formatTime(endMakeup)}</span></td>
+                            <td><span class="badge badge-makeup" contenteditable="${isViewer ? 'false' : 'true'}" ${isViewer ? '' : `onfocus="const tr=this.closest('tr'); if(tr) tr.setAttribute('draggable','false');" onblur="const tr=this.closest('tr'); if(tr) tr.setAttribute('draggable', canDragNow()?'true':'false'); updateDailyMakeupInline(${index}, this.innerText);" onkeydown="handleContentEditableKey(event)" title="Nhấp để sửa giờ bắt đầu Makeup (vd: 7:35 hoặc 7:35 - 8:15)"`}>${formatTime(startMakeup)} - ${formatTime(endMakeup)}</span></td>
                             <td><span class="badge badge-live">${formatTime(liveTime)}</span></td>
                         </tr>`;
                 }
             });
+            renderViewerTeamsSummary();
             checkLiveStatus();
         }
 
@@ -3699,19 +3917,70 @@
         }
 
         // === 1. KHỞI ĐỘNG VÀ BẢO TOÀN DỮ LIỆU ĐÃ LƯU (BẢO TOÀN SỐNG CÒN KHÔNG MẤT KHI F5) ===
+        function syncMakeupViewerStaticDOM() {
+            const blockedMsg = document.getElementById('viewerBlockedMsgText');
+            if (blockedMsg && window.timelineBlockedReason) {
+                blockedMsg.textContent = window.timelineBlockedReason;
+            }
+            if (window.isMakeupViewerMode) {
+                const hdrTitle = document.getElementById('dailyPanelHeaderTitle');
+                if (hdrTitle) hdrTitle.textContent = 'Tra cứu Ngày Timeline';
+                const dispDate = document.getElementById('display-date');
+                if (dispDate) {
+                    dispDate.setAttribute('contenteditable', 'false');
+                    dispDate.removeAttribute('title');
+                }
+                switchTab('daily');
+            }
+        }
+
+        function applyRemoteDailyConfigFields(remoteDaily) {
+            if (!remoteDaily || typeof remoteDaily !== 'object') return;
+            if (remoteDaily.timingMode) {
+                const select = document.getElementById('dailyTimingMode');
+                if (select) select.value = remoteDaily.timingMode;
+                const container = document.getElementById('allParallelTimeContainer');
+                if (container) container.style.display = remoteDaily.timingMode === 'all_parallel' ? 'flex' : 'none';
+            }
+            if (remoteDaily.allParallelTime) {
+                const inp = document.getElementById('allParallelTime');
+                if (inp) inp.value = remoteDaily.allParallelTime;
+            }
+            if (remoteDaily.makeupOffset !== undefined) {
+                const offInp = document.getElementById('dailyMakeupOffset');
+                if (offInp) offInp.value = Number(remoteDaily.makeupOffset) || 0;
+            }
+            if (remoteDaily.footer !== undefined) {
+                const footerInp = document.getElementById('dailyFooterInput');
+                if (footerInp) footerInp.value = remoteDaily.footer;
+                const footerOut = document.getElementById('outDailyFooter');
+                if (footerOut) {
+                    footerOut.innerText = remoteDaily.footer;
+                    footerOut.style.display = String(remoteDaily.footer).trim() === '' ? 'none' : 'block';
+                }
+            }
+            if (remoteDaily.showDailyMakeupRoom !== undefined) {
+                const el = document.getElementById('showDailyMakeupRoom');
+                if (el) el.checked = !!remoteDaily.showDailyMakeupRoom;
+            }
+        }
+
         loadSavedHeaders();
         const hasSavedDaily = loadSavedDailyTimeline();
         if (!hasSavedDaily && (!teams || teams.length === 0)) {
             teams = JSON.parse(JSON.stringify(DEFAULT_DAILY_TEAMS));
             activeStatus = teams.map(t => t.isActiveOriginal !== undefined ? t.isActiveOriginal : true);
         }
+        syncMakeupViewerStaticDOM();
         renderToggles();
         renderDailyTable();
-        const hasSavedEvent = loadSavedEventTimeline();
-        if (!hasSavedEvent) {
-            normalizeRoomsData();  
-            renderRoomsConfig();   
-            generateEventTable();  
+        if (!window.isMakeupViewerMode) {
+            const hasSavedEvent = loadSavedEventTimeline();
+            if (!hasSavedEvent) {
+                normalizeRoomsData();  
+                renderRoomsConfig();   
+                generateEventTable();  
+            }
         }
         updateDailyDateDisplay(); 
         checkLiveStatus();     
@@ -3719,12 +3988,16 @@
 
         // Tự động khôi phục đúng Tab trước khi người dùng bấm F5 (ưu tiên ?tab=event từ liên kết idol-coin.html)
         try {
-            const urlTab = new URLSearchParams(window.location.search).get('tab');
-            const lastActiveTab = localStorage.getItem(LOCAL_STORAGE_KEY_ACTIVE_TAB);
-            if (urlTab === 'daily' || urlTab === 'event') {
-                switchTab(urlTab);
-            } else if (lastActiveTab && (lastActiveTab === 'daily' || lastActiveTab === 'event')) {
-                switchTab(lastActiveTab);
+            if (window.isMakeupViewerMode) {
+                switchTab('daily');
+            } else {
+                const urlTab = new URLSearchParams(window.location.search).get('tab');
+                const lastActiveTab = localStorage.getItem(LOCAL_STORAGE_KEY_ACTIVE_TAB);
+                if (urlTab === 'daily' || urlTab === 'event') {
+                    switchTab(urlTab);
+                } else if (lastActiveTab && (lastActiveTab === 'daily' || lastActiveTab === 'event')) {
+                    switchTab(lastActiveTab);
+                }
             }
         } catch(e) {}
 
@@ -3749,33 +4022,35 @@
                 if(window.db && window.fs) {
                     clearInterval(checkDb);
                     try {
-                        // Đồng bộ hai chiều Lịch Thi Đấu với Cloud Firestore
-                        try {
-                            const eventDocRef = window.fs.doc(window.db, "system_config", "timeline_event");
-                            const eventDocSnap = await window.fs.getDoc(eventDocRef);
-                            if (eventDocSnap.exists()) {
-                                const remoteData = eventDocSnap.data();
-                                const localRaw = localStorage.getItem(LOCAL_STORAGE_KEY_EVENT);
-                                const localData = localRaw ? JSON.parse(localRaw) : null;
-                                const remoteTime = remoteData && remoteData.lastUpdated ? new Date(remoteData.lastUpdated).getTime() : 0;
-                                const localTime = localData && localData.lastUpdated ? new Date(localData.lastUpdated).getTime() : 0;
+                        // Đồng bộ hai chiều Lịch Thi Đấu với Cloud Firestore (bỏ qua ở chế độ chỉ xem Makeup)
+                        if (!window.isMakeupViewerMode) {
+                            try {
+                                const eventDocRef = window.fs.doc(window.db, "system_config", "timeline_event");
+                                const eventDocSnap = await window.fs.getDoc(eventDocRef);
+                                if (eventDocSnap.exists()) {
+                                    const remoteData = eventDocSnap.data();
+                                    const localRaw = localStorage.getItem(LOCAL_STORAGE_KEY_EVENT);
+                                    const localData = localRaw ? JSON.parse(localRaw) : null;
+                                    const remoteTime = remoteData && remoteData.lastUpdated ? new Date(remoteData.lastUpdated).getTime() : 0;
+                                    const localTime = localData && localData.lastUpdated ? new Date(localData.lastUpdated).getTime() : 0;
 
-                                if (!localData || remoteTime > localTime) {
-                                    applyEventTimelineData(remoteData, false);
-                                    localStorage.setItem(LOCAL_STORAGE_KEY_EVENT, JSON.stringify(remoteData));
-                                    updateSaveStatusUI(remoteData.lastUpdated);
-                                    console.log("Đã cập nhật Lịch Thi Đấu mới nhất từ Cloud Firestore!");
-                                } else if (localData && localTime > remoteTime) {
-                                    syncEventTimelineToFirestore(localData);
+                                    if (!localData || remoteTime > localTime) {
+                                        applyEventTimelineData(remoteData, false);
+                                        localStorage.setItem(LOCAL_STORAGE_KEY_EVENT, JSON.stringify(remoteData));
+                                        updateSaveStatusUI(remoteData.lastUpdated);
+                                        console.log("Đã cập nhật Lịch Thi Đấu mới nhất từ Cloud Firestore!");
+                                    } else if (localData && localTime > remoteTime) {
+                                        syncEventTimelineToFirestore(localData);
+                                    }
+                                } else {
+                                    const localRaw = localStorage.getItem(LOCAL_STORAGE_KEY_EVENT);
+                                    if (localRaw) {
+                                        syncEventTimelineToFirestore(JSON.parse(localRaw));
+                                    }
                                 }
-                            } else {
-                                const localRaw = localStorage.getItem(LOCAL_STORAGE_KEY_EVENT);
-                                if (localRaw) {
-                                    syncEventTimelineToFirestore(JSON.parse(localRaw));
-                                }
+                            } catch (eventSyncErr) {
+                                console.warn("Lỗi đồng bộ Cloud Firestore timeline_event:", eventSyncErr);
                             }
-                        } catch (eventSyncErr) {
-                            console.warn("Lỗi đồng bộ Cloud Firestore timeline_event:", eventSyncErr);
                         }
 
                         const teamSnapshot = await window.fs.getDocs(window.fs.collection(window.db, "timeline_teams"));
@@ -3804,8 +4079,8 @@
                             }
                         });
 
-                        // Tự động xóa các document bị trùng tên hoa/thường trên Firestore
-                        if (duplicateDocsToDelete.length > 0 && window.fs && window.fs.deleteDoc) {
+                        // Tự động xóa các document bị trùng tên hoa/thường trên Firestore (chỉ khi ở quyền Admin)
+                        if (!window.isMakeupViewerMode && duplicateDocsToDelete.length > 0 && window.fs && window.fs.deleteDoc) {
                             duplicateDocsToDelete.forEach(async (dupId) => {
                                 try {
                                     await window.fs.deleteDoc(window.fs.doc(window.db, "timeline_teams", dupId));
@@ -3824,16 +4099,53 @@
                         leaveSnapshot.forEach((doc) => { offLeaves.push({ docId: doc.id, ...doc.data() }); });
                         window.globalOffLeaves = offLeaves;
 
-                        // Nạp danh sách các Nhóm Lưu Lượng từ system_config và off_groups
+                        // Nạp danh sách các Nhóm Lưu Lượng & xác thực khóa Viewer từ system_config và off_groups
                         let trafficGroups = ["ORION", "ROYEN:ONE"];
+                        let remoteDailyConfig = null;
+                        let cloudGeneralData = null;
                         try {
                             const configSnap = await window.fs.getDocs(window.fs.collection(window.db, "system_config"));
                             configSnap.forEach(d => {
-                                if (d.id === 'general' && d.data() && d.data().trafficGroups) {
-                                    trafficGroups = d.data().trafficGroups;
+                                if (d.id === 'general' && d.data()) {
+                                    cloudGeneralData = d.data();
+                                    if (cloudGeneralData.trafficGroups) {
+                                        trafficGroups = cloudGeneralData.trafficGroups;
+                                    }
+                                    if (cloudGeneralData.viewerAccess) {
+                                        try {
+                                            localStorage.setItem("ps_viewer_access_cache", JSON.stringify(cloudGeneralData.viewerAccess));
+                                        } catch (_) {}
+                                    }
+                                } else if (d.id === 'timeline_daily' && d.data()) {
+                                    remoteDailyConfig = d.data();
                                 }
                             });
-                        } catch(e) { console.warn("Lỗi đọc trafficGroups:", e); }
+                        } catch(e) { console.warn("Lỗi đọc system_config:", e); }
+
+                        // Xác thực chữ ký ?viewer=MAKEUP&vsig=... đối chiếu trực tiếp với Firebase Cloud
+                        if (window.__rawTimelineViewerParam === "MAKEUP") {
+                            const cloudMakeupSalt = String(cloudGeneralData?.viewerAccess?.makeupSalt || "PS_VIEW_MAKEUP_V1");
+                            const expectedSig = window.computeTimelineViewerLinkSig("MAKEUP", cloudMakeupSalt);
+                            if (window.__rawTimelineVsigParam && window.__rawTimelineVsigParam === expectedSig) {
+                                window.isMakeupViewerMode = true;
+                                window.timelineBlockedReason = "";
+                                document.documentElement.setAttribute("data-viewer-mode", "makeup");
+                                try { sessionStorage.setItem("ps_off_role", "MAKEUP_VIEWER"); } catch (_) {}
+                                syncMakeupViewerStaticDOM();
+                            } else {
+                                window.isMakeupViewerMode = true;
+                                window.timelineBlockedReason = "Link xem Timeline đã hết hạn hoặc đã bị Quản trị viên đổi khóa bảo mật. Vui lòng quay lại Bảng Nghỉ Phép để đăng nhập!";
+                                document.documentElement.setAttribute("data-viewer-mode", "blocked");
+                                try { sessionStorage.removeItem("ps_off_role"); } catch (_) {}
+                                syncMakeupViewerStaticDOM();
+                                return;
+                            }
+                        }
+
+                        // Ở chế độ chỉ xem Makeup (hoặc trình duyệt chưa có localStorage), nạp cấu hình Timeline Hàng Ngày từ Cloud
+                        if (remoteDailyConfig && (window.isMakeupViewerMode || !localStorage.getItem(LOCAL_STORAGE_KEY_DAILY))) {
+                            applyRemoteDailyConfigFields(remoteDailyConfig);
+                        }
 
                         try {
                             const groupsSnap = await window.fs.getDocs(window.fs.collection(window.db, "off_groups"));
@@ -3876,17 +4188,23 @@
                         };
                         window.isTrafficGroup = isTrafficGroup;
 
-                        // Bảo toàn dữ liệu người dùng đã chỉnh sửa trên máy (Tên nhóm, phòng, quy tắc)
+                        // Bảo toàn dữ liệu người dùng đã chỉnh sửa trên máy (ở chế độ Makeup Viewer ưu tiên dữ liệu Cloud Admin)
                         let localDailyTeams = null;
-                        try {
-                            const rawDaily = localStorage.getItem(LOCAL_STORAGE_KEY_DAILY);
-                            if (rawDaily) {
-                                const parsedDaily = JSON.parse(rawDaily);
-                                if (Array.isArray(parsedDaily.teams) && parsedDaily.teams.length > 0) {
-                                    localDailyTeams = parsedDaily.teams;
+                        if (window.isMakeupViewerMode && remoteDailyConfig && Array.isArray(remoteDailyConfig.teams) && remoteDailyConfig.teams.length > 0) {
+                            localDailyTeams = remoteDailyConfig.teams;
+                        } else {
+                            try {
+                                const rawDaily = localStorage.getItem(LOCAL_STORAGE_KEY_DAILY);
+                                if (rawDaily) {
+                                    const parsedDaily = JSON.parse(rawDaily);
+                                    if (Array.isArray(parsedDaily.teams) && parsedDaily.teams.length > 0) {
+                                        localDailyTeams = parsedDaily.teams;
+                                    }
+                                } else if (remoteDailyConfig && Array.isArray(remoteDailyConfig.teams) && remoteDailyConfig.teams.length > 0) {
+                                    localDailyTeams = remoteDailyConfig.teams;
                                 }
-                            }
-                        } catch(e) {}
+                            } catch(e) {}
+                        }
 
                         teams = timelineData.map((t, idx) => {
                             let tName = String(t.name || t.id || '');
@@ -3959,16 +4277,54 @@
                                     updateDailyDateDisplay();
                                 });
 
-                                // Realtime listener khi quản lý đổi trạng thái Nhóm Lưu Lượng trên off.html
+                                // Realtime listener khi quản lý đổi trạng thái Nhóm Lưu Lượng hoặc khóa Viewer trên off.html
                                 window.fs.onSnapshot(window.fs.doc(window.db, "system_config", "general"), (docSnap) => {
-                                    if (docSnap.exists() && docSnap.data()?.trafficGroups) {
-                                        window.trafficGroups = docSnap.data().trafficGroups;
+                                    if (!docSnap.exists()) return;
+                                    const gd = docSnap.data() || {};
+                                    if (gd.viewerAccess) {
+                                        try { localStorage.setItem("ps_viewer_access_cache", JSON.stringify(gd.viewerAccess)); } catch (_) {}
+                                        if (window.__rawTimelineViewerParam === "MAKEUP") {
+                                            const cloudSalt = String(gd.viewerAccess.makeupSalt || "PS_VIEW_MAKEUP_V1");
+                                            const expected = window.computeTimelineViewerLinkSig("MAKEUP", cloudSalt);
+                                            if (!window.__rawTimelineVsigParam || window.__rawTimelineVsigParam !== expected) {
+                                                window.timelineBlockedReason = "Link xem Timeline đã bị Quản trị viên đổi khóa bảo mật!";
+                                                document.documentElement.setAttribute("data-viewer-mode", "blocked");
+                                                try { sessionStorage.removeItem("ps_off_role"); } catch (_) {}
+                                                syncMakeupViewerStaticDOM();
+                                                return;
+                                            }
+                                        }
+                                    }
+                                    if (gd.trafficGroups) {
+                                        window.trafficGroups = gd.trafficGroups;
                                         teams.forEach(t => {
                                             t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
                                         });
                                         updateDailyDateDisplay();
                                     }
                                 });
+
+                                if (window.isMakeupViewerMode) {
+                                    window.fs.onSnapshot(window.fs.doc(window.db, "system_config", "timeline_daily"), (docSnap) => {
+                                        if (!docSnap.exists()) return;
+                                        const rd = docSnap.data() || {};
+                                        applyRemoteDailyConfigFields(rd);
+                                        if (Array.isArray(rd.teams) && rd.teams.length > 0) {
+                                            teams.forEach((t) => {
+                                                const match = rd.teams.find(rt => rt && String(rt.name || '').toLowerCase() === String(t.name || '').toLowerCase());
+                                                if (match) {
+                                                    if (match.room) t.room = match.room;
+                                                    if (match.calcMode) t.calcMode = match.calcMode;
+                                                    if (match.shift) t.shift = match.shift;
+                                                    if (match.makeupStart !== undefined) t.makeupStart = match.makeupStart;
+                                                    if (Number(match.duration) > 0) t.duration = Number(match.duration);
+                                                    if (match.liveDelay !== undefined && Number(match.liveDelay) >= 0) t.liveDelay = Number(match.liveDelay);
+                                                }
+                                            });
+                                        }
+                                        updateDailyDateDisplay();
+                                    });
+                                }
 
                                 window.fs.onSnapshot(window.fs.collection(window.db, "off_groups"), (snap) => {
                                     snap.forEach(d => {
