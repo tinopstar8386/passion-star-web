@@ -10,6 +10,7 @@
     <meta name="format-detection" content="telephone=no">
     <title>Timeline Makeup Passion Star</title>
     <script src="./animate-kit/firebase-meter.js"></script>
+    <script src="./animate-kit/off-cloud-v2.js"></script>
     <link rel="icon" href="./icon/timeline.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/timeline.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1160,10 +1161,13 @@
         })();
     </script>
 
-    <!-- THÊM FIREBASE VÀO TRƯỚC THẺ </HEAD> -->
+    <!-- THÊM FIREBASE VÀO TRƯỚC THẺ </HEAD> (v2 Persistent Cache + Month Bundled) -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-        import { getFirestore, collection, getDocs, getDoc, doc, setDoc, deleteDoc, writeBatch, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import {
+            initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
+            collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot, query, orderBy
+        } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
         
         const firebaseConfig = {
             apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
@@ -1174,8 +1178,10 @@
             appId: "1:1079694484883:web:1d0d02f58723895cfef466"
         };
         const app = initializeApp(firebaseConfig);
-        window.db = getFirestore(app);
-        window.fs = { collection, getDocs, getDoc, doc, setDoc, deleteDoc, writeBatch, onSnapshot, query, orderBy };
+        window.db = window.PSOffCloudV2
+            ? window.PSOffCloudV2.initFirestoreDb(app, { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager })
+            : getFirestore(app);
+        window.fs = { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot, query, orderBy };
     </script>
     <script src="https://unpkg.com/drag-drop-touch"></script>
 </head>
@@ -2518,6 +2524,9 @@
 
         function checkTeamOffStatusForDate(targetDateStr, mode = 'custom') {
             if (!teams || teams.length === 0) return;
+            if (typeof window.syncTimelineLeavesWindow === 'function' && targetDateStr) {
+                window.syncTimelineLeavesWindow(targetDateStr);
+            }
             const offLeaves = window.globalOffLeaves || [];
             
             teams.forEach((team, index) => {
@@ -2683,6 +2692,10 @@
             } else if (customCalMonth > 11) {
                 customCalMonth = 0;
                 customCalYear++;
+            }
+            if (typeof window.syncTimelineLeavesWindow === 'function') {
+                const ym = `${customCalYear}-${String(customCalMonth + 1).padStart(2, '0')}`;
+                window.syncTimelineLeavesWindow(ym);
             }
             renderCustomCalendarGrid();
         }
@@ -4022,6 +4035,47 @@
                 if(window.db && window.fs) {
                     clearInterval(checkDb);
                     try {
+                        // 1. Nạp cấu hình chung & kiểm tra nâng cấp v2 trước tiên (chỉ 1 Read — chặn ngay link hết hạn trước khi tải dữ liệu!)
+                        let trafficGroups = ["ORION", "ROYEN:ONE"];
+                        let remoteDailyConfig = null;
+                        let cloudGeneralData = null;
+                        try {
+                            const migRes = window.PSOffCloudV2
+                                ? await window.PSOffCloudV2.ensureV2Migration(window.db, window.fs)
+                                : { cfgData: null };
+                            cloudGeneralData = migRes.cfgData || null;
+                            if (cloudGeneralData) {
+                                if (cloudGeneralData.trafficGroups) {
+                                    trafficGroups = [...cloudGeneralData.trafficGroups];
+                                }
+                                if (cloudGeneralData.viewerAccess) {
+                                    try {
+                                        localStorage.setItem("ps_viewer_access_cache", JSON.stringify(cloudGeneralData.viewerAccess));
+                                    } catch (_) {}
+                                }
+                            }
+                        } catch (e) { console.warn("Lỗi đọc system_config/general:", e); }
+
+                        // Xác thực chữ ký ?viewer=MAKEUP&vsig=... đối chiếu trực tiếp với Firebase Cloud
+                        if (window.__rawTimelineViewerParam === "MAKEUP") {
+                            const cloudMakeupSalt = String(cloudGeneralData?.viewerAccess?.makeupSalt || "PS_VIEW_MAKEUP_V1");
+                            const expectedSig = window.computeTimelineViewerLinkSig("MAKEUP", cloudMakeupSalt);
+                            if (window.__rawTimelineVsigParam && window.__rawTimelineVsigParam === expectedSig) {
+                                window.isMakeupViewerMode = true;
+                                window.timelineBlockedReason = "";
+                                document.documentElement.setAttribute("data-viewer-mode", "makeup");
+                                try { sessionStorage.setItem("ps_off_role", "MAKEUP_VIEWER"); } catch (_) {}
+                                syncMakeupViewerStaticDOM();
+                            } else {
+                                window.isMakeupViewerMode = true;
+                                window.timelineBlockedReason = "Link xem Timeline đã hết hạn hoặc đã bị Quản trị viên đổi khóa bảo mật. Vui lòng quay lại Bảng Nghỉ Phép để đăng nhập!";
+                                document.documentElement.setAttribute("data-viewer-mode", "blocked");
+                                try { sessionStorage.removeItem("ps_off_role"); } catch (_) {}
+                                syncMakeupViewerStaticDOM();
+                                return;
+                            }
+                        }
+
                         // Đồng bộ hai chiều Lịch Thi Đấu với Cloud Firestore (bỏ qua ở chế độ chỉ xem Makeup)
                         if (!window.isMakeupViewerMode) {
                             try {
@@ -4053,7 +4107,18 @@
                             }
                         }
 
-                        const teamSnapshot = await window.fs.getDocs(window.fs.collection(window.db, "timeline_teams"));
+                        // Nạp timeline_teams & timeline_daily (nếu cần) song song
+                        const needRemoteDaily = Boolean(window.isMakeupViewerMode || !localStorage.getItem(LOCAL_STORAGE_KEY_DAILY));
+                        const [teamSnapshot, dailyDocSnap] = await Promise.all([
+                            window.fs.getDocs(window.fs.collection(window.db, "timeline_teams")),
+                            needRemoteDaily
+                                ? window.fs.getDoc(window.fs.doc(window.db, "system_config", "timeline_daily")).catch(() => null)
+                                : Promise.resolve(null)
+                        ]);
+                        if (dailyDocSnap && dailyDocSnap.exists()) {
+                            remoteDailyConfig = dailyDocSnap.data();
+                        }
+
                         let rawTimelineData = [];
                         teamSnapshot.forEach((doc) => { 
                             rawTimelineData.push({ id: doc.id, ...doc.data() }); 
@@ -4061,7 +4126,6 @@
                         rawTimelineData.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
                         // KHỬ TRÙNG LẶP (DEDUPLICATE) THEO TÊN (CASE-INSENSITIVE)
-                        // Khắc phục triệt để lỗi cùng 1 nhóm bị 2 dòng (ví dụ Royen:One và Royen:one)
                         let seenTeamNames = new Map();
                         let duplicateDocsToDelete = [];
                         let timelineData = [];
@@ -4088,75 +4152,14 @@
                                 } catch(e) {}
                             });
                         }
-                        
-                        const empSnapshot = await window.fs.getDocs(window.fs.collection(window.db, "off_employees"));
-                        let offEmployees = [];
-                        empSnapshot.forEach((doc) => { offEmployees.push({ docId: doc.id, ...doc.data() }); });
-                        window.globalOffEmployees = offEmployees;
-
-                        const leaveSnapshot = await window.fs.getDocs(window.fs.collection(window.db, "off_leaves"));
-                        let offLeaves = [];
-                        leaveSnapshot.forEach((doc) => { offLeaves.push({ docId: doc.id, ...doc.data() }); });
-                        window.globalOffLeaves = offLeaves;
-
-                        // Nạp danh sách các Nhóm Lưu Lượng & xác thực khóa Viewer từ system_config và off_groups
-                        let trafficGroups = ["ORION", "ROYEN:ONE"];
-                        let remoteDailyConfig = null;
-                        let cloudGeneralData = null;
-                        try {
-                            const configSnap = await window.fs.getDocs(window.fs.collection(window.db, "system_config"));
-                            configSnap.forEach(d => {
-                                if (d.id === 'general' && d.data()) {
-                                    cloudGeneralData = d.data();
-                                    if (cloudGeneralData.trafficGroups) {
-                                        trafficGroups = cloudGeneralData.trafficGroups;
-                                    }
-                                    if (cloudGeneralData.viewerAccess) {
-                                        try {
-                                            localStorage.setItem("ps_viewer_access_cache", JSON.stringify(cloudGeneralData.viewerAccess));
-                                        } catch (_) {}
-                                    }
-                                } else if (d.id === 'timeline_daily' && d.data()) {
-                                    remoteDailyConfig = d.data();
-                                }
-                            });
-                        } catch(e) { console.warn("Lỗi đọc system_config:", e); }
-
-                        // Xác thực chữ ký ?viewer=MAKEUP&vsig=... đối chiếu trực tiếp với Firebase Cloud
-                        if (window.__rawTimelineViewerParam === "MAKEUP") {
-                            const cloudMakeupSalt = String(cloudGeneralData?.viewerAccess?.makeupSalt || "PS_VIEW_MAKEUP_V1");
-                            const expectedSig = window.computeTimelineViewerLinkSig("MAKEUP", cloudMakeupSalt);
-                            if (window.__rawTimelineVsigParam && window.__rawTimelineVsigParam === expectedSig) {
-                                window.isMakeupViewerMode = true;
-                                window.timelineBlockedReason = "";
-                                document.documentElement.setAttribute("data-viewer-mode", "makeup");
-                                try { sessionStorage.setItem("ps_off_role", "MAKEUP_VIEWER"); } catch (_) {}
-                                syncMakeupViewerStaticDOM();
-                            } else {
-                                window.isMakeupViewerMode = true;
-                                window.timelineBlockedReason = "Link xem Timeline đã hết hạn hoặc đã bị Quản trị viên đổi khóa bảo mật. Vui lòng quay lại Bảng Nghỉ Phép để đăng nhập!";
-                                document.documentElement.setAttribute("data-viewer-mode", "blocked");
-                                try { sessionStorage.removeItem("ps_off_role"); } catch (_) {}
-                                syncMakeupViewerStaticDOM();
-                                return;
-                            }
-                        }
 
                         // Ở chế độ chỉ xem Makeup (hoặc trình duyệt chưa có localStorage), nạp cấu hình Timeline Hàng Ngày từ Cloud
                         if (remoteDailyConfig && (window.isMakeupViewerMode || !localStorage.getItem(LOCAL_STORAGE_KEY_DAILY))) {
                             applyRemoteDailyConfigFields(remoteDailyConfig);
                         }
 
-                        try {
-                            const groupsSnap = await window.fs.getDocs(window.fs.collection(window.db, "off_groups"));
-                            groupsSnap.forEach(d => {
-                                const gData = d.data();
-                                if (gData && gData.isTraffic) {
-                                    if (gData.name && !trafficGroups.includes(gData.name)) trafficGroups.push(gData.name);
-                                    if (!trafficGroups.includes(d.id)) trafficGroups.push(d.id);
-                                }
-                            });
-                        } catch(e) { console.warn("Lỗi đọc off_groups:", e); }
+                        window.globalOffEmployees = window.globalOffEmployees || [];
+                        window.globalOffLeaves = window.globalOffLeaves || [];
                         window.trafficGroups = trafficGroups;
 
                         const isTrafficGroup = (nameOrId) => {
@@ -4213,8 +4216,9 @@
                             let isOffTomorrow = false;
 
                             if (!isTraffic) {
-                                isOffToday = isTeamOffOnDate(tName, todayStr, offLeaves);
-                                isOffTomorrow = isTeamOffOnDate(tName, tomorrowStr, offLeaves);
+                                const initLeaves = window.globalOffLeaves || [];
+                                isOffToday = isTeamOffOnDate(tName, todayStr, initLeaves);
+                                isOffTomorrow = isTeamOffOnDate(tName, tomorrowStr, initLeaves);
                             }
 
                             // Ưu tiên bảo toàn cấu hình người dùng đã lưu tại vị trí idx
@@ -4262,25 +4266,67 @@
                         updateDailyDateDisplay(); 
                         showToast("Đã đồng bộ dữ liệu thành công!", "success", 2000);
 
-                        // Realtime sync từ Firebase collection off_leaves, off_groups, và system_config
+                        // Realtime sync v2 từ off_month_leaves (cửa sổ 3 tháng), off_meta/roster_and_groups và system_config (0 lệnh đọc kép!)
                         try {
-                            if (window.fs && window.fs.onSnapshot) {
-                                window.fs.onSnapshot(window.fs.collection(window.db, "off_leaves"), (snap) => {
-                                    let realtimeLeaves = [];
-                                    snap.forEach(d => realtimeLeaves.push({ docId: d.id, ...d.data() }));
-                                    window.globalOffLeaves = realtimeLeaves;
-                                    teams.forEach(t => {
-                                        t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
-                                        t.isOffToday = !t.isTraffic && isTeamOffOnDate(t.name, todayStr, realtimeLeaves);
-                                        t.isOffTomorrow = !t.isTraffic && isTeamOffOnDate(t.name, tomorrowStr, realtimeLeaves);
-                                    });
-                                    updateDailyDateDisplay();
-                                });
+                            if (window.fs && window.fs.onSnapshot && window.PSOffCloudV2) {
+                                const nowTl = new Date();
+                                const tlWindowMgr = window.PSOffCloudV2.createMonthLeavesWindow(
+                                    window.db,
+                                    window.fs,
+                                    combinedMap => {
+                                        const realtimeLeaves = [];
+                                        for (const [docId, val] of combinedMap.entries()) {
+                                            realtimeLeaves.push({ docId, ...val });
+                                        }
+                                        window.globalOffLeaves = realtimeLeaves;
+                                        teams.forEach(t => {
+                                            t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
+                                            t.isOffToday = !t.isTraffic && isTeamOffOnDate(t.name, todayStr, realtimeLeaves);
+                                            t.isOffTomorrow = !t.isTraffic && isTeamOffOnDate(t.name, tomorrowStr, realtimeLeaves);
+                                        });
+                                        updateDailyDateDisplay();
+                                        if (document.getElementById('customDatePickerPopover')?.classList.contains('show')) {
+                                            renderCustomCalendarGrid();
+                                        }
+                                    },
+                                    (err, ym) => console.warn(`[Timeline onSnapshot off_month_leaves/${ym}]`, err)
+                                );
+                                window.timelineLeavesWindowMgr = tlWindowMgr;
+                                window.syncTimelineLeavesWindow = (extraDateOrYm) => {
+                                    const extra = extraDateOrYm ? [String(extraDateOrYm)] : [];
+                                    const yms = window.PSOffCloudV2.computeWindowMonths(nowTl.getFullYear(), nowTl.getMonth() + 1, extra);
+                                    return tlWindowMgr.syncWindow(yms);
+                                };
+                                window.syncTimelineLeavesWindow();
+
+                                // Bundle nhân sự gốc & cấu hình nhóm (1 Read duy nhất thay vì đọc lẻ off_employees + off_groups!)
+                                window.PSOffCloudV2.subscribeRosterAndGroups(
+                                    window.db,
+                                    window.fs,
+                                    ({ employees, groups }) => {
+                                        window.globalOffEmployees = employees;
+                                        for (const [gId, gData] of Object.entries(groups || {})) {
+                                            if (gData && gData.isTraffic) {
+                                                if (gData.name && !window.trafficGroups.includes(gData.name)) window.trafficGroups.push(gData.name);
+                                                if (!window.trafficGroups.includes(gId)) window.trafficGroups.push(gId);
+                                            }
+                                        }
+                                        const curLeaves = window.globalOffLeaves || [];
+                                        teams.forEach(t => {
+                                            t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
+                                            t.isOffToday = !t.isTraffic && isTeamOffOnDate(t.name, todayStr, curLeaves);
+                                            t.isOffTomorrow = !t.isTraffic && isTeamOffOnDate(t.name, tomorrowStr, curLeaves);
+                                        });
+                                        updateDailyDateDisplay();
+                                    },
+                                    err => console.warn("[Timeline onSnapshot off_meta]", err)
+                                );
 
                                 // Realtime listener khi quản lý đổi trạng thái Nhóm Lưu Lượng hoặc khóa Viewer trên off.html
                                 window.fs.onSnapshot(window.fs.doc(window.db, "system_config", "general"), (docSnap) => {
                                     if (!docSnap.exists()) return;
                                     const gd = docSnap.data() || {};
+                                    window.PSOffCloudV2.checkSchemaReloadGuard(gd);
                                     if (gd.viewerAccess) {
                                         try { localStorage.setItem("ps_viewer_access_cache", JSON.stringify(gd.viewerAccess)); } catch (_) {}
                                         if (window.__rawTimelineViewerParam === "MAKEUP") {
@@ -4296,7 +4342,7 @@
                                         }
                                     }
                                     if (gd.trafficGroups) {
-                                        window.trafficGroups = gd.trafficGroups;
+                                        window.trafficGroups = [...gd.trafficGroups];
                                         teams.forEach(t => {
                                             t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
                                         });
@@ -4318,7 +4364,7 @@
                                                     if (match.shift) t.shift = match.shift;
                                                     if (match.makeupStart !== undefined) t.makeupStart = match.makeupStart;
                                                     if (Number(match.duration) > 0) t.duration = Number(match.duration);
-                                                    if (match.liveDelay !== undefined && Number(match.liveDelay) >= 0) t.liveDelay = Number(match.liveDelay);
+                                                    if (Number(match.liveDelay) >= 0) t.liveDelay = Number(match.liveDelay);
                                                 }
                                             });
                                         }
@@ -4326,19 +4372,6 @@
                                     });
                                 }
 
-                                window.fs.onSnapshot(window.fs.collection(window.db, "off_groups"), (snap) => {
-                                    snap.forEach(d => {
-                                        const gData = d.data();
-                                        if (gData && gData.isTraffic) {
-                                            if (gData.name && !window.trafficGroups.includes(gData.name)) window.trafficGroups.push(gData.name);
-                                            if (!window.trafficGroups.includes(d.id)) window.trafficGroups.push(d.id);
-                                        }
-                                    });
-                                    teams.forEach(t => {
-                                        t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
-                                    });
-                                    updateDailyDateDisplay();
-                                });
                                 window.fs.onSnapshot(window.fs.doc(window.db, "system_config", "idol_roster"), (docSnap) => {
                                     if (docSnap.exists() && Array.isArray(docSnap.data()?.groups)) {
                                         window.globalIdolRosterGroups = docSnap.data().groups;

@@ -11,6 +11,7 @@
   <meta name="format-detection" content="telephone=no">
   <title>Off Schedule — Quản Trị Lịch Nghỉ & Đồng Bộ Timeline | Passion Star</title>
   <script src="./animate-kit/firebase-meter.js"></script>
+  <script src="./animate-kit/off-cloud-v2.js"></script>
   <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/off.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,10 +20,13 @@
   <link rel="stylesheet" href="./animate-kit/animate-kit.css">
   <script src="./animate-kit/animate-kit.js" defer></script>
 
-  <!-- Firebase v10.8.1 Cloud Firestore (Shared Passion Star Project: passionstar-2014d) -->
+  <!-- Firebase v10.8.1 Cloud Firestore (Shared Passion Star Project: passionstar-2014d — v2 Persistent Cache + Month Bundled) -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-    import { getFirestore, collection, getDocs, getDoc, doc, setDoc, deleteDoc, writeBatch, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+    import {
+      initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
+      collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot
+    } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
@@ -33,8 +37,10 @@
       appId: "1:1079694484883:web:1d0d02f58723895cfef466"
     };
     const app = initializeApp(firebaseConfig);
-    window.db = getFirestore(app);
-    window.fs = { collection, getDocs, getDoc, doc, setDoc, deleteDoc, writeBatch, onSnapshot };
+    window.db = window.PSOffCloudV2
+      ? window.PSOffCloudV2.initFirestoreDb(app, { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager })
+      : getFirestore(app);
+    window.fs = { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot };
     window.dispatchEvent(new CustomEvent("ps-firebase-ready"));
   </script>
 
@@ -3001,6 +3007,8 @@
     let pinLockoutUntil = 0;
 
     // Realtime Unsubscribers
+    let offLeavesWindowMgr = null;
+    let unsubMetaRoster = null;
     let unsubLeaves = null;
     let unsubGroups = null;
     let unsubConfig = null;
@@ -4682,33 +4690,74 @@
     }
 
     /* =========================================================================
-       FIREBASE CLOUD INITIALIZATION & REALTIME LISTENERS
+       FIREBASE CLOUD INITIALIZATION & REALTIME LISTENERS (v2 MONTH-BUNDLED)
        ========================================================================= */
-    async function initCloudConnection() {
-      if (!window.db || !window.fs) return;
-      await refreshAllCloudData(false);
-      attachRealtimeListeners();
+    function applyCloudGeneralConfig(cd = {}) {
+      if (window.PSOffCloudV2) window.PSOffCloudV2.checkSchemaReloadGuard(cd);
+      const mergedVa = { ...DEFAULT_VIEWER_ACCESS, ...(cd.viewerAccess || {}) };
+      try { localStorage.setItem("ps_viewer_access_cache", JSON.stringify(mergedVa)); } catch (_) {}
+      sysConfig = {
+        quotas: cd.quotas || {},
+        badges: { ...DEFAULT_BADGES, ...(cd.badges || {}) },
+        deletedBadges: Array.isArray(cd.deletedBadges) ? cd.deletedBadges : [],
+        portalLinkSalt: String(cd.portalLinkSalt || ""),
+        portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
+        viewerAccess: mergedVa,
+        trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
+        customGroups: Array.isArray(cd.customGroups) ? cd.customGroups : [],
+        complianceIgnored: (cd.complianceIgnored && typeof cd.complianceIgnored === "object") ? cd.complianceIgnored : {},
+        auditLogs: Array.isArray(cd.auditLogs) ? cd.auditLogs.slice(0, 150) : [],
+        rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive.slice(0, 120) : []
+      };
+      verifySignedViewerUrlOnCloudReady();
+      syncTimelineLinksForRole();
+      const qInp = document.getElementById("quotaInputDesktop");
+      if (qInp) qInp.value = getActiveMonthQuota();
     }
 
-    async function refreshAllCloudData(manualToast = false) {
-      if (!window.db || !window.fs) return;
+    function syncOffMonthWindow() {
+      if (!offLeavesWindowMgr || !window.PSOffCloudV2) return Promise.resolve();
+      const windowYms = window.PSOffCloudV2.computeWindowMonths(curYear, curMonth);
+      return offLeavesWindowMgr.syncWindow(windowYms);
+    }
+
+    async function initCloudConnection() {
+      if (!window.db || !window.fs || !window.PSOffCloudV2) return;
       const dot = document.getElementById("realtimePulseDot");
       const lbl = document.getElementById("realtimeStatusLabel");
       try {
         if (lbl) lbl.textContent = "Đang đồng bộ Cloud...";
-        const [empSnap, monthSnap, groupsSnap, cfgSnap, leavesSnap] = await Promise.all([
-          window.fs.getDocs(window.fs.collection(window.db, "off_employees")),
+        const { cfgData } = await window.PSOffCloudV2.ensureV2Migration(window.db, window.fs);
+        if (cfgData) applyCloudGeneralConfig(cfgData);
+        attachRealtimeListeners();
+        await syncOffMonthWindow();
+        if (dot) dot.classList.remove("offline");
+        if (lbl) lbl.textContent = `Cloud Live • ${getActiveMonthEmployees().length} NS`;
+      } catch (err) {
+        console.error("[OFF Studio Pro] Cloud init error:", err);
+        if (dot) dot.classList.add("offline");
+        if (lbl) lbl.textContent = "Mất kết nối Cloud";
+      }
+    }
+
+    async function refreshAllCloudData(manualToast = false) {
+      if (!window.db || !window.fs || !window.PSOffCloudV2) return;
+      const dot = document.getElementById("realtimePulseDot");
+      const lbl = document.getElementById("realtimeStatusLabel");
+      try {
+        if (lbl) lbl.textContent = "Đang đồng bộ Cloud...";
+        const [metaSnap, monthSnap, cfgSnap, refreshedLeavesMap] = await Promise.all([
+          window.fs.getDoc(window.fs.doc(window.db, "off_meta", "roster_and_groups")),
           window.fs.getDocs(window.fs.collection(window.db, "off_month_employees")),
-          window.fs.getDocs(window.fs.collection(window.db, "off_groups")),
           window.fs.getDoc(window.fs.doc(window.db, "system_config", "general")),
-          window.fs.getDocs(window.fs.collection(window.db, "off_leaves"))
+          offLeavesWindowMgr ? offLeavesWindowMgr.refreshSubscribedMonths() : Promise.resolve(leavesRawMap)
         ]);
 
-        masterEmployees = [];
-        empSnap.forEach(d => {
-          const data = d.data();
-          if (data && data.name) masterEmployees.push(data);
-        });
+        if (metaSnap.exists()) {
+          const md = metaSnap.data() || {};
+          masterEmployees = Array.isArray(md.employees) ? md.employees.filter(e => e && String(e.name || "").trim()) : [];
+          offGroupsMap = (md.groups && typeof md.groups === "object") ? { ...md.groups } : {};
+        }
 
         monthEmployeesMap = {};
         monthSnap.forEach(d => {
@@ -4718,50 +4767,17 @@
           }
         });
 
-        offGroupsMap = {};
-        groupsSnap.forEach(d => {
-          offGroupsMap[d.id] = d.data();
-        });
-
         if (cfgSnap.exists()) {
-          const cd = cfgSnap.data() || {};
-          const mergedVa = { ...DEFAULT_VIEWER_ACCESS, ...(cd.viewerAccess || {}) };
-          try { localStorage.setItem("ps_viewer_access_cache", JSON.stringify(mergedVa)); } catch (_) {}
-          sysConfig = {
-            quotas: cd.quotas || {},
-            badges: { ...DEFAULT_BADGES, ...(cd.badges || {}) },
-            deletedBadges: Array.isArray(cd.deletedBadges) ? cd.deletedBadges : [],
-            portalLinkSalt: String(cd.portalLinkSalt || ""),
-            portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
-            viewerAccess: mergedVa,
-            trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
-            customGroups: Array.isArray(cd.customGroups) ? cd.customGroups : [],
-            complianceIgnored: (cd.complianceIgnored && typeof cd.complianceIgnored === "object") ? cd.complianceIgnored : {},
-            auditLogs: Array.isArray(cd.auditLogs) ? cd.auditLogs : [],
-            rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive : []
-          };
+          applyCloudGeneralConfig(cfgSnap.data() || {});
         }
-        verifySignedViewerUrlOnCloudReady();
-        syncTimelineLinksForRole();
 
-        leavesRawMap.clear();
-        leavesSnap.forEach(d => {
-          leavesRawMap.set(d.id, d.data());
-        });
+        leavesRawMap = refreshedLeavesMap;
         rebuildLeavesIndex();
-        if (knownPendingKeys === null) {
-          knownPendingKeys = new Set();
-          for (const [k, lv] of leavesByKey.entries()) {
-            if (lv.status === "Pending") knownPendingKeys.add(k);
-          }
-        }
-
-        document.getElementById("quotaInputDesktop").value = getActiveMonthQuota();
         renderAllViews();
 
         if (dot) dot.classList.remove("offline");
         if (lbl) lbl.textContent = `Cloud Live • ${getActiveMonthEmployees().length} NS`;
-        if (manualToast) showToast("Đã làm mới dữ liệu trực tiếp từ Firebase!", "success");
+        if (manualToast) showToast("Đã làm mới dữ liệu trực tiếp từ Cloud!", "success");
       } catch (err) {
         console.error("[OFF Studio Pro] Cloud sync error:", err);
         if (dot) dot.classList.add("offline");
@@ -4771,19 +4787,22 @@
     }
 
     function attachRealtimeListeners() {
-      if (!window.db || !window.fs) return;
-      if (unsubLeaves) unsubLeaves();
-      if (unsubGroups) unsubGroups();
-      if (unsubConfig) unsubConfig();
-      if (unsubEmps) unsubEmps();
-      if (unsubMonthEmps) unsubMonthEmps();
+      if (!window.db || !window.fs || !window.PSOffCloudV2) return;
+      if (offLeavesWindowMgr) { offLeavesWindowMgr.destroy(); offLeavesWindowMgr = null; }
+      if (unsubMetaRoster) { unsubMetaRoster(); unsubMetaRoster = null; }
+      if (unsubLeaves) { unsubLeaves(); unsubLeaves = null; }
+      if (unsubGroups) { unsubGroups(); unsubGroups = null; }
+      if (unsubConfig) { unsubConfig(); unsubConfig = null; }
+      if (unsubEmps) { unsubEmps(); unsubEmps = null; }
+      if (unsubMonthEmps) { unsubMonthEmps(); unsubMonthEmps = null; }
 
-      unsubLeaves = window.fs.onSnapshot(
-        window.fs.collection(window.db, "off_leaves"),
-        snap => {
+      // 1. Cửa sổ trượt 3 tháng lịch nghỉ (off_month_leaves/{YYYY-MM}) — chỉ ~3 Reads thay vì ~1.200 Reads!
+      offLeavesWindowMgr = window.PSOffCloudV2.createMonthLeavesWindow(
+        window.db,
+        window.fs,
+        combinedMap => {
           if (isSavingBatch) return;
-          leavesRawMap.clear();
-          snap.forEach(d => leavesRawMap.set(d.id, d.data()));
+          leavesRawMap = combinedMap;
           rebuildLeavesIndex();
 
           if (knownPendingKeys !== null) {
@@ -4812,23 +4831,22 @@
           if (dot) dot.classList.remove("offline");
           if (lbl) lbl.textContent = `Cloud Live • ${getActiveMonthEmployees().length} NS`;
         },
-        err => console.warn("[onSnapshot off_leaves]", err)
+        (err, ym) => console.warn(`[onSnapshot off_month_leaves/${ym}]`, err)
       );
 
-      unsubEmps = window.fs.onSnapshot(
-        window.fs.collection(window.db, "off_employees"),
-        snap => {
-          const next = [];
-          snap.forEach(d => {
-            const data = d.data();
-            if (data && String(data.name || "").trim()) next.push(data);
-          });
-          masterEmployees = next;
+      // 2. Bundle nhân sự gốc & cấu hình nhóm (off_meta/roster_and_groups) — 1 Read duy nhất thay vì ~70 Reads!
+      unsubMetaRoster = window.PSOffCloudV2.subscribeRosterAndGroups(
+        window.db,
+        window.fs,
+        ({ employees, groups }) => {
+          masterEmployees = employees;
+          offGroupsMap = groups;
           renderAllViews();
         },
-        err => console.warn("[onSnapshot off_employees]", err)
+        err => console.warn("[onSnapshot off_meta]", err)
       );
 
+      // 3. Danh sách nhân sự theo tháng (off_month_employees — vốn đã gom 1 doc/tháng)
       unsubMonthEmps = window.fs.onSnapshot(
         window.fs.collection(window.db, "off_month_employees"),
         snap => {
@@ -4845,40 +4863,12 @@
         err => console.warn("[onSnapshot off_month_employees]", err)
       );
 
-      unsubGroups = window.fs.onSnapshot(
-        window.fs.collection(window.db, "off_groups"),
-        snap => {
-          offGroupsMap = {};
-          snap.forEach(d => { offGroupsMap[d.id] = d.data(); });
-          renderTimelineRadar();
-          renderSidebarCountsAndTree();
-        },
-        err => console.warn("[onSnapshot off_groups]", err)
-      );
-
+      // 4. Cấu hình chung hệ thống (system_config/general)
       unsubConfig = window.fs.onSnapshot(
         window.fs.doc(window.db, "system_config", "general"),
         snap => {
           if (!snap.exists()) return;
-          const cd = snap.data() || {};
-          const mergedVa = { ...DEFAULT_VIEWER_ACCESS, ...(cd.viewerAccess || {}) };
-          try { localStorage.setItem("ps_viewer_access_cache", JSON.stringify(mergedVa)); } catch (_) {}
-          sysConfig = {
-            quotas: cd.quotas || {},
-            badges: { ...DEFAULT_BADGES, ...(cd.badges || {}) },
-            deletedBadges: Array.isArray(cd.deletedBadges) ? cd.deletedBadges : [],
-            portalLinkSalt: String(cd.portalLinkSalt || ""),
-            portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
-            viewerAccess: mergedVa,
-            trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
-            customGroups: Array.isArray(cd.customGroups) ? cd.customGroups : [],
-            complianceIgnored: (cd.complianceIgnored && typeof cd.complianceIgnored === "object") ? cd.complianceIgnored : {},
-            auditLogs: Array.isArray(cd.auditLogs) ? cd.auditLogs : [],
-            rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive : []
-          };
-          verifySignedViewerUrlOnCloudReady();
-          syncTimelineLinksForRole();
-          document.getElementById("quotaInputDesktop").value = getActiveMonthQuota();
+          applyCloudGeneralConfig(snap.data() || {});
           renderAllViews();
         },
         err => console.warn("[onSnapshot system_config]", err)
@@ -6266,18 +6256,9 @@
         }
         const beforeSnapMap = captureLeafSnapshotsForPairs(affectedPairs);
 
-        // Chunk into safe Firestore batches of max 350 writes
-        let batch = window.fs.writeBatch(window.db);
-        let opsInBatch = 0;
+        // Gom nguyên tử theo tháng trên off_month_leaves/{YYYY-MM} (chọn 30 ô lưu 1 lần = 1 Write, 0 Delete!)
+        const mutations = [];
         const nowIso = new Date().toISOString();
-
-        const commitIfFull = async () => {
-          if (opsInBatch >= 350) {
-            await batch.commit();
-            batch = window.fs.writeBatch(window.db);
-            opsInBatch = 0;
-          }
-        };
 
         for (const item of snapshotList) {
           const canonicalId = `${safeID(item.empName)}_${item.date}`;
@@ -6293,27 +6274,19 @@
           }
 
           if (item.action === "DELETE") {
-            for (const delId of allIds) {
-              batch.delete(window.fs.doc(window.db, "off_leaves", delId));
-              opsInBatch++;
-              await commitIfFull();
-            }
+            mutations.push({
+              action: "DELETE",
+              date: item.date,
+              deleteIds: allIds
+            });
           } else {
-            // Delete non-canonical duplicate legacy IDs so Cloud stays 100% clean
-            for (const extraId of allIds) {
-              if (extraId !== canonicalId) {
-                batch.delete(window.fs.doc(window.db, "off_leaves", extraId));
-                opsInBatch++;
-                await commitIfFull();
-              }
-            }
             // Nếu đang duyệt 1 đơn xin đổi ngày (swapFrom), tự động xóa ngày nghỉ gốc cũ!
             if ((item.status || "Approved") === "Approved" && item.swapFrom && item.swapFrom !== item.date) {
-              for (const oldSwapId of candidateLeaveDocIds(item.empName, item.swapFrom)) {
-                batch.delete(window.fs.doc(window.db, "off_leaves", oldSwapId));
-                opsInBatch++;
-                await commitIfFull();
-              }
+              mutations.push({
+                action: "DELETE",
+                date: item.swapFrom,
+                deleteIds: candidateLeaveDocIds(item.empName, item.swapFrom)
+              });
             }
             const itemAdminNote = String(item.adminNote || "").trim();
             const itemUnderAlert = Boolean(item.understaffedAlert);
@@ -6333,50 +6306,19 @@
               note: item.note || item.reason || "",
               updatedAt: nowIso
             };
-            batch.set(window.fs.doc(window.db, "off_leaves", canonicalId), payload);
-            opsInBatch++;
-            await commitIfFull();
-          }
-        }
-
-        if (opsInBatch > 0) {
-          await batch.commit();
-        }
-
-        // Optimistically update local leavesRawMap immediately (0ms lag, zero race!)
-        for (const item of snapshotList) {
-          const canonicalId = `${safeID(item.empName)}_${item.date}`;
-          const allIds = candidateLeaveDocIds(item.empName, item.date);
-          for (const id of allIds) leavesRawMap.delete(id);
-          const existingMerged = leavesByKey.get(cellMapKey(item.empName, item.date));
-          if (existingMerged?.docIds) {
-            for (const id of existingMerged.docIds) leavesRawMap.delete(id);
-          }
-          if (item.action === "SET") {
-            if ((item.status || "Approved") === "Approved" && item.swapFrom && item.swapFrom !== item.date) {
-              for (const oldSwapId of candidateLeaveDocIds(item.empName, item.swapFrom)) {
-                leavesRawMap.delete(oldSwapId);
-              }
-            }
-            const itemAdminNote = String(item.adminNote || "").trim();
-            const itemUnderAlert = Boolean(item.understaffedAlert);
-            const itemExportNote = typeof item.exportNote === "boolean" ? item.exportNote : Boolean(itemAdminNote || itemUnderAlert);
-            leavesRawMap.set(canonicalId, {
-              name: item.empName,
-              role: item.role || "LIVESTEAM",
-              group: item.group || "",
+            mutations.push({
+              action: "SET",
               date: item.date,
-              status: item.status || "Approved",
-              offType: item.offType || "FULL",
-              swapFrom: item.swapFrom || "",
-              understaffedAlert: itemUnderAlert,
-              adminNote: itemAdminNote,
-              exportNote: itemExportNote,
-              reason: item.reason || item.note || "",
-              note: item.note || item.reason || "",
-              updatedAt: nowIso
+              canonicalId,
+              extraDeleteIds: allIds.filter(id => id !== canonicalId),
+              payload
             });
           }
+        }
+
+        await window.PSOffCloudV2.commitLeaveMutations(window.db, window.fs, mutations);
+        if (offLeavesWindowMgr) {
+          leavesRawMap = offLeavesWindowMgr.applyLocalMutations(mutations);
         }
 
         rebuildLeavesIndex();
@@ -6862,6 +6804,7 @@
       curMonth = m;
       curYear = y;
       pickerYear = y;
+      syncOffMonthWindow();
       renderAllViews();
     }
 
@@ -6899,6 +6842,7 @@
       curYear = y;
       curMonth = m;
       closeAllMenus();
+      syncOffMonthWindow();
       renderAllViews();
     }
 
@@ -7309,6 +7253,7 @@
       if (ty !== curYear || tm !== curMonth) {
         curYear = ty;
         curMonth = tm;
+        syncOffMonthWindow();
         renderAllViews();
       }
       const th = document.querySelector(`th[data-date="${todayStr}"]`);
@@ -7602,19 +7547,18 @@
           affectedPairs.push({ empName, date: lv.swapFrom });
         }
         const beforeSnapMap = captureLeafSnapshotsForPairs(affectedPairs);
-        const batch = window.fs.writeBatch(window.db);
         const canonicalId = `${safeID(empName)}_${dateStr}`;
         const allIds = [...new Set([...candidateLeaveDocIds(empName, dateStr), ...(lv.docIds || [])])];
+        const mutations = [];
 
         if (approve) {
-          for (const extra of allIds) {
-            if (extra !== canonicalId) batch.delete(window.fs.doc(window.db, "off_leaves", extra));
-          }
           // If swapFrom exists, remove the old original leave date!
-          if (lv.swapFrom) {
-            for (const oldId of candidateLeaveDocIds(empName, lv.swapFrom)) {
-              batch.delete(window.fs.doc(window.db, "off_leaves", oldId));
-            }
+          if (lv.swapFrom && lv.swapFrom !== dateStr) {
+            mutations.push({
+              action: "DELETE",
+              date: lv.swapFrom,
+              deleteIds: candidateLeaveDocIds(empName, lv.swapFrom)
+            });
           }
           const underInfo = getUnderstaffedIdolInfoOffPro(empName, dateStr, lv, true);
           const isUnder = Boolean(lv.understaffedAlert || underInfo);
@@ -7641,22 +7585,25 @@
             note: finalAdminNote || lv.note || finalReason,
             updatedAt: new Date().toISOString()
           };
-          batch.set(window.fs.doc(window.db, "off_leaves", canonicalId), updated);
-          await batch.commit();
-
-          draftChanges.delete(`${lv.name}__${dateStr}`);
-          for (const extra of allIds) leavesRawMap.delete(extra);
-          if (lv.swapFrom) {
-            for (const oldId of candidateLeaveDocIds(empName, lv.swapFrom)) leavesRawMap.delete(oldId);
-          }
-          leavesRawMap.set(canonicalId, updated);
+          mutations.push({
+            action: "SET",
+            date: dateStr,
+            canonicalId,
+            extraDeleteIds: allIds.filter(id => id !== canonicalId),
+            payload: updated
+          });
         } else {
-          for (const id of allIds) {
-            batch.delete(window.fs.doc(window.db, "off_leaves", id));
-          }
-          await batch.commit();
-          draftChanges.delete(`${lv.name}__${dateStr}`);
-          for (const id of allIds) leavesRawMap.delete(id);
+          mutations.push({
+            action: "DELETE",
+            date: dateStr,
+            deleteIds: allIds
+          });
+        }
+
+        await window.PSOffCloudV2.commitLeaveMutations(window.db, window.fs, mutations);
+        draftChanges.delete(`${lv.name}__${dateStr}`);
+        if (offLeavesWindowMgr) {
+          leavesRawMap = offLeavesWindowMgr.applyLocalMutations(mutations);
         }
 
         rebuildLeavesIndex();
@@ -7674,6 +7621,12 @@
 
     async function approveAllPendingFlow(scope = "MONTH") {
       if (!requireAdminPin(() => approveAllPendingFlow(scope))) return;
+      if (scope === "ALL" && offLeavesWindowMgr) {
+        try {
+          leavesRawMap = await offLeavesWindowMgr.loadAllMonthsOnce();
+          rebuildLeavesIndex();
+        } catch (_) {}
+      }
       const ymPrefix = `${ymKey()}-`;
       const targets = Array.from(leavesByKey.values()).filter(lv =>
         lv.status === "Pending" && (scope === "ALL" || lv.date.startsWith(ymPrefix))
@@ -7693,19 +7646,18 @@
           }
         }
         const beforeSnapMap = captureLeafSnapshotsForPairs(affectedPairs);
-        const batch = window.fs.writeBatch(window.db);
+        const mutations = [];
         const nowIso = new Date().toISOString();
 
         for (const lv of targets) {
           const canonicalId = `${safeID(lv.name)}_${lv.date}`;
           const allIds = [...new Set([...candidateLeaveDocIds(lv.name, lv.date), ...(lv.docIds || [])])];
-          for (const extra of allIds) {
-            if (extra !== canonicalId) batch.delete(window.fs.doc(window.db, "off_leaves", extra));
-          }
-          if (lv.swapFrom) {
-            for (const oldId of candidateLeaveDocIds(lv.name, lv.swapFrom)) {
-              batch.delete(window.fs.doc(window.db, "off_leaves", oldId));
-            }
+          if (lv.swapFrom && lv.swapFrom !== lv.date) {
+            mutations.push({
+              action: "DELETE",
+              date: lv.swapFrom,
+              deleteIds: candidateLeaveDocIds(lv.name, lv.swapFrom)
+            });
           }
           const underInfo = getUnderstaffedIdolInfoOffPro(lv.name, lv.date, lv, true);
           const isUnder = Boolean(lv.understaffedAlert || underInfo);
@@ -7720,16 +7672,20 @@
           };
           delete updated.docId;
           delete updated.docIds;
-          batch.set(window.fs.doc(window.db, "off_leaves", canonicalId), updated);
+          mutations.push({
+            action: "SET",
+            date: lv.date,
+            canonicalId,
+            extraDeleteIds: allIds.filter(id => id !== canonicalId),
+            payload: updated
+          });
           draftChanges.delete(`${lv.name}__${lv.date}`);
-          for (const extra of allIds) leavesRawMap.delete(extra);
-          if (lv.swapFrom) {
-            for (const oldId of candidateLeaveDocIds(lv.name, lv.swapFrom)) leavesRawMap.delete(oldId);
-          }
-          leavesRawMap.set(canonicalId, updated);
         }
 
-        await batch.commit();
+        await window.PSOffCloudV2.commitLeaveMutations(window.db, window.fs, mutations);
+        if (offLeavesWindowMgr) {
+          leavesRawMap = offLeavesWindowMgr.applyLocalMutations(mutations);
+        }
         rebuildLeavesIndex();
         const afterSnapMap = captureLeafSnapshotsForPairs(affectedPairs);
         commitCloudHistoryStep(`Duyệt hàng loạt ${targets.length} đơn`, beforeSnapMap, afterSnapMap);
@@ -7812,46 +7768,35 @@
       if (!window.db || !window.fs || !Array.isArray(entries) || entries.length === 0) return;
       isSavingBatch = true;
       try {
-        let batch = window.fs.writeBatch(window.db);
-        let opsInBatch = 0;
-        const commitIfFull = async () => {
-          if (opsInBatch >= 350) {
-            await batch.commit();
-            batch = window.fs.writeBatch(window.db);
-            opsInBatch = 0;
-          }
-        };
+        const mutations = [];
         const nowIso = new Date().toISOString();
         for (const entry of entries) {
           const targetDoc = useBefore ? entry.before : entry.after;
           const canonicalId = `${safeID(entry.empName)}_${entry.date}`;
           const allIds = [...new Set([...candidateLeaveDocIds(entry.empName, entry.date), ...(leavesByKey.get(cellMapKey(entry.empName, entry.date))?.docIds || [])])];
           if (!targetDoc) {
-            for (const id of allIds) {
-              batch.delete(window.fs.doc(window.db, "off_leaves", id));
-              leavesRawMap.delete(id);
-              opsInBatch++;
-              await commitIfFull();
-            }
+            mutations.push({
+              action: "DELETE",
+              date: entry.date,
+              deleteIds: allIds
+            });
           } else {
-            for (const extra of allIds) {
-              if (extra !== canonicalId) {
-                batch.delete(window.fs.doc(window.db, "off_leaves", extra));
-                leavesRawMap.delete(extra);
-                opsInBatch++;
-                await commitIfFull();
-              }
-            }
             const payload = { ...targetDoc, updatedAt: nowIso };
             delete payload.docId;
             delete payload.docIds;
-            batch.set(window.fs.doc(window.db, "off_leaves", canonicalId), payload);
-            leavesRawMap.set(canonicalId, payload);
-            opsInBatch++;
-            await commitIfFull();
+            mutations.push({
+              action: "SET",
+              date: entry.date,
+              canonicalId,
+              extraDeleteIds: allIds.filter(id => id !== canonicalId),
+              payload
+            });
           }
         }
-        if (opsInBatch > 0) await batch.commit();
+        await window.PSOffCloudV2.commitLeaveMutations(window.db, window.fs, mutations);
+        if (offLeavesWindowMgr) {
+          leavesRawMap = offLeavesWindowMgr.applyLocalMutations(mutations);
+        }
         rebuildLeavesIndex();
         renderAllViews();
       } finally {
@@ -8109,8 +8054,16 @@
           note: item.originalReason || "",
           updatedAt: new Date().toISOString()
         };
-        await window.fs.setDoc(window.fs.doc(window.db, "off_leaves", canonicalId), restored);
-        leavesRawMap.set(canonicalId, restored);
+        const mutations = [{
+          action: "SET",
+          date: item.date,
+          canonicalId,
+          payload: restored
+        }];
+        await window.PSOffCloudV2.commitLeaveMutations(window.db, window.fs, mutations);
+        if (offLeavesWindowMgr) {
+          leavesRawMap = offLeavesWindowMgr.applyLocalMutations(mutations);
+        }
         const nextArchive = list.filter(x => x.id !== archiveId);
         sysConfig.rejectedArchive = nextArchive;
         try { localStorage.setItem("ps_off_pro_rejected_archive", JSON.stringify(nextArchive)); } catch (_) {}
@@ -8579,26 +8532,21 @@
           });
         }
 
+        let metaRosterChanged = false;
         if (scope === "ALL" || scope === "FUTURE" || !editingEmpOrigName) {
           if (editingEmpOrigName && normName(editingEmpOrigName) !== normName(newName)) {
-            batch.delete(window.fs.doc(window.db, "off_employees", safeID(editingEmpOrigName)));
             masterEmployees = masterEmployees.filter(e => normName(e.name) !== normName(editingEmpOrigName));
           }
           if (shouldCascadeTeacherTeam) {
             masterEmployees = masterEmployees.map(e => {
               const nextG = rewriteGroupIfTeacherRenamed(e.group);
-              if (nextG !== e.group) {
-                const updatedEmp = { ...e, group: nextG };
-                batch.set(window.fs.doc(window.db, "off_employees", safeID(e.name)), updatedEmp);
-                return updatedEmp;
-              }
-              return e;
+              return nextG !== e.group ? { ...e, group: nextG } : e;
             });
           }
-          batch.set(window.fs.doc(window.db, "off_employees", safeID(newName)), newObj);
           const mIdx = masterEmployees.findIndex(e => normName(e.name) === normName(newName));
           if (mIdx >= 0) masterEmployees[mIdx] = newObj;
           else masterEmployees.push(newObj);
+          metaRosterChanged = true;
         }
 
         if (shouldCascadeTeacherTeam && sidebarFilter === `TEAM:${oldTeacherCode}`) {
@@ -8610,7 +8558,12 @@
           batch.set(window.fs.doc(window.db, "system_config", "general"), { badges: sysConfig.badges }, { merge: true });
         }
 
-        await batch.commit();
+        await Promise.all([
+          batch.commit(),
+          metaRosterChanged
+            ? window.PSOffCloudV2.saveRosterAndGroups(window.db, window.fs, { employees: masterEmployees })
+            : Promise.resolve()
+        ]);
         closeModalById("employeeFormModal");
         renderAllViews();
         showToast(editingEmpOrigName ? `Đã cập nhật đồng bộ nhân sự ${newName}!` : `Đã thêm nhân sự ${newName}!`, "success");
@@ -8649,11 +8602,15 @@
           });
         }
         if (scope === "ALL") {
-          batch.delete(window.fs.doc(window.db, "off_employees", safeID(deletingEmpTargetName)));
           masterEmployees = masterEmployees.filter(e => normName(e.name) !== normName(deletingEmpTargetName));
         }
 
-        await batch.commit();
+        await Promise.all([
+          batch.commit(),
+          scope === "ALL"
+            ? window.PSOffCloudV2.saveRosterAndGroups(window.db, window.fs, { employees: masterEmployees })
+            : Promise.resolve()
+        ]);
         closeModalById("deleteEmpModal");
         renderAllViews();
         showToast(`Đã xóa nhân sự ${deletingEmpTargetName}`, "success");
@@ -8758,22 +8715,22 @@
           batch.set(window.fs.doc(window.db, "off_month_employees", ym), { employees: list, updatedAt: nowIso });
         }
 
+        let metaPatch = {};
         if (scope === "ALL" || scope === "FUTURE") {
           masterEmployees = masterEmployees.map(e => {
             if (matchesOldGroup(e)) {
-              const updated = {
+              return {
                 ...e,
                 group: newFull,
                 customBadge: (syncBadge && (!e.customBadge || e.customBadge.toUpperCase() === oldShortUpper || e.customBadge.toUpperCase() === oldCanon)) ? newUpper : e.customBadge
               };
-              batch.set(window.fs.doc(window.db, "off_employees", safeID(e.name)), updated);
-              return updated;
             }
             return e;
           });
+          metaPatch.employees = masterEmployees;
         }
 
-        // Sync off_groups collection (including teacher assignment & traffic flag)
+        // Sync groups map inside off_meta/roster_and_groups (1 Write duy nhất!)
         if (isLive) {
           const gDocId = safeID(newUpper);
           const wasTraffic = isTrafficGroupKey(oldCanon) || isTrafficGroupKey(oldFull);
@@ -8786,13 +8743,11 @@
             badge: newUpper,
             updatedAt: nowIso
           };
-          batch.set(window.fs.doc(window.db, "off_groups", gDocId), gPayload, { merge: true });
           offGroupsMap[gDocId] = { ...(offGroupsMap[gDocId] || {}), ...gPayload };
 
           if (oldCanon && oldCanon !== newUpper) {
             const oldDocId = safeID(oldCanon);
             if (offGroupsMap[oldDocId]) {
-              batch.delete(window.fs.doc(window.db, "off_groups", oldDocId));
               delete offGroupsMap[oldDocId];
             }
             if (wasTraffic) {
@@ -8802,6 +8757,7 @@
               batch.set(window.fs.doc(window.db, "system_config", "general"), { trafficGroups: sysConfig.trafficGroups }, { merge: true });
             }
           }
+          metaPatch.groups = offGroupsMap;
         }
 
         if (syncBadge && (sysConfig.badges[oldShortUpper] || sysConfig.badges[oldCanon]) && !sysConfig.badges[newUpper]) {
@@ -8813,7 +8769,12 @@
           sidebarFilter = `SUBGROUP:${newUpper}`;
         }
 
-        await batch.commit();
+        await Promise.all([
+          batch.commit(),
+          Object.keys(metaPatch).length > 0
+            ? window.PSOffCloudV2.saveRosterAndGroups(window.db, window.fs, metaPatch)
+            : Promise.resolve()
+        ]);
         closeModalById("groupManagerModal");
         renderAllViews();
         const newTeacherLbl = isLive ? formatTeacherTeamLabel(newTeacherCode) : "";
@@ -8858,8 +8819,8 @@
           badge: keyUp,
           updatedAt: new Date().toISOString()
         };
-        await window.fs.setDoc(window.fs.doc(window.db, "off_groups", docId), payload, { merge: true });
         offGroupsMap[docId] = payload;
+        await window.PSOffCloudV2.saveRosterAndGroups(window.db, window.fs, { groups: offGroupsMap });
 
         const cfgPatch = {};
         if (isTraffic && !sysConfig.trafficGroups.includes(keyUp)) {
@@ -8903,16 +8864,9 @@
 
       sysConfig.trafficGroups = [...new Set(nextList)];
       try {
-        const batch = window.fs.writeBatch(window.db);
         const nowIso = new Date().toISOString();
 
-        batch.set(
-          window.fs.doc(window.db, "system_config", "general"),
-          { trafficGroups: sysConfig.trafficGroups },
-          { merge: true }
-        );
-
-        // Update canonical off_groups doc AND every legacy duplicate off_groups doc (e.g. TEAM_U_ROYEN_ONE)
+        // Update canonical group entry AND any alias entry inside offGroupsMap
         const gId = safeID(subUp);
         const matchedDocIds = new Set([gId]);
         for (const [docId, gDoc] of Object.entries(offGroupsMap)) {
@@ -8932,11 +8886,17 @@
             isTraffic: willEnable,
             updatedAt: nowIso
           };
-          batch.set(window.fs.doc(window.db, "off_groups", docId), patch, { merge: true });
           offGroupsMap[docId] = { ...existing, ...patch };
         }
 
-        await batch.commit();
+        await Promise.all([
+          window.fs.setDoc(
+            window.fs.doc(window.db, "system_config", "general"),
+            { trafficGroups: sysConfig.trafficGroups },
+            { merge: true }
+          ),
+          window.PSOffCloudV2.saveRosterAndGroups(window.db, window.fs, { groups: offGroupsMap })
+        ]);
         renderAllViews();
         if (document.getElementById("trafficManagerModal")?.classList.contains("open")) {
           renderTrafficModalRows();
@@ -11605,6 +11565,10 @@
       }
 
       try {
+        if (offLeavesWindowMgr && window.PSOffCloudV2) {
+          await offLeavesWindowMgr.ensureMonthsLoaded(window.PSOffCloudV2.monthsBetweenDates(startYmd, endYmd));
+          rebuildLeavesIndex();
+        }
         let canvas;
         let fname;
         if (targetEmps.length === 1) {

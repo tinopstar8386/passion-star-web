@@ -133,7 +133,7 @@
         flushTimer = setTimeout(() => {
             flushTimer = null;
             flushPendingOps(false);
-        }, 7000);
+        }, 90000);
     }
 
     async function flushPendingOps(useKeepalive = false) {
@@ -344,7 +344,7 @@
     // Tự động đẩy phần còn đọng trước khi đóng tab / ẩn app trên điện thoại
     function flushOnExitIfSignificant() {
         const p = loadPending();
-        if (p.writes > 0 || p.deletes > 0 || p.reads >= 5) flushPendingOps(true);
+        if (p.writes > 0 || p.deletes > 0 || p.reads >= 3) flushPendingOps(true);
     }
     window.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') flushOnExitIfSignificant();

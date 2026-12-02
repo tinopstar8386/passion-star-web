@@ -11,6 +11,7 @@
   <meta name="format-detection" content="telephone=no">
   <title>MCForm — Cổng Đăng Ký Lịch Nghỉ & Đổi Ca | Passion Star</title>
   <script src="./animate-kit/firebase-meter.js"></script>
+  <script src="./animate-kit/off-cloud-v2.js"></script>
   <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/mcform.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,10 +20,13 @@
   <link rel="stylesheet" href="./animate-kit/animate-kit.css">
   <script src="./animate-kit/animate-kit.js" defer></script>
 
-  <!-- Shared Passion Star Cloud Firestore (passionstar-2014d) -->
+  <!-- Shared Passion Star Cloud Firestore (passionstar-2014d — v2 Persistent Cache + Month Bundled) -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-    import { getFirestore, collection, getDocs, getDoc, doc, setDoc, deleteDoc, writeBatch, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+    import {
+      initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
+      collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot
+    } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
@@ -33,8 +37,10 @@
       appId: "1:1079694484883:web:1d0d02f58723895cfef466"
     };
     const app = initializeApp(firebaseConfig);
-    window.db = getFirestore(app);
-    window.fs = { collection, getDocs, getDoc, doc, setDoc, deleteDoc, writeBatch, onSnapshot };
+    window.db = window.PSOffCloudV2
+      ? window.PSOffCloudV2.initFirestoreDb(app, { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager })
+      : getFirestore(app);
+    window.fs = { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot };
     window.dispatchEvent(new CustomEvent("ps-firebase-ready"));
   </script>
 
@@ -2187,6 +2193,7 @@
         nextUrl.searchParams.set("month", ymKey(y, m));
         window.history.replaceState({}, "", nextUrl.toString());
       } catch (_) {}
+      syncPortalMonthWindow();
       renderPortalAll();
     }
 
@@ -2697,92 +2704,104 @@
     }
 
     /* =========================================================================
-       FIREBASE BOOTSTRAP & REALTIME LISTENERS
+       FIREBASE BOOTSTRAP & REALTIME LISTENERS (v2 MONTH-BUNDLED + PERSISTENT CACHE)
        ========================================================================= */
+    let portalLeavesWindowMgr = null;
+    let didResolveInitialTarget = false;
+
+    function applyPortalCloudConfig(cd = {}) {
+      if (window.PSOffCloudV2) window.PSOffCloudV2.checkSchemaReloadGuard(cd);
+      const delSet = new Set((cd.deletedBadges || []).map(x => String(x || "").trim().toUpperCase()));
+      const mergedBadges = { ...DEFAULT_BADGES, ...(cd.badges || {}) };
+      for (const dk of delSet) delete mergedBadges[dk];
+      sysConfig = {
+        quotas: cd.quotas || {},
+        badges: mergedBadges,
+        portalLinkSalt: String(cd.portalLinkSalt || ""),
+        portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
+        trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
+        rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive.slice(0, 120) : []
+      };
+    }
+
+    function syncPortalMonthWindow() {
+      if (!portalLeavesWindowMgr || !window.PSOffCloudV2) return Promise.resolve();
+      const extraDates = swapOriginInfo?.dateStr ? [swapOriginInfo.dateStr] : [];
+      const yms = window.PSOffCloudV2.computeWindowMonths(curYear, curMonth, extraDates);
+      return portalLeavesWindowMgr.syncWindow(yms);
+    }
+
     async function initPortalCloud() {
-      if (!window.db || !window.fs) return;
+      if (!window.db || !window.fs || !window.PSOffCloudV2) return;
       try {
-        const [empSnap, monthSnap, grpSnap, cfgSnap, leavesSnap] = await Promise.all([
-          window.fs.getDocs(window.fs.collection(window.db, "off_employees")),
-          window.fs.getDocs(window.fs.collection(window.db, "off_month_employees")),
-          window.fs.getDocs(window.fs.collection(window.db, "off_groups")),
-          window.fs.getDoc(window.fs.doc(window.db, "system_config", "general")),
-          window.fs.getDocs(window.fs.collection(window.db, "off_leaves"))
-        ]);
+        const { cfgData } = await window.PSOffCloudV2.ensureV2Migration(window.db, window.fs);
+        if (cfgData) applyPortalCloudConfig(cfgData);
 
-        masterEmployees = [];
-        empSnap.forEach(d => { if (d.data()?.name) masterEmployees.push(d.data()); });
+        let metaReady = false;
+        let monthEmpsReady = false;
+        const tryFinalizeInitialSelection = () => {
+          if (!didResolveInitialTarget && metaReady && monthEmpsReady) {
+            didResolveInitialTarget = true;
+            resolveInitialTargetSelection();
+          } else if (didResolveInitialTarget && !activeEmpName) {
+            resolveInitialTargetSelection();
+          }
+          renderPortalAll();
+        };
 
-        monthEmployeesMap = {};
-        monthSnap.forEach(d => {
-          if (Array.isArray(d.data()?.employees)) monthEmployeesMap[d.id] = d.data().employees;
-        });
+        // 1. Cửa sổ 3 tháng liền kề (tháng trước + đang xem + tháng sau) cho kiểm tra chuỗi liên tiếp & đổi ca
+        portalLeavesWindowMgr = window.PSOffCloudV2.createMonthLeavesWindow(
+          window.db,
+          window.fs,
+          combinedMap => {
+            if (isSubmittingCloud) return;
+            leavesRawMap = combinedMap;
+            rebuildPortalLeavesIndex();
+            renderPortalAll();
+          },
+          (err, ym) => console.warn(`[MCForm onSnapshot off_month_leaves/${ym}]`, err)
+        );
 
-        offGroupsMap = {};
-        grpSnap.forEach(d => { offGroupsMap[d.id] = d.data(); });
+        // 2. Bundle nhân sự gốc & cấu hình nhóm (1 Read duy nhất)
+        window.PSOffCloudV2.subscribeRosterAndGroups(
+          window.db,
+          window.fs,
+          ({ employees, groups }) => {
+            masterEmployees = employees;
+            offGroupsMap = groups;
+            metaReady = true;
+            tryFinalizeInitialSelection();
+          },
+          err => console.warn("[MCForm onSnapshot off_meta]", err)
+        );
 
-        if (cfgSnap.exists()) {
-          const cd = cfgSnap.data() || {};
-          const delSet = new Set((cd.deletedBadges || []).map(x => String(x || "").trim().toUpperCase()));
-          const mergedBadges = { ...DEFAULT_BADGES, ...(cd.badges || {}) };
-          for (const dk of delSet) delete mergedBadges[dk];
-          sysConfig = {
-            quotas: cd.quotas || {},
-            badges: mergedBadges,
-            portalLinkSalt: String(cd.portalLinkSalt || ""),
-            portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
-            trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
-            rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive : []
-          };
-        }
+        // 3. Danh sách nhân sự theo tháng
+        window.fs.onSnapshot(
+          window.fs.collection(window.db, "off_month_employees"),
+          snap => {
+            monthEmployeesMap = {};
+            snap.forEach(d => {
+              if (Array.isArray(d.data()?.employees)) monthEmployeesMap[d.id] = d.data().employees;
+            });
+            monthEmpsReady = true;
+            tryFinalizeInitialSelection();
+          },
+          err => console.warn("[MCForm onSnapshot off_month_employees]", err)
+        );
 
-        leavesRawMap.clear();
-        leavesSnap.forEach(d => leavesRawMap.set(d.id, d.data()));
-        rebuildPortalLeavesIndex();
+        // 4. Cấu hình hệ thống & khóa bảo mật link
+        window.fs.onSnapshot(
+          window.fs.doc(window.db, "system_config", "general"),
+          snap => {
+            if (!snap.exists()) return;
+            applyPortalCloudConfig(snap.data() || {});
+            renderPortalAll();
+          },
+          err => console.warn("[MCForm onSnapshot system_config]", err)
+        );
 
-        resolveInitialTargetSelection();
-        renderPortalAll();
-
+        await syncPortalMonthWindow();
         document.getElementById("cloudStatusTxt").textContent = "Cloud Live • Đồng bộ thời gian thực";
-
-        window.fs.onSnapshot(window.fs.collection(window.db, "off_leaves"), snap => {
-          if (isSubmittingCloud) return;
-          leavesRawMap.clear();
-          snap.forEach(d => leavesRawMap.set(d.id, d.data()));
-          rebuildPortalLeavesIndex();
-          renderPortalAll();
-        });
-
-        window.fs.onSnapshot(window.fs.collection(window.db, "off_month_employees"), snap => {
-          monthEmployeesMap = {};
-          snap.forEach(d => {
-            if (Array.isArray(d.data()?.employees)) monthEmployeesMap[d.id] = d.data().employees;
-          });
-          renderPortalAll();
-        });
-
-        window.fs.onSnapshot(window.fs.collection(window.db, "off_groups"), snap => {
-          offGroupsMap = {};
-          snap.forEach(d => { offGroupsMap[d.id] = d.data(); });
-          renderPortalAll();
-        });
-
-        window.fs.onSnapshot(window.fs.doc(window.db, "system_config", "general"), snap => {
-          if (!snap.exists()) return;
-          const cd = snap.data() || {};
-          const delSet = new Set((cd.deletedBadges || []).map(x => String(x || "").trim().toUpperCase()));
-          const mergedBadges = { ...DEFAULT_BADGES, ...(cd.badges || {}) };
-          for (const dk of delSet) delete mergedBadges[dk];
-          sysConfig = {
-            quotas: cd.quotas || {},
-            badges: mergedBadges,
-            portalLinkSalt: String(cd.portalLinkSalt || ""),
-            portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
-            trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
-            rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive : []
-          };
-          renderPortalAll();
-        });
       } catch (err) {
         console.error("[MCForm Pro Init Error]", err);
         document.getElementById("cloudStatusTxt").textContent = "Lỗi kết nối Cloud";
@@ -4946,7 +4965,7 @@
       isSubmittingCloud = true;
 
       try {
-        const batch = window.fs.writeBatch(window.db);
+        const mutations = [];
         const nowIso = new Date().toISOString();
 
         for (const item of entries) {
@@ -4970,8 +4989,12 @@
             note: finalReason,
             updatedAt: nowIso
           };
-          batch.set(window.fs.doc(window.db, "off_leaves", canonicalId), payload);
-          leavesRawMap.set(canonicalId, payload);
+          mutations.push({
+            action: "SET",
+            date: item.dateStr,
+            canonicalId,
+            payload
+          });
         }
 
         // Đồng bộ bổ sung lý do cho ngày thường cũ liền kề chưa có lý do khi ghép thành chuỗi nghỉ liên tiếp mới
@@ -4995,11 +5018,18 @@
             note: exLv.adminNote || bf.reason,
             updatedAt: nowIso
           };
-          batch.set(window.fs.doc(window.db, "off_leaves", canonicalId), updatedEx);
-          leavesRawMap.set(canonicalId, updatedEx);
+          mutations.push({
+            action: "SET",
+            date: bf.dateStr,
+            canonicalId,
+            payload: updatedEx
+          });
         }
 
-        await batch.commit();
+        await window.PSOffCloudV2.commitLeaveMutations(window.db, window.fs, mutations);
+        if (portalLeavesWindowMgr) {
+          leavesRawMap = portalLeavesWindowMgr.applyLocalMutations(mutations);
+        }
         rebuildPortalLeavesIndex();
         selectedNewMap.clear();
         const swapSummary = swapOriginInfo ? `${humanDate(swapOriginInfo.dateStr)} ➔ ${humanDate(entries[0].dateStr)}` : "";
@@ -5033,16 +5063,20 @@
       }
       isSubmittingCloud = true;
       try {
-        const batch = window.fs.writeBatch(window.db);
+        const mutations = [];
         for (const it of items) {
           const lv = getLeaveAt(it.empName, it.dateStr);
           const allIds = [...new Set([...candidateLeaveDocIds(it.empName, it.dateStr), ...(lv?.docIds || [])])];
-          for (const id of allIds) {
-            batch.delete(window.fs.doc(window.db, "off_leaves", id));
-            leavesRawMap.delete(id);
-          }
+          mutations.push({
+            action: "DELETE",
+            date: it.dateStr,
+            deleteIds: allIds
+          });
         }
-        await batch.commit();
+        await window.PSOffCloudV2.commitLeaveMutations(window.db, window.fs, mutations);
+        if (portalLeavesWindowMgr) {
+          leavesRawMap = portalLeavesWindowMgr.applyLocalMutations(mutations);
+        }
         rebuildPortalLeavesIndex();
         selectedCancelMap.clear();
         renderPortalAll();
@@ -5072,6 +5106,7 @@
         nextUrl.searchParams.set("month", ymKey(y, m));
         window.history.replaceState({}, "", nextUrl.toString());
       } catch (_) {}
+      syncPortalMonthWindow();
       renderPortalAll();
     }
 
@@ -5490,7 +5525,7 @@
       };
     }
 
-    function refreshPortalGroupExportPreview() {
+    async function refreshPortalGroupExportPreview() {
       const emps = getMonthEmployees();
       const groups = getPortalGroupsList(emps);
       const currentGroupObj = groups.find(g => g.canonKey === activeGroupCanon) || groups[0];
@@ -5498,6 +5533,10 @@
       const sVal = document.getElementById("portalExpStartVal")?.value;
       const eVal = document.getElementById("portalExpEndVal")?.value;
       if (!sVal || !eVal || groupMembers.length === 0) return;
+      if (portalLeavesWindowMgr && window.PSOffCloudV2) {
+        await portalLeavesWindowMgr.ensureMonthsLoaded(window.PSOffCloudV2.monthsBetweenDates(sVal, eVal));
+        rebuildPortalLeavesIndex();
+      }
       const dates = buildPortalDateRange(sVal, eVal);
       const canvas = renderGroupExportCanvas(groupMembers, `${currentGroupObj.teacherLabel} — ${currentGroupObj.groupLabel}`, dates);
       bindExportModalActions(canvas, `Bang_Off_${safeID(currentGroupObj.shortGroup)}_${sVal}_den_${eVal}.png`);
