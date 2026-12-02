@@ -5109,8 +5109,8 @@
       ctx.closePath();
     }
 
-    // Vẽ thanh Chú Thích cho MCForm Pro tinh gọn (chỉ OFF & PEND kèm hình màu & song ngữ Việt - Trung)
-    function drawPortalExportLegendBar(ctx, boxX, boxY, boxW) {
+    // Vẽ thanh Chú Thích cho MCForm Pro tinh gọn (kèm hình màu, đổi ngày & song ngữ Việt - Trung)
+    function drawPortalExportLegendBar(ctx, boxX, boxY, boxW, hasSwap = false) {
       const barH = 38;
       rRect(ctx, boxX, boxY, boxW, barH, 9);
       ctx.fillStyle = "#ffffff";
@@ -5127,29 +5127,37 @@
       ctx.font = "800 10.5px 'Inter', sans-serif";
       const titleLbl = "Chú thích / 图例:";
       ctx.fillText(titleLbl, curX, midY + 3.5);
-      curX += ctx.measureText(titleLbl).width + 16;
+      curX += ctx.measureText(titleLbl).width + 14;
 
       const items = [
-        { code: "OFF", bg: "#e11d48", pillW: 36, desc: "Đã duyệt ngày nghỉ / 已批休假" },
-        { code: "PEND", bg: "#f59e0b", pillW: 42, desc: "Đơn chờ duyệt / 待审批" }
+        { code: "OFF", bg: "#e11d48", textCol: "#ffffff", pillW: 36, desc: "Đã duyệt ngày nghỉ / 已批休假" },
+        { code: "PEND", bg: "#f59e0b", textCol: "#ffffff", pillW: 42, desc: "Đơn chờ duyệt / 待审批" }
       ];
+      if (hasSwap) {
+        items.push({ code: "⇄ ĐỔI", bg: "#e0f2fe", stroke: "#38bdf8", textCol: "#0369a1", pillW: 48, desc: "Chuyển đổi ngày / 调休" });
+      }
 
       for (const it of items) {
         rRect(ctx, curX, midY - 10, it.pillW, 20, 10);
         ctx.fillStyle = it.bg;
         ctx.fill();
+        if (it.stroke) {
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = it.stroke;
+          ctx.stroke();
+        }
 
-        ctx.fillStyle = "#ffffff";
-        ctx.font = it.code === "PEND" ? "900 8.5px 'Inter', sans-serif" : "900 9.5px 'Inter', sans-serif";
+        ctx.fillStyle = it.textCol || "#ffffff";
+        ctx.font = (it.code === "PEND" || it.code === "⇄ ĐỔI") ? "900 8.5px 'Inter', sans-serif" : "900 9.5px 'Inter', sans-serif";
         ctx.textAlign = "center";
         ctx.fillText(it.code, curX + it.pillW / 2, midY + 3.2);
 
-        curX += it.pillW + 8;
+        curX += it.pillW + 7;
         ctx.fillStyle = "#334155";
-        ctx.font = "700 10.5px 'Inter', sans-serif";
+        ctx.font = "700 10.2px 'Inter', sans-serif";
         ctx.textAlign = "left";
         ctx.fillText(it.desc, curX, midY + 3.5);
-        curX += ctx.measureText(it.desc).width + 24;
+        curX += ctx.measureText(it.desc).width + 18;
       }
     }
 
@@ -5216,8 +5224,11 @@
         ctx.fillText(dows[c], padX + c * (cellW + gap) + cellW / 2, hdrH + 14);
       }
 
-      // Grid cells (KHÔNG HIỆN PHÉP NĂM & KHÔNG HIỆN LÝ DO OFF TRÊN ẢNH)
+      // Grid cells (KHÔNG HIỆN PHÉP NĂM & KHÔNG HIỆN LÝ DO OFF TRÊN ẢNH, HIỂN THỊ RÕ THÔNG TIN ĐỔI NGÀY)
       const startY = hdrH + dowH;
+      const outSwaps = getEmployeeOutgoingSwaps(emp.name, ym);
+      let hasSwapInCal = false;
+
       for (let slot = 0; slot < weeks * 7; slot++) {
         const r = Math.floor(slot / 7);
         const c = slot % 7;
@@ -5234,13 +5245,38 @@
         const dateStr = `${ym}-${pad2(dNum)}`;
         const rawLv = getLeaveAt(emp.name, dateStr);
         const lv = rawLv && rawLv.offType !== "ANNUAL" && rawLv.offType !== "SPECIAL" ? rawLv : null;
+        const outSwap = outSwaps.get(dateStr) || null;
+        const isSwappingOut = Boolean(lv && outSwap && outSwap.status === "Pending");
+        const isSwapTarget = Boolean(lv && lv.swapFrom);
+        if (isSwappingOut || isSwapTarget) hasSwapInCal = true;
+
         ctx.fillStyle = lv
-          ? (lv.status === "Pending" ? "#fef3c7" : lv.offType === "HALF" ? "#ffedd5" : lv.offType === "SPECIAL" ? "#f3e8ff" : "#ffe4e6")
+          ? (isSwappingOut
+              ? "#f0f9ff"
+              : lv.status === "Pending"
+                ? "#fef3c7"
+                : lv.offType === "HALF"
+                  ? "#ffedd5"
+                  : lv.offType === "SPECIAL"
+                    ? "#f3e8ff"
+                    : "#ffe4e6")
           : "#ffffff";
         ctx.fill();
-        ctx.strokeStyle = lv ? (lv.status === "Pending" ? "#fcd34d" : lv.offType === "SPECIAL" ? "#c084fc" : "#fda4af") : "#e2e8f0";
-        ctx.lineWidth = 1;
+
+        ctx.save();
+        if (isSwappingOut || (lv && lv.status === "Pending" && isSwapTarget)) {
+          ctx.setLineDash([4, 3]);
+        }
+        ctx.strokeStyle = lv
+          ? (isSwappingOut
+              ? "#38bdf8"
+              : lv.status === "Pending"
+                ? "#f59e0b"
+                : "#fda4af")
+          : "#e2e8f0";
+        ctx.lineWidth = (isSwappingOut || isSwapTarget) ? 1.4 : 1;
         ctx.stroke();
+        ctx.restore();
 
         ctx.textAlign = "left";
         ctx.fillStyle = c === 6 ? "#e11d48" : c === 5 ? "#d97706" : "#0f172a";
@@ -5248,18 +5284,44 @@
         ctx.fillText(pad2(dNum), cx + 10, cy + 22);
 
         if (lv) {
-          rRect(ctx, cx + 10, cy + 38, cellW - 20, 26, 13);
-          ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : "#e11d48";
-          ctx.fill();
-          ctx.textAlign = "center";
-          ctx.fillStyle = "#ffffff";
-          ctx.font = "900 11px 'Inter', sans-serif";
-          const st = lv.status === "Pending" ? "PEND" : "OFF";
-          ctx.fillText(st, cx + cellW / 2, cy + 55);
+          rRect(ctx, cx + 8, cy + 34, cellW - 16, 24, 12);
+          if (isSwappingOut) {
+            ctx.fillStyle = "#e0f2fe";
+            ctx.fill();
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = "#7dd3fc";
+            ctx.stroke();
+            const toDDMM = `${outSwap.targetDate.slice(8, 10)}/${outSwap.targetDate.slice(5, 7)}`;
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#0369a1";
+            ctx.font = "900 10px 'Inter', sans-serif";
+            ctx.fillText(`⇄ QUA ${toDDMM}`, cx + cellW / 2, cy + 49.5);
+
+            ctx.fillStyle = "#0284c7";
+            ctx.font = "700 8.5px 'Inter', sans-serif";
+            ctx.fillText(`Chờ dời ${toDDMM}`, cx + cellW / 2, cy + 71);
+          } else {
+            ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : "#e11d48";
+            ctx.fill();
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#ffffff";
+            const fromShort = lv.swapFrom ? `${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}` : "";
+            const st = isSwapTarget
+              ? `⇄ TỪ ${fromShort}`
+              : (lv.status === "Pending" ? "PEND" : "OFF");
+            ctx.font = isSwapTarget ? "900 10px 'Inter', sans-serif" : "900 11px 'Inter', sans-serif";
+            ctx.fillText(st, cx + cellW / 2, cy + 49.5);
+
+            if (isSwapTarget) {
+              ctx.fillStyle = lv.status === "Pending" ? "#b45309" : "#be123c";
+              ctx.font = "700 8.5px 'Inter', sans-serif";
+              ctx.fillText(lv.status === "Pending" ? "Chờ duyệt đổi" : "Đã đổi ngày", cx + cellW / 2, cy + 71);
+            }
+          }
         }
       }
 
-      drawPortalExportLegendBar(ctx, padX, H - 50, W - padX * 2);
+      drawPortalExportLegendBar(ctx, padX, H - 50, W - padX * 2, hasSwapInCal);
       return canvas;
     }
 
@@ -5350,6 +5412,7 @@
       curY += thH;
 
       groupMembers.forEach((m, idx) => {
+        const mOutSwaps = getEmployeeOutgoingSwaps(m.name, ym);
         ctx.fillStyle = idx % 2 === 0 ? "#ffffff" : "#f8fafc";
         ctx.fillRect(padX, curY, tableW, rowH);
         ctx.textAlign = "left";
@@ -5364,15 +5427,32 @@
           const rawLv = getLeaveAt(m.name, dStr);
           // ẨN HOÀN TOÀN PHÉP NĂM (ANNUAL), OFF ĐẶC BIỆT (SPECIAL) & LÝ DO OFF KHI XUẤT ẢNH!
           const lv = rawLv && rawLv.offType !== "ANNUAL" && rawLv.offType !== "SPECIAL" ? rawLv : null;
+          const outSwap = mOutSwaps.get(dStr) || null;
+          const isSwappingOut = Boolean(lv && outSwap && outSwap.status === "Pending");
           if (lv) {
             rRect(ctx, cx + 4, curY + 8, dayColW - 8, rowH - 16, 11);
-            ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : "#e11d48";
-            ctx.fill();
-            const tag = lv.status === "Pending" ? "PEND" : "OFF";
-            ctx.fillStyle = "#ffffff";
-            ctx.font = tag === "PEND" ? "900 8.2px 'Inter', sans-serif" : "900 9px 'Inter', sans-serif";
-            ctx.textAlign = "center";
-            ctx.fillText(tag, cx + dayColW / 2, curY + 22);
+            if (isSwappingOut) {
+              ctx.fillStyle = "#e0f2fe";
+              ctx.fill();
+              ctx.lineWidth = 1;
+              ctx.strokeStyle = "#38bdf8";
+              ctx.stroke();
+              const tag = `→${outSwap.targetDate.slice(8, 10)}`;
+              ctx.fillStyle = "#0369a1";
+              ctx.font = "900 8.5px 'Inter', sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillText(tag, cx + dayColW / 2, curY + 22);
+            } else {
+              ctx.fillStyle = lv.status === "Pending" ? "#f59e0b" : "#e11d48";
+              ctx.fill();
+              const tag = lv.swapFrom
+                ? `←${lv.swapFrom.slice(8, 10)}`
+                : (lv.status === "Pending" ? "PEND" : "OFF");
+              ctx.fillStyle = "#ffffff";
+              ctx.font = (tag === "PEND" || lv.swapFrom) ? "900 8.2px 'Inter', sans-serif" : "900 9px 'Inter', sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillText(tag, cx + dayColW / 2, curY + 22);
+            }
           }
           ctx.strokeStyle = "#e2e8f0";
           ctx.strokeRect(cx, curY, dayColW, rowH);
