@@ -1952,9 +1952,9 @@
                 baseReads: 0, baseWrites: 0, baseDeletes: 0, byMod: {}
             };
 
-            let rawR = cSameDay.baseReads + cSameDay.cloudReads + pSameDay.reads;
-            let rawW = cSameDay.baseWrites + cSameDay.cloudWrites + pSameDay.writes;
-            let rawD = cSameDay.baseDeletes + cSameDay.cloudDeletes + pSameDay.deletes;
+            let rawR = Math.max(0, cSameDay.baseReads + cSameDay.cloudReads + pSameDay.reads);
+            let rawW = Math.max(0, cSameDay.baseWrites + cSameDay.cloudWrites + pSameDay.writes);
+            let rawD = Math.max(0, cSameDay.baseDeletes + cSameDay.cloudDeletes + pSameDay.deletes);
 
             if (monotonicFloor.dayKey !== dayKey) {
                 monotonicFloor = { dayKey, reads: rawR, writes: rawW, deletes: rawD };
@@ -2012,23 +2012,23 @@
                 const cur = await fetchLiveDailyOpsDoc();
                 const dayKey = getPacificQuotaWindowClient().dayKey;
 
-                const targetR = hasR ? Math.max(0, Math.round(Number(rIn.value) || 0)) : (cur.baseReads + cur.cloudReads);
-                const targetW = hasW ? Math.max(0, Math.round(Number(wIn.value) || 0)) : (cur.baseWrites + cur.cloudWrites);
-                const targetD = hasD ? Math.max(0, Math.round(Number(dIn.value) || 0)) : (cur.baseDeletes + cur.cloudDeletes);
+                const targetR = hasR ? Math.max(0, Math.round(Number(rIn.value) || 0)) : Math.max(0, cur.baseReads + cur.cloudReads);
+                const targetW = hasW ? Math.max(0, Math.round(Number(wIn.value) || 0)) : Math.max(0, cur.baseWrites + cur.cloudWrites);
+                const targetD = hasD ? Math.max(0, Math.round(Number(dIn.value) || 0)) : Math.max(0, cur.baseDeletes + cur.cloudDeletes);
 
-                const newBaseR = Math.max(0, targetR - cur.cloudReads);
-                const newBaseW = Math.max(0, targetW - cur.cloudWrites);
-                const newBaseD = Math.max(0, targetD - cur.cloudDeletes);
-
-                const mask = 'updateMask.fieldPaths=baseReads&updateMask.fieldPaths=baseWrites&updateMask.fieldPaths=baseDeletes';
-                const resp = await fetch(`${getDailyOpsDocUrl(dayKey)}?${mask}`, {
+                // Ghi chuẩn lại document ngày hôm nay đúng khớp 100% số trên Firebase Console, các thao tác sau đó tiếp tục cộng dồn nguyên tử lên trên
+                const resp = await fetch(getDailyOpsDocUrl(dayKey), {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         fields: {
-                            baseReads: { integerValue: String(newBaseR) },
-                            baseWrites: { integerValue: String(newBaseW) },
-                            baseDeletes: { integerValue: String(newBaseD) }
+                            reads: { integerValue: String(targetR) },
+                            writes: { integerValue: String(targetW) },
+                            deletes: { integerValue: String(targetD) },
+                            baseReads: { integerValue: '0' },
+                            baseWrites: { integerValue: '0' },
+                            baseDeletes: { integerValue: '0' },
+                            updatedAt: { timestampValue: new Date().toISOString() }
                         }
                     })
                 });

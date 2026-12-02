@@ -14,8 +14,8 @@
     const PENDING_STORAGE_KEY = 'ps_fb_meter_pending_v1';
     const LOCAL_SNAPSHOT_KEY = 'ps_fb_meter_today_v1';
     const CHANNEL_NAME = 'ps_firebase_live_meter_v1';
-    const DOC_CHANGE_TOKEN = '"documentChange"';
-    const TOKEN_LEN = DOC_CHANGE_TOKEN.length;
+    const DOC_CHANGE_REGEX = /"documentChange"\s*:\s*\{\s*"document"\s*:\s*\{\s*"name"\s*:\s*"([^"]+)"/g;
+    const CARRY_LEN = 512;
 
     const origFetch = window.fetch ? window.fetch.bind(window) : null;
     if (!origFetch) return;
@@ -222,6 +222,22 @@
         } catch (_) {}
     }
 
+    function countDocChangesInText(text, onlyBeforeIndex) {
+        DOC_CHANGE_REGEX.lastIndex = 0;
+        let count = 0;
+        let lastMatchedEnd = 0;
+        let m;
+        while ((m = DOC_CHANGE_REGEX.exec(text)) !== null) {
+            if (onlyBeforeIndex !== null && m.index > onlyBeforeIndex) break;
+            const docName = m[1] || '';
+            if (docName && !docName.includes('/hub_telemetry/daily_ops_')) {
+                count += 1;
+            }
+            lastMatchedEnd = m.index + m[0].length;
+        }
+        return { count, lastMatchedEnd };
+    }
+
     function monitorListenStream(clonedResponse) {
         try {
             const reader = clonedResponse.body && clonedResponse.body.getReader ? clonedResponse.body.getReader() : null;
@@ -232,26 +248,23 @@
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) {
-                        if (carry.includes(DOC_CHANGE_TOKEN)) recordOps(1, 0, 0);
+                        if (carry) {
+                            const finalRes = countDocChangesInText(carry, null);
+                            if (finalRes.count > 0) recordOps(finalRes.count, 0, 0);
+                        }
                         break;
                     }
                     const chunkStr = decoder.decode(value, { stream: true });
                     const combined = carry + chunkStr;
-                    const safeLimit = combined.length - TOKEN_LEN;
-                    let count = 0;
-                    let searchFrom = 0;
-                    while (searchFrom <= safeLimit) {
-                        const idx = combined.indexOf(DOC_CHANGE_TOKEN, searchFrom);
-                        if (idx === -1 || idx > safeLimit) break;
-                        // Bỏ qua nếu là doc nội bộ daily_ops_
-                        const nearSlice = combined.slice(idx, idx + 180);
-                        if (!nearSlice.includes('/hub_telemetry/daily_ops_')) {
-                            count += 1;
-                        }
-                        searchFrom = idx + TOKEN_LEN;
+                    const safeStartLimit = combined.length - CARRY_LEN;
+                    if (safeStartLimit <= 0) {
+                        carry = combined;
+                        continue;
                     }
-                    if (count > 0) recordOps(count, 0, 0);
-                    carry = combined.slice(Math.max(0, combined.length - (TOKEN_LEN - 1)));
+                    const res = countDocChangesInText(combined, safeStartLimit);
+                    if (res.count > 0) recordOps(res.count, 0, 0);
+                    const sliceFrom = Math.max(res.lastMatchedEnd, combined.length - CARRY_LEN);
+                    carry = combined.slice(sliceFrom);
                 }
             })().catch(() => {});
         } catch (_) {}
