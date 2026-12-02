@@ -48,7 +48,7 @@ Toàn bộ các file theo dõi trên Git (`git ls-files`) được ánh xạ đ�
 | 8 | Chấm Điểm Đánh Giá | `chamdiem.html` | `docs/specs/chamdiem.spec.md` |
 | 9 | Hiệu Ứng Quà Tặng | `gift_lion_hell.html` | `docs/specs/gift_lion_hell.spec.md` |
 | 10 | Cổng Quy Trình SOP | `sop.html` | `docs/specs/sop.spec.md` |
-| 11 | Trang Chủ, Bàn Giao, Log & Animate Kit | `index.html`, `bbbangiao.html`, `log.html`, `animate-showcase.html`, `animate-kit/animate-kit.css`, `animate-kit/animate-kit.js` | `docs/specs/index_and_forms.spec.md` |
+| 11 | Trang Chủ, Bàn Giao, Log & Animate Kit | `index.html`, `bbbangiao.html`, `log.html`, `animate-showcase.html`, `animate-kit/animate-kit.css`, `animate-kit/animate-kit.js`, `animate-kit/firebase-meter.js` | `docs/specs/index_and_forms.spec.md` |
 | 12 | Idol Media Tracker (TikTok KPI) | `idol_tracker.html` | `docs/specs/idol_tracker.spec.md` |
 | 13 | Quản Lý Ngày Nghỉ & Form Đăng Ký | `off.html`, `mcform.html`, `off_pro.html`, `mcform_pro.html` | `docs/specs/off.spec.md` |
 | 14 | Lịch Phân Công & Timeline Phòng | `timeline.html` | `docs/specs/timeline.spec.md` |

@@ -24,7 +24,7 @@ Nhóm module này bao gồm trang chủ cổng ứng dụng (`index.html`), hai 
 5. **Trung tâm Kiểm soát Dung lượng & Quota Firebase (`#fbMonitorCard`, `#fbMonitoringModal`, `initFirebaseHubMonitor`):**
    - Đo dung lượng lưu trữ thực tế toàn bộ **8 phân hệ nghiệp vụ / 18 collection** của project `passionstar-2014d` theo công thức tính byte chuẩn của Google Cloud Firestore (`measureFirestoreDoc`), hiển thị **Dung lượng còn lại trên `1,024 MB`**, tỷ trọng từng phân hệ và kiểm tra an toàn giới hạn cứng **`1 MB / Document`** (`maxDoc`).
    - Cache 2 tầng siêu tiết kiệm Read: `localStorage['ps_hub_firebase_monitor_v1']` (15 phút = `0` Read) + `hub_telemetry/quota_snapshot` (`1` Read khi mở trên máy mới), kèm nút **`⚡ Đếm nhanh`** (~18 Reads) và **`🔍 Quét dung lượng`**.
-   - Kiểm soát **Read / Write / Delete trong ngày** (`50k` / `20k` / `20k`, đếm ngược mốc reset `00:00 America/Los_Angeles`) thông qua `api/firebase-usage.js` hoặc ký JWT `RS256` bằng WebCrypto trực tiếp tới Google Cloud Monitoring API v3 (`localStorage['ps_hub_gcp_sa_v1']`, tuyệt đối không lưu khóa lên Git/Firestore).
+   - Kiểm soát **Read / Write / Delete thời gian thực miễn phí không cần Billing** (`50k` / `20k` / `20k`, đếm ngược mốc reset `00:00 America/Los_Angeles` = `15:00`/`14:00` giờ VN) thông qua `animate-kit/firebase-meter.js` gắn trên toàn bộ 14 trang Firebase (tự động bắt luồng `Listen/channel`, `Write/channel` & REST, đồng bộ tức thì qua `BroadcastChannel` và cộng dồn nguyên tử `fieldTransforms` lên `hub_telemetry/daily_ops_{YYYY-MM-DD}`, hỗ trợ hiệu chỉnh mốc đầu ngày `saveDailyCalibration` và tùy chọn `api/firebase-usage.js` nếu dùng gói Blaze).
 
 ---
 
