@@ -71,7 +71,8 @@ function handleAppScriptRequest(e) {
           payload.targetEmail,
           payload.targetTiktok,
           payload.targetName,
-          payload.newDeviceString
+          payload.newDeviceString,
+          payload.sheetName
         );
         break;
 
@@ -189,14 +190,20 @@ function getSheetData(sheetName) {
       endDataRow = i;
     }
 
-    // 6. Mốc Acc Idol mới (Cột M, dòng 49-50)
-    if (mLower.includes("tk idol waiting") || (mLower.includes("email") && accMoiStartRow === -1 && i >= 40 && i <= 55)) {
-      accMoiStartRow = i + 1; // Bắt đầu từ dòng kế tiếp
+    // 6. Mốc Acc Idol mới (Cột M — quét động mọi vị trí, không giới hạn cứng dòng 40-55)
+    if (!mLower.includes("@")) {
+      const colP = values[i].length > 15 ? (values[i][15] || "").toString().trim().toLowerCase() : "";
+      const isAccMoiTitle = mLower.includes("tk idol waiting") || mLower.includes("acc idol mới") || mLower.includes("acc idol moi") || mLower === "idol mới" || mLower === "idol moi";
+      const isAccMoiColHeader = (mLower === "email" || mLower.includes("email đăng nhập") || mLower === "outlook") &&
+                                (accMoiStartRow !== -1 || colP.includes("idol") || colP.includes("user") || (i >= 35 && i <= 80));
+      if (isAccMoiTitle || isAccMoiColHeader) {
+        accMoiStartRow = i + 1; // Bắt đầu ngay sau dòng tiêu đề / header cột
+      }
     }
 
-    // 7. Mốc kết thúc Acc Idol mới (Cột M, dòng 70)
-    if (mLower.includes("account on") || mLower.includes("angecy") || mLower.includes("agency")) {
-      if (accMoiEndRow === -1 && i >= 55) {
+    // 7. Mốc kết thúc Acc Idol mới (Cột M — chỉ tính sau mốc bắt đầu để không chặn nhầm)
+    if (!mLower.includes("@") && (mLower.includes("account on") || mLower.includes("angecy") || mLower.includes("agency") || (mLower.includes("end data") && accMoiStartRow !== -1))) {
+      if (accMoiEndRow === -1 && ((accMoiStartRow !== -1 && i > accMoiStartRow) || (accMoiStartRow === -1 && i >= 55))) {
         accMoiEndRow = i;
       }
     }
@@ -208,8 +215,6 @@ function getSheetData(sheetName) {
   if (primeRadiantTitleRow === -1) primeRadiantTitleRow = 105; // Row 106
   if (passionTitleRow === -1) passionTitleRow = 120;     // Row 121
   if (endDataRow === -1) endDataRow = Math.min(passionTitleRow + 26, numRows);
-  if (accMoiStartRow === -1) accMoiStartRow = 50;        // Row 51
-  if (accMoiEndRow === -1) accMoiEndRow = 69;            // Row 70
 
   // =========================================================================
   // XỬ LÝ TRẢ VỀ THEO TỪNG TAB YÊU CẦU
@@ -391,33 +396,95 @@ function getSheetData(sheetName) {
     return list;
   }
 
-  // 5. ACC IDOL MỚI (Vùng M51:U69, kết thúc tại "Account on Agency" ở cột M)
+  // 5. ACC IDOL MỚI (Hỗ trợ cả Sheet riêng nếu có + Vùng Cột M:U trên sheet Tkhoan)
   if (normTab.includes("acc idol mới") || normTab.includes("acc idol moi") || normTab.includes("mới") || normTab.includes("waiting")) {
+    // 5a. Nếu người dùng có tạo thêm tab trang tính riêng tên "Acc Idol mới" / "Idol mới", ưu tiên đọc nếu có dữ liệu
+    const dedicatedNames = ["Acc Idol mới", "Acc Idol Mới", "Idol mới", "TK Idol Waiting"];
+    for (let sIdx = 0; sIdx < dedicatedNames.length; sIdx++) {
+      const dedicatedSheet = ss.getSheetByName(dedicatedNames[sIdx]);
+      if (dedicatedSheet) {
+        const dVals = dedicatedSheet.getDataRange().getValues();
+        const dList = [];
+        for (let r = 0; r < dVals.length; r++) {
+          const dRow = dVals[r];
+          // Tự động nhận diện bảng bắt đầu từ cột A (có cột TEAM) hoặc không có cột TEAM
+          const hasTeamCol = (dVals[0][0] || "").toString().trim().toUpperCase() === "TEAM";
+          const off = hasTeamCol ? 1 : 0;
+          const em = (dRow[off] || "").toString().trim();
+          const pEm = (dRow[off + 1] || "").toString().trim();
+          const pTt = (dRow[off + 2] || "").toString().trim();
+          const idolName = (dRow[off + 3] || "").toString().trim();
+          const ttId = (dRow[off + 4] || "").toString().trim();
+          const tbIdol = (dRow[off + 5] || "").toString().trim();
+          const tbTroLi = (dRow[off + 6] || "").toString().trim();
+          const dLi = (dRow[off + 7] || "").toString().trim();
+          const k2fa = (dRow[off + 8] || "").toString().trim();
+          const emLow = em.toLowerCase();
+          if (!em && !idolName) continue;
+          if (!emLow.includes("@") && (emLow === "email" || emLow.includes("email đăng nhập") || emLow === "outlook" || idolName.toLowerCase() === "tên idol")) continue;
+          dList.push({
+            team: hasTeamCol ? ((dRow[0] || "").toString().trim() || "Acc Mới") : "Acc Mới",
+            email: em,
+            passEmail: pEm,
+            passTiktok: pTt,
+            tenIdol: idolName || "Blank",
+            tiktokId: ttId,
+            thietBiIdol: tbIdol,
+            thietBiTroLi: tbTroLi,
+            daiLi: dLi || "Passion",
+            key2fa: k2fa
+          });
+        }
+        if (dList.length > 0) return dList;
+      }
+    }
+
+    // 5b. Đọc vùng Cột M:U trên sheet Tkhoan (FIX LỖI .includes("outlook") làm mất sạch tài khoản @outlook.com!)
     const list = [];
-    const startIdx = accMoiStartRow; // Thường là dòng 51 (index 50)
-    const endIdx = accMoiEndRow !== -1 ? accMoiEndRow : Math.min(startIdx + 20, numRows);
+    const hasExplicitAnchor = accMoiStartRow !== -1;
+    const startIdx = hasExplicitAnchor ? accMoiStartRow : 45;
+    const endIdx = accMoiEndRow !== -1 ? accMoiEndRow : numRows;
 
     for (let i = startIdx; i < endIdx && i < numRows; i++) {
       const row = values[i];
       if (row.length < 13) continue;
 
-      const email = (row[12] || "").toString().trim();     // Cột M
-      const passEmail = (row[13] || "").toString().trim(); // Cột N
+      const email = (row[12] || "").toString().trim();      // Cột M
+      const passEmail = (row[13] || "").toString().trim();  // Cột N
       const passTiktok = (row[14] || "").toString().trim(); // Cột O
-      const tenIdol = (row[15] || "").toString().trim();   // Cột P
-      const tiktokId = (row[16] || "").toString().trim();  // Cột Q
-      const thietBiIdol = (row[17] || "").toString().trim(); // Cột R
-      const thietBiTroLi = (row[18] || "").toString().trim(); // Cột S
-      const daiLi = (row[19] || "").toString().trim();     // Cột T
-      const key2fa = (row[20] || "").toString().trim();    // Cột U
+      const tenIdol = (row[15] || "").toString().trim();    // Cột P
+      const tiktokId = (row[16] || "").toString().trim();   // Cột Q
+      const thietBiIdol = (row[17] || "").toString().trim();// Cột R
+      const thietBiTroLi = (row[18] || "").toString().trim();// Cột S
+      const daiLi = (row[19] || "").toString().trim();      // Cột T
+      const key2fa = (row[20] || "").toString().trim();     // Cột U
 
-      // Dừng lại nếu gặp chữ Account on Agency
-      if (email.toLowerCase().includes("account on") || email.toLowerCase().includes("agency") || email.toLowerCase().includes("angecy")) {
+      const emailLower = email.toLowerCase();
+      const tenLower = tenIdol.toLowerCase();
+
+      // Dừng lại nếu gặp mốc phân cách "Account on Agency" / "End Data" (không chứa @)
+      if (!emailLower.includes("@") && (emailLower.includes("account on") || emailLower.includes("agency") || emailLower.includes("angecy") || emailLower.includes("end data"))) {
         break;
       }
 
-      if (!email && !tenIdol) continue;
-      if (email.toLowerCase().includes("email") || email.toLowerCase().includes("outlook")) continue;
+      if (!email && !tenIdol && !tiktokId) continue;
+
+      // Chỉ bỏ qua dòng tiêu đề cột ("Email", "Outlook", "TK Idol Waiting"...), TUYỆT ĐỐI KHÔNG bỏ qua email thật có đuôi @outlook.com!
+      const isHeaderCell = !emailLower.includes("@") && (
+        emailLower === "email" ||
+        emailLower.includes("email đăng nhập") ||
+        emailLower === "outlook" ||
+        emailLower.includes("tk idol") ||
+        emailLower.includes("acc idol") ||
+        tenLower === "tên idol" ||
+        tenLower === "usersname"
+      );
+      if (isHeaderCell) continue;
+
+      // Nếu dùng vùng quét mở rộng không có tiêu đề rõ ràng, yêu cầu phải có @ trong email hoặc có pass/tiktokId/key2fa để tránh lấy nhầm ghi chú rác
+      if (!hasExplicitAnchor && !emailLower.includes("@") && !passTiktok && !tiktokId && !key2fa) {
+        continue;
+      }
 
       list.push({
         team: "Acc Mới",
@@ -506,48 +573,107 @@ function getSheetData(sheetName) {
 /**
  * Cập nhật thiết bị đăng nhập trực tiếp vào trang tính Tkhoan
  */
-function updateDeviceToMasterSheet(targetEmail, targetTiktok, targetName, newDeviceString) {
+function updateDeviceToMasterSheet(targetEmail, targetTiktok, targetName, newDeviceString, targetSheetName) {
   const ss = getMasterSpreadsheet();
+  const cleanEmail = (targetEmail || "").toString().trim().toLowerCase();
+  const cleanTiktok = (targetTiktok || "").toString().trim().toLowerCase();
+  const cleanName = (targetName || "").toString().trim().toLowerCase();
+  const normSheet = (targetSheetName || "").toString().trim().toLowerCase();
+  const preferAccMoi = normSheet.includes("mới") || normSheet.includes("moi") || normSheet.includes("waiting");
+  const preferRetire = normSheet.includes("retire");
+
+  // Nếu đang ở Acc Idol mới và có sheet riêng tên "Acc Idol mới", kiểm tra cập nhật trên đó trước
+  if (preferAccMoi) {
+    const dedicatedNames = ["Acc Idol mới", "Acc Idol Mới", "Idol mới", "TK Idol Waiting"];
+    for (let sIdx = 0; sIdx < dedicatedNames.length; sIdx++) {
+      const dSheet = ss.getSheetByName(dedicatedNames[sIdx]);
+      if (!dSheet) continue;
+      const dVals = dSheet.getDataRange().getValues();
+      if (dVals.length === 0) continue;
+      const hasTeamCol = (dVals[0][0] || "").toString().trim().toUpperCase() === "TEAM";
+      const off = hasTeamCol ? 1 : 0;
+      for (let r = 0; r < dVals.length; r++) {
+        const em = (dVals[r][off] || "").toString().trim().toLowerCase();
+        const nm = (dVals[r][off + 3] || "").toString().trim().toLowerCase();
+        const tt = (dVals[r][off + 4] || "").toString().trim().toLowerCase();
+        if ((cleanEmail && em === cleanEmail) ||
+            (cleanTiktok && tt === cleanTiktok) ||
+            (cleanName && cleanName !== "blank" && nm === cleanName)) {
+          dSheet.getRange(r + 1, off + 6).setValue(newDeviceString);
+          return { success: true, row: r + 1, section: "acc_moi_sheet" };
+        }
+      }
+    }
+  }
+
   const sheet = ss.getSheetByName("Tkhoan");
   if (!sheet) throw new Error("Không tìm thấy trang tính Tkhoan");
 
   const values = sheet.getDataRange().getValues();
-  const cleanEmail = (targetEmail || "").toString().trim().toLowerCase();
-  const cleanTiktok = (targetTiktok || "").toString().trim().toLowerCase();
-  const cleanName = (targetName || "").toString().trim().toLowerCase();
 
-  for (let i = 0; i < values.length; i++) {
-    const row = values[i];
+  function tryUpdateAccMoi(row, rowIdx) {
+    if (row.length <= 12) return null;
+    const emailM = (row[12] || "").toString().trim().toLowerCase();
+    const nameP = row.length > 15 ? (row[15] || "").toString().trim().toLowerCase() : "";
+    const tiktokQ = row.length > 16 ? (row[16] || "").toString().trim().toLowerCase() : "";
+    if ((cleanEmail && emailM === cleanEmail) ||
+        (cleanTiktok && tiktokQ === cleanTiktok) ||
+        (cleanName && cleanName !== "blank" && nameP === cleanName && (emailM || tiktokQ))) {
+      sheet.getRange(rowIdx + 1, 18).setValue(newDeviceString); // Cột R
+      return { success: true, row: rowIdx + 1, section: "acc_moi" };
+    }
+    return null;
+  }
 
-    // 1. Kiểm tra bảng chính (Cột A-J): Cột B là email (index 1), Cột G là thiết bị (index 6, col 7)
+  function tryUpdateMain(row, rowIdx) {
     const emailA = (row[1] || "").toString().trim().toLowerCase();
     const tiktokA = (row[5] || "").toString().trim().toLowerCase();
     const nameA = (row[4] || "").toString().trim().toLowerCase();
-
     if ((cleanEmail && emailA === cleanEmail) ||
         (cleanTiktok && tiktokA === cleanTiktok) ||
-        (cleanName && nameA === cleanName && emailA)) {
-      sheet.getRange(i + 1, 7).setValue(newDeviceString);
-      return { success: true, row: i + 1, section: "main" };
+        (cleanName && cleanName !== "blank" && nameA === cleanName && emailA)) {
+      sheet.getRange(rowIdx + 1, 7).setValue(newDeviceString); // Cột G
+      return { success: true, row: rowIdx + 1, section: "main" };
     }
+    return null;
+  }
 
-    // 2. Kiểm tra Acc Idol mới (Cột M-U): Cột M là email (index 12), Cột R là thiết bị (index 17, col 18)
-    if (row.length > 12) {
-      const emailM = (row[12] || "").toString().trim().toLowerCase();
-      if (cleanEmail && emailM === cleanEmail) {
-        sheet.getRange(i + 1, 18).setValue(newDeviceString);
-        return { success: true, row: i + 1, section: "acc_moi" };
-      }
+  function tryUpdateRetire(row, rowIdx) {
+    if (row.length <= 22) return null;
+    const emailW = (row[22] || "").toString().trim().toLowerCase();
+    const nameZ = row.length > 25 ? (row[25] || "").toString().trim().toLowerCase() : "";
+    const tiktokAA = row.length > 26 ? (row[26] || "").toString().trim().toLowerCase() : "";
+    if ((cleanEmail && emailW === cleanEmail) ||
+        (cleanTiktok && tiktokAA === cleanTiktok) ||
+        (cleanName && cleanName !== "blank" && nameZ === cleanName && emailW)) {
+      sheet.getRange(rowIdx + 1, 28).setValue(newDeviceString); // Cột AB
+      return { success: true, row: rowIdx + 1, section: "retire" };
     }
+    return null;
+  }
 
-    // 3. Kiểm tra Retire bảng 1 (Cột W-AE): Cột W là email (index 22), Cột AB là thiết bị (index 27, col 28)
-    if (row.length > 22) {
-      const emailW = (row[22] || "").toString().trim().toLowerCase();
-      if (cleanEmail && emailW === cleanEmail) {
-        sheet.getRange(i + 1, 28).setValue(newDeviceString);
-        return { success: true, row: i + 1, section: "retire" };
-      }
+  // Quét ưu tiên đúng phân vùng theo tab đang mở trên 2fa.html trước
+  if (preferAccMoi) {
+    for (let i = 0; i < values.length; i++) {
+      const hit = tryUpdateAccMoi(values[i], i);
+      if (hit) return hit;
     }
+  } else if (preferRetire) {
+    for (let i = 0; i < values.length; i++) {
+      const hit = tryUpdateRetire(values[i], i);
+      if (hit) return hit;
+    }
+  }
+
+  // Fallback quét toàn bộ 3 phân vùng
+  for (let i = 0; i < values.length; i++) {
+    const row = values[i];
+    const hitMain = tryUpdateMain(row, i);
+    if (hitMain) return hitMain;
+    const hitMoi = tryUpdateAccMoi(row, i);
+    if (hitMoi) return hitMoi;
+    const hitRet = tryUpdateRetire(row, i);
+    if (hitRet) return hitRet;
   }
 
   throw new Error("Không tìm thấy tài khoản tương ứng để cập nhật thiết bị trên Google Sheet.");
