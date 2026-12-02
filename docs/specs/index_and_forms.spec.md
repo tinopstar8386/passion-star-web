@@ -20,7 +20,11 @@ Nhóm module này bao gồm trang chủ cổng ứng dụng (`index.html`), hai 
    - Nhóm Tiện ích & Tài chính: `money/index.html`, `mail_activator.html`, `smartpaste.html`.
 4. **Task Manager gắn Google Sheets (`fetchTasks`, `renderTasks`, `addTask`, `completeTask`):**
    - `GET ?action=getTasks` tải công việc tồn đọng, tự động đánh dấu cảnh báo `.late` (`⚠️ Trễ hạn`) nếu quá `deadline` so với hiện tại.
-   - `POST` (`mode: 'no-cors'`, action `addTask` và `completeTask`), đợi `1500ms`/`1000ms` rồi gọi lại `fetchTasks()`. *(Lưu ý: `addTask`/`completeTask` trong bản cũ đang dùng `alert()`, cần thay bằng `showToast` nếu nâng cấp).*
+   - `POST` (`mode: 'no-cors'`, action `addTask` và `completeTask`), đợi `1500ms`/`1000ms` rồi gọi lại `fetchTasks()` (dùng custom toast `showHubToast`, không dùng native `alert()`).
+5. **Trung tâm Kiểm soát Dung lượng & Quota Firebase (`#fbMonitorCard`, `#fbMonitoringModal`, `initFirebaseHubMonitor`):**
+   - Đo dung lượng lưu trữ thực tế toàn bộ **8 phân hệ nghiệp vụ / 18 collection** của project `passionstar-2014d` theo công thức tính byte chuẩn của Google Cloud Firestore (`measureFirestoreDoc`), hiển thị **Dung lượng còn lại trên `1,024 MB`**, tỷ trọng từng phân hệ và kiểm tra an toàn giới hạn cứng **`1 MB / Document`** (`maxDoc`).
+   - Cache 2 tầng siêu tiết kiệm Read: `localStorage['ps_hub_firebase_monitor_v1']` (15 phút = `0` Read) + `hub_telemetry/quota_snapshot` (`1` Read khi mở trên máy mới), kèm nút **`⚡ Đếm nhanh`** (~18 Reads) và **`🔍 Quét dung lượng`**.
+   - Kiểm soát **Read / Write / Delete trong ngày** (`50k` / `20k` / `20k`, đếm ngược mốc reset `00:00 America/Los_Angeles`) thông qua `api/firebase-usage.js` hoặc ký JWT `RS256` bằng WebCrypto trực tiếp tới Google Cloud Monitoring API v3 (`localStorage['ps_hub_gcp_sa_v1']`, tuyệt đối không lưu khóa lên Git/Firestore).
 
 ---
 

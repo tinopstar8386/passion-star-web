@@ -6,6 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { SINGLE_OPT_IN_PUBLICATIONS, subscribeAll } from './auto_subscribe.mjs';
+import { queryFirebaseCloudMonitoring } from '../api/firebase-usage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -993,6 +994,25 @@ const server = http.createServer(async (req, res) => {
             });
         } catch (err) {
             sendJson(res, 400, { status: 'error', message: err.message });
+        }
+        return;
+    }
+
+    // ================= API: GET/POST /api/firebase-usage =================
+    if (pathname === '/api/firebase-usage' && (req.method === 'GET' || req.method === 'POST')) {
+        try {
+            let body = {};
+            if (req.method === 'POST') {
+                const raw = await readRequestBody(req);
+                body = JSON.parse(raw || '{}');
+            }
+            const result = await queryFirebaseCloudMonitoring(
+                body.serviceAccount || null,
+                body.projectId || 'passionstar-2014d'
+            );
+            sendJson(res, 200, result);
+        } catch (err) {
+            sendJson(res, 200, { status: 'error', message: err.message });
         }
         return;
     }

@@ -2,7 +2,7 @@
 
 - **Phạm vi file nguồn:**
   - **Ứng dụng Desktop Windows (`desktop/` & root):** `desktop/Passion2FA.cs` (+1,124 dòng), `Passion2FA.exe`, `bat/start_2fa_app.bat`
-  - **API Vercel Serverless (`api/`):** `api/proxy.js`, `api/proxy-loichuc.js`, `api/auto-subscribe.js`
+  - **API Vercel Serverless (`api/`):** `api/proxy.js`, `api/proxy-loichuc.js`, `api/auto-subscribe.js`, `api/firebase-usage.js`
   - **Local Server (`server/`):** `server/server.mjs`, `server/auto_subscribe.mjs`
   - **Scripts vận hành & KPI (`scripts/`):** `scripts/ai-optimizer.mjs`, `scripts/setup_company_pc.ps1`, `scripts/kpi_dashboard/build_dashboard.ps1`, `scripts/kpi_dashboard/data_row_formats.json`, `scripts/kpi_dashboard/header_formats.json` *(Ghi chú: 5 script cũ `zalo_antigravity_bot.mjs`, `add_zalo_to_service.mjs`, `find_login_exact.mjs`, `show_login_dom.mjs`, `show_login_lines.mjs` đã được dọn bỏ trên `origin/main`)*
   - **Batch scripts (`bat/`):** `bat/1_SYNC_TU_GIT_VE_MAY.bat`, `bat/2_SYNC_TU_MAY_LEN_GIT.bat`, `bat/start_lightpanda.bat`, `bat/start_mail_activator.bat`, `bat/start_2fa_app.bat`
@@ -28,6 +28,7 @@
    - `POST /api/auto-subscribe`: Kết nối `server/auto_subscribe.mjs` cho `mail_activator.html`.
    - **Bộ API Desktop Bridge (`/api/desktop/*`):** `GET /api/desktop/health`, `GET /api/desktop/state`, `GET /api/desktop/poll-native`, `GET /api/desktop/poll-web`, `POST /api/desktop/command`, `POST /api/desktop/native-event`.
 5. **`api/auto-subscribe.js` & `server/auto_subscribe.mjs`:** Đã mô tả chi tiết tại `docs/specs/mail_activator.spec.md`.
+6. **`api/firebase-usage.js` & route `/api/firebase-usage` trong `server/server.mjs`:** Ký JWT `RS256` bằng `node:crypto` lấy OAuth2 token (`monitoring.read`) và truy vấn Google Cloud Monitoring API v3 (`firestore.googleapis.com/document/{read_ops_count,write_ops_count,delete_ops_count}`) tính từ `00:00 America/Los_Angeles` đến hiện tại cho bảng kiểm soát Quota trên `index.html` (hỗ trợ cả biến môi trường `FIREBASE_SERVICE_ACCOUNT_JSON` lẫn khóa truyền từ trình duyệt Admin).
 
 ---
 
