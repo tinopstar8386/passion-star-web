@@ -1516,6 +1516,8 @@
     .pcal-cell.is-half { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.42); }
     .pcal-cell.is-spec { background: rgba(139, 92, 246, 0.18); border-color: rgba(139, 92, 246, 0.45); }
     .pcal-cell.is-pend { background: rgba(245, 158, 11, 0.24); border-color: #f59e0b; }
+    .pcal-cell.is-pending-understaffed { background: rgba(225, 29, 72, 0.24); border-color: #e11d48; box-shadow: inset 0 0 0 1px #e11d48; }
+    .pcal-cell.is-approved-understaffed { background: rgba(244, 63, 94, 0.14); border-color: rgba(225, 29, 72, 0.62); box-shadow: inset 0 0 0 1px rgba(225, 29, 72, 0.45); }
     .pcal-cell.is-draft { border-style: dashed; border-color: #38bdf8; box-shadow: inset 0 0 0 1px #38bdf8; }
     .pcal-num { font-family: var(--font-mono); font-size: 0.78rem; font-weight: 800; color: var(--text-primary); }
 
@@ -1674,6 +1676,8 @@
       html[data-theme="light"] .m-chip.pend { color: #b45309; background: #fef3c7; border-color: #f59e0b; }
       .m-chip.under-pend { background: rgba(225, 29, 72, 0.22); border-color: #e11d48; color: #fda4af; }
       html[data-theme="light"] .m-chip.under-pend { color: #be123c; background: #ffe4e6; border-color: #e11d48; }
+      .m-chip.under-app { background: rgba(244, 63, 94, 0.14); border-color: rgba(225, 29, 72, 0.58); color: #fda4af; }
+      html[data-theme="light"] .m-chip.under-app { color: #be123c; background: #fff1f2; border-color: rgba(225, 29, 72, 0.48); }
 
       /* Đảo Lưu Nháp gọn gàng trên màn hình iPhone 375px */
       .draft-island {
@@ -4167,10 +4171,11 @@
         .join("");
     }
 
-    // Kiểm tra đơn nghỉ (cả Chờ duyệt lẫn Đã duyệt) của Idol nhóm lưu lượng khi quân số Idol đi làm < 5 người
+    // Kiểm tra đơn nghỉ (cả Chờ duyệt lẫn Đã duyệt) của Idol nhóm lưu lượng khi quân số Idol đi làm < 5 người (bằng 5 vẫn hợp lệ, không báo đỏ)
     function getUnderstaffedIdolInfoOffPro(empName, dateStr, lv = null, includeApproved = false) {
       const targetLv = lv || getEffectiveCellLeave(empName, dateStr);
       if (!targetLv) return null;
+      if (targetLv.swapFrom === dateStr) return null;
       if (!includeApproved && targetLv.status !== "Pending") return null;
       const ym = String(dateStr || "").slice(0, 7);
       const emps = getActiveMonthEmployees(ym);
@@ -4180,7 +4185,7 @@
       if (!meta.isLivestream || (!isTrafficGroupKey(meta.canonKey) && !isTrafficGroupKey(meta.fullGroup))) return null;
 
       const idols = emps.filter(e => parseGroupMeta(e).canonKey === meta.canonKey && getTrafficMemberSubRoleOff(e) === "IDOL");
-      if (idols.length < 5 && !targetLv.understaffedAlert) return null;
+      if (idols.length < 5) return null;
 
       const outSelf = getEmployeeOutgoingSwapsOffPro(emp.name, ym).get(dateStr);
       if (outSelf && outSelf.status === "Approved") return null;
@@ -4188,14 +4193,14 @@
       let offCount = 0;
       for (const idol of idols) {
         const ilv = getEffectiveCellLeave(idol.name, dateStr);
-        if (!ilv) continue;
+        if (!ilv || ilv.swapFrom === dateStr) continue;
         const outMap = getEmployeeOutgoingSwapsOffPro(idol.name, ym);
         const outSw = outMap.get(dateStr);
         if (outSw && outSw.status === "Approved") continue;
         offCount++;
       }
       const workingIdols = idols.length - offCount;
-      if (workingIdols < 5 || targetLv.understaffedAlert) {
+      if (workingIdols < 5) {
         return {
           workingIdols,
           totalIdols: idols.length,
@@ -4341,7 +4346,7 @@
           swapFrom: String(raw.swapFrom || "").trim(),
           understaffedAlert: Boolean(raw.understaffedAlert),
           adminNote: rawAdminNote,
-          exportNote: hasExplicitExportFlag ? raw.exportNote : Boolean(rawAdminNote || raw.understaffedAlert),
+          exportNote: hasExplicitExportFlag ? raw.exportNote : Boolean(rawAdminNote),
           reason: String(raw.reason || raw.note || "").trim(),
           note: String(raw.note || raw.reason || "").trim(),
           updatedAt: String(raw.updatedAt || "")
@@ -4381,7 +4386,7 @@
           swapFrom: d.swapFrom || "",
           understaffedAlert: Boolean(d.understaffedAlert),
           adminNote: admNote,
-          exportNote: typeof d.exportNote === "boolean" ? d.exportNote : Boolean(admNote || d.understaffedAlert),
+          exportNote: typeof d.exportNote === "boolean" ? d.exportNote : Boolean(admNote),
           reason: d.reason || d.note || "",
           note: d.note || d.reason || "",
           isDraft: true
@@ -4423,7 +4428,7 @@
       if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
       if (targetLv && targetLv.offType === "ANNUAL") return false;
       if (targetLv && (String(targetLv.adminNote || "").trim() || targetLv.exportNote === true)) return true;
-      if (targetLv && (targetLv.understaffedAlert || getUnderstaffedIdolInfoOffPro(empName || targetLv.name, dateStr, targetLv, true))) return true;
+      if (targetLv && getUnderstaffedIdolInfoOffPro(empName || targetLv.name, dateStr, targetLv, true)) return true;
       if (targetLv && targetLv.swapFrom && targetLv.swapFrom !== dateStr) return true;
       const [y, m, d] = dateStr.split("-").map(Number);
       const dow = getDowIndex(y, m, d);
@@ -5496,13 +5501,21 @@
         const offCnt = t.offMembers.length;
         const names = t.offMembers.map(x => x.emp.name).join(", ");
         if (t.isTraffic) {
-          // Nhóm Lưu Lượng vẫn đi làm (ON AIR) -> Màu XANH LÁ (ON), hiện rõ số người nghỉ thay vì "xoay ca"
-          const offSummaryTxt = offCnt > 0 ? ` ON ⚡ (${offCnt} người nghỉ)` : " ON ⚡";
-          const tip = offCnt > 0
-            ? `Nhóm Lưu Lượng đang ON AIR đi làm trên Timeline • Có ${offCnt} người nghỉ: ${names}`
-            : `Nhóm Lưu Lượng đang ON AIR đi làm trên Timeline (0 người nghỉ)`;
-          html += `<button type="button" class="tr-team-chip on-air" title="${escHtml(tip)}" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
-            <span>🟢</span><span>${escHtml(t.label)}${escHtml(offSummaryTxt)}</span>
+          const idolMembers = t.members.filter(m => getTrafficMemberSubRoleOff(m) === "IDOL");
+          const offIdolCnt = t.offMembers.filter(x => getTrafficMemberSubRoleOff(x.emp) === "IDOL").length;
+          const workingIdols = idolMembers.length - offIdolCnt;
+          const isUnder5Radar = idolMembers.length >= 5 && workingIdols < 5;
+          // Nhóm Lưu Lượng vẫn đi làm (ON AIR) -> Màu XANH LÁ (ON), chỉ cảnh báo <5 khi thật sự dưới 5 Idol đi làm (bằng 5 vẫn bình thường)
+          const offSummaryTxt = isUnder5Radar
+            ? ` ON ⚡ (<5 Idol: ${workingIdols}/${idolMembers.length})`
+            : (offCnt > 0 ? ` ON ⚡ (${offCnt} người nghỉ)` : " ON ⚡");
+          const tip = isUnder5Radar
+            ? `⚠️ CẢNH BÁO: ${t.label} chỉ còn ${workingIdols}/${idolMembers.length} Idol đi làm (< 5 Idol)! Người nghỉ: ${names}`
+            : offCnt > 0
+              ? `Nhóm Lưu Lượng đang ON AIR đi làm trên Timeline • Có ${offCnt} người nghỉ: ${names}`
+              : `Nhóm Lưu Lượng đang ON AIR đi làm trên Timeline (0 người nghỉ)`;
+          html += `<button type="button" class="tr-team-chip ${isUnder5Radar ? "off-air" : "on-air"}" title="${escHtml(tip)}" onclick="setSidebarFilter('SUBGROUP:${escJsStr(t.canonKey)}')">
+            <span>${isUnder5Radar ? "🚨" : "🟢"}</span><span>${escHtml(t.label)}${escHtml(offSummaryTxt)}</span>
           </button>`;
         } else if (offCnt > 0) {
           const allSpecial = t.offMembers.every(x => x.lv.offType === "SPECIAL");
@@ -5605,6 +5618,25 @@
         }
       }
       return outMap;
+    }
+
+    function buildCellTooltipOff(emp, dateStr, lv, isDraft, cloudLv, outSwap, underPendInfo, underAppInfo) {
+      if (!lv) return `${emp.name} • ${formatHumanDate(dateStr)}`;
+      const isApprovingPend = Boolean(isDraft && lv.status === "Approved" && cloudLv?.status === "Pending");
+      const hasAdmNoteCell = Boolean(String(lv.adminNote || "").trim());
+      const swapNoteTip = lv.swapFrom
+        ? ` • Đổi từ ${formatHumanDate(lv.swapFrom)} → ${formatHumanDate(dateStr)}`
+        : (outSwap?.status === "Pending" ? ` • Đang chờ đổi sang ${formatHumanDate(outSwap.targetDate)}` : "");
+      const visReason = getVisibleLeaveReasonOffPro(emp.name, dateStr, lv) || ((underPendInfo || underAppInfo) ? cleanSpecificReasonOffPro(lv.adminNote || lv.reason || lv.note) : "");
+      const underAlertTip = underPendInfo
+        ? `🚨 CẦN BÁO CÁO CẤP TRÊN (${underPendInfo.groupTitle} chỉ còn ${underPendInfo.workingIdols}/${underPendInfo.totalIdols} Idol đi làm < 5 Idol) • `
+        : underAppInfo
+          ? `⚠️ ĐÃ DUYỆT NGOẠI LỆ < 5 IDOL (${underAppInfo.groupTitle} còn ${underAppInfo.workingIdols}/${underAppInfo.totalIdols} Idol đi làm) • `
+          : "";
+      const notePrefixLbl = hasAdmNoteCell ? "Ghi chú duyệt" : "Lý do";
+      const typeLbl = lv.offType === "ANNUAL" ? "Phép Năm" : lv.offType;
+      const statusLbl = lv.status === "Pending" ? " - Chờ duyệt" : (isApprovingPend ? " - Chờ bấm Lưu để duyệt" : "");
+      return `${underAlertTip}${emp.name} • ${formatHumanDate(dateStr)} (${typeLbl}${statusLbl})${swapNoteTip}${visReason ? ` • ${notePrefixLbl}: ` + visReason : ""}`;
     }
 
     function renderCellInnerHtml(lv, isDraft, empMeta, dow, outSwap = null, empName = "", dateStr = "", cloudLv = null) {
@@ -5828,19 +5860,7 @@
               moveLeaveModeSource && moveLeaveModeSource.empName === emp.name && moveLeaveModeSource.date === dateStr ? "move-source" : ""
             ].filter(Boolean).join(" ");
 
-            const swapNoteTip = lv?.swapFrom
-              ? ` • Đổi từ ${formatHumanDate(lv.swapFrom)} → ${formatHumanDate(dateStr)}`
-              : (outSwap?.status === "Pending" ? ` • Đang chờ đổi sang ${formatHumanDate(outSwap.targetDate)}` : "");
-            const visReason = getVisibleLeaveReasonOffPro(emp.name, dateStr, lv) || (underAnyInfo ? cleanSpecificReasonOffPro(lv?.adminNote || lv?.reason || lv?.note) : "");
-            const underAlertTip = underPendInfo
-              ? `🚨 CẦN BÁO CÁO CẤP TRÊN (${underPendInfo.groupTitle} chỉ còn ${underPendInfo.workingIdols}/${underPendInfo.totalIdols} Idol đi làm < 5 Idol) • `
-              : underAppInfo
-                ? `⚠️ ĐÃ DUYỆT NGOẠI LỆ < 5 IDOL (${underAppInfo.groupTitle} còn ${underAppInfo.workingIdols}/${underAppInfo.totalIdols} Idol đi làm) • `
-                : "";
-            const notePrefixLbl = hasAdmNoteCell ? "Ghi chú duyệt" : "Lý do";
-            const tip = lv
-              ? `${underAlertTip}${emp.name} • ${formatHumanDate(dateStr)} (${lv.offType === "ANNUAL" ? "Phép Năm" : lv.offType}${lv.status === "Pending" ? " - Chờ duyệt" : (isDraft && cloudLv?.status === "Pending" ? " - Chờ bấm Lưu để duyệt" : "")})${swapNoteTip}${visReason ? ` • ${notePrefixLbl}: ` + visReason : ""}`
-              : `${emp.name} • ${formatHumanDate(dateStr)}`;
+            const tip = buildCellTooltipOff(emp, dateStr, lv, isDraft, cloudLv, outSwap, underPendInfo, underAppInfo);
 
             bHtml += `<td class="${tdClasses}" id="cell-${safeID(emp.name)}-${d}" data-emp="${escHtml(emp.name)}" data-date="${dateStr}" data-day="${d}" title="${escHtml(tip)}">${renderCellInnerHtml(lv, isDraft, meta, dow, outSwap, emp.name, dateStr, cloudLv)}</td>`;
           }
@@ -5877,6 +5897,7 @@
         td.classList.toggle("is-pending-understaffed", Boolean(underPend));
         td.classList.toggle("is-approved-understaffed", Boolean(underApp));
         td.classList.toggle("has-admin-note-cell", hasAdmNote);
+        td.title = buildCellTooltipOff(emp, dateStr, lv, isDraft, cloudLv, outSwap, underPend, underApp);
         td.innerHTML = renderCellInnerHtml(lv, isDraft, meta, dow, outSwap, emp.name, dateStr, cloudLv);
       }
       // Patch adjacent cells if consecutive-leave reason visibility changed
@@ -5914,6 +5935,7 @@
             const sibUnderApp = (!sibUnderPend && sibLv.status === "Approved") ? sibUnderAny : null;
             sibTd.classList.toggle("is-pending-understaffed", Boolean(sibUnderPend));
             sibTd.classList.toggle("is-approved-understaffed", Boolean(sibUnderApp));
+            sibTd.title = buildCellTooltipOff(sib, dateStr, sibLv, sibIsDraft, sibCloudLv, sibOutSwap, sibUnderPend, sibUnderApp);
             sibTd.innerHTML = renderCellInnerHtml(sibLv, sibIsDraft, sibMeta, dow, sibOutSwap, sib.name, dateStr, sibCloudLv);
           }
         }
@@ -6018,35 +6040,39 @@
             if (!lv) continue;
             const cloudLv = leavesByKey.get(cellMapKey(emp.name, dateStr)) || null;
             const isApprovingPend = isCellDrafted(emp.name, dateStr) && lv.status === "Approved" && cloudLv?.status === "Pending";
-            const underPendMob = (!isApprovingPend && lv.status === "Pending")
-              ? getPendingUnderstaffedIdolInfoOffPro(emp.name, dateStr, lv)
-              : null;
+            const underAnyMob = getUnderstaffedIdolInfoOffPro(emp.name, dateStr, lv, true);
+            const underPendMob = (!isApprovingPend && lv.status === "Pending") ? underAnyMob : null;
+            const underAppMob = (!underPendMob && lv.status === "Approved") ? underAnyMob : null;
             const cls = underPendMob
               ? "under-pend"
-              : lv.status === "Pending"
-                ? "pend"
-                : isApprovingPend
-                  ? "annual"
-                  : lv.offType === "HALF"
-                    ? "half"
-                    : lv.offType === "SPECIAL"
-                      ? "spec"
-                      : lv.offType === "ANNUAL"
-                        ? "annual"
-                        : "off";
+              : underAppMob
+                ? "under-app"
+                : lv.status === "Pending"
+                  ? "pend"
+                  : isApprovingPend
+                    ? "annual"
+                    : lv.offType === "HALF"
+                      ? "half"
+                      : lv.offType === "SPECIAL"
+                        ? "spec"
+                        : lv.offType === "ANNUAL"
+                          ? "annual"
+                          : "off";
             const tag = underPendMob
               ? " • 🚨Chờ<5"
-              : lv.status === "Pending"
-                ? " • Chờ"
-                : isApprovingPend
-                  ? " • Duyệt"
-                  : lv.offType === "HALF"
-                    ? " • 1/2"
-                    : lv.offType === "SPECIAL"
-                      ? " • ĐB"
-                      : lv.offType === "ANNUAL"
-                        ? " • PN"
-                        : "";
+              : underAppMob
+                ? " • 🚨<5"
+                : lv.status === "Pending"
+                  ? " • Chờ"
+                  : isApprovingPend
+                    ? " • Duyệt"
+                    : lv.offType === "HALF"
+                      ? " • 1/2"
+                      : lv.offType === "SPECIAL"
+                        ? " • ĐB"
+                        : lv.offType === "ANNUAL"
+                          ? " • PN"
+                          : "";
             const hasNote = Boolean(getVisibleLeaveReasonOffPro(emp.name, dateStr, lv));
             const missingWknd = lv.offType !== "ANNUAL" && meta.isLivestream && !isWeekendReasonExemptEmpOff(emp.name) && (dow === 0 || dow === 6) && !cleanSpecificReasonOffPro(lv.reason || lv.note);
             const noteIcon = missingWknd ? " ⚠️" : hasNote ? " 📝" : "";
@@ -6103,7 +6129,7 @@
       const nextUnderAlert = nextSpec.understaffedAlert !== undefined ? Boolean(nextSpec.understaffedAlert) : Boolean(prevDraft?.understaffedAlert ?? cloudLv?.understaffedAlert);
       const nextExportNote = nextSpec.exportNote !== undefined
         ? Boolean(nextSpec.exportNote)
-        : (prevDraft?.exportNote !== undefined ? Boolean(prevDraft.exportNote) : Boolean(cloudLv?.exportNote || nextAdminNote || nextUnderAlert));
+        : (prevDraft?.exportNote !== undefined ? Boolean(prevDraft.exportNote) : Boolean(cloudLv?.exportNote || nextAdminNote));
       const nextReasonVal = nextSpec.reason !== undefined ? String(nextSpec.reason || "") : String(prevDraft?.reason ?? cloudLv?.reason ?? "");
 
       let matchesCloud = false;
@@ -6290,7 +6316,7 @@
             }
             const itemAdminNote = String(item.adminNote || "").trim();
             const itemUnderAlert = Boolean(item.understaffedAlert);
-            const itemExportNote = typeof item.exportNote === "boolean" ? item.exportNote : Boolean(itemAdminNote || itemUnderAlert);
+            const itemExportNote = typeof item.exportNote === "boolean" ? item.exportNote : Boolean(itemAdminNote);
             const payload = {
               name: item.empName,
               role: item.role || "LIVESTEAM",
@@ -6379,9 +6405,9 @@
           action: "SET",
           offType: curLv.offType || "FULL",
           status: "Approved",
-          understaffedAlert: Boolean(curLv.understaffedAlert),
+          understaffedAlert: Boolean(getUnderstaffedIdolInfoOffPro(empName, dateStr, curLv, true)),
           adminNote: curLv.adminNote || "",
-          exportNote: Boolean(curLv.exportNote || curLv.adminNote || curLv.understaffedAlert),
+          exportNote: Boolean(curLv.exportNote || curLv.adminNote),
           reason: curLv.reason || "",
           swapFrom: curLv.swapFrom || ""
         });
@@ -6456,11 +6482,12 @@
       const srcLv = getEffectiveCellLeave(empName, fromDate);
       if (!srcLv) return;
       stageDraftMutation(empName, fromDate, { action: "DELETE" });
+      const movedUnderInfo = getUnderstaffedIdolInfoOffPro(empName, toDate, { ...srcLv, date: toDate, status: "Approved", swapFrom: fromDate }, true);
       stageDraftMutation(empName, toDate, {
         action: "SET",
         offType: srcLv.offType || "FULL",
         status: "Approved",
-        understaffedAlert: Boolean(srcLv.understaffedAlert),
+        understaffedAlert: Boolean(movedUnderInfo),
         adminNote: srcLv.adminNote || "",
         exportNote: Boolean(srcLv.exportNote),
         reason: srcLv.reason || srcLv.note || "",
@@ -7388,13 +7415,14 @@
 
       const preservedEmpReason = cur?.reason || cur?.note || "";
       const finalReason = clearNote ? "" : (preservedEmpReason || noteTxt);
+      const curUnderInfo = cur ? getUnderstaffedIdolInfoOffPro(empName, dateStr, cur, true) : null;
       stageDraftMutation(empName, dateStr, {
         action: "SET",
         offType: cur?.offType || (brushMode === "ASK" ? "FULL" : brushMode),
         status: noteModalApproveImmediate ? "Approved" : (cur?.status || "Approved"),
-        understaffedAlert: Boolean(cur?.understaffedAlert),
+        understaffedAlert: Boolean(curUnderInfo),
         adminNote: noteTxt,
-        exportNote: wantExport && Boolean(noteTxt || cur?.understaffedAlert),
+        exportNote: wantExport && Boolean(noteTxt),
         reason: finalReason,
         note: noteTxt || finalReason,
         swapFrom: cur?.swapFrom || ""
@@ -7457,25 +7485,36 @@
         const dateStr = `${ym}-${pad2(d)}`;
         const lv = getEffectiveCellLeave(emp.name, dateStr);
         const isDraft = isCellDrafted(emp.name, dateStr);
+        const cloudLv = leavesByKey.get(cellMapKey(emp.name, dateStr)) || null;
+        const isApprovingPend = Boolean(isDraft && lv?.status === "Approved" && cloudLv?.status === "Pending");
+        const pcalUnder = lv ? getUnderstaffedIdolInfoOffPro(emp.name, dateStr, lv, true) : null;
+        const pcalUnderPend = Boolean(!isApprovingPend && lv?.status === "Pending" && pcalUnder);
+        const pcalUnderApp = Boolean(!pcalUnderPend && lv?.status === "Approved" && pcalUnder);
         const cls = [
           "pcal-cell",
           dateStr === todayStr ? "today" : "",
           lv ? (lv.status === "Pending" ? "is-pend" : lv.offType === "HALF" ? "is-half" : lv.offType === "SPECIAL" ? "is-spec" : lv.offType === "ANNUAL" ? "is-annual" : "is-off") : "",
+          pcalUnderPend ? "is-pending-understaffed" : pcalUnderApp ? "is-approved-understaffed" : "",
           isDraft ? "is-draft" : ""
         ].filter(Boolean).join(" ");
 
         let subTag = "";
         if (lv) {
-          const cloudLv = leavesByKey.get(cellMapKey(emp.name, dateStr)) || null;
-          const isApprovingPend = isDraft && lv.status === "Approved" && cloudLv?.status === "Pending";
           const txt = isApprovingPend
             ? "DUYỆT"
             : lv.swapFrom
               ? `⇄${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}`
-              : (lv.status === "Pending" ? "CHỜ" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "OFF ĐB" : lv.offType === "ANNUAL" ? "PHÉP NĂM" : "OFF");
-          subTag = `<span style="font-size:0.62rem;font-weight:900;${isApprovingPend ? "color:#10b981;" : ""}">${txt}</span>`;
+              : pcalUnderPend
+                ? "CHỜ<5"
+                : pcalUnderApp
+                  ? "OFF<5"
+                  : (lv.status === "Pending" ? "CHỜ" : lv.offType === "HALF" ? "1/2" : lv.offType === "SPECIAL" ? "OFF ĐB" : lv.offType === "ANNUAL" ? "PHÉP NĂM" : "OFF");
+          subTag = `<span style="font-size:0.62rem;font-weight:900;${isApprovingPend ? "color:#10b981;" : pcalUnder ? "color:#fb7185;" : ""}">${txt}</span>`;
         }
-        html += `<div class="${cls}" onclick="handleCellPrimaryTap('${escJsStr(emp.name)}', '${dateStr}')">
+        const pcalTip = pcalUnder
+          ? `${emp.name} • ${formatHumanDate(dateStr)} — 🚨 Dưới 5 Idol đi làm (${pcalUnder.workingIdols}/${pcalUnder.totalIdols})`
+          : `${emp.name} • ${formatHumanDate(dateStr)}`;
+        html += `<div class="${cls}" title="${escHtml(pcalTip)}" onclick="handleCellPrimaryTap('${escJsStr(emp.name)}', '${dateStr}')">
           <span class="pcal-num">${pad2(d)}</span>
           ${subTag}
         </div>`;
@@ -7561,13 +7600,13 @@
             });
           }
           const underInfo = getUnderstaffedIdolInfoOffPro(empName, dateStr, lv, true);
-          const isUnder = Boolean(lv.understaffedAlert || underInfo);
+          const isUnder = Boolean(underInfo);
           const finalAdminNote = noteOpts && noteOpts.adminNote !== undefined
             ? String(noteOpts.adminNote || "").trim()
             : String(lv.adminNote || (isUnder ? (lv.reason || lv.note || "") : "")).trim();
           const finalExportNote = noteOpts && typeof noteOpts.exportNote === "boolean"
             ? noteOpts.exportNote
-            : Boolean(lv.exportNote || finalAdminNote || isUnder);
+            : Boolean(lv.exportNote || finalAdminNote);
           const finalReason = lv.reason || finalAdminNote || "";
 
           const updated = {
@@ -7660,14 +7699,14 @@
             });
           }
           const underInfo = getUnderstaffedIdolInfoOffPro(lv.name, lv.date, lv, true);
-          const isUnder = Boolean(lv.understaffedAlert || underInfo);
+          const isUnder = Boolean(underInfo);
           const preservedAdmNote = String(lv.adminNote || (isUnder ? (lv.reason || lv.note || "") : "")).trim();
           const updated = {
             ...lv,
             status: "Approved",
             understaffedAlert: isUnder,
             adminNote: preservedAdmNote,
-            exportNote: Boolean(lv.exportNote || preservedAdmNote || isUnder),
+            exportNote: Boolean(lv.exportNote || preservedAdmNote),
             updatedAt: nowIso
           };
           delete updated.docId;
