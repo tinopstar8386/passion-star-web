@@ -1,0 +1,2891 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="carbon">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#060913">
+  <title>TikTok Live KPI Tracker • Bảng Theo Dõi Live (Việt - Trung)</title>
+  <link rel="icon" href="./icon/tiktok-live-kpi.svg" type="image/svg+xml">
+  <script src="./animate-kit/firebase-meter.js"></script>
+
+  <script>
+    (function () {
+      try {
+        const savedTheme = localStorage.getItem('ps_tiktok_kpi_theme') || 'carbon';
+        document.documentElement.setAttribute('data-theme', savedTheme === 'light' ? 'light' : 'carbon');
+      } catch (e) {}
+    })();
+  </script>
+
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <!-- SheetJS for Excel Export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <style>
+    :root {
+      --font-sans: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+      --bg-canvas: #060913;
+      --bg-panel: rgba(13, 19, 36, 0.9);
+      --bg-panel-solid: #0d1324;
+      --bg-card: rgba(19, 28, 50, 0.82);
+      --bg-card-hover: rgba(27, 39, 68, 0.95);
+      --bg-input: rgba(8, 12, 24, 0.92);
+      --bg-subtle: rgba(148, 163, 184, 0.08);
+      --bg-subtle-hover: rgba(148, 163, 184, 0.16);
+
+      --border-hairline: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #8b9bb4;
+      --text-faint: #52627a;
+
+      --tt-cyan: #25f4ee;
+      --tt-rose: #fe2c55;
+      --accent-indigo: #6366f1;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-sky: #0ea5e9;
+      --accent-red: #ef4444;
+
+      --shadow-card: 0 12px 32px -8px rgba(0, 0, 0, 0.45);
+      --sticky-bg: #0f172a;
+      --sticky-hover: #17233d;
+      --week-sep: rgba(99, 102, 241, 0.35);
+    }
+
+    html[data-theme="light"] {
+      --bg-canvas: #f1f5f9;
+      --bg-panel: rgba(255, 255, 255, 0.94);
+      --bg-panel-solid: #ffffff;
+      --bg-card: #ffffff;
+      --bg-card-hover: #f8fafc;
+      --bg-input: #f8fafc;
+      --bg-subtle: rgba(15, 23, 42, 0.05);
+      --bg-subtle-hover: rgba(15, 23, 42, 0.09);
+
+      --border-hairline: rgba(15, 23, 42, 0.1);
+      --border-strong: rgba(15, 23, 42, 0.2);
+
+      --text-primary: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+      --text-faint: #94a3b8;
+
+      --shadow-card: 0 8px 24px -6px rgba(15, 23, 42, 0.08);
+      --sticky-bg: #ffffff;
+      --sticky-hover: #f1f5f9;
+      --week-sep: rgba(99, 102, 241, 0.25);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(at 8% 4%, rgba(37, 244, 238, 0.09) 0, transparent 42%),
+        radial-gradient(at 92% 6%, rgba(254, 44, 85, 0.09) 0, transparent 42%),
+        radial-gradient(at 50% 95%, rgba(99, 102, 241, 0.08) 0, transparent 50%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    html[data-theme="light"] body {
+      background-image:
+        radial-gradient(at 10% 5%, rgba(6, 182, 212, 0.08) 0, transparent 45%),
+        radial-gradient(at 90% 5%, rgba(244, 63, 94, 0.06) 0, transparent 45%);
+    }
+
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+
+    .app-shell {
+      max-width: 1720px;
+      margin: 0 auto;
+      padding: 16px 20px 60px;
+    }
+
+    /* Bilingual Text Utilities */
+    .bi-wrap { display: inline-flex; flex-direction: column; line-height: 1.25; }
+    .bi-inline { display: inline-flex; align-items: baseline; gap: 5px; flex-wrap: wrap; }
+    .bi-zh { font-size: 0.78em; opacity: 0.75; font-weight: 500; }
+    .bi-sep { opacity: 0.4; font-size: 0.8em; }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 18px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 18px;
+      backdrop-filter: blur(16px);
+      box-shadow: var(--shadow-card);
+      margin-bottom: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-logo {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(37, 244, 238, 0.16), rgba(254, 44, 85, 0.18));
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: grid;
+      place-items: center;
+      font-size: 22px;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .brand-logo i {
+      background: linear-gradient(135deg, #25f4ee, #fe2c55);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-title {
+      font-size: 1.1rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .brand-sub {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .kpi-rule-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: rgba(99, 102, 241, 0.14);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.28);
+    }
+
+    html[data-theme="light"] .kpi-rule-pill {
+      color: #4338ca;
+      background: rgba(99, 102, 241, 0.1);
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Segmented Language Switcher */
+    .seg-group {
+      display: inline-flex;
+      padding: 3px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 6px 11px;
+      border-radius: 9px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: 0.18s ease;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+
+    .seg-btn:hover { color: var(--text-primary); }
+    .seg-btn.active {
+      background: linear-gradient(135deg, #6366f1, #4f46e5);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: 11px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: all 0.16s ease;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: var(--bg-card-hover); border-color: var(--border-strong); transform: translateY(-1px); }
+    .btn:active { transform: scale(0.97); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #fe2c55, #e11d48);
+      border-color: rgba(254, 44, 85, 0.5);
+      color: #fff;
+      box-shadow: 0 6px 16px -4px rgba(254, 44, 85, 0.45);
+    }
+    .btn-primary:hover { background: linear-gradient(135deg, #ff3b62, #be123c); border-color: #fe2c55; }
+
+    .btn-cyan {
+      background: linear-gradient(135deg, #06b6d4, #0284c7);
+      border-color: rgba(6, 182, 212, 0.45);
+      color: #fff;
+    }
+
+    .btn-emerald {
+      background: linear-gradient(135deg, #10b981, #059669);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #fff;
+    }
+
+    .btn-ghost {
+      background: var(--bg-subtle);
+      border-color: transparent;
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.3);
+      color: #f87171;
+    }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.25); }
+
+    .btn-sm { padding: 5px 10px; font-size: 0.74rem; border-radius: 9px; }
+
+    /* Cloud Status Pill */
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 0.73rem;
+      font-weight: 600;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-muted);
+    }
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+    .sync-pill.ok .sync-dot { background: #10b981; box-shadow: 0 0 8px #10b981; }
+    .sync-pill.syncing .sync-dot { background: #f59e0b; animation: pulse 1s infinite; }
+    .sync-pill.local .sync-dot { background: #38bdf8; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    /* KPI Summary Cards */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 1024px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .stats-grid { grid-template-columns: 1fr; } }
+
+    .stat-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 16px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .stat-label {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      font-weight: 600;
+      margin-bottom: 5px;
+    }
+
+    .stat-value {
+      font-size: 1.55rem;
+      font-weight: 800;
+      font-family: var(--font-mono);
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+
+    .stat-sub {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .stat-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      font-size: 1.15rem;
+      flex-shrink: 0;
+    }
+
+    /* Quick Add Account Bar + Month Bar */
+    .control-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 16px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .month-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .month-label {
+      min-width: 170px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 0.95rem;
+      padding: 7px 14px;
+      border-radius: 11px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .quick-add-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      justify-content: flex-end;
+    }
+
+    .input-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-primary);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.82rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    .input-box:focus { border-color: var(--accent-indigo); box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18); }
+    .input-box::placeholder { color: var(--text-faint); }
+
+    /* Navigation Tabs & Legend Bar */
+    .tabs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .nav-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--bg-panel);
+      padding: 5px;
+      border-radius: 14px;
+      border: 1px solid var(--border-hairline);
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: 0.18s ease;
+      font-family: inherit;
+    }
+
+    .tab-btn:hover { color: var(--text-primary); background: var(--bg-subtle); }
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.25), rgba(37, 244, 238, 0.16));
+      color: var(--text-primary);
+      border: 1px solid rgba(99, 102, 241, 0.45);
+    }
+
+    .legend-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+    .dot-pass { background: #10b981; }
+    .dot-short { background: #f59e0b; }
+    .dot-sched { background: #0ea5e9; }
+    .dot-missed { background: #ef4444; }
+    .dot-empty { background: rgba(148, 163, 184, 0.25); }
+
+    /* Filter Toolbar */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .filter-left, .filter-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Monthly Matrix Table */
+    .matrix-panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: var(--shadow-card);
+    }
+
+    .table-scroll {
+      overflow: auto;
+      max-height: 70vh;
+      position: relative;
+    }
+
+    table.matrix-table {
+      border-collapse: separate;
+      border-spacing: 0;
+      width: max-content;
+      min-width: 100%;
+      font-size: 0.78rem;
+    }
+
+    .matrix-table th, .matrix-table td {
+      border-right: 1px solid var(--border-hairline);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 0;
+      vertical-align: middle;
+    }
+
+    .matrix-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--sticky-bg);
+    }
+
+    .matrix-table thead tr.week-group-row th {
+      top: 0;
+      height: 30px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-align: center;
+      padding: 4px 6px;
+      background: rgba(99, 102, 241, 0.12);
+      color: #c7d2fe;
+      border-bottom: 1px solid var(--border-strong);
+    }
+    html[data-theme="light"] .matrix-table thead tr.week-group-row th {
+      background: #eef2ff;
+      color: #3730a3;
+    }
+
+    .matrix-table thead tr.day-header-row th {
+      top: 30px;
+      height: 46px;
+      background: var(--sticky-bg);
+      border-bottom: 2px solid var(--border-strong);
+    }
+
+    /* Sticky Left Columns */
+    .col-sticky-idx {
+      position: sticky;
+      left: 0;
+      z-index: 15;
+      background: var(--sticky-bg);
+      width: 38px;
+      min-width: 38px;
+      text-align: center;
+    }
+    .col-sticky-acc {
+      position: sticky;
+      left: 38px;
+      z-index: 15;
+      background: var(--sticky-bg);
+      width: 210px;
+      min-width: 210px;
+    }
+    .col-sticky-host {
+      position: sticky;
+      left: 248px;
+      z-index: 15;
+      background: var(--sticky-bg);
+      width: 150px;
+      min-width: 150px;
+    }
+    .col-sticky-kpi {
+      position: sticky;
+      left: 398px;
+      z-index: 15;
+      background: var(--sticky-bg);
+      width: 148px;
+      min-width: 148px;
+      border-right: 2px solid var(--border-strong) !important;
+    }
+
+    .matrix-table thead th.col-sticky-idx,
+    .matrix-table thead th.col-sticky-acc,
+    .matrix-table thead th.col-sticky-host,
+    .matrix-table thead th.col-sticky-kpi {
+      z-index: 35 !important;
+    }
+
+    .matrix-table tbody tr:hover td.col-sticky-idx,
+    .matrix-table tbody tr:hover td.col-sticky-acc,
+    .matrix-table tbody tr:hover td.col-sticky-host,
+    .matrix-table tbody tr:hover td.col-sticky-kpi {
+      background: var(--sticky-hover);
+    }
+
+    .matrix-table tbody tr:hover td {
+      background-color: var(--bg-subtle);
+    }
+
+    /* Week Divider */
+    .week-start-border {
+      border-left: 2px solid var(--week-sep) !important;
+    }
+
+    /* Day Header Cell */
+    .day-th {
+      width: 52px;
+      min-width: 52px;
+      text-align: center;
+      padding: 4px 2px !important;
+    }
+    .day-th.is-today {
+      background: rgba(37, 244, 238, 0.14) !important;
+      box-shadow: inset 0 -2px 0 #25f4ee;
+    }
+    .day-th.is-weekend {
+      background: rgba(244, 63, 94, 0.06);
+    }
+    .day-num { font-family: var(--font-mono); font-weight: 800; font-size: 0.82rem; }
+    .day-wd { font-size: 0.65rem; color: var(--text-muted); font-weight: 600; margin-top: 1px; }
+
+    /* Account & Host Cells */
+    .acc-cell-inner {
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .acc-name-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 0.82rem;
+      text-align: left;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: inherit;
+      max-width: 148px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .acc-name-btn:hover { background: var(--bg-subtle-hover); color: var(--tt-cyan); }
+    html[data-theme="light"] .acc-name-btn:hover { color: #4f46e5; }
+
+    .acc-actions {
+      display: inline-flex;
+      gap: 3px;
+      opacity: 0.65;
+      transition: 0.15s;
+    }
+    tr:hover .acc-actions { opacity: 1; }
+
+    .icon-mini-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 0.72rem;
+    }
+    .icon-mini-btn:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+    .icon-mini-btn.del:hover { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+
+    .host-cell-inner {
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .host-inline-btn {
+      background: var(--bg-subtle);
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      width: 100%;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .host-inline-btn:hover { border-color: var(--accent-indigo); color: var(--text-primary); }
+    .host-inline-btn.empty { color: var(--text-faint); font-style: italic; }
+
+    /* KPI Summary Cell */
+    .kpi-cell-inner {
+      padding: 7px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-weight: 800;
+      font-size: 0.78rem;
+    }
+    .kpi-progress-track {
+      height: 6px;
+      border-radius: 99px;
+      background: var(--bg-subtle-hover);
+      overflow: hidden;
+    }
+    .kpi-progress-fill {
+      height: 100%;
+      border-radius: 99px;
+      transition: width 0.3s ease;
+    }
+    .week-pills-mini {
+      display: flex;
+      gap: 3px;
+      flex-wrap: wrap;
+    }
+    .wk-pill {
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 5px;
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+    }
+    .wk-pill.pass { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    html[data-theme="light"] .wk-pill.pass { color: #047857; }
+    .wk-pill.warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    html[data-theme="light"] .wk-pill.warn { color: #b45309; }
+
+    /* Day Status Cell */
+    .day-cell {
+      width: 52px;
+      min-width: 52px;
+      height: 54px;
+      text-align: center;
+      cursor: pointer;
+      transition: 0.12s ease;
+      position: relative;
+    }
+    .day-cell.is-today { background: rgba(37, 244, 238, 0.05); }
+    .day-cell:hover { background: rgba(99, 102, 241, 0.16) !important; }
+
+    .cell-badge {
+      margin: 4px;
+      height: 44px;
+      border-radius: 9px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      line-height: 1.1;
+      border: 1px solid transparent;
+    }
+    .cell-badge.pass {
+      background: rgba(16, 185, 129, 0.18);
+      border-color: rgba(16, 185, 129, 0.42);
+      color: #34d399;
+    }
+    html[data-theme="light"] .cell-badge.pass { color: #047857; background: rgba(16, 185, 129, 0.14); }
+
+    .cell-badge.short {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.42);
+      color: #fbbf24;
+    }
+    html[data-theme="light"] .cell-badge.short { color: #b45309; }
+
+    .cell-badge.scheduled {
+      background: rgba(14, 165, 233, 0.15);
+      border-color: rgba(14, 165, 233, 0.4);
+      border-style: dashed;
+      color: #38bdf8;
+    }
+    html[data-theme="light"] .cell-badge.scheduled { color: #0369a1; }
+
+    .cell-badge.missed {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #f87171;
+    }
+    html[data-theme="light"] .cell-badge.missed { color: #b91c1c; }
+
+    .cell-badge.empty {
+      color: var(--text-faint);
+      opacity: 0.35;
+    }
+    .day-cell:hover .cell-badge.empty {
+      opacity: 1;
+      border: 1px dashed var(--border-strong);
+      color: var(--text-muted);
+    }
+    .cell-sub { font-size: 0.58rem; opacity: 0.82; font-family: var(--font-sans); max-width: 42px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Calendar View */
+    .calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 900px) {
+      .calendar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cal-weekday-header { display: none; }
+    }
+    .cal-weekday-header {
+      text-align: center;
+      font-size: 0.76rem;
+      font-weight: 800;
+      padding: 8px;
+      color: var(--text-muted);
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+    }
+    .cal-day-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      min-height: 132px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cal-day-card.outside { opacity: 0.35; pointer-events: none; }
+    .cal-day-card.is-today { border-color: #25f4ee; box-shadow: 0 0 0 1px rgba(37, 244, 238, 0.35); }
+    .cal-day-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 800;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .cal-item {
+      padding: 5px 7px;
+      border-radius: 8px;
+      font-size: 0.71rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      border: 1px solid transparent;
+    }
+    .cal-item.pass { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.3); color: #34d399; }
+    .cal-item.short { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.3); color: #fbbf24; }
+    .cal-item.scheduled { background: rgba(14, 165, 233, 0.14); border-color: rgba(14, 165, 233, 0.3); color: #38bdf8; }
+    .cal-item.missed { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.3); color: #f87171; }
+    html[data-theme="light"] .cal-item.pass { color: #047857; }
+    html[data-theme="light"] .cal-item.short { color: #b45309; }
+    html[data-theme="light"] .cal-item.scheduled { color: #0369a1; }
+    html[data-theme="light"] .cal-item.missed { color: #b91c1c; }
+
+    /* Standard Data Table (History & Weekly) */
+    .data-table-wrap {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 16px;
+      overflow-x: auto;
+      box-shadow: var(--shadow-card);
+    }
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    .data-table th {
+      text-align: left;
+      padding: 12px 14px;
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 0.75rem;
+      border-bottom: 1px solid var(--border-strong);
+      white-space: nowrap;
+    }
+    .data-table td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+      vertical-align: middle;
+    }
+    .data-table tbody tr:hover { background: var(--bg-subtle); }
+
+    .status-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .tag-pass { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .tag-short { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .tag-sched { background: rgba(14, 165, 233, 0.16); color: #38bdf8; border: 1px solid rgba(14, 165, 233, 0.35); }
+    .tag-missed { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+    html[data-theme="light"] .tag-pass { color: #047857; }
+    html[data-theme="light"] .tag-short { color: #b45309; }
+    html[data-theme="light"] .tag-sched { color: #0369a1; }
+    html[data-theme="light"] .tag-missed { color: #b91c1c; }
+
+    /* Empty State */
+    .empty-state {
+      text-align: center;
+      padding: 50px 20px;
+      color: var(--text-muted);
+    }
+    .empty-state i { font-size: 2.5rem; margin-bottom: 12px; opacity: 0.45; }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-box {
+      width: 100%;
+      max-width: 520px;
+      background: var(--bg-panel-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+      animation: modalIn 0.18s ease-out;
+    }
+    @keyframes modalIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 15px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .modal-title { font-weight: 800; font-size: 1rem; }
+    .modal-body { padding: 18px; display: flex; flex-direction: column; gap: 14px; max-height: 75vh; overflow-y: auto; }
+    .modal-foot { padding: 14px 18px; border-top: 1px solid var(--border-hairline); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .field-group { display: flex; flex-direction: column; gap: 6px; }
+    .field-label { font-size: 0.78rem; font-weight: 700; color: var(--text-secondary); }
+    .field-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .mode-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .mode-pill {
+      padding: 9px 8px;
+      border-radius: 11px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-input);
+      color: var(--text-muted);
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      font-family: inherit;
+      transition: 0.15s;
+    }
+    .mode-pill.active[data-mode="live"] { background: rgba(16, 185, 129, 0.2); border-color: #10b981; color: #34d399; }
+    .mode-pill.active[data-mode="scheduled"] { background: rgba(14, 165, 233, 0.2); border-color: #0ea5e9; color: #38bdf8; }
+    .mode-pill.active[data-mode="missed"] { background: rgba(239, 68, 68, 0.2); border-color: #ef4444; color: #f87171; }
+    html[data-theme="light"] .mode-pill.active[data-mode="live"] { color: #047857; }
+    html[data-theme="light"] .mode-pill.active[data-mode="scheduled"] { color: #0369a1; }
+    html[data-theme="light"] .mode-pill.active[data-mode="missed"] { color: #b91c1c; }
+
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .min-chip {
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .min-chip:hover { border-color: var(--accent-indigo); color: var(--text-primary); }
+
+    .weekday-checks { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+    .wd-toggle {
+      padding: 8px 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-input);
+      color: var(--text-muted);
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-align: center;
+      cursor: pointer;
+    }
+    .wd-toggle.selected {
+      background: rgba(99, 102, 241, 0.22);
+      border-color: #6366f1;
+      color: var(--text-primary);
+    }
+
+    /* Toast */
+    .toast-wrap {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 2000;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      background: var(--bg-panel-solid);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      animation: modalIn 0.2s ease-out;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo"><i class="fa-brands fa-tiktok"></i></div>
+        <div>
+          <div class="brand-title" id="appTitle"></div>
+          <div class="brand-sub">
+            <span id="appSubtitle"></span>
+            <span class="kpi-rule-pill" id="kpiRulePill"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="sync-pill local" id="syncPill" title="Firebase & LocalStorage">
+          <span class="sync-dot"></span>
+          <span id="syncText">LocalStorage</span>
+        </div>
+
+        <div class="seg-group" id="langSwitcher" title="Ngôn ngữ / 语言">
+          <button type="button" class="seg-btn active" data-lang="bi" onclick="setLangMode('bi')">🇻🇳+🇨🇳 Song ngữ / 双语</button>
+          <button type="button" class="seg-btn" data-lang="vi" onclick="setLangMode('vi')">🇻🇳 Việt</button>
+          <button type="button" class="seg-btn" data-lang="zh" onclick="setLangMode('zh')">🇨🇳 中文</button>
+        </div>
+
+        <button type="button" class="btn btn-ghost" onclick="toggleTheme()" id="btnTheme" title="Giao diện Sáng / Tối">
+          <i class="fa-solid fa-circle-half-stroke"></i>
+        </button>
+
+        <button type="button" class="btn" onclick="openSettingsModal()" id="btnSettings">
+          <i class="fa-solid fa-sliders"></i>
+          <span data-i18n="btnSettings"></span>
+        </button>
+
+        <button type="button" class="btn btn-emerald" onclick="exportExcel()" id="btnExportExcel">
+          <i class="fa-solid fa-file-excel"></i>
+          <span data-i18n="btnExport"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- KPI SUMMARY CARDS -->
+    <section class="stats-grid" id="statsGrid"></section>
+
+    <!-- MONTH NAV + QUICK ADD ACCOUNT -->
+    <section class="control-strip">
+      <div class="month-nav">
+        <button type="button" class="btn btn-sm" onclick="changeMonth(-1)" title="Tháng trước / 上月">
+          <i class="fa-solid fa-chevron-left"></i>
+        </button>
+        <div class="month-label" id="monthLabel"></div>
+        <button type="button" class="btn btn-sm" onclick="changeMonth(1)" title="Tháng sau / 下月">
+          <i class="fa-solid fa-chevron-right"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-ghost" onclick="goTodayMonth()" id="btnTodayMonth"></button>
+      </div>
+
+      <form class="quick-add-form" onsubmit="handleQuickAddAccount(event)">
+        <input type="text" class="input-box" id="quickAccName" style="width: 245px; max-width: 100%;" required>
+        <input type="text" class="input-box" id="quickHostName" style="width: 245px; max-width: 100%;">
+        <input type="time" class="input-box" id="quickDefaultTime" value="20:00" style="width: 115px;" title="Giờ live dự kiến / 预计开播时间">
+        <button type="submit" class="btn btn-primary" id="btnQuickAdd">
+          <i class="fa-solid fa-plus"></i>
+          <span data-i18n="btnAddAcc"></span>
+        </button>
+        <button type="button" class="btn btn-cyan" onclick="openBatchScheduleModal()" id="btnBatchSchedule">
+          <i class="fa-solid fa-calendar-plus"></i>
+          <span data-i18n="btnBatchSchedule"></span>
+        </button>
+      </form>
+    </section>
+
+    <!-- TABS & LEGEND -->
+    <div class="tabs-bar">
+      <nav class="nav-tabs" id="viewTabs">
+        <button type="button" class="tab-btn active" data-tab="matrix" onclick="switchTab('matrix')">
+          <i class="fa-solid fa-table-cells"></i>
+          <span data-i18n="tabMatrix"></span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="calendar" onclick="switchTab('calendar')">
+          <i class="fa-solid fa-calendar-days"></i>
+          <span data-i18n="tabCalendar"></span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="history" onclick="switchTab('history')">
+          <i class="fa-solid fa-clock-rotate-left"></i>
+          <span data-i18n="tabHistory"></span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="weekly" onclick="switchTab('weekly')">
+          <i class="fa-solid fa-chart-simple"></i>
+          <span data-i18n="tabWeekly"></span>
+        </button>
+      </nav>
+
+      <div class="legend-bar" id="legendBar"></div>
+    </div>
+
+    <!-- FILTER BAR -->
+    <div class="filter-bar">
+      <div class="filter-left">
+        <input type="text" class="input-box" id="searchInput" oninput="renderCurrentView()" style="width: 310px; max-width: 100%;">
+        <select class="input-box" id="filterStatusSelect" onchange="renderCurrentView()">
+          <option value="all" id="optFilterAll"></option>
+          <option value="pass" id="optFilterPass"></option>
+          <option value="need" id="optFilterNeed"></option>
+        </select>
+      </div>
+      <div class="filter-right">
+        <button type="button" class="btn btn-sm btn-ghost" onclick="loadSampleData()" id="btnLoadSample">
+          <i class="fa-solid fa-wand-magic-sparkles"></i>
+          <span data-i18n="btnSample"></span>
+        </button>
+        <button type="button" class="btn btn-sm btn-ghost" onclick="exportBackupJSON()">
+          <i class="fa-solid fa-download"></i>
+          <span data-i18n="btnBackupJson"></span>
+        </button>
+        <label class="btn btn-sm btn-ghost" style="cursor:pointer;">
+          <i class="fa-solid fa-upload"></i>
+          <span data-i18n="btnRestoreJson"></span>
+          <input type="file" accept=".json" onchange="importBackupJSON(event)" style="display:none;">
+        </label>
+      </div>
+    </div>
+
+    <!-- MAIN VIEW CONTAINER -->
+    <main id="mainView"></main>
+  </div>
+
+  <!-- MODAL: LOG / SCHEDULE SESSION -->
+  <div class="modal-backdrop" id="sessionModal" onclick="if(event.target===this)closeModal('sessionModal')">
+    <div class="modal-box">
+      <div class="modal-head">
+        <div class="modal-title" id="sessionModalTitle"></div>
+        <button type="button" class="icon-mini-btn" onclick="closeModal('sessionModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div id="sessionMetaInfo" style="padding:10px 12px;border-radius:12px;background:var(--bg-subtle);font-size:0.82rem;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"></div>
+
+        <div class="field-group">
+          <label class="field-label" data-i18n="lblSessionMode"></label>
+          <div class="mode-pills">
+            <button type="button" class="mode-pill active" data-mode="live" onclick="setSessionMode('live')" id="pillModeLive"></button>
+            <button type="button" class="mode-pill" data-mode="scheduled" onclick="setSessionMode('scheduled')" id="pillModeSched"></button>
+            <button type="button" class="mode-pill" data-mode="missed" onclick="setSessionMode('missed')" id="pillModeMissed"></button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="sesHostInput" data-i18n="lblHost"></label>
+          <input type="text" class="input-box" id="sesHostInput">
+        </div>
+
+        <div id="sesLiveFields">
+          <div class="field-row-2">
+            <div class="field-group">
+              <label class="field-label" for="sesStartInput" data-i18n="lblStartTime"></label>
+              <input type="time" class="input-box" id="sesStartInput" onchange="autoCalcDuration()">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="sesEndInput" data-i18n="lblEndTime"></label>
+              <input type="time" class="input-box" id="sesEndInput" onchange="autoCalcDuration()">
+            </div>
+          </div>
+
+          <div class="field-group" style="margin-top:10px;">
+            <label class="field-label" for="sesMinutesInput" data-i18n="lblMinutes"></label>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <input type="number" min="0" max="1440" class="input-box" id="sesMinutesInput" style="width:120px;font-family:var(--font-mono);font-weight:800;font-size:1rem;" oninput="updateKpiPreview()">
+              <span id="sesKpiPreview"></span>
+            </div>
+            <div class="chip-row" style="margin-top:4px;">
+              <button type="button" class="min-chip" onclick="setQuickMin(20)">20p</button>
+              <button type="button" class="min-chip" onclick="setQuickMin(31)">31p</button>
+              <button type="button" class="min-chip" onclick="setQuickMin(45)">45p</button>
+              <button type="button" class="min-chip" onclick="setQuickMin(60)">60p</button>
+              <button type="button" class="min-chip" onclick="setQuickMin(90)">90p</button>
+              <button type="button" class="min-chip" onclick="setQuickMin(120)">120p</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="sesSchedFields" style="display:none;">
+          <div class="field-row-2">
+            <div class="field-group">
+              <label class="field-label" for="sesPlannedTimeInput" data-i18n="lblPlannedTime"></label>
+              <input type="time" class="input-box" id="sesPlannedTimeInput" value="20:00">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="sesPlannedMinInput" data-i18n="lblPlannedMin"></label>
+              <input type="number" min="1" max="1440" class="input-box" id="sesPlannedMinInput" value="45">
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="sesNoteInput" data-i18n="lblNote"></label>
+          <input type="text" class="input-box" id="sesNoteInput">
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-danger btn-sm" onclick="clearCurrentSession()" id="btnClearSession">
+          <i class="fa-solid fa-trash"></i>
+          <span data-i18n="btnClearCell"></span>
+        </button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('sessionModal')" data-i18n="btnCancel"></button>
+          <button type="button" class="btn btn-primary" onclick="saveCurrentSession()" data-i18n="btnSave"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT ACCOUNT -->
+  <div class="modal-backdrop" id="accountModal" onclick="if(event.target===this)closeModal('accountModal')">
+    <div class="modal-box" style="max-width:440px;">
+      <div class="modal-head">
+        <div class="modal-title" data-i18n="modalEditAccTitle"></div>
+        <button type="button" class="icon-mini-btn" onclick="closeModal('accountModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label" for="editAccNameInput" data-i18n="lblAccName"></label>
+          <input type="text" class="input-box" id="editAccNameInput">
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="editAccHostInput" data-i18n="lblHostDefault"></label>
+          <input type="text" class="input-box" id="editAccHostInput">
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="editAccTimeInput" data-i18n="lblPlannedTime"></label>
+          <input type="time" class="input-box" id="editAccTimeInput">
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="editAccNoteInput" data-i18n="lblNote"></label>
+          <input type="text" class="input-box" id="editAccNoteInput">
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-danger btn-sm" onclick="deleteEditingAccount()">
+          <i class="fa-solid fa-trash"></i>
+          <span data-i18n="btnDeleteAcc"></span>
+        </button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('accountModal')" data-i18n="btnCancel"></button>
+          <button type="button" class="btn btn-primary" onclick="saveAccountEdit()" data-i18n="btnSave"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: BATCH SCHEDULE -->
+  <div class="modal-backdrop" id="batchModal" onclick="if(event.target===this)closeModal('batchModal')">
+    <div class="modal-box" style="max-width:480px;">
+      <div class="modal-head">
+        <div class="modal-title" data-i18n="modalBatchTitle"></div>
+        <button type="button" class="icon-mini-btn" onclick="closeModal('batchModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label" for="batchAccSelect" data-i18n="lblSelectAcc"></label>
+          <select class="input-box" id="batchAccSelect"></select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" data-i18n="lblPickWeekdays"></label>
+          <div class="weekday-checks" id="batchWeekdayChecks"></div>
+        </div>
+        <div class="field-row-2">
+          <div class="field-group">
+            <label class="field-label" for="batchTimeInput" data-i18n="lblPlannedTime"></label>
+            <input type="time" class="input-box" id="batchTimeInput" value="20:00">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="batchMinInput" data-i18n="lblPlannedMin"></label>
+            <input type="number" class="input-box" id="batchMinInput" value="45" min="1">
+          </div>
+        </div>
+        <div style="font-size:0.75rem;color:var(--text-muted);" data-i18n="batchHint"></div>
+      </div>
+      <div class="modal-foot">
+        <span></span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('batchModal')" data-i18n="btnCancel"></button>
+          <button type="button" class="btn btn-cyan" onclick="applyBatchSchedule()" data-i18n="btnApplySchedule"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: KPI SETTINGS -->
+  <div class="modal-backdrop" id="settingsModal" onclick="if(event.target===this)closeModal('settingsModal')">
+    <div class="modal-box" style="max-width:460px;">
+      <div class="modal-head">
+        <div class="modal-title" data-i18n="modalSettingsTitle"></div>
+        <button type="button" class="icon-mini-btn" onclick="closeModal('settingsModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="field-row-2">
+          <div class="field-group">
+            <label class="field-label" for="setMonthlyTarget" data-i18n="lblMonthlyTarget"></label>
+            <input type="number" min="1" max="31" class="input-box" id="setMonthlyTarget">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="setWeeklyTarget" data-i18n="lblWeeklyTarget"></label>
+            <input type="number" min="1" max="7" class="input-box" id="setWeeklyTarget">
+          </div>
+        </div>
+        <div class="field-row-2">
+          <div class="field-group">
+            <label class="field-label" for="setMinMinutes" data-i18n="lblMinMinutesRule"></label>
+            <input type="number" min="1" max="600" class="input-box" id="setMinMinutes">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="setStrictGreater" data-i18n="lblCompareRule"></label>
+            <select class="input-box" id="setStrictGreater">
+              <option value="gt" id="optStrictGt"></option>
+              <option value="gte" id="optStrictGte"></option>
+            </select>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setWeekMode" data-i18n="lblWeekGrouping"></label>
+          <select class="input-box" id="setWeekMode">
+            <option value="calendar" id="optWeekCal"></option>
+            <option value="fixed" id="optWeekFixed"></option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.82rem;font-weight:600;">
+            <input type="checkbox" id="setCloudSync">
+            <span data-i18n="lblCloudSync"></span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-danger btn-sm" onclick="clearAllDataConfirm()">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <span data-i18n="btnResetAll"></span>
+        </button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('settingsModal')" data-i18n="btnCancel"></button>
+          <button type="button" class="btn btn-primary" onclick="saveSettings()" data-i18n="btnSave"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div class="toast-wrap" id="toastWrap"></div>
+
+  <!-- FIREBASE OPTIONAL CLOUD SYNC -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+    import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+    try {
+      const firebaseConfig = {
+        apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
+        authDomain: "passionstar-2014d.firebaseapp.com",
+        projectId: "passionstar-2014d",
+        storageBucket: "passionstar-2014d.firebasestorage.app",
+        messagingSenderId: "1079694484883",
+        appId: "1:1079694484883:web:1d0d02f58723895cfef466"
+      };
+      const app = initializeApp(firebaseConfig);
+      const db = getFirestore(app);
+      window.__ttKpiFb = { db, doc, getDoc, setDoc, onSnapshot };
+      if (typeof window.__initFirebaseSync === 'function') {
+        window.__initFirebaseSync();
+      }
+    } catch (err) {
+      console.warn('Firebase init skipped, running in LocalStorage mode:', err);
+    }
+  </script>
+
+  <script>
+    // ==================== STATE & STORAGE ====================
+    const STORAGE_KEY = 'ps_tiktok_live_kpi_v1';
+    const CLIENT_ID = 'cli_' + Math.random().toString(36).slice(2, 10);
+
+    const DEFAULT_STATE = {
+      langMode: 'bi', // 'bi' | 'vi' | 'zh'
+      settings: {
+        monthlyTarget: 20,
+        weeklyTarget: 5,
+        minMinutes: 30,
+        strictGreater: true, // true => > 30 mins, false => >= 30 mins
+        weekMode: 'calendar', // 'calendar' (Mon-Sun) | 'fixed' (1-7, 8-14...)
+        cloudSync: true
+      },
+      accounts: [],
+      records: {}, // key: `${accountId}__${YYYY-MM-DD}`
+      updatedAt: 0,
+      updatedBy: CLIENT_ID
+    };
+
+    let state = loadState();
+    let currentYear = new Date().getFullYear();
+    let currentMonth = new Date().getMonth(); // 0-indexed
+    let activeTab = 'matrix'; // 'matrix' | 'calendar' | 'history' | 'weekly'
+    let editingSessionKey = null; // { accountId, date }
+    let sessionMode = 'live';
+    let editingAccountId = null;
+    let cloudUnsub = null;
+    let cloudPushTimer = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            ...DEFAULT_STATE,
+            ...parsed,
+            settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
+            accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
+            records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {}
+          };
+        }
+      } catch (e) {
+        console.warn('Could not load local state:', e);
+      }
+      return JSON.parse(JSON.stringify(DEFAULT_STATE));
+    }
+
+    function saveState(pushCloud = true) {
+      state.updatedAt = Date.now();
+      state.updatedBy = CLIENT_ID;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.error('LocalStorage write failed:', e);
+      }
+      if (pushCloud && state.settings.cloudSync) {
+        scheduleCloudPush();
+      }
+    }
+
+    // ==================== I18N (VIETNAMESE + CHINESE) ====================
+    const DICT = {
+      appTitle: { vi: 'THEO DÕI KPI LIVE TIKTOK', zh: 'TikTok 直播 KPI 追踪表' },
+      appSubtitle: { vi: 'Quản lý lịch live & lịch sử lên live theo tháng', zh: '月度直播排班与开播记录管理' },
+      btnSettings: { vi: 'Cài đặt KPI', zh: 'KPI 设置' },
+      btnExport: { vi: 'Xuất Excel', zh: '导出 Excel' },
+      btnAddAcc: { vi: 'Thêm tài khoản', zh: '添加账号' },
+      btnBatchSchedule: { vi: 'Xếp lịch nhanh', zh: '一键排班' },
+      btnToday: { vi: 'Tháng này', zh: '本月' },
+      tabMatrix: { vi: 'Bảng Tổng Hợp 1 Tháng', zh: '月度汇总表' },
+      tabCalendar: { vi: 'Lịch Live (Lịch Tháng)', zh: '直播排班日历' },
+      tabHistory: { vi: 'Lịch Sử Lên Live', zh: '直播历史记录' },
+      tabWeekly: { vi: 'Tổng Hợp Theo Tuần', zh: '周度 KPI 明细' },
+      btnSample: { vi: 'Nạp dữ liệu mẫu', zh: '加载示例' },
+      btnBackupJson: { vi: 'Sao lưu JSON', zh: '备份 JSON' },
+      btnRestoreJson: { vi: 'Khôi phục JSON', zh: '恢复 JSON' },
+      phSearch: { vi: 'Tìm tài khoản hoặc người live...', zh: '搜索账号或主播姓名...' },
+      phQuickAcc: { vi: 'Tên tài khoản (@...)', zh: 'TikTok 账号名称' },
+      phQuickHost: { vi: 'Người lên live (tự điền)', zh: '主播姓名 (可自填)' },
+      filterAll: { vi: 'Tất cả tài khoản', zh: '全部账号' },
+      filterPass: { vi: 'Đã đạt KPI tháng', zh: '已达月度 KPI' },
+      filterNeed: { vi: 'Chưa đạt KPI tháng', zh: '未达月度 KPI' },
+
+      statTotalAcc: { vi: 'Tổng Tài Khoản', zh: '追踪账号总数' },
+      statMonthPass: { vi: 'Đạt KPI Tháng', zh: '本月达标账号' },
+      statWeekPass: { vi: 'Tuần Đạt 5/5 Ngày', zh: '本周达标 (5天)' },
+      statTodayLive: { vi: 'Hôm Nay (Live / Lịch)', zh: '今日 (已播 / 排班)' },
+
+      colAcc: { vi: 'Tài khoản TikTok', zh: 'TikTok 账号' },
+      colHost: { vi: 'Người lên live', zh: '主播姓名' },
+      colMonthKpi: { vi: 'KPI Tháng', zh: '月度 KPI' },
+      colWeekSummary: { vi: 'Tổng kết tuần', zh: '各周汇总' },
+      colTotalMin: { vi: 'Tổng phút', zh: '总时长' },
+      colStatus: { vi: 'Trạng thái', zh: '状态' },
+
+      legPass: { vi: 'Đạt KPI (>30p)', zh: '达标 (>30分)' },
+      legShort: { vi: 'Thiếu phút', zh: '时长不足' },
+      legSched: { vi: 'Đã lên lịch', zh: '已排班' },
+      legMissed: { vi: 'Vắng / Nghỉ', zh: '缺播/请假' },
+      legEmpty: { vi: 'Trống (nhấn để điền)', zh: '空白 (点击填写)' },
+
+      lblSessionMode: { vi: 'Loại ghi nhận', zh: '记录类型' },
+      modeLive: { vi: '✅ Đã Live (Lịch sử)', zh: '✅ 已直播 (实播记录)' },
+      modeSched: { vi: '📅 Lên Lịch Live', zh: '📅 预约排班' },
+      modeMissed: { vi: '❌ Vắng / Nghỉ', zh: '❌ 缺播 / 请假' },
+      lblHost: { vi: 'Người lên live', zh: '主播姓名' },
+      lblStartTime: { vi: 'Giờ bắt đầu (tuỳ chọn)', zh: '开始时间 (选填)' },
+      lblEndTime: { vi: 'Giờ kết thúc (tuỳ chọn)', zh: '结束时间 (选填)' },
+      lblMinutes: { vi: 'Số phút đã live', zh: '实际直播时长 (分钟)' },
+      lblPlannedTime: { vi: 'Giờ dự kiến lên live', zh: '预计开播时间' },
+      lblPlannedMin: { vi: 'Thời lượng dự kiến (phút)', zh: '预计时长 (分钟)' },
+      lblNote: { vi: 'Ghi chú', zh: '备注' },
+      btnClearCell: { vi: 'Xoá ô này', zh: '清除记录' },
+      btnCancel: { vi: 'Hủy', zh: '取消' },
+      btnSave: { vi: 'Lưu lại', zh: '保存' },
+
+      modalEditAccTitle: { vi: 'Sửa thông tin tài khoản & người live', zh: '编辑账号与主播信息' },
+      lblAccName: { vi: 'Tên tài khoản TikTok', zh: 'TikTok 账号名称' },
+      lblHostDefault: { vi: 'Người lên live mặc định', zh: '默认主播姓名' },
+      btnDeleteAcc: { vi: 'Xoá tài khoản', zh: '删除账号' },
+
+      modalBatchTitle: { vi: 'Xếp lịch live nhanh trong tháng', zh: '本月快速排班' },
+      lblSelectAcc: { vi: 'Áp dụng cho tài khoản', zh: '选择账号' },
+      lblPickWeekdays: { vi: 'Chọn các ngày trong tuần (vd: 5 ngày/tuần)', zh: '选择每周直播日 (如每周5天)' },
+      batchHint: { vi: 'Lưu ý: Chỉ điền lịch vào các ngày còn trống, không ghi đè dữ liệu đã live.', zh: '提示：仅填充空白日期，不会覆盖已有直播记录。' },
+      btnApplySchedule: { vi: 'Áp dụng xếp lịch', zh: '生成排班' },
+
+      modalSettingsTitle: { vi: 'Cài đặt quy tắc KPI', zh: 'KPI 规则设置' },
+      lblMonthlyTarget: { vi: 'Mục tiêu ngày / tháng', zh: '每月目标天数' },
+      lblWeeklyTarget: { vi: 'Mục tiêu ngày / tuần', zh: '每周目标天数' },
+      lblMinMinutesRule: { vi: 'Số phút tối thiểu / ngày', zh: '每日达标时长 (分钟)' },
+      lblCompareRule: { vi: 'Điều kiện tính đạt', zh: '达标判定方式' },
+      optGt: { vi: 'Trên (> 30 phút, tức ≥ 31p)', zh: '大于 (> 30分钟，即 ≥31分)' },
+      optGte: { vi: 'Từ (≥ 30 phút)', zh: '大于等于 (≥ 30分钟)' },
+      lblWeekGrouping: { vi: 'Cách chia tuần trong tháng', zh: '周次划分方式' },
+      optWeekCal: { vi: 'Theo lịch Thứ 2 – Chủ nhật', zh: '按自然周 (周一至周日)' },
+      optWeekFixed: { vi: 'Theo mốc ngày (1-7, 8-14, 15-21, 22+)', zh: '按日期段 (1-7, 8-14, 15-21, 22+)' },
+      lblCloudSync: { vi: 'Đồng bộ Firebase Cloud (passionstar-2014d)', zh: '开启 Firebase 云端实时同步' },
+      btnResetAll: { vi: 'Xoá toàn bộ dữ liệu', zh: '清空所有数据' },
+
+      statusKpiPass: { vi: 'Đạt KPI', zh: '已达标' },
+      statusKpiProgress: { vi: 'Đang chạy', zh: '进行中' },
+      statusKpiWarn: { vi: 'Cần bù lịch', zh: '进度滞后' },
+      emptyAccounts: { vi: 'Chưa có tài khoản TikTok nào. Hãy nhập tên tài khoản & người lên live ở phía trên, hoặc nhấn "Nạp dữ liệu mẫu" để xem thử!', zh: '暂无 TikTok 账号。请在上方输入账号名称与主播姓名，或点击“加载示例”预览效果！' },
+      emptyHistory: { vi: 'Chưa có lịch sử hoặc lịch live nào trong tháng này.', zh: '本月暂无直播记录或排班。' }
+    };
+
+    function t(key) {
+      const item = DICT[key];
+      if (!item) return key;
+      if (state.langMode === 'vi') return item.vi;
+      if (state.langMode === 'zh') return item.zh;
+      if (item.vi === item.zh) return item.vi;
+      return `${item.vi} / ${item.zh}`;
+    }
+
+    function tHtml(key, stacked = false) {
+      const item = DICT[key];
+      if (!item) return key;
+      if (state.langMode === 'vi') return escHtml(item.vi);
+      if (state.langMode === 'zh') return escHtml(item.zh);
+      if (stacked) {
+        return `<span class="bi-wrap"><span>${escHtml(item.vi)}</span><span class="bi-zh">${escHtml(item.zh)}</span></span>`;
+      }
+      return `<span class="bi-inline"><span>${escHtml(item.vi)}</span><span class="bi-sep">/</span><span class="bi-zh">${escHtml(item.zh)}</span></span>`;
+    }
+
+    function biStr(vi, zh) {
+      if (state.langMode === 'vi') return vi;
+      if (state.langMode === 'zh') return zh;
+      return `${vi} / ${zh}`;
+    }
+
+    function biHtml(vi, zh, stacked = false) {
+      if (state.langMode === 'vi') return escHtml(vi);
+      if (state.langMode === 'zh') return escHtml(zh);
+      if (stacked) {
+        return `<span class="bi-wrap"><span>${escHtml(vi)}</span><span class="bi-zh">${escHtml(zh)}</span></span>`;
+      }
+      return `<span class="bi-inline"><span>${escHtml(vi)}</span><span class="bi-sep">/</span><span class="bi-zh">${escHtml(zh)}</span></span>`;
+    }
+
+    function escHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // ==================== DATE & KPI CALCULATIONS ====================
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function toISO(y, m, d) { return `${y}-${pad2(m + 1)}-${pad2(d)}`; }
+    function todayISO() {
+      const now = new Date();
+      return toISO(now.getFullYear(), now.getMonth(), now.getDate());
+    }
+
+    function isDayQualified(record) {
+      if (!record || record.status !== 'live') return false;
+      const mins = Number(record.minutes) || 0;
+      const limit = Number(state.settings.minMinutes) || 30;
+      return state.settings.strictGreater ? mins > limit : mins >= limit;
+    }
+
+    function getMonthStructure(year, month) {
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const days = [];
+      const weeks = [];
+
+      if (state.settings.weekMode === 'fixed') {
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dt = new Date(year, month, d);
+          const jsDay = dt.getDay(); // 0=Sun..6=Sat
+          const wkIdx = Math.min(4, Math.floor((d - 1) / 7)); // 0..4
+          days.push({
+            day: d,
+            iso: toISO(year, month, d),
+            jsDay,
+            monIdx: jsDay === 0 ? 6 : jsDay - 1,
+            weekIdx: wkIdx
+          });
+        }
+      } else {
+        // Calendar weeks Mon-Sun
+        let wkIdx = 0;
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dt = new Date(year, month, d);
+          const jsDay = dt.getDay();
+          const monIdx = jsDay === 0 ? 6 : jsDay - 1;
+          if (d > 1 && monIdx === 0) wkIdx++;
+          days.push({
+            day: d,
+            iso: toISO(year, month, d),
+            jsDay,
+            monIdx,
+            weekIdx: wkIdx
+          });
+        }
+      }
+
+      const maxWk = days[days.length - 1].weekIdx;
+      for (let w = 0; w <= maxWk; w++) {
+        const wkDays = days.filter(x => x.weekIdx === w);
+        weeks.push({
+          weekIdx: w,
+          labelVi: `Tuần ${w + 1}`,
+          labelZh: `第${w + 1}周`,
+          days: wkDays
+        });
+      }
+      return { daysInMonth, days, weeks };
+    }
+
+    const WEEKDAY_VI = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+    const WEEKDAY_ZH = ['一', '二', '三', '四', '五', '六', '日'];
+
+    function weekdayShort(monIdx) {
+      if (state.langMode === 'vi') return WEEKDAY_VI[monIdx];
+      if (state.langMode === 'zh') return WEEKDAY_ZH[monIdx];
+      return `${WEEKDAY_VI[monIdx]}/${WEEKDAY_ZH[monIdx]}`;
+    }
+
+    function computeAccountMonthStats(acc, monthStruct) {
+      const mTarget = Number(state.settings.monthlyTarget) || 20;
+      const wTarget = Number(state.settings.weeklyTarget) || 5;
+
+      let qualifiedDays = 0;
+      let shortDays = 0;
+      let scheduledDays = 0;
+      let missedDays = 0;
+      let totalMinutes = 0;
+      const weekStats = monthStruct.weeks.map(wk => {
+        let wkQualified = 0;
+        let wkMinutes = 0;
+        let wkScheduled = 0;
+        wk.days.forEach(d => {
+          const rec = state.records[`${acc.id}__${d.iso}`];
+          if (!rec) return;
+          if (rec.status === 'live') {
+            const mins = Number(rec.minutes) || 0;
+            totalMinutes += mins;
+            wkMinutes += mins;
+            if (isDayQualified(rec)) {
+              qualifiedDays++;
+              wkQualified++;
+            } else {
+              shortDays++;
+            }
+          } else if (rec.status === 'scheduled') {
+            scheduledDays++;
+            wkScheduled++;
+          } else if (rec.status === 'missed') {
+            missedDays++;
+          }
+        });
+        return {
+          weekIdx: wk.weekIdx,
+          daysInWeek: wk.days.length,
+          qualified: wkQualified,
+          minutes: wkMinutes,
+          scheduled: wkScheduled,
+          passed: wkQualified >= wTarget
+        };
+      });
+
+      const pct = Math.min(100, Math.round((qualifiedDays / mTarget) * 100));
+      const passedMonth = qualifiedDays >= mTarget;
+      return {
+        qualifiedDays,
+        shortDays,
+        scheduledDays,
+        missedDays,
+        totalMinutes,
+        pct,
+        passedMonth,
+        weekStats
+      };
+    }
+
+    // ==================== LANGUAGE & STATIC TEXT RENDER ====================
+    function setLangMode(mode) {
+      state.langMode = mode;
+      saveState(false);
+      applyTranslations();
+      renderAll();
+    }
+
+    function applyTranslations() {
+      document.querySelectorAll('#langSwitcher .seg-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.lang === state.langMode);
+      });
+
+      document.getElementById('appTitle').innerHTML = tHtml('appTitle');
+      document.getElementById('appSubtitle').innerHTML = tHtml('appSubtitle');
+
+      const op = state.settings.strictGreater ? '>' : '≥';
+      document.getElementById('kpiRulePill').innerHTML = biHtml(
+        `${state.settings.monthlyTarget} ngày/tháng • ${state.settings.weeklyTarget} ngày/tuần • ${op}${state.settings.minMinutes}p/ngày`,
+        `每月${state.settings.monthlyTarget}天 • 每周${state.settings.weeklyTarget}天 • 每天${op}${state.settings.minMinutes}分`
+      );
+
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        const stacked = el.hasAttribute('data-stacked');
+        el.innerHTML = tHtml(key, stacked);
+      });
+
+      document.getElementById('btnTodayMonth').innerHTML = tHtml('btnToday');
+      document.getElementById('searchInput').placeholder = t('phSearch');
+      document.getElementById('quickAccName').placeholder = t('phQuickAcc');
+      document.getElementById('quickHostName').placeholder = t('phQuickHost');
+
+      document.getElementById('optFilterAll').textContent = t('filterAll');
+      document.getElementById('optFilterPass').textContent = t('filterPass');
+      document.getElementById('optFilterNeed').textContent = t('filterNeed');
+
+      document.getElementById('pillModeLive').innerHTML = tHtml('modeLive');
+      document.getElementById('pillModeSched').innerHTML = tHtml('modeSched');
+      document.getElementById('pillModeMissed').innerHTML = tHtml('modeMissed');
+
+      document.getElementById('optStrictGt').textContent = t('optGt');
+      document.getElementById('optStrictGte').textContent = t('optGte');
+      document.getElementById('optWeekCal').textContent = t('optWeekCal');
+      document.getElementById('optWeekFixed').textContent = t('optWeekFixed');
+
+      document.getElementById('legendBar').innerHTML = `
+        <span class="legend-item"><span class="dot dot-pass"></span>${tHtml('legPass')}</span>
+        <span class="legend-item"><span class="dot dot-short"></span>${tHtml('legShort')}</span>
+        <span class="legend-item"><span class="dot dot-sched"></span>${tHtml('legSched')}</span>
+        <span class="legend-item"><span class="dot dot-missed"></span>${tHtml('legMissed')}</span>
+        <span class="legend-item"><span class="dot dot-empty"></span>${tHtml('legEmpty')}</span>
+      `;
+    }
+
+    function renderMonthHeader() {
+      const m = currentMonth + 1;
+      const vi = `Tháng ${pad2(m)} / ${currentYear}`;
+      const zh = `${currentYear}年 ${m}月`;
+      document.getElementById('monthLabel').innerHTML = biHtml(vi, zh);
+    }
+
+    // ==================== MAIN RENDERING ====================
+    function renderAll() {
+      renderMonthHeader();
+      renderStats();
+      renderCurrentView();
+    }
+
+    function renderStats() {
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const tIso = todayISO();
+      const totalAcc = state.accounts.length;
+
+      let monthPassCount = 0;
+      let weekPassSlots = 0;
+      let currentWeekIdx = 0;
+      const todayDayObj = ms.days.find(d => d.iso === tIso);
+      if (todayDayObj) currentWeekIdx = todayDayObj.weekIdx;
+
+      let todayLive = 0;
+      let todaySched = 0;
+
+      state.accounts.forEach(acc => {
+        const st = computeAccountMonthStats(acc, ms);
+        if (st.passedMonth) monthPassCount++;
+        if (st.weekStats[currentWeekIdx] && st.weekStats[currentWeekIdx].passed) {
+          weekPassSlots++;
+        }
+        const tRec = state.records[`${acc.id}__${tIso}`];
+        if (tRec) {
+          if (tRec.status === 'live') todayLive++;
+          if (tRec.status === 'scheduled') todaySched++;
+        }
+      });
+
+      const pctAcc = totalAcc ? Math.round((monthPassCount / totalAcc) * 100) : 0;
+
+      document.getElementById('statsGrid').innerHTML = `
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">${tHtml('statTotalAcc')}</div>
+            <div class="stat-value">${totalAcc}</div>
+            <div class="stat-sub">${biHtml('Tài khoản đang theo dõi', '正在追踪的账号')}</div>
+          </div>
+          <div class="stat-icon" style="background:rgba(37,244,238,0.14);color:#25f4ee;"><i class="fa-brands fa-tiktok"></i></div>
+        </div>
+
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">${tHtml('statMonthPass')}</div>
+            <div class="stat-value" style="color:#34d399;">${monthPassCount} <span style="font-size:0.95rem;color:var(--text-muted);">/ ${totalAcc}</span></div>
+            <div class="stat-sub">${biHtml(`Tỷ lệ đạt ${pctAcc}% (Mục tiêu ${state.settings.monthlyTarget} ngày)`, `达标率 ${pctAcc}% (目标 ${state.settings.monthlyTarget} 天)`)}</div>
+          </div>
+          <div class="stat-icon" style="background:rgba(16,185,129,0.15);color:#34d399;"><i class="fa-solid fa-trophy"></i></div>
+        </div>
+
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">${tHtml('statWeekPass')}</div>
+            <div class="stat-value" style="color:#a5b4fc;">${weekPassSlots} <span style="font-size:0.95rem;color:var(--text-muted);">/ ${totalAcc}</span></div>
+            <div class="stat-sub">${biHtml(`Tuần ${currentWeekIdx + 1} • Mục tiêu ${state.settings.weeklyTarget} ngày`, `第${currentWeekIdx + 1}周 • 目标 ${state.settings.weeklyTarget} 天`)}</div>
+          </div>
+          <div class="stat-icon" style="background:rgba(99,102,241,0.18);color:#a5b4fc;"><i class="fa-solid fa-calendar-week"></i></div>
+        </div>
+
+        <div class="stat-card">
+          <div>
+            <div class="stat-label">${tHtml('statTodayLive')}</div>
+            <div class="stat-value" style="color:#38bdf8;">${todayLive} <span style="font-size:0.95rem;color:var(--text-muted);">/ ${todaySched}</span></div>
+            <div class="stat-sub">${biHtml(`${todayLive} đã live • ${todaySched} đã xếp lịch`, `${todayLive} 已开播 • ${todaySched} 待开播`)}</div>
+          </div>
+          <div class="stat-icon" style="background:rgba(14,165,233,0.16);color:#38bdf8;"><i class="fa-solid fa-tower-broadcast"></i></div>
+        </div>
+      `;
+    }
+
+    function getFilteredAccounts(monthStruct) {
+      const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+      const statusFilter = document.getElementById('filterStatusSelect').value;
+
+      return state.accounts.filter(acc => {
+        if (q) {
+          const matchAcc = (acc.accountName || '').toLowerCase().includes(q);
+          const matchHost = (acc.hostName || '').toLowerCase().includes(q);
+          const matchNote = (acc.note || '').toLowerCase().includes(q);
+          if (!matchAcc && !matchHost && !matchNote) return false;
+        }
+        if (statusFilter !== 'all') {
+          const st = computeAccountMonthStats(acc, monthStruct);
+          if (statusFilter === 'pass' && !st.passedMonth) return false;
+          if (statusFilter === 'need' && st.passedMonth) return false;
+        }
+        return true;
+      });
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('#viewTabs .tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === tab);
+      });
+      renderCurrentView();
+    }
+
+    function renderCurrentView() {
+      if (activeTab === 'matrix') renderMatrixView();
+      else if (activeTab === 'calendar') renderCalendarView();
+      else if (activeTab === 'history') renderHistoryView();
+      else if (activeTab === 'weekly') renderWeeklyView();
+    }
+
+    // ==================== VIEW 1: 1-MONTH SUMMARY MATRIX ====================
+    function renderMatrixView() {
+      const container = document.getElementById('mainView');
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const list = getFilteredAccounts(ms);
+
+      if (state.accounts.length === 0) {
+        container.innerHTML = `
+          <div class="matrix-panel">
+            <div class="empty-state">
+              <i class="fa-brands fa-tiktok"></i>
+              <div style="font-size:0.95rem;font-weight:700;color:var(--text-primary);margin-bottom:8px;">${tHtml('emptyAccounts')}</div>
+              <div style="margin-top:16px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary" onclick="document.getElementById('quickAccName').focus()">
+                  <i class="fa-solid fa-plus"></i> ${tHtml('btnAddAcc')}
+                </button>
+                <button type="button" class="btn btn-cyan" onclick="loadSampleData()">
+                  <i class="fa-solid fa-wand-magic-sparkles"></i> ${tHtml('btnSample')}
+                </button>
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+
+      const tIso = todayISO();
+      const mTarget = Number(state.settings.monthlyTarget) || 20;
+
+      let weekGroupHeaders = '';
+      ms.weeks.forEach((wk, idx) => {
+        const cls = idx > 0 ? 'week-start-border' : '';
+        weekGroupHeaders += `<th colspan="${wk.days.length}" class="${cls}">${biHtml(wk.labelVi, wk.labelZh)}</th>`;
+      });
+
+      let dayHeaders = '';
+      ms.days.forEach((d, idx) => {
+        const isWeekStart = idx > 0 && d.weekIdx !== ms.days[idx - 1].weekIdx;
+        const cls = [
+          'day-th',
+          isWeekStart ? 'week-start-border' : '',
+          d.iso === tIso ? 'is-today' : '',
+          d.monIdx >= 5 ? 'is-weekend' : ''
+        ].filter(Boolean).join(' ');
+        dayHeaders += `
+          <th class="${cls}" title="${d.iso}">
+            <div class="day-num">${pad2(d.day)}</div>
+            <div class="day-wd">${weekdayShort(d.monIdx)}</div>
+          </th>`;
+      });
+
+      let rowsHtml = '';
+      list.forEach((acc, rowIdx) => {
+        const st = computeAccountMonthStats(acc, ms);
+        const fillColor = st.passedMonth
+          ? '#10b981'
+          : (st.pct >= 60 ? '#38bdf8' : '#f59e0b');
+
+        const wkPills = st.weekStats.map((w, wi) => {
+          const cls = w.passed ? 'pass' : (w.qualified > 0 ? 'warn' : '');
+          return `<span class="wk-pill ${cls}" title="W${wi + 1}: ${w.qualified}/${state.settings.weeklyTarget}">W${wi + 1}:${w.qualified}/${state.settings.weeklyTarget}</span>`;
+        }).join('');
+
+        let cellsHtml = '';
+        ms.days.forEach((d, idx) => {
+          const isWeekStart = idx > 0 && d.weekIdx !== ms.days[idx - 1].weekIdx;
+          const rec = state.records[`${acc.id}__${d.iso}`];
+          const tdCls = [
+            'day-cell',
+            isWeekStart ? 'week-start-border' : '',
+            d.iso === tIso ? 'is-today' : ''
+          ].filter(Boolean).join(' ');
+
+          let inner = `<div class="cell-badge empty"><i class="fa-solid fa-plus" style="font-size:0.65rem;"></i></div>`;
+          if (rec) {
+            const hostTag = rec.hostName && rec.hostName !== acc.hostName ? `<span class="cell-sub">${escHtml(rec.hostName)}</span>` : '';
+            if (rec.status === 'live') {
+              const qual = isDayQualified(rec);
+              inner = `
+                <div class="cell-badge ${qual ? 'pass' : 'short'}" title="${escHtml(rec.hostName || acc.hostName || '')} • ${rec.minutes}p">
+                  <span>${rec.minutes}p</span>
+                  ${hostTag || `<span class="cell-sub">${qual ? '✓' : '!'}</span>`}
+                </div>`;
+            } else if (rec.status === 'scheduled') {
+              inner = `
+                <div class="cell-badge scheduled" title="${escHtml(rec.plannedTime || '20:00')} • ${escHtml(rec.hostName || acc.hostName || '')}">
+                  <i class="fa-regular fa-clock" style="font-size:0.62rem;"></i>
+                  <span>${escHtml(rec.plannedTime || '20:00')}</span>
+                </div>`;
+            } else if (rec.status === 'missed') {
+              inner = `
+                <div class="cell-badge missed" title="${escHtml(rec.note || 'Vắng')}">
+                  <i class="fa-solid fa-xmark"></i>
+                </div>`;
+            }
+          }
+
+          cellsHtml += `<td class="${tdCls}" onclick="openSessionModal('${acc.id}', '${d.iso}')">${inner}</td>`;
+        });
+
+        rowsHtml += `
+          <tr>
+            <td class="col-sticky-idx" style="font-family:var(--font-mono);font-weight:700;color:var(--text-muted);">${rowIdx + 1}</td>
+            <td class="col-sticky-acc">
+              <div class="acc-cell-inner">
+                <button type="button" class="acc-name-btn" onclick="openEditAccountModal('${acc.id}')" title="${escHtml(acc.accountName)}">
+                  <i class="fa-brands fa-tiktok" style="color:var(--tt-rose);font-size:0.78rem;"></i>
+                  <span style="overflow:hidden;text-overflow:ellipsis;">${escHtml(acc.accountName)}</span>
+                </button>
+                <div class="acc-actions">
+                  <button type="button" class="icon-mini-btn" onclick="openBatchScheduleFor('${acc.id}')" title="${t('btnBatchSchedule')}"><i class="fa-solid fa-calendar-plus"></i></button>
+                  <button type="button" class="icon-mini-btn" onclick="openEditAccountModal('${acc.id}')" title="Sửa / 编辑"><i class="fa-solid fa-pen"></i></button>
+                  <button type="button" class="icon-mini-btn del" onclick="confirmDeleteAccount('${acc.id}')" title="Xoá / 删除"><i class="fa-solid fa-trash"></i></button>
+                </div>
+              </div>
+            </td>
+            <td class="col-sticky-host">
+              <div class="host-cell-inner">
+                <button type="button" class="host-inline-btn ${acc.hostName ? '' : 'empty'}" onclick="openEditAccountModal('${acc.id}')">
+                  ${acc.hostName ? `<i class="fa-regular fa-user" style="margin-right:4px;opacity:0.7;"></i>${escHtml(acc.hostName)}` : biStr('+ Điền tên...', '+ 填写主播...')}
+                </button>
+              </div>
+            </td>
+            <td class="col-sticky-kpi">
+              <div class="kpi-cell-inner">
+                <div class="kpi-top-row">
+                  <span style="color:${fillColor};">${st.qualifiedDays}/${mTarget}</span>
+                  <span style="font-size:0.68rem;color:var(--text-muted);">${st.totalMinutes}p</span>
+                </div>
+                <div class="kpi-progress-track">
+                  <div class="kpi-progress-fill" style="width:${st.pct}%;background:${fillColor};"></div>
+                </div>
+                <div class="week-pills-mini">${wkPills}</div>
+              </div>
+            </td>
+            ${cellsHtml}
+          </tr>`;
+      });
+
+      container.innerHTML = `
+        <div class="matrix-panel">
+          <div class="table-scroll">
+            <table class="matrix-table">
+              <thead>
+                <tr class="week-group-row">
+                  <th class="col-sticky-idx" rowspan="2">#</th>
+                  <th class="col-sticky-acc" rowspan="2" style="text-align:left;padding:0 12px;">${tHtml('colAcc', true)}</th>
+                  <th class="col-sticky-host" rowspan="2" style="text-align:left;padding:0 12px;">${tHtml('colHost', true)}</th>
+                  <th class="col-sticky-kpi" rowspan="2" style="text-align:left;padding:0 10px;">${tHtml('colMonthKpi', true)}</th>
+                  ${weekGroupHeaders}
+                </tr>
+                <tr class="day-header-row">
+                  ${dayHeaders}
+                </tr>
+              </thead>
+              <tbody>
+                ${rowsHtml || `<tr><td colspan="${4 + ms.days.length}" style="padding:30px;text-align:center;color:var(--text-muted);">${biHtml('Không tìm thấy tài khoản phù hợp', '未找到匹配账号')}</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    // ==================== VIEW 2: CALENDAR (LỊCH LIVE) ====================
+    function renderCalendarView() {
+      const container = document.getElementById('mainView');
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const list = getFilteredAccounts(ms);
+      const tIso = todayISO();
+
+      const firstMonIdx = ms.days[0].monIdx; // 0..6
+      let cardsHtml = '';
+
+      for (let i = 0; i < 7; i++) {
+        cardsHtml += `<div class="cal-weekday-header">${biHtml(WEEKDAY_VI[i], '周' + WEEKDAY_ZH[i])}</div>`;
+      }
+
+      for (let pad = 0; pad < firstMonIdx; pad++) {
+        cardsHtml += `<div class="cal-day-card outside"></div>`;
+      }
+
+      ms.days.forEach(d => {
+        let itemsHtml = '';
+        list.forEach(acc => {
+          const rec = state.records[`${acc.id}__${d.iso}`];
+          if (!rec) return;
+          const host = rec.hostName || acc.hostName || '';
+          let cls = 'scheduled';
+          let rightTxt = rec.plannedTime || '20:00';
+          if (rec.status === 'live') {
+            cls = isDayQualified(rec) ? 'pass' : 'short';
+            rightTxt = `${rec.minutes}p`;
+          } else if (rec.status === 'missed') {
+            cls = 'missed';
+            rightTxt = '✕';
+          }
+          itemsHtml += `
+            <div class="cal-item ${cls}" onclick="openSessionModal('${acc.id}', '${d.iso}')" title="${escHtml(acc.accountName)} (${escHtml(host)})">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;">${escHtml(acc.accountName)}${host ? ' • ' + escHtml(host) : ''}</span>
+              <span style="font-family:var(--font-mono);font-weight:800;flex-shrink:0;">${escHtml(rightTxt)}</span>
+            </div>`;
+        });
+
+        cardsHtml += `
+          <div class="cal-day-card ${d.iso === tIso ? 'is-today' : ''}">
+            <div class="cal-day-head">
+              <span>${pad2(d.day)}/${pad2(currentMonth + 1)} <small style="color:var(--text-muted);font-weight:600;">(${weekdayShort(d.monIdx)})</small></span>
+              <span style="font-size:0.65rem;color:var(--text-muted);">W${d.weekIdx + 1}</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;overflow-y:auto;">
+              ${itemsHtml || `<span style="font-size:0.7rem;color:var(--text-faint);">—</span>`}
+            </div>
+          </div>`;
+      });
+
+      container.innerHTML = `<div class="calendar-grid">${cardsHtml}</div>`;
+    }
+
+    // ==================== VIEW 3: LIVE HISTORY LOG ====================
+    function renderHistoryView() {
+      const container = document.getElementById('mainView');
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const list = getFilteredAccounts(ms);
+      const accMap = Object.fromEntries(list.map(a => [a.id, a]));
+
+      const entries = [];
+      ms.days.forEach(d => {
+        list.forEach(acc => {
+          const rec = state.records[`${acc.id}__${d.iso}`];
+          if (rec) entries.push({ ...rec, dayObj: d, acc: accMap[acc.id] });
+        });
+      });
+
+      // Sort newest first
+      entries.sort((a, b) => b.date.localeCompare(a.date));
+
+      if (entries.length === 0) {
+        container.innerHTML = `<div class="data-table-wrap"><div class="empty-state"><i class="fa-solid fa-clock-rotate-left"></i><div>${tHtml('emptyHistory')}</div></div></div>`;
+        return;
+      }
+
+      const rows = entries.map(e => {
+        let statusTag = '';
+        let timeStr = e.plannedTime || '—';
+        let minStr = '—';
+        if (e.status === 'live') {
+          const qual = isDayQualified(e);
+          statusTag = qual
+            ? `<span class="status-tag tag-pass">${biHtml('Đạt KPI', '达标')}</span>`
+            : `<span class="status-tag tag-short">${biHtml('Thiếu phút', '时长不足')}</span>`;
+          timeStr = (e.startTime && e.endTime) ? `${e.startTime} - ${e.endTime}` : (e.startTime || '—');
+          minStr = `<strong>${e.minutes}</strong> p`;
+        } else if (e.status === 'scheduled') {
+          statusTag = `<span class="status-tag tag-sched">${biHtml('Đã lên lịch', '已排班')}</span>`;
+          minStr = e.plannedMin ? `~${e.plannedMin} p` : '—';
+        } else {
+          statusTag = `<span class="status-tag tag-missed">${biHtml('Vắng / Nghỉ', '缺播/请假')}</span>`;
+        }
+
+        const hostDisplay = e.hostName || e.acc.hostName || '—';
+
+        return `
+          <tr>
+            <td style="font-family:var(--font-mono);font-weight:700;white-space:nowrap;">${e.date} <small style="color:var(--text-muted);">(${weekdayShort(e.dayObj.monIdx)} • W${e.dayObj.weekIdx + 1})</small></td>
+            <td style="font-weight:700;"><i class="fa-brands fa-tiktok" style="color:var(--tt-rose);margin-right:6px;"></i>${escHtml(e.acc.accountName)}</td>
+            <td>${escHtml(hostDisplay)}</td>
+            <td style="font-family:var(--font-mono);">${escHtml(timeStr)}</td>
+            <td style="font-family:var(--font-mono);">${minStr}</td>
+            <td>${statusTag}</td>
+            <td style="color:var(--text-muted);">${escHtml(e.note || '')}</td>
+            <td>
+              <button type="button" class="btn btn-sm btn-ghost" onclick="openSessionModal('${e.accountId}', '${e.date}')">
+                <i class="fa-solid fa-pen"></i>
+              </button>
+            </td>
+          </tr>`;
+      }).join('');
+
+      container.innerHTML = `
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>${biHtml('Ngày / Tuần', '日期 / 周次')}</th>
+                <th>${tHtml('colAcc')}</th>
+                <th>${tHtml('colHost')}</th>
+                <th>${biHtml('Khung giờ', '直播时段')}</th>
+                <th>${biHtml('Thời lượng', '时长')}</th>
+                <th>${tHtml('colStatus')}</th>
+                <th>${tHtml('lblNote')}</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
+    }
+
+    // ==================== VIEW 4: WEEKLY BREAKDOWN ====================
+    function renderWeeklyView() {
+      const container = document.getElementById('mainView');
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const list = getFilteredAccounts(ms);
+      const mTarget = Number(state.settings.monthlyTarget) || 20;
+      const wTarget = Number(state.settings.weeklyTarget) || 5;
+
+      if (list.length === 0) {
+        container.innerHTML = `<div class="data-table-wrap"><div class="empty-state"><i class="fa-solid fa-chart-simple"></i><div>${tHtml('emptyAccounts')}</div></div></div>`;
+        return;
+      }
+
+      const weekHeads = ms.weeks.map(w => `<th>${biHtml(w.labelVi, w.labelZh)} <small style="opacity:0.7;">(/${wTarget})</small></th>`).join('');
+
+      const rows = list.map(acc => {
+        const st = computeAccountMonthStats(acc, ms);
+        const wkCells = st.weekStats.map(w => {
+          const tagCls = w.passed ? 'tag-pass' : (w.qualified > 0 ? 'tag-short' : 'tag-missed');
+          return `
+            <td>
+              <span class="status-tag ${tagCls}" style="font-family:var(--font-mono);">${w.qualified}/${wTarget} ${w.passed ? '✓' : ''}</span>
+              <div style="font-size:0.7rem;color:var(--text-muted);margin-top:3px;">${w.minutes}p</div>
+            </td>`;
+        }).join('');
+
+        const monthTag = st.passedMonth
+          ? `<span class="status-tag tag-pass">${tHtml('statusKpiPass')}</span>`
+          : (st.qualifiedDays + st.scheduledDays >= mTarget
+            ? `<span class="status-tag tag-sched">${tHtml('statusKpiProgress')}</span>`
+            : `<span class="status-tag tag-short">${tHtml('statusKpiWarn')}</span>`);
+
+        return `
+          <tr>
+            <td style="font-weight:700;"><i class="fa-brands fa-tiktok" style="color:var(--tt-rose);margin-right:6px;"></i>${escHtml(acc.accountName)}</td>
+            <td>${escHtml(acc.hostName || '—')}</td>
+            ${wkCells}
+            <td style="font-family:var(--font-mono);font-weight:800;">${st.qualifiedDays} / ${mTarget} (${st.pct}%)</td>
+            <td style="font-family:var(--font-mono);">${st.totalMinutes}p</td>
+            <td>${monthTag}</td>
+          </tr>`;
+      }).join('');
+
+      container.innerHTML = `
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>${tHtml('colAcc')}</th>
+                <th>${tHtml('colHost')}</th>
+                ${weekHeads}
+                <th>${tHtml('colMonthKpi')}</th>
+                <th>${tHtml('colTotalMin')}</th>
+                <th>${tHtml('colStatus')}</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
+    }
+
+    // ==================== ACCOUNT CRUD ====================
+    function handleQuickAddAccount(ev) {
+      ev.preventDefault();
+      const nameInput = document.getElementById('quickAccName');
+      const hostInput = document.getElementById('quickHostName');
+      const timeInput = document.getElementById('quickDefaultTime');
+      const rawName = (nameInput.value || '').trim();
+      if (!rawName) return;
+
+      const acc = {
+        id: 'acc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+        accountName: rawName,
+        hostName: (hostInput.value || '').trim(),
+        defaultTime: timeInput.value || '20:00',
+        note: '',
+        createdAt: Date.now()
+      };
+      state.accounts.push(acc);
+      saveState();
+      nameInput.value = '';
+      hostInput.value = '';
+      renderAll();
+      showToast(biStr(`Đã thêm tài khoản ${acc.accountName}`, `已添加账号 ${acc.accountName}`), 'ok');
+    }
+
+    function openEditAccountModal(accId) {
+      const acc = state.accounts.find(a => a.id === accId);
+      if (!acc) return;
+      editingAccountId = accId;
+      document.getElementById('editAccNameInput').value = acc.accountName || '';
+      document.getElementById('editAccHostInput').value = acc.hostName || '';
+      document.getElementById('editAccTimeInput').value = acc.defaultTime || '20:00';
+      document.getElementById('editAccNoteInput').value = acc.note || '';
+      openModal('accountModal');
+    }
+
+    function saveAccountEdit() {
+      const acc = state.accounts.find(a => a.id === editingAccountId);
+      if (!acc) return;
+      const newName = document.getElementById('editAccNameInput').value.trim();
+      if (!newName) return;
+      acc.accountName = newName;
+      acc.hostName = document.getElementById('editAccHostInput').value.trim();
+      acc.defaultTime = document.getElementById('editAccTimeInput').value || '20:00';
+      acc.note = document.getElementById('editAccNoteInput').value.trim();
+      saveState();
+      closeModal('accountModal');
+      renderAll();
+      showToast(biStr('Đã cập nhật tài khoản', '账号信息已更新'), 'ok');
+    }
+
+    function deleteEditingAccount() {
+      if (!editingAccountId) return;
+      confirmDeleteAccount(editingAccountId, true);
+    }
+
+    function confirmDeleteAccount(accId, fromModal = false) {
+      const acc = state.accounts.find(a => a.id === accId);
+      if (!acc) return;
+      const msg = biStr(`Xoá tài khoản "${acc.accountName}" và toàn bộ lịch live của tài khoản này?`, `确认删除账号 "${acc.accountName}" 及其所有直播记录？`);
+      if (!confirm(msg)) return;
+      state.accounts = state.accounts.filter(a => a.id !== accId);
+      Object.keys(state.records).forEach(k => {
+        if (k.startsWith(accId + '__')) delete state.records[k];
+      });
+      saveState();
+      if (fromModal) closeModal('accountModal');
+      renderAll();
+      showToast(biStr('Đã xoá tài khoản', '已删除账号'), 'warn');
+    }
+
+    // ==================== SESSION LOG / SCHEDULE MODAL ====================
+    function openSessionModal(accountId, dateISO) {
+      const acc = state.accounts.find(a => a.id === accountId);
+      if (!acc) return;
+      editingSessionKey = { accountId, date: dateISO };
+
+      const key = `${accountId}__${dateISO}`;
+      const existing = state.records[key];
+
+      const [y, m, d] = dateISO.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      const monIdx = dt.getDay() === 0 ? 6 : dt.getDay() - 1;
+
+      document.getElementById('sessionModalTitle').innerHTML = biHtml('Cập Nhật Live & Lịch Live', '更新直播记录与排班');
+      document.getElementById('sessionMetaInfo').innerHTML = `
+        <span><i class="fa-brands fa-tiktok" style="color:var(--tt-rose);margin-right:6px;"></i><strong>${escHtml(acc.accountName)}</strong></span>
+        <span style="font-family:var(--font-mono);color:var(--tt-cyan);font-weight:700;">${dateISO} (${weekdayShort(monIdx)})</span>
+      `;
+
+      document.getElementById('sesHostInput').value = (existing && existing.hostName) ? existing.hostName : (acc.hostName || '');
+      document.getElementById('sesStartInput').value = (existing && existing.startTime) ? existing.startTime : (acc.defaultTime || '20:00');
+      document.getElementById('sesEndInput').value = (existing && existing.endTime) ? existing.endTime : '';
+      document.getElementById('sesMinutesInput').value = (existing && existing.minutes != null) ? existing.minutes : 45;
+      document.getElementById('sesPlannedTimeInput').value = (existing && existing.plannedTime) ? existing.plannedTime : (acc.defaultTime || '20:00');
+      document.getElementById('sesPlannedMinInput').value = (existing && existing.plannedMin) ? existing.plannedMin : 45;
+      document.getElementById('sesNoteInput').value = (existing && existing.note) ? existing.note : '';
+
+      document.getElementById('btnClearSession').style.visibility = existing ? 'visible' : 'hidden';
+
+      const initialMode = existing ? existing.status : 'live';
+      setSessionMode(initialMode);
+      updateKpiPreview();
+      openModal('sessionModal');
+    }
+
+    function setSessionMode(mode) {
+      sessionMode = mode;
+      document.querySelectorAll('#sessionModal .mode-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+      });
+      document.getElementById('sesLiveFields').style.display = mode === 'live' ? 'block' : 'none';
+      document.getElementById('sesSchedFields').style.display = mode === 'scheduled' ? 'block' : 'none';
+    }
+
+    function setQuickMin(mins) {
+      document.getElementById('sesMinutesInput').value = mins;
+      updateKpiPreview();
+    }
+
+    function autoCalcDuration() {
+      const s = document.getElementById('sesStartInput').value;
+      const e = document.getElementById('sesEndInput').value;
+      if (!s || !e) return;
+      const [sh, sm] = s.split(':').map(Number);
+      const [eh, em] = e.split(':').map(Number);
+      let diff = (eh * 60 + em) - (sh * 60 + sm);
+      if (diff < 0) diff += 1440; // past midnight
+      if (diff > 0) {
+        document.getElementById('sesMinutesInput').value = diff;
+        updateKpiPreview();
+      }
+    }
+
+    function updateKpiPreview() {
+      const mins = Number(document.getElementById('sesMinutesInput').value) || 0;
+      const limit = Number(state.settings.minMinutes) || 30;
+      const pass = state.settings.strictGreater ? mins > limit : mins >= limit;
+      const el = document.getElementById('sesKpiPreview');
+      if (pass) {
+        el.innerHTML = `<span class="status-tag tag-pass"><i class="fa-solid fa-check"></i> ${biHtml('ĐẠT KPI', '达标')}</span>`;
+      } else {
+        el.innerHTML = `<span class="status-tag tag-short"><i class="fa-solid fa-triangle-exclamation"></i> ${biHtml(`Chưa đủ (${state.settings.strictGreater ? '>' : '≥'}${limit}p)`, `未达标 (${state.settings.strictGreater ? '>' : '≥'}${limit}分)`)}</span>`;
+      }
+    }
+
+    function saveCurrentSession() {
+      if (!editingSessionKey) return;
+      const { accountId, date } = editingSessionKey;
+      const key = `${accountId}__${date}`;
+      const hostName = document.getElementById('sesHostInput').value.trim();
+      const note = document.getElementById('sesNoteInput').value.trim();
+
+      const rec = {
+        accountId,
+        date,
+        status: sessionMode,
+        hostName,
+        note,
+        updatedAt: Date.now()
+      };
+
+      if (sessionMode === 'live') {
+        rec.minutes = Math.max(0, Number(document.getElementById('sesMinutesInput').value) || 0);
+        rec.startTime = document.getElementById('sesStartInput').value || '';
+        rec.endTime = document.getElementById('sesEndInput').value || '';
+      } else if (sessionMode === 'scheduled') {
+        rec.plannedTime = document.getElementById('sesPlannedTimeInput').value || '20:00';
+        rec.plannedMin = Math.max(1, Number(document.getElementById('sesPlannedMinInput').value) || 45);
+      }
+
+      state.records[key] = rec;
+      saveState();
+      closeModal('sessionModal');
+      renderAll();
+      showToast(biStr('Đã lưu dữ liệu ngày ' + date, '已保存 ' + date + ' 记录'), 'ok');
+    }
+
+    function clearCurrentSession() {
+      if (!editingSessionKey) return;
+      const key = `${editingSessionKey.accountId}__${editingSessionKey.date}`;
+      delete state.records[key];
+      saveState();
+      closeModal('sessionModal');
+      renderAll();
+      showToast(biStr('Đã xoá dữ liệu ô này', '已清除该日记录'), 'warn');
+    }
+
+    // ==================== BATCH SCHEDULE (5 DAYS/WEEK) ====================
+    let batchSelectedWeekdays = [0, 1, 2, 3, 4]; // Mon-Fri default (5 days)
+
+    function openBatchScheduleFor(accId) {
+      openBatchScheduleModal(accId);
+    }
+
+    function openBatchScheduleModal(preselectAccId = null) {
+      if (state.accounts.length === 0) {
+        showToast(biStr('Vui lòng thêm tài khoản trước', '请先添加账号'), 'warn');
+        return;
+      }
+      const sel = document.getElementById('batchAccSelect');
+      sel.innerHTML = `<option value="__ALL__">${biStr('Tất cả tài khoản', '全部账号')}</option>` +
+        state.accounts.map(a => `<option value="${a.id}">${escHtml(a.accountName)} ${a.hostName ? '(' + escHtml(a.hostName) + ')' : ''}</option>`).join('');
+      if (preselectAccId) sel.value = preselectAccId;
+
+      renderBatchWeekdays();
+      openModal('batchModal');
+    }
+
+    function renderBatchWeekdays() {
+      const wrap = document.getElementById('batchWeekdayChecks');
+      wrap.innerHTML = WEEKDAY_VI.map((v, idx) => {
+        const active = batchSelectedWeekdays.includes(idx) ? 'selected' : '';
+        return `<button type="button" class="wd-toggle ${active}" onclick="toggleBatchWeekday(${idx})">${weekdayShort(idx)}</button>`;
+      }).join('');
+    }
+
+    function toggleBatchWeekday(idx) {
+      if (batchSelectedWeekdays.includes(idx)) {
+        batchSelectedWeekdays = batchSelectedWeekdays.filter(x => x !== idx);
+      } else {
+        batchSelectedWeekdays.push(idx);
+      }
+      renderBatchWeekdays();
+    }
+
+    function applyBatchSchedule() {
+      const targetAcc = document.getElementById('batchAccSelect').value;
+      const plannedTime = document.getElementById('batchTimeInput').value || '20:00';
+      const plannedMin = Math.max(1, Number(document.getElementById('batchMinInput').value) || 45);
+
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const targetAccounts = targetAcc === '__ALL__'
+        ? state.accounts
+        : state.accounts.filter(a => a.id === targetAcc);
+
+      let added = 0;
+      targetAccounts.forEach(acc => {
+        ms.days.forEach(d => {
+          if (!batchSelectedWeekdays.includes(d.monIdx)) return;
+          const key = `${acc.id}__${d.iso}`;
+          if (state.records[key]) return; // don't overwrite existing
+          state.records[key] = {
+            accountId: acc.id,
+            date: d.iso,
+            status: 'scheduled',
+            hostName: acc.hostName || '',
+            plannedTime: acc.defaultTime || plannedTime,
+            plannedMin,
+            note: '',
+            updatedAt: Date.now()
+          };
+          added++;
+        });
+      });
+
+      saveState();
+      closeModal('batchModal');
+      renderAll();
+      showToast(biStr(`Đã xếp thêm ${added} lịch live trong tháng`, `已生成 ${added} 条本月排班`), 'ok');
+    }
+
+    // ==================== SETTINGS ====================
+    function openSettingsModal() {
+      document.getElementById('setMonthlyTarget').value = state.settings.monthlyTarget;
+      document.getElementById('setWeeklyTarget').value = state.settings.weeklyTarget;
+      document.getElementById('setMinMinutes').value = state.settings.minMinutes;
+      document.getElementById('setStrictGreater').value = state.settings.strictGreater ? 'gt' : 'gte';
+      document.getElementById('setWeekMode').value = state.settings.weekMode || 'calendar';
+      document.getElementById('setCloudSync').checked = !!state.settings.cloudSync;
+      openModal('settingsModal');
+    }
+
+    function saveSettings() {
+      state.settings.monthlyTarget = Math.max(1, Number(document.getElementById('setMonthlyTarget').value) || 20);
+      state.settings.weeklyTarget = Math.max(1, Number(document.getElementById('setWeeklyTarget').value) || 5);
+      state.settings.minMinutes = Math.max(1, Number(document.getElementById('setMinMinutes').value) || 30);
+      state.settings.strictGreater = document.getElementById('setStrictGreater').value === 'gt';
+      state.settings.weekMode = document.getElementById('setWeekMode').value;
+      state.settings.cloudSync = document.getElementById('setCloudSync').checked;
+      saveState();
+      closeModal('settingsModal');
+      applyTranslations();
+      renderAll();
+      showToast(biStr('Đã lưu cài đặt KPI', 'KPI 设置已保存'), 'ok');
+    }
+
+    function clearAllDataConfirm() {
+      if (!confirm(biStr('Xoá toàn bộ tài khoản và dữ liệu lịch sử?', '确认清空所有账号与记录？'))) return;
+      state.accounts = [];
+      state.records = {};
+      saveState();
+      closeModal('settingsModal');
+      renderAll();
+      showToast(biStr('Đã xoá toàn bộ dữ liệu', '已清空全部数据'), 'warn');
+    }
+
+    // ==================== MONTH NAVIGATION & THEME ====================
+    function changeMonth(delta) {
+      currentMonth += delta;
+      if (currentMonth < 0) { currentMonth = 11; currentYear--; }
+      if (currentMonth > 11) { currentMonth = 0; currentYear++; }
+      renderAll();
+    }
+
+    function goTodayMonth() {
+      const now = new Date();
+      currentYear = now.getFullYear();
+      currentMonth = now.getMonth();
+      renderAll();
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme');
+      const next = cur === 'light' ? 'carbon' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('ps_tiktok_kpi_theme', next); } catch (e) {}
+    }
+
+    // ==================== SAMPLE DATA & EXPORT/BACKUP ====================
+    function loadSampleData() {
+      if (state.accounts.length > 0 && !confirm(biStr('Thêm 3 tài khoản mẫu vào danh sách hiện tại?', '是否添加 3 个示例账号到当前列表？'))) {
+        return;
+      }
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const tIso = todayISO();
+      const samples = [
+        { accountName: '@passion.star01', hostName: 'Tiểu Mễ / 小米', defaultTime: '19:30' },
+        { accountName: '@passion.star02', hostName: 'Ngọc Hân / 玉欣', defaultTime: '20:30' },
+        { accountName: '@passion.star03', hostName: 'Minh Thư / 明书', defaultTime: '21:00' }
+      ];
+
+      samples.forEach((s, sIdx) => {
+        const id = 'acc_' + Date.now().toString(36) + '_' + sIdx;
+        state.accounts.push({ id, ...s, note: 'Mẫu / 示例', createdAt: Date.now() });
+        ms.days.forEach((d, dIdx) => {
+          if (d.monIdx >= 5) return; // Mon-Fri = 5 days/week
+          const key = `${id}__${d.iso}`;
+          if (d.iso <= tIso) {
+            const mins = (dIdx + sIdx) % 7 === 0 ? 25 : (35 + ((dIdx * 11 + sIdx * 7) % 55));
+            state.records[key] = {
+              accountId: id,
+              date: d.iso,
+              status: 'live',
+              hostName: s.hostName,
+              startTime: s.defaultTime,
+              minutes: mins,
+              note: mins > 30 ? 'Đủ KPI / 达标' : 'Thiếu phút / 需补播',
+              updatedAt: Date.now()
+            };
+          } else {
+            state.records[key] = {
+              accountId: id,
+              date: d.iso,
+              status: 'scheduled',
+              hostName: s.hostName,
+              plannedTime: s.defaultTime,
+              plannedMin: 45,
+              note: '',
+              updatedAt: Date.now()
+            };
+          }
+        });
+      });
+
+      saveState();
+      renderAll();
+      showToast(biStr('Đã nạp dữ liệu mẫu', '示例数据已加载'), 'ok');
+    }
+
+    function exportExcel() {
+      if (typeof XLSX === 'undefined') {
+        showToast('SheetJS chưa sẵn sàng / SheetJS 未就绪', 'warn');
+        return;
+      }
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const mTarget = Number(state.settings.monthlyTarget) || 20;
+      const wTarget = Number(state.settings.weeklyTarget) || 5;
+
+      // Sheet 1: Monthly Matrix
+      const matrixHeaders = [
+        '#',
+        'Tài khoản TikTok / TikTok账号',
+        'Người lên live / 主播姓名',
+        `Đạt KPI (${mTarget}d) / 月达标天数`,
+        'Tổng phút / 总时长(分)',
+        ...ms.days.map(d => `${pad2(d.day)}/${pad2(currentMonth + 1)} (${WEEKDAY_VI[d.monIdx]}/${WEEKDAY_ZH[d.monIdx]})`)
+      ];
+      const matrixRows = state.accounts.map((acc, idx) => {
+        const st = computeAccountMonthStats(acc, ms);
+        const dayVals = ms.days.map(d => {
+          const rec = state.records[`${acc.id}__${d.iso}`];
+          if (!rec) return '';
+          if (rec.status === 'live') return `${rec.minutes}p${isDayQualified(rec) ? ' ✓' : ' (!)'}`;
+          if (rec.status === 'scheduled') return `Lịch ${rec.plannedTime || ''}`;
+          return 'Vắng';
+        });
+        return [idx + 1, acc.accountName, acc.hostName || '', `${st.qualifiedDays}/${mTarget}`, st.totalMinutes, ...dayVals];
+      });
+
+      // Sheet 2: Weekly Summary
+      const weeklyHeaders = [
+        'Tài khoản TikTok / 账号',
+        'Người lên live / 主播',
+        ...ms.weeks.map(w => `${w.labelVi} / ${w.labelZh} (/${wTarget})`),
+        'Tổng đạt tháng / 月总达标',
+        'Tổng phút / 总时长'
+      ];
+      const weeklyRows = state.accounts.map(acc => {
+        const st = computeAccountMonthStats(acc, ms);
+        return [
+          acc.accountName,
+          acc.hostName || '',
+          ...st.weekStats.map(w => `${w.qualified}/${wTarget} (${w.minutes}p)`),
+          `${st.qualifiedDays}/${mTarget}`,
+          st.totalMinutes
+        ];
+      });
+
+      // Sheet 3: Live History
+      const historyHeaders = [
+        'Ngày / 日期', 'Tuần / 周次', 'Tài khoản / 账号', 'Người live / 主播',
+        'Trạng thái / 状态', 'Khung giờ / 时段', 'Số phút / 时长(分)', 'KPI', 'Ghi chú / 备注'
+      ];
+      const historyRows = [];
+      ms.days.forEach(d => {
+        state.accounts.forEach(acc => {
+          const rec = state.records[`${acc.id}__${d.iso}`];
+          if (!rec) return;
+          const kpiText = rec.status === 'live' ? (isDayQualified(rec) ? 'Đạt / 达标' : 'Thiếu / 不足') : rec.status;
+          historyRows.push([
+            rec.date,
+            `W${d.weekIdx + 1}`,
+            acc.accountName,
+            rec.hostName || acc.hostName || '',
+            rec.status,
+            rec.status === 'live' ? `${rec.startTime || ''} - ${rec.endTime || ''}` : (rec.plannedTime || ''),
+            rec.minutes || rec.plannedMin || 0,
+            kpiText,
+            rec.note || ''
+          ]);
+        });
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([matrixHeaders, ...matrixRows]), 'Monthly_Matrix');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([weeklyHeaders, ...weeklyRows]), 'Weekly_KPI');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([historyHeaders, ...historyRows]), 'Live_History');
+
+      const fname = `TikTok_Live_KPI_${currentYear}-${pad2(currentMonth + 1)}.xlsx`;
+      XLSX.writeFile(wb, fname);
+      showToast(biStr(`Đã xuất file ${fname}`, `已导出 ${fname}`), 'ok');
+    }
+
+    function exportBackupJSON() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tiktok-live-kpi-backup-${todayISO()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importBackupJSON(ev) {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!Array.isArray(parsed.accounts) || typeof parsed.records !== 'object') {
+            throw new Error('Invalid format');
+          }
+          state = {
+            ...DEFAULT_STATE,
+            ...parsed,
+            settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) }
+          };
+          saveState();
+          applyTranslations();
+          renderAll();
+          showToast(biStr('Khôi phục dữ liệu thành công', '数据恢复成功'), 'ok');
+        } catch (err) {
+          showToast(biStr('File JSON không hợp lệ', 'JSON 文件格式无效'), 'warn');
+        }
+      };
+      reader.readAsText(file);
+      ev.target.value = '';
+    }
+
+    // ==================== FIREBASE SYNC HELPERS ====================
+    function setSyncUI(mode, text) {
+      const pill = document.getElementById('syncPill');
+      pill.className = 'sync-pill ' + mode;
+      document.getElementById('syncText').textContent = text;
+    }
+
+    function scheduleCloudPush() {
+      if (cloudPushTimer) clearTimeout(cloudPushTimer);
+      cloudPushTimer = setTimeout(async () => {
+        if (!window.__ttKpiFb || !state.settings.cloudSync) return;
+        try {
+          setSyncUI('syncing', 'Syncing...');
+          const { db, doc, setDoc } = window.__ttKpiFb;
+          await setDoc(doc(db, 'system_config', 'tiktok_live_kpi_v1'), {
+            accounts: state.accounts,
+            records: state.records,
+            settings: state.settings,
+            updatedAt: state.updatedAt,
+            updatedBy: CLIENT_ID
+          });
+          setSyncUI('ok', 'Cloud Live');
+        } catch (err) {
+          console.warn('Cloud sync write skipped:', err.message);
+          setSyncUI('local', 'Local Mode');
+        }
+      }, 450);
+    }
+
+    window.__initFirebaseSync = function () {
+      if (!window.__ttKpiFb || !state.settings.cloudSync) return;
+      const { db, doc, onSnapshot } = window.__ttKpiFb;
+      try {
+        cloudUnsub = onSnapshot(doc(db, 'system_config', 'tiktok_live_kpi_v1'), (snap) => {
+          if (!snap.exists()) {
+            setSyncUI('ok', 'Cloud Ready');
+            return;
+          }
+          const remote = snap.data();
+          if (remote.updatedBy === CLIENT_ID) {
+            setSyncUI('ok', 'Cloud Live');
+            return;
+          }
+          if ((remote.updatedAt || 0) > (state.updatedAt || 0)) {
+            state.accounts = Array.isArray(remote.accounts) ? remote.accounts : state.accounts;
+            state.records = remote.records || state.records;
+            if (remote.settings) state.settings = { ...state.settings, ...remote.settings };
+            state.updatedAt = remote.updatedAt;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            applyTranslations();
+            renderAll();
+          }
+          setSyncUI('ok', 'Cloud Live');
+        }, () => {
+          setSyncUI('local', 'Local Mode');
+        });
+      } catch (e) {
+        setSyncUI('local', 'Local Mode');
+      }
+    };
+
+    // ==================== MODAL & TOAST HELPERS ====================
+    function openModal(id) { document.getElementById(id).classList.add('open'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+    function showToast(msg, type = 'ok') {
+      const wrap = document.getElementById('toastWrap');
+      const div = document.createElement('div');
+      div.className = 'toast';
+      const icon = type === 'ok'
+        ? '<i class="fa-solid fa-circle-check" style="color:#34d399;"></i>'
+        : '<i class="fa-solid fa-circle-exclamation" style="color:#fbbf24;"></i>';
+      div.innerHTML = `${icon}<span>${escHtml(msg)}</span>`;
+      wrap.appendChild(div);
+      setTimeout(() => div.remove(), 3200);
+    }
+
+    // ==================== BOOTSTRAP ====================
+    applyTranslations();
+    renderAll();
+    if (window.__ttKpiFb && state.settings.cloudSync) {
+      window.__initFirebaseSync();
+    }
+  </script>
+</body>
+</html>
