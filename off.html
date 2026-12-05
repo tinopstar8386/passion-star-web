@@ -10800,10 +10800,11 @@
         ctx.fillText(pad2(dNum), cx + 11, cy + 23);
 
         if (lv) {
+          const isSwapIn = Boolean(lv.swapFrom && lv.swapFrom !== dateStr);
           const pillW = 62;
-          const pillH = 28;
+          const pillH = isSwapIn ? 26 : 28;
           const pillX = cx + (cellW - pillW) / 2;
-          const pillY = cy + 38;
+          const pillY = isSwapIn ? (vFlags.isRedWeekend ? cy + 28 : cy + 31) : cy + 38;
           roundRectPath(ctx, pillX, pillY, pillW, pillH, pillH / 2);
           ctx.fillStyle = lv.status === "Pending"
             ? "#f59e0b"
@@ -10823,6 +10824,15 @@
           ctx.textBaseline = "middle";
           const stTxt = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : "OFF";
           ctx.fillText(stTxt, pillX + pillW / 2, pillY + pillH / 2 + 0.5, pillW - 8);
+
+          if (isSwapIn) {
+            const fromDDMM = `${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}`;
+            ctx.fillStyle = lv.status === "Pending" ? "#b45309" : lv.offType === "HALF" ? "#c2410c" : "#be123c";
+            ctx.font = "800 10.2px 'JetBrains Mono', 'Inter', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "alphabetic";
+            ctx.fillText(`←${fromDDMM}`, cx + cellW / 2, pillY + pillH + 13);
+          }
 
           if (vFlags.isRedWeekend) {
             ctx.textAlign = "left";
@@ -11099,19 +11109,20 @@
             }
           }
 
-          // Vẽ viên OFF / 1/2 / PEND sắc nét (ngày nghỉ mới đã đổi hiển thị màu đỏ OFF bình thường, ngày cũ bỏ trống — chi tiết đổi ghi ở bảng bên dưới)
+          // Vẽ viên OFF / 1/2 / PEND sắc nét (ngày nghỉ mới đã đổi vẫn hiển thị màu đỏ OFF bình thường kèm ghi chú ←ngày cũ ở dưới; ngày cũ bỏ trống)
           dateList.forEach((dStr, idx) => {
             const cx = startX + nameColW + idx * dayColW;
             const { lv, flags: vFlags } = rowCellFlags[idx];
             if (!lv) return;
 
+            const isSwapIn = Boolean(lv.swapFrom && lv.swapFrom !== dStr);
             const tag = lv.status === "Pending" ? "PEND" : lv.offType === "HALF" ? "1/2" : "OFF";
             const pw = tag === "PEND" ? 39 : 36;
-            const ph = 24;
+            const ph = isSwapIn ? 20 : 24;
             const px = cx + (dayColW - pw) / 2;
-            const py = curY + (empRowH - ph) / 2;
+            const py = isSwapIn ? curY + 5 : curY + (empRowH - ph) / 2;
 
-            roundRectPath(ctx, px, py, pw, ph, 12);
+            roundRectPath(ctx, px, py, pw, ph, ph / 2);
             if (lv.status === "Pending") ctx.fillStyle = "#f59e0b";
             else if (lv.offType === "HALF") ctx.fillStyle = "#ea580c";
             else ctx.fillStyle = vFlags.isRedWeekend ? "#dc2626" : "#e11d48";
@@ -11123,13 +11134,26 @@
             }
 
             ctx.fillStyle = "#ffffff";
-            ctx.font = tag === "PEND" ? "900 9.2px 'Inter', sans-serif" : "900 10.2px 'Inter', sans-serif";
+            ctx.font = tag === "PEND" ? "900 9.2px 'Inter', sans-serif" : (isSwapIn ? "900 9.8px 'Inter', sans-serif" : "900 10.2px 'Inter', sans-serif");
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
             ctx.fillText(tag, cx + dayColW / 2, py + ph / 2 + 0.4);
 
+            if (isSwapIn) {
+              const fromDDMM = `${lv.swapFrom.slice(8, 10)}/${lv.swapFrom.slice(5, 7)}`;
+              ctx.fillStyle = lv.status === "Pending" ? "#b45309" : lv.offType === "HALF" ? "#c2410c" : "#be123c";
+              ctx.font = "800 9.2px 'JetBrains Mono', 'Inter', sans-serif";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "alphabetic";
+              ctx.fillText(`←${fromDDMM}`, cx + dayColW / 2, curY + 37.5);
+            }
+
             if (vFlags.isUnderFive) {
-              drawExportUnderFiveBadge(ctx, cx + dayColW - 19, curY + empRowH - 13, 17.5, 11.5, lv.status === "Pending");
+              if (isSwapIn) {
+                drawExportUnderFiveBadge(ctx, cx + dayColW - 18, curY + 2, 16, 10.5, lv.status === "Pending");
+              } else {
+                drawExportUnderFiveBadge(ctx, cx + dayColW - 19, curY + empRowH - 13, 17.5, 11.5, lv.status === "Pending");
+              }
             }
           });
 
