@@ -15,6 +15,21 @@
         const savedTheme = localStorage.getItem('ps_tiktok_kpi_theme_v2') || 'light';
         document.documentElement.setAttribute('data-theme', savedTheme === 'dark' ? 'dark' : 'light');
       } catch (e) {}
+
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const grp = (params.get('group') || '').trim();
+        if (grp) {
+          document.documentElement.classList.add('operator-mode', 'auth-locked');
+        } else {
+          const cachedRaw = localStorage.getItem('ps_tiktok_live_kpi_v1');
+          const cached = cachedRaw ? JSON.parse(cachedRaw) : null;
+          const pin = cached && cached.settings && cached.settings.adminPin ? String(cached.settings.adminPin).trim() : '';
+          if (pin && sessionStorage.getItem('ps_tt_kpi_admin_ok') !== pin) {
+            document.documentElement.classList.add('auth-locked');
+          }
+        }
+      } catch (e) {}
     })();
   </script>
 
@@ -590,9 +605,71 @@
       font-size: 0.79rem; font-weight: 600; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.25);
       display: flex; align-items: center; gap: 8px; animation: modalIn 0.2s ease-out;
     }
+
+    /* Security Lock & Operator Scoped Mode */
+    html.auth-locked .app-shell { display: none !important; }
+    html.operator-mode .admin-only { display: none !important; }
+    .operator-only { display: none !important; }
+    html.operator-mode .operator-only { display: flex !important; }
+
+    .lock-overlay {
+      position: fixed; inset: 0; z-index: 3000;
+      background: #f8fafc;
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    html.auth-locked .lock-overlay { display: flex; }
+    html[data-theme="dark"] .lock-overlay { background: #060913; }
+
+    .lock-card {
+      width: 100%; max-width: 440px; background: var(--bg-panel);
+      border: 1px solid var(--border-strong); border-radius: 18px;
+      padding: 26px 24px; text-align: center; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.14);
+    }
+    .lock-icon {
+      width: 56px; height: 56px; border-radius: 16px; margin: 0 auto 14px;
+      display: grid; place-items: center; font-size: 1.5rem;
+      background: #eef2ff; color: #4f46e5;
+    }
+    .lock-icon.denied { background: #fef2f2; color: #dc2626; }
+
+    .operator-banner {
+      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      padding: 10px 14px; margin-bottom: 12px; border-radius: 12px;
+      background: #eef2ff; border: 1px solid #c7d2fe; color: #312e81; font-size: 0.82rem; font-weight: 600;
+    }
+    html[data-theme="dark"] .operator-banner { background: rgba(79, 70, 229, 0.18); border-color: rgba(99, 102, 241, 0.4); color: #e0e7ff; }
+
+    .group-link-row {
+      padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle); display: flex; flex-direction: column; gap: 8px;
+    }
+    .group-link-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    .group-link-url-box {
+      display: flex; align-items: center; gap: 6px;
+      background: var(--bg-panel); border: 1px solid var(--border-strong);
+      border-radius: 8px; padding: 5px 8px; font-family: var(--font-mono); font-size: 0.72rem;
+    }
+    .group-link-url-text {
+      flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent-sky);
+    }
   </style>
 </head>
 <body>
+  <!-- SECURITY GATE OVERLAY (SHOWN WHEN LOCKED OR INVALID LINK) -->
+  <div class="lock-overlay" id="lockOverlay">
+    <div class="lock-card" id="lockCard">
+      <div class="lock-icon" id="lockIcon"><i class="fa-solid fa-shield-halved"></i></div>
+      <h2 style="margin:0 0 8px;font-size:1.12rem;font-weight:800;" id="lockTitle">Đang xác thực quyền truy cập...</h2>
+      <p style="margin:0 0 16px;font-size:0.82rem;color:var(--text-muted);line-height:1.5;" id="lockDesc">
+        Vui lòng chờ kết nối hệ thống bảo mật Firebase.
+      </p>
+      <form id="adminPinForm" onsubmit="verifyAdminPin(event)" style="display:none;flex-direction:column;gap:10px;">
+        <input type="password" inputmode="numeric" class="input-box" id="adminPinInput" placeholder="Nhập mã PIN quản lý..." style="text-align:center;font-family:var(--font-mono);font-size:1rem;letter-spacing:0.2em;" required>
+        <button type="submit" class="btn btn-primary" style="justify-content:center;">Mở khoá trang Quản Lý</button>
+      </form>
+    </div>
+  </div>
+
   <div class="app-shell">
     <!-- TOP BAR -->
     <header class="topbar">
@@ -608,32 +685,37 @@
       </div>
 
       <div class="topbar-controls">
-        <div class="sync-pill local" id="syncPill" onclick="openBackupModal()" title="Nhấn để xem trạng thái Backup Firebase">
+        <div class="sync-pill local" id="syncPill" onclick="if(!isOperatorMode())openBackupModal()" title="Trạng thái đồng bộ dữ liệu">
           <span class="sync-dot"></span>
           <span id="syncText">Đang kết nối...</span>
         </div>
 
-        <a href="tiktok-live-report.html" target="_blank" class="btn btn-report" id="btnOpenReport">
+        <button type="button" class="btn btn-primary admin-only" onclick="openGroupLinksModal()">
+          <i class="fa-solid fa-key"></i>
+          <span>Link &amp; Bảo Mật 6 Nhóm</span>
+        </button>
+
+        <a href="tiktok-live-report.html" target="_blank" class="btn btn-report admin-only" id="btnOpenReport">
           <i class="fa-solid fa-file-lines"></i>
           <span>Mở Trang Báo Cáo</span>
         </a>
 
-        <button type="button" class="btn" onclick="copyChineseReportLink()">
+        <button type="button" class="btn admin-only" onclick="copyChineseReportLink()">
           <i class="fa-solid fa-link"></i>
           <span>Copy Link Báo Cáo (Trung)</span>
         </button>
 
-        <button type="button" class="btn btn-emerald" onclick="exportExcel()">
+        <button type="button" class="btn btn-emerald admin-only" onclick="exportExcel()">
           <i class="fa-solid fa-file-excel"></i>
           <span>Xuất Excel</span>
         </button>
 
-        <button type="button" class="btn" onclick="openBackupModal()" title="Sao lưu & Khôi phục Firebase">
+        <button type="button" class="btn admin-only" onclick="openBackupModal()" title="Sao lưu & Khôi phục Firebase">
           <i class="fa-solid fa-cloud-arrow-up"></i>
           <span>Backup Firebase</span>
         </button>
 
-        <button type="button" class="btn" onclick="openSettingsModal()">
+        <button type="button" class="btn admin-only" onclick="openSettingsModal()">
           <i class="fa-solid fa-sliders"></i>
           <span>Cài đặt KPI</span>
         </button>
@@ -643,6 +725,9 @@
         </button>
       </div>
     </header>
+
+    <!-- OPERATOR SCOPED BANNER (VISIBLE ONLY IN ?group= LINKS) -->
+    <div class="operator-banner operator-only" id="operatorBanner"></div>
 
     <!-- KPI SUMMARY CARDS -->
     <section class="stats-grid" id="statsGrid"></section>
@@ -656,7 +741,7 @@
         <button type="button" class="btn btn-sm btn-ghost" onclick="goTodayMonth()">Tháng này</button>
       </div>
 
-      <form class="quick-add-form" onsubmit="handleQuickAddAccount(event)">
+      <form class="quick-add-form admin-only" onsubmit="handleQuickAddAccount(event)">
         <input type="text" class="input-box" id="quickAccName" placeholder="ID TikTok (@...)" style="flex:1 1 160px;min-width:135px;max-width:210px;" required>
         <input type="text" class="input-box" id="quickDisplayName" placeholder="Tên hiển thị (VD: Angelik)" style="flex:1 1 155px;min-width:135px;max-width:200px;">
         <input type="time" class="input-box" id="quickDefaultTime" value="20:00" style="width:132px;min-width:128px;" title="Giờ live mặc định">
@@ -669,6 +754,12 @@
           <span>Xếp lịch nhanh</span>
         </button>
       </form>
+      <div class="operator-only" style="gap:8px;align-items:center;">
+        <button type="button" class="btn btn-sky" onclick="openBatchScheduleFor(activeOperatorAccountId)">
+          <i class="fa-solid fa-calendar-plus"></i>
+          <span>Đặt lịch nhanh 5 ngày/tuần</span>
+        </button>
+      </div>
     </section>
 
     <!-- COMPACT SMART KPI ALERTS & SUGGESTIONS (ONLY ON TRACKER, NOT ON REPORT) -->
@@ -705,7 +796,7 @@
     </div>
 
     <!-- FILTER BAR -->
-    <div class="filter-bar">
+    <div class="filter-bar admin-only">
       <div class="filter-left">
         <input type="text" class="input-box" id="searchInput" oninput="renderCurrentView()" placeholder="Tìm theo tên hoặc ID tài khoản..." style="width:240px;max-width:100%;">
         <select class="input-box" id="filterStatusSelect" onchange="renderCurrentView()">
@@ -885,6 +976,40 @@
     </div>
   </div>
 
+  <!-- MODAL: GROUP LINKS & SECURITY -->
+  <div class="modal-backdrop" id="groupLinksModal" onclick="if(event.target===this)closeModal('groupLinksModal')">
+    <div class="modal-box" style="max-width:640px;">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-key" style="color:#4f46e5;margin-right:6px;"></i>Link &amp; Bảo Mật Cho Vận Hành Từng Nhóm</div>
+        <button type="button" class="icon-mini-btn" onclick="closeModal('groupLinksModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div style="padding:10px 12px;border-radius:10px;background:#eef2ff;border:1px solid #c7d2fe;font-size:0.78rem;color:#312e81;line-height:1.5;">
+          Mỗi nhóm có 1 đường link riêng kèm dãy số bảo mật (<code>k=...</code>). Vận hành chỉ thấy và điền được lịch của đúng nhóm mình. Khi nhân sự cũ nghỉ, bạn chỉ cần bấm <strong>Đổi số mới</strong> — link cũ sẽ bị vô hiệu hoá ngay lập tức!
+        </div>
+
+        <div id="groupLinksList" style="display:flex;flex-direction:column;gap:10px;"></div>
+
+        <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--bg-subtle);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="font-size:0.78rem;">
+            <strong><i class="fa-solid fa-lock" style="margin-right:4px;"></i>Khoá PIN trang Quản Lý tổng (tuỳ chọn):</strong>
+            <div style="font-size:0.72rem;color:var(--text-muted);">Chặn người ngoài mở link gốc (không có <code>?group=</code>). Để trống nếu không cần khoá.</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="text" inputmode="numeric" class="input-box" id="adminPinSettingInput" placeholder="VD: 888666" style="width:120px;font-family:var(--font-mono);">
+            <button type="button" class="btn btn-sm btn-primary" onclick="saveAdminPinSetting()">Lưu PIN</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm btn-amber" onclick="rotateAllGroupTokens()">
+          <i class="fa-solid fa-arrows-rotate"></i> Đổi số tất cả nhóm
+        </button>
+        <button type="button" class="btn btn-ghost" onclick="closeModal('groupLinksModal')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: FIREBASE BACKUP & RESTORE -->
   <div class="modal-backdrop" id="backupModal" onclick="if(event.target===this)closeModal('backupModal')">
     <div class="modal-box" style="max-width:480px;">
@@ -976,7 +1101,7 @@
   <!-- FIREBASE SYNC -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-    import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     try {
       const firebaseConfig = {
@@ -989,7 +1114,7 @@
       };
       const app = initializeApp(firebaseConfig);
       const db = getFirestore(app);
-      window.__ttKpiFb = { db, doc, getDoc, setDoc, onSnapshot };
+      window.__ttKpiFb = { db, doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot };
       if (typeof window.__initFirebaseSync === 'function') {
         window.__initFirebaseSync();
       }
@@ -1003,6 +1128,10 @@
     const BACKUP_META_KEY = 'ps_tiktok_live_kpi_last_backup_ts';
     const CLIENT_ID = 'cli_' + Math.random().toString(36).slice(2, 10);
 
+    const urlParams = new URLSearchParams(window.location.search);
+    const OP_GROUP_PARAM = (urlParams.get('group') || '').trim();
+    const OP_KEY_PARAM = (urlParams.get('k') || urlParams.get('token') || '').trim();
+
     const DEFAULT_STATE = {
       settings: {
         monthlyTarget: 20,
@@ -1010,10 +1139,12 @@
         minMinutes: 30,
         strictGreater: true,
         weekMode: 'calendar',
-        cloudSync: true
+        cloudSync: true,
+        adminPin: ''
       },
       accounts: [],
       records: {},
+      groupAccessTokens: {},
       updatedAt: 0,
       updatedBy: CLIENT_ID
     };
@@ -1026,7 +1157,10 @@
     let editingSessionKey = null;
     let sessionMode = 'live';
     let editingAccountId = null;
+    let activeOperatorAccountId = null;
     let cloudPushTimer = null;
+
+    function isOperatorMode() { return !!OP_GROUP_PARAM; }
 
     function loadState() {
       try {
@@ -1038,7 +1172,8 @@
             ...parsed,
             settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
             accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
-            records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {}
+            records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
+            groupAccessTokens: parsed.groupAccessTokens && typeof parsed.groupAccessTokens === 'object' ? parsed.groupAccessTokens : {}
           };
         }
       } catch (e) {}
@@ -1261,19 +1396,27 @@
         return;
       }
       let added = 0;
+      const patch = {};
       info.suggestDates.forEach(iso => {
         const key = `${acc.id}__${iso}`;
         if (!state.records[key]) {
-          state.records[key] = {
+          const rec = {
             accountId: acc.id, date: iso, status: 'scheduled',
             hostName: '', plannedTime: acc.defaultTime || '20:00',
             plannedMin: 45, note: 'Lịch bù gợi ý', updatedAt: Date.now()
           };
+          state.records[key] = rec;
+          patch[key] = rec;
           added++;
         }
       });
       if (added > 0) {
-        saveState();
+        if (isOperatorMode()) {
+          saveState(false);
+          patchRecordsOnFirebase(patch);
+        } else {
+          saveState(true);
+        }
         renderAll();
         showToast(`Đã tự xếp ${added} lịch bù cho ${acc.accountName}`, 'ok');
       } else {
@@ -1281,10 +1424,17 @@
       }
     }
 
+    function getScopedAccounts() {
+      if (isOperatorMode()) {
+        return activeOperatorAccountId ? state.accounts.filter(a => a.id === activeOperatorAccountId) : [];
+      }
+      return state.accounts;
+    }
+
     function renderAlertStrip() {
       const host = document.getElementById('alertStripHost');
       const ms = getMonthStructure(currentYear, currentMonth);
-      const items = state.accounts.map(acc => ({ acc, info: computeAccountAlerts(acc, ms) })).filter(x => x.info.alerts.length > 0);
+      const items = getScopedAccounts().map(acc => ({ acc, info: computeAccountAlerts(acc, ms) })).filter(x => x.info.alerts.length > 0);
 
       if (items.length === 0) {
         host.innerHTML = '';
@@ -1371,12 +1521,13 @@
     function renderStats() {
       const ms = getMonthStructure(currentYear, currentMonth);
       const tIso = todayISO();
-      const totalAcc = state.accounts.length;
+      const scoped = getScopedAccounts();
+      const totalAcc = scoped.length;
       let monthPassCount = 0, weekPassSlots = 0, currentWeekIdx = 0, todayLive = 0, todaySched = 0;
       const todayDayObj = ms.days.find(d => d.iso === tIso);
       if (todayDayObj) currentWeekIdx = todayDayObj.weekIdx;
 
-      state.accounts.forEach(acc => {
+      scoped.forEach(acc => {
         const st = computeAccountMonthStats(acc, ms);
         if (st.passedMonth) monthPassCount++;
         if (st.weekStats[currentWeekIdx] && st.weekStats[currentWeekIdx].passed) weekPassSlots++;
@@ -1425,9 +1576,11 @@
     }
 
     function getFilteredAccounts(ms) {
+      const scoped = getScopedAccounts();
+      if (isOperatorMode()) return scoped;
       const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
       const statusFilter = document.getElementById('filterStatusSelect').value;
-      return state.accounts.filter(acc => {
+      return scoped.filter(acc => {
         if (q) {
           const hit = (acc.accountName || '').toLowerCase().includes(q) ||
             getDisplayName(acc).toLowerCase().includes(q) ||
@@ -1533,11 +1686,11 @@
             <td style="text-align:center;font-family:var(--font-mono);font-weight:700;color:var(--text-muted);">${rowIdx + 1}</td>
             <td class="acc-host-cell">
               <div class="acc-top">
-                <button type="button" class="acc-name-btn" onclick="openEditAccountModal('${acc.id}')" title="${escHtml(dispName)} (${escHtml(acc.accountName)})">
+                <button type="button" class="acc-name-btn" onclick="if(!isOperatorMode())openEditAccountModal('${acc.id}')" title="${escHtml(dispName)} (${escHtml(acc.accountName)})">
                   <i class="fa-brands fa-tiktok" style="color:var(--tt-rose);font-size:0.72rem;flex-shrink:0;"></i>
                   <span>${escHtml(dispName)}</span>
                 </button>
-                <div class="acc-actions">
+                <div class="acc-actions admin-only">
                   <button type="button" class="icon-mini-btn" onclick="openBatchScheduleFor('${acc.id}')" title="Xếp lịch nhanh"><i class="fa-solid fa-calendar-plus"></i></button>
                   <button type="button" class="icon-mini-btn" onclick="openEditAccountModal('${acc.id}')" title="Sửa"><i class="fa-solid fa-pen"></i></button>
                   <button type="button" class="icon-mini-btn del" onclick="confirmDeleteAccount('${acc.id}')" title="Xoá"><i class="fa-solid fa-trash"></i></button>
@@ -1762,6 +1915,7 @@
         createdAt: Date.now()
       };
       state.accounts.push(acc);
+      ensureGroupTokens();
       saveState();
       nameInput.value = '';
       dispInput.value = '';
@@ -1803,6 +1957,7 @@
       const acc = state.accounts.find(a => a.id === accId);
       if (!acc || !confirm(`Xoá tài khoản "${acc.accountName}" và toàn bộ dữ liệu live?`)) return;
       state.accounts = state.accounts.filter(a => a.id !== accId);
+      if (state.groupAccessTokens) delete state.groupAccessTokens[accId];
       Object.keys(state.records).forEach(k => { if (k.startsWith(accId + '__')) delete state.records[k]; });
       saveState();
       if (fromModal) closeModal('accountModal');
@@ -1889,8 +2044,14 @@
         rec.plannedTime = document.getElementById('sesPlannedTimeInput').value || '20:00';
         rec.plannedMin = Math.max(1, Number(document.getElementById('sesPlannedMinInput').value) || 45);
       }
-      state.records[`${accountId}__${date}`] = rec;
-      saveState();
+      const key = `${accountId}__${date}`;
+      state.records[key] = rec;
+      if (isOperatorMode()) {
+        saveState(false);
+        patchRecordsOnFirebase({ [key]: rec });
+      } else {
+        saveState(true);
+      }
       closeModal('sessionModal');
       renderAll();
       showToast(`Đã lưu dữ liệu ngày ${date}`, 'ok');
@@ -1898,8 +2059,14 @@
 
     function clearCurrentSession() {
       if (!editingSessionKey) return;
-      delete state.records[`${editingSessionKey.accountId}__${editingSessionKey.date}`];
-      saveState();
+      const key = `${editingSessionKey.accountId}__${editingSessionKey.date}`;
+      delete state.records[key];
+      if (isOperatorMode()) {
+        saveState(false);
+        deleteRecordOnFirebase(key);
+      } else {
+        saveState(true);
+      }
       closeModal('sessionModal');
       renderAll();
       showToast('Đã xoá dữ liệu ô này', 'warn');
@@ -1910,11 +2077,16 @@
 
     function openBatchScheduleFor(accId) { openBatchScheduleModal(accId); }
     function openBatchScheduleModal(preselectAccId = null) {
-      if (state.accounts.length === 0) { showToast('Vui lòng thêm tài khoản trước', 'warn'); return; }
+      const scoped = getScopedAccounts();
+      if (scoped.length === 0) { showToast('Vui lòng thêm tài khoản trước', 'warn'); return; }
       const sel = document.getElementById('batchAccSelect');
-      sel.innerHTML = `<option value="__ALL__">Tất cả tài khoản</option>` +
-        state.accounts.map(a => `<option value="${a.id}">${escHtml(getDisplayName(a))} (${escHtml(a.accountName)})</option>`).join('');
-      if (preselectAccId) sel.value = preselectAccId;
+      if (isOperatorMode()) {
+        sel.innerHTML = scoped.map(a => `<option value="${a.id}">${escHtml(getDisplayName(a))} (${escHtml(a.accountName)})</option>`).join('');
+      } else {
+        sel.innerHTML = `<option value="__ALL__">Tất cả tài khoản</option>` +
+          scoped.map(a => `<option value="${a.id}">${escHtml(getDisplayName(a))} (${escHtml(a.accountName)})</option>`).join('');
+        if (preselectAccId) sel.value = preselectAccId;
+      }
       renderBatchWeekdays();
       openModal('batchModal');
     }
@@ -1940,20 +2112,28 @@
       const targetAccounts = targetAcc === '__ALL__' ? state.accounts : state.accounts.filter(a => a.id === targetAcc);
 
       let added = 0;
+      const batchPatch = {};
       targetAccounts.forEach(acc => {
         ms.days.forEach(d => {
           if (!batchSelectedWeekdays.includes(d.monIdx)) return;
           const key = `${acc.id}__${d.iso}`;
           if (state.records[key]) return;
-          state.records[key] = {
+          const rec = {
             accountId: acc.id, date: d.iso, status: 'scheduled',
             hostName: '', plannedTime: acc.defaultTime || plannedTime,
             plannedMin, note: '', updatedAt: Date.now()
           };
+          state.records[key] = rec;
+          batchPatch[key] = rec;
           added++;
         });
       });
-      saveState();
+      if (isOperatorMode()) {
+        saveState(false);
+        if (added > 0) patchRecordsOnFirebase(batchPatch);
+      } else {
+        saveState(true);
+      }
       closeModal('batchModal');
       renderAll();
       showToast(`Đã xếp thêm ${added} lịch live trong tháng`, 'ok');
@@ -2080,6 +2260,220 @@
       ev.target.value = '';
     }
 
+    // ==================== 6-GROUP SECURITY LINKS & ACCESS GATE ====================
+    function gen6DigitCode() {
+      return String(Math.floor(100000 + Math.random() * 900000));
+    }
+
+    function ensureGroupTokens() {
+      if (!state.groupAccessTokens || typeof state.groupAccessTokens !== 'object') {
+        state.groupAccessTokens = {};
+      }
+      let changed = false;
+      state.accounts.forEach(acc => {
+        if (!state.groupAccessTokens[acc.id]) {
+          state.groupAccessTokens[acc.id] = gen6DigitCode();
+          changed = true;
+        }
+      });
+      return changed;
+    }
+
+    function buildOperatorGroupUrl(acc) {
+      const groupName = getDisplayName(acc) || acc.accountName;
+      const code = state.groupAccessTokens[acc.id] || gen6DigitCode();
+      const base = (window.location.origin && window.location.origin !== 'null')
+        ? (window.location.origin + window.location.pathname)
+        : window.location.href.split('?')[0];
+      const u = new URL(base);
+      u.searchParams.set('group', groupName);
+      u.searchParams.set('k', code);
+      return u.toString();
+    }
+
+    function openGroupLinksModal() {
+      if (isOperatorMode()) return;
+      if (ensureGroupTokens()) saveState(true);
+      document.getElementById('adminPinSettingInput').value = state.settings.adminPin || '';
+      renderGroupLinksList();
+      openModal('groupLinksModal');
+    }
+
+    function renderGroupLinksList() {
+      const wrap = document.getElementById('groupLinksList');
+      if (state.accounts.length === 0) {
+        wrap.innerHTML = '<div style="text-align:center;color:var(--text-muted);padding:20px;">Chưa có nhóm/tài khoản nào.</div>';
+        return;
+      }
+      wrap.innerHTML = state.accounts.map(acc => {
+        const disp = getDisplayName(acc);
+        const code = state.groupAccessTokens[acc.id] || '';
+        const url = buildOperatorGroupUrl(acc);
+        return `
+          <div class="group-link-row">
+            <div class="group-link-top">
+              <div>
+                <strong style="font-size:0.86rem;">${escHtml(disp)}</strong>
+                <span style="font-size:0.74rem;color:var(--text-muted);margin-left:6px;">(${escHtml(acc.accountName)})</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="font-size:0.72rem;color:var(--text-muted);">Mã số:</span>
+                <input type="text" class="input-box" id="tokInput_${acc.id}" value="${escHtml(code)}" style="width:92px;padding:4px 8px;font-family:var(--font-mono);font-weight:700;text-align:center;">
+                <button type="button" class="btn btn-xs" onclick="saveManualGroupToken('${acc.id}')" title="Lưu mã số vừa nhập">Lưu số</button>
+                <button type="button" class="btn btn-xs btn-amber" onclick="rotateGroupToken('${acc.id}')" title="Sinh mã số mới để khoá link cũ">
+                  <i class="fa-solid fa-arrows-rotate"></i> Đổi số mới
+                </button>
+              </div>
+            </div>
+            <div class="group-link-url-box">
+              <span class="group-link-url-text" title="${escHtml(url)}">${escHtml(url)}</span>
+              <button type="button" class="btn btn-xs btn-sky" onclick="copyGroupOperatorLink('${acc.id}')">
+                <i class="fa-regular fa-copy"></i> Copy Link
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function saveManualGroupToken(accId) {
+      const inp = document.getElementById('tokInput_' + accId);
+      const val = (inp ? inp.value : '').trim();
+      if (!/^[a-zA-Z0-9]{4,16}$/.test(val)) {
+        showToast('Mã số phải gồm 4–16 ký tự chữ hoặc số (không dấu/cách)', 'warn');
+        return;
+      }
+      state.groupAccessTokens[accId] = val;
+      saveState(false);
+      patchTokenOnFirebase(accId, val);
+      renderGroupLinksList();
+      showToast('Đã cập nhật mã bảo mật mới! Link cũ đã bị vô hiệu hoá.', 'ok');
+    }
+
+    function rotateGroupToken(accId) {
+      const newCode = gen6DigitCode();
+      state.groupAccessTokens[accId] = newCode;
+      saveState(false);
+      patchTokenOnFirebase(accId, newCode);
+      renderGroupLinksList();
+      const acc = state.accounts.find(a => a.id === accId);
+      showToast(`Đã đổi số mới (${newCode}) cho ${getDisplayName(acc)} — Link cũ đã bị khoá!`, 'ok');
+    }
+
+    function rotateAllGroupTokens() {
+      if (!confirm('Đổi mã số mới cho TẤT CẢ 6 nhóm? Mọi link cũ đã gửi trước đây sẽ bị vô hiệu hoá ngay!')) return;
+      state.accounts.forEach(acc => {
+        state.groupAccessTokens[acc.id] = gen6DigitCode();
+      });
+      saveState(true);
+      renderGroupLinksList();
+      showToast('Đã đổi mã số mới cho tất cả nhóm!', 'ok');
+    }
+
+    function copyGroupOperatorLink(accId) {
+      const acc = state.accounts.find(a => a.id === accId);
+      if (!acc) return;
+      const url = buildOperatorGroupUrl(acc);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => showToast(`Đã copy link nhóm ${getDisplayName(acc)}!`, 'ok'))
+          .catch(() => prompt('Copy link nhóm:', url));
+      } else {
+        prompt('Copy link nhóm:', url);
+      }
+    }
+
+    function saveAdminPinSetting() {
+      const val = (document.getElementById('adminPinSettingInput').value || '').trim();
+      if (val && !/^[a-zA-Z0-9]{4,12}$/.test(val)) {
+        showToast('PIN quản lý nên gồm 4–12 ký tự chữ hoặc số', 'warn');
+        return;
+      }
+      state.settings.adminPin = val;
+      if (val) sessionStorage.setItem('ps_tt_kpi_admin_ok', val);
+      else sessionStorage.removeItem('ps_tt_kpi_admin_ok');
+      saveState(true);
+      showToast(val ? 'Đã bật khoá PIN cho trang Quản lý!' : 'Đã tắt khoá PIN trang Quản lý', 'ok');
+    }
+
+    function verifyAdminPin(ev) {
+      ev.preventDefault();
+      const entered = (document.getElementById('adminPinInput').value || '').trim();
+      const expected = String(state.settings.adminPin || '').trim();
+      if (!expected || entered === expected) {
+        if (expected) sessionStorage.setItem('ps_tt_kpi_admin_ok', expected);
+        document.documentElement.classList.remove('auth-locked');
+        renderAll();
+      } else {
+        document.getElementById('lockDesc').textContent = '❌ Mã PIN chưa đúng, vui lòng thử lại.';
+        document.getElementById('lockDesc').style.color = '#dc2626';
+      }
+    }
+
+    function showDeniedGate(title, desc) {
+      document.documentElement.classList.add('auth-locked');
+      const icon = document.getElementById('lockIcon');
+      icon.className = 'lock-icon denied';
+      icon.innerHTML = '<i class="fa-solid fa-ban"></i>';
+      document.getElementById('lockTitle').textContent = title;
+      document.getElementById('lockDesc').textContent = desc;
+      document.getElementById('lockDesc').style.color = '#dc2626';
+      document.getElementById('adminPinForm').style.display = 'none';
+    }
+
+    function evaluateAccessGate(fromCloud = false) {
+      if (isOperatorMode()) {
+        const normParam = OP_GROUP_PARAM.replace(/^@+/, '').toLowerCase();
+        const matched = state.accounts.find(a =>
+          getDisplayName(a).toLowerCase() === normParam ||
+          String(a.accountName || '').replace(/^@+/, '').toLowerCase() === normParam ||
+          a.id === OP_GROUP_PARAM
+        );
+        if (!matched) {
+          if (fromCloud || state.accounts.length > 0) {
+            showDeniedGate('Không tìm thấy nhóm vận hành', 'Đường link này không khớp với bất kỳ nhóm nào trong hệ thống.');
+          }
+          return false;
+        }
+        const expected = String((state.groupAccessTokens && state.groupAccessTokens[matched.id]) || '').trim();
+        if (!OP_KEY_PARAM || !expected || OP_KEY_PARAM !== expected) {
+          if (fromCloud || expected) {
+            showDeniedGate(
+              'Link Đã Bị Khoá / Hết Hiệu Lực',
+              `Mã số bảo mật trên link cho nhóm "${getDisplayName(matched)}" không chính xác hoặc đã được Quản lý thay đổi. Vui lòng liên hệ Quản lý để lấy link mới.`
+            );
+          }
+          return false;
+        }
+        activeOperatorAccountId = matched.id;
+        document.documentElement.classList.remove('auth-locked');
+        const banner = document.getElementById('operatorBanner');
+        if (banner) {
+          banner.innerHTML = `
+            <div>
+              <i class="fa-solid fa-shield-check" style="color:#4f46e5;margin-right:6px;"></i>
+              <strong>Khu Vực Vận Hành Nhóm: ${escHtml(getDisplayName(matched))}</strong>
+              <span style="opacity:0.75;margin-left:6px;">(${escHtml(matched.accountName)})</span>
+            </div>
+            <div style="font-size:0.76rem;opacity:0.85;">Nhấn vào ô ngày để điền người live, số phút live hoặc đặt lịch live</div>
+          `;
+        }
+        return true;
+      } else {
+        const pin = String((state.settings && state.settings.adminPin) || '').trim();
+        if (pin && sessionStorage.getItem('ps_tt_kpi_admin_ok') !== pin) {
+          document.documentElement.classList.add('auth-locked');
+          document.getElementById('lockIcon').className = 'lock-icon';
+          document.getElementById('lockIcon').innerHTML = '<i class="fa-solid fa-lock"></i>';
+          document.getElementById('lockTitle').textContent = 'Trang Quản Lý Đã Được Khoá PIN';
+          document.getElementById('lockDesc').textContent = 'Nhập mã PIN quản lý để truy cập toàn bộ 6 nhóm.';
+          document.getElementById('lockDesc').style.color = '';
+          document.getElementById('adminPinForm').style.display = 'flex';
+          return false;
+        }
+        document.documentElement.classList.remove('auth-locked');
+        return true;
+      }
+    }
+
     // ==================== FIREBASE REALTIME + BACKUP ====================
     function setSyncUI(mode, text) {
       const pill = document.getElementById('syncPill');
@@ -2087,8 +2481,66 @@
       document.getElementById('syncText').textContent = text;
     }
 
-    async function pushNowToFirebase(createBackupIfNonEmpty = true) {
+    async function patchRecordsOnFirebase(patchMap) {
       if (!window.__ttKpiFb || !state.settings.cloudSync) return;
+      try {
+        setSyncUI('syncing', 'Đang lưu Firebase...');
+        const { db, doc, updateDoc, setDoc } = window.__ttKpiFb;
+        const payload = { updatedAt: Date.now(), updatedBy: CLIENT_ID };
+        Object.entries(patchMap).forEach(([k, v]) => { payload['records.' + k] = v; });
+        try {
+          await updateDoc(doc(db, 'system_config', 'tiktok_live_kpi_v1'), payload);
+        } catch (err) {
+          await setDoc(doc(db, 'system_config', 'tiktok_live_kpi_v1'), {
+            records: patchMap, updatedAt: Date.now(), updatedBy: CLIENT_ID
+          }, { merge: true });
+        }
+        setSyncUI('ok', 'Đã lưu Firebase');
+      } catch (err) {
+        setSyncUI('local', 'Local Mode');
+      }
+    }
+
+    async function deleteRecordOnFirebase(key) {
+      if (!window.__ttKpiFb || !state.settings.cloudSync) return;
+      try {
+        setSyncUI('syncing', 'Đang lưu Firebase...');
+        const { db, doc, updateDoc, deleteField } = window.__ttKpiFb;
+        await updateDoc(doc(db, 'system_config', 'tiktok_live_kpi_v1'), {
+          ['records.' + key]: deleteField(),
+          updatedAt: Date.now(),
+          updatedBy: CLIENT_ID
+        });
+        setSyncUI('ok', 'Đã lưu Firebase');
+      } catch (err) {
+        setSyncUI('local', 'Local Mode');
+      }
+    }
+
+    async function patchTokenOnFirebase(accId, token) {
+      if (!window.__ttKpiFb || !state.settings.cloudSync) return;
+      try {
+        setSyncUI('syncing', 'Đang lưu mã mới...');
+        const { db, doc, updateDoc, setDoc } = window.__ttKpiFb;
+        try {
+          await updateDoc(doc(db, 'system_config', 'tiktok_live_kpi_v1'), {
+            ['groupAccessTokens.' + accId]: token,
+            updatedAt: Date.now(),
+            updatedBy: CLIENT_ID
+          });
+        } catch (err) {
+          await setDoc(doc(db, 'system_config', 'tiktok_live_kpi_v1'), {
+            groupAccessTokens: state.groupAccessTokens, updatedAt: Date.now(), updatedBy: CLIENT_ID
+          }, { merge: true });
+        }
+        setSyncUI('ok', 'Đã lưu Firebase');
+      } catch (err) {
+        setSyncUI('local', 'Local Mode');
+      }
+    }
+
+    async function pushNowToFirebase(createBackupIfNonEmpty = true) {
+      if (!window.__ttKpiFb || !state.settings.cloudSync || isOperatorMode()) return;
       try {
         setSyncUI('syncing', 'Đang lưu Firebase...');
         const { db, doc, setDoc } = window.__ttKpiFb;
@@ -2096,18 +2548,19 @@
           accounts: state.accounts,
           records: state.records,
           settings: state.settings,
+          groupAccessTokens: state.groupAccessTokens,
           updatedAt: state.updatedAt,
           updatedBy: CLIENT_ID
         });
 
-        // Rolling safety backup on Firebase whenever data is non-empty
         if (createBackupIfNonEmpty && state.accounts.length > 0) {
           const lastBk = Number(localStorage.getItem(BACKUP_META_KEY) || 0);
-          if (Date.now() - lastBk > 180000) { // every 3 mins max automatically
+          if (Date.now() - lastBk > 180000) {
             await setDoc(doc(db, 'system_config', 'tiktok_live_kpi_backup_v1'), {
               accounts: state.accounts,
               records: state.records,
               settings: state.settings,
+              groupAccessTokens: state.groupAccessTokens,
               backedUpAt: Date.now(),
               accountCount: state.accounts.length,
               recordCount: Object.keys(state.records).length
@@ -2159,10 +2612,12 @@
         const { db, doc, setDoc } = window.__ttKpiFb;
         await setDoc(doc(db, 'system_config', 'tiktok_live_kpi_v1'), {
           accounts: state.accounts, records: state.records, settings: state.settings,
+          groupAccessTokens: state.groupAccessTokens,
           updatedAt: Date.now(), updatedBy: CLIENT_ID
         });
         await setDoc(doc(db, 'system_config', 'tiktok_live_kpi_backup_v1'), {
           accounts: state.accounts, records: state.records, settings: state.settings,
+          groupAccessTokens: state.groupAccessTokens,
           backedUpAt: Date.now(), accountCount: state.accounts.length, recordCount: Object.keys(state.records).length
         });
         localStorage.setItem(BACKUP_META_KEY, String(Date.now()));
@@ -2185,6 +2640,7 @@
         state.accounts = Array.isArray(bk.accounts) ? bk.accounts : [];
         state.records = bk.records && typeof bk.records === 'object' ? bk.records : {};
         if (bk.settings) state.settings = { ...DEFAULT_STATE.settings, ...bk.settings };
+        if (bk.groupAccessTokens) state.groupAccessTokens = bk.groupAccessTokens;
         saveState(true);
         renderAll();
         closeModal('backupModal');
@@ -2200,24 +2656,39 @@
       try {
         onSnapshot(doc(db, 'system_config', 'tiktok_live_kpi_v1'), (snap) => {
           if (!snap.exists()) {
-            if (state.accounts.length > 0) pushNowToFirebase(true);
-            else setSyncUI('ok', 'Firebase Sẵn sàng');
+            if (!isOperatorMode() && state.accounts.length > 0) {
+              ensureGroupTokens();
+              pushNowToFirebase(true);
+            } else {
+              evaluateAccessGate(true);
+              setSyncUI('ok', 'Firebase Sẵn sàng');
+            }
             return;
           }
           const remote = snap.data();
           if (remote.updatedBy === CLIENT_ID) { setSyncUI('ok', 'Đã lưu Firebase'); return; }
-          const remoteHasMore = (remote.updatedAt || 0) > (state.updatedAt || 0) ||
+          const remoteHasMore = isOperatorMode() ||
+            (remote.updatedAt || 0) > (state.updatedAt || 0) ||
             (state.accounts.length === 0 && Array.isArray(remote.accounts) && remote.accounts.length > 0);
           if (remoteHasMore) {
             state.accounts = Array.isArray(remote.accounts) ? remote.accounts : state.accounts;
             state.records = remote.records || state.records;
             if (remote.settings) state.settings = { ...state.settings, ...remote.settings };
+            if (remote.groupAccessTokens) state.groupAccessTokens = remote.groupAccessTokens;
             state.updatedAt = remote.updatedAt || Date.now();
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-            renderAll();
+            if (!isOperatorMode() && ensureGroupTokens()) {
+              saveState(true);
+            } else {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            }
           }
+          const allowed = evaluateAccessGate(true);
+          if (allowed) renderAll();
           setSyncUI('ok', 'Đã lưu Firebase');
-        }, () => setSyncUI('local', 'Local Mode'));
+        }, () => {
+          evaluateAccessGate(false);
+          setSyncUI('local', 'Local Mode');
+        });
       } catch (e) { setSyncUI('local', 'Local Mode'); }
     };
 
@@ -2243,7 +2714,10 @@
       setTimeout(() => div.remove(), 3200);
     }
 
-    renderAll();
+    if (!isOperatorMode()) {
+      if (ensureGroupTokens()) saveState(true);
+      if (evaluateAccessGate(false)) renderAll();
+    }
     if (window.__ttKpiFb && state.settings.cloudSync) window.__initFirebaseSync();
   </script>
 </body>
