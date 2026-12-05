@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Báo Cáo KPI Live TikTok • TikTok 直播 KPI 报告</title>
+  <link rel="icon" href="./icon/tiktok-live-kpi.svg" type="image/svg+xml">
+  <script src="./animate-kit/firebase-meter.js"></script>
+
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <style>
+    :root {
+      --font-sans: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+      --bg-page: #f8fafc;
+      --bg-white: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+
+      --text-main: #0f172a;
+      --text-sub: #334155;
+      --text-muted: #64748b;
+      --text-faint: #94a3b8;
+
+      --emerald: #059669;
+      --emerald-bg: #ecfdf5;
+      --emerald-bd: #a7f3d0;
+
+      --amber: #b45309;
+      --amber-bg: #fffbeb;
+      --amber-bd: #fde68a;
+
+      --sky: #0369a1;
+      --sky-bg: #f0f9ff;
+      --sky-bd: #bae6fd;
+
+      --rose: #dc2626;
+      --rose-bg: #fef2f2;
+      --rose-bd: #fecaca;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .report-shell {
+      max-width: 1340px;
+      margin: 0 auto;
+      padding: 22px 22px 60px;
+    }
+
+    /* Action Toolbar (Hidden in Print) */
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: var(--bg-white);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+
+    .action-left, .action-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: 9px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-white);
+      color: var(--text-main);
+      cursor: pointer;
+      font-family: inherit;
+      text-decoration: none;
+      transition: 0.15s ease;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--bg-subtle); }
+    .btn-dark { background: #0f172a; border-color: #0f172a; color: #fff; }
+    .btn-dark:hover { background: #1e293b; }
+    .btn-emerald { background: #059669; border-color: #059669; color: #fff; }
+    .btn-emerald:hover { background: #047857; }
+    .btn-sm { padding: 6px 10px; font-size: 0.75rem; }
+
+    /* Language Switcher */
+    .lang-seg {
+      display: inline-flex;
+      padding: 3px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      gap: 2px;
+    }
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: 0.15s ease;
+    }
+    .lang-btn.active {
+      background: #0f172a;
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+    }
+
+    .input-box {
+      background: var(--bg-white);
+      border: 1px solid var(--border-strong);
+      color: var(--text-main);
+      border-radius: 9px;
+      padding: 7px 11px;
+      font-size: 0.8rem;
+      font-family: inherit;
+      outline: none;
+    }
+    .input-box:focus { border-color: #4f46e5; }
+
+    /* Sync Pill */
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+    }
+    .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+    .sync-pill.ok .sync-dot { background: #10b981; }
+    .sync-pill.local .sync-dot { background: #0ea5e9; }
+
+    /* Document Header */
+    .report-header {
+      background: var(--bg-white);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px 26px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+    }
+
+    .report-title-wrap { display: flex; align-items: center; gap: 14px; }
+    .report-badge-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 13px;
+      background: #0f172a;
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-size: 22px;
+      flex-shrink: 0;
+    }
+    .report-title {
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-main);
+    }
+    .report-sub {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .rule-tag {
+      background: #eef2ff;
+      color: #4338ca;
+      border: 1px solid #c7d2fe;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+
+    .month-switcher {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .month-title-box {
+      font-weight: 800;
+      font-size: 1rem;
+      padding: 8px 16px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-width: 150px;
+      text-align: center;
+    }
+
+    /* Summary Cards */
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 900px) { .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 520px) { .summary-grid { grid-template-columns: 1fr; } }
+
+    .sum-card {
+      background: var(--bg-white);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+    .sum-lbl { font-size: 0.76rem; color: var(--text-muted); font-weight: 600; margin-bottom: 6px; }
+    .sum-val { font-size: 1.6rem; font-weight: 800; font-family: var(--font-mono); letter-spacing: -0.03em; }
+    .sum-note { font-size: 0.74rem; color: var(--text-muted); margin-top: 4px; }
+
+    /* Report Section Card */
+    .section-card {
+      background: var(--bg-white);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      margin-bottom: 20px;
+      overflow: hidden;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+    }
+
+    .section-head {
+      padding: 15px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #fcfcfd;
+    }
+
+    .section-title {
+      font-size: 0.98rem;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--text-main);
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table.rep-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    .rep-table th {
+      text-align: left;
+      padding: 11px 14px;
+      background: var(--bg-subtle);
+      color: var(--text-sub);
+      font-weight: 700;
+      font-size: 0.75rem;
+      border-bottom: 1px solid var(--border-strong);
+      white-space: nowrap;
+    }
+    .rep-table td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    .rep-table tbody tr:last-child td { border-bottom: none; }
+    .rep-table tbody tr:hover { background: #f8fafc; }
+
+    .prog-wrap { display: flex; align-items: center; gap: 8px; min-width: 125px; }
+    .prog-track { flex: 1; height: 7px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+    .prog-fill { height: 100%; border-radius: 99px; }
+
+    .wk-badge {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+    }
+    .wk-badge.pass { background: var(--emerald-bg); color: var(--emerald); border: 1px solid var(--emerald-bd); }
+    .wk-badge.warn { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-bd); }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .pill-pass { background: var(--emerald-bg); color: var(--emerald); border: 1px solid var(--emerald-bd); }
+    .pill-short { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-bd); }
+    .pill-sched { background: var(--sky-bg); color: var(--sky); border: 1px solid var(--sky-bd); }
+    .pill-missed { background: var(--rose-bg); color: var(--rose); border: 1px solid var(--rose-bd); }
+
+    /* Monthly Schedule Calendar Grid */
+    .cal-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+    .cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+
+    .cal-wrap { padding: 16px; }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 900px) {
+      .cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cal-head-cell { display: none; }
+    }
+    .cal-head-cell {
+      text-align: center;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 8px;
+      background: var(--bg-subtle);
+      color: var(--text-sub);
+      border-radius: 8px;
+    }
+    .cal-cell {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-height: 112px;
+      padding: 8px;
+      background: var(--bg-white);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .cal-cell.outside { background: #f8fafc; opacity: 0.45; }
+    .cal-cell.is-today { border-color: #0284c7; box-shadow: inset 0 0 0 1px #0284c7; }
+    .cal-date-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      font-weight: 800;
+      color: var(--text-sub);
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--bg-subtle);
+    }
+    .cal-entry {
+      padding: 4px 6px;
+      border-radius: 6px;
+      font-size: 0.7rem;
+      line-height: 1.3;
+      border: 1px solid transparent;
+    }
+    .cal-entry.pass { background: var(--emerald-bg); border-color: var(--emerald-bd); color: var(--emerald); }
+    .cal-entry.short { background: var(--amber-bg); border-color: var(--amber-bd); color: var(--amber); }
+    .cal-entry.sched { background: var(--sky-bg); border-color: var(--sky-bd); color: var(--sky); }
+    .cal-entry.missed { background: var(--rose-bg); border-color: var(--rose-bd); color: var(--rose); }
+    .cal-entry-top { display: flex; justify-content: space-between; gap: 4px; font-weight: 700; }
+    .cal-entry-host { font-size: 0.66rem; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .empty-box {
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.86rem;
+    }
+
+    .toast-wrap { position: fixed; bottom: 20px; right: 20px; z-index: 2000; }
+    .toast {
+      background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px;
+      font-size: 0.8rem; font-weight: 600; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+    }
+
+    @media print {
+      body { background: #ffffff; }
+      .action-bar { display: none !important; }
+      .report-shell { padding: 0; max-width: 100%; }
+      .section-card, .report-header, .sum-card { box-shadow: none; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="report-shell">
+    <!-- TOP ACTION TOOLBAR -->
+    <div class="action-bar">
+      <div class="action-left">
+        <a href="tiktok-live-kpi.html" class="btn" id="btnBackTracker">
+          <i class="fa-solid fa-arrow-left"></i>
+          <span id="txtBackTracker"></span>
+        </a>
+        <div class="sync-pill local" id="syncPill">
+          <span class="sync-dot"></span>
+          <span id="syncText">LocalStorage</span>
+        </div>
+        <select class="input-box" id="filterAccountSelect" onchange="renderReport()">
+          <option value="all" id="optAllAcc"></option>
+        </select>
+      </div>
+
+      <div class="action-right">
+        <div class="lang-seg" id="langSeg">
+          <button type="button" class="lang-btn active" data-lang="vi" onclick="setReportLang('vi')">🇻🇳 Tiếng Việt</button>
+          <button type="button" class="lang-btn" data-lang="zh" onclick="setReportLang('zh')">🇨🇳 中文 (Tiếng Trung)</button>
+        </div>
+        <button type="button" class="btn" onclick="copyReportLink('zh')" id="btnCopyZhLink">
+          <i class="fa-solid fa-share-nodes"></i>
+          <span id="txtCopyZh"></span>
+        </button>
+        <button type="button" class="btn btn-emerald" onclick="exportReportExcel()">
+          <i class="fa-solid fa-file-excel"></i>
+          <span id="txtExportExcel"></span>
+        </button>
+        <button type="button" class="btn btn-dark" onclick="window.print()">
+          <i class="fa-solid fa-print"></i>
+          <span id="txtPrint"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- EXECUTIVE REPORT HEADER -->
+    <header class="report-header">
+      <div class="report-title-wrap">
+        <div class="report-badge-icon"><i class="fa-brands fa-tiktok"></i></div>
+        <div>
+          <div class="report-title" id="repTitle"></div>
+          <div class="report-sub">
+            <span id="repSub"></span>
+            <span class="rule-tag" id="repRuleTag"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="month-switcher">
+        <button type="button" class="btn btn-sm" onclick="changeMonth(-1)"><i class="fa-solid fa-chevron-left"></i></button>
+        <div class="month-title-box" id="repMonthBox"></div>
+        <button type="button" class="btn btn-sm" onclick="changeMonth(1)"><i class="fa-solid fa-chevron-right"></i></button>
+      </div>
+    </header>
+
+    <!-- 4 SUMMARY CARDS -->
+    <section class="summary-grid" id="summaryGrid"></section>
+
+    <!-- SECTION 1: ACCOUNT KPI SUMMARY -->
+    <section class="section-card">
+      <div class="section-head">
+        <div class="section-title"><i class="fa-solid fa-ranking-star" style="color:#4f46e5;"></i><span id="sec1Title"></span></div>
+      </div>
+      <div class="table-wrap" id="accountSummaryWrap"></div>
+    </section>
+
+    <!-- SECTION 2: MONTHLY SCHEDULE CALENDAR -->
+    <section class="section-card">
+      <div class="section-head">
+        <div class="section-title"><i class="fa-solid fa-calendar-days" style="color:#0284c7;"></i><span id="sec2Title"></span></div>
+        <div class="cal-legend" id="calLegend"></div>
+      </div>
+      <div class="cal-wrap" id="calendarWrap"></div>
+    </section>
+
+    <!-- SECTION 3: LIVE HISTORY LOG -->
+    <section class="section-card">
+      <div class="section-head">
+        <div class="section-title"><i class="fa-solid fa-clock-rotate-left" style="color:#059669;"></i><span id="sec3Title"></span></div>
+        <select class="input-box" id="historyFilterSelect" onchange="renderHistorySection()">
+          <option value="live_only" id="optHistLiveOnly"></option>
+          <option value="all" id="optHistAll"></option>
+        </select>
+      </div>
+      <div class="table-wrap" id="historyWrap"></div>
+    </section>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap"></div>
+
+  <!-- FIREBASE SYNC (READ REALTIME FROM TRACKER) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+    import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+    try {
+      const firebaseConfig = {
+        apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
+        authDomain: "passionstar-2014d.firebaseapp.com",
+        projectId: "passionstar-2014d",
+        storageBucket: "passionstar-2014d.firebasestorage.app",
+        messagingSenderId: "1079694484883",
+        appId: "1:1079694484883:web:1d0d02f58723895cfef466"
+      };
+      const app = initializeApp(firebaseConfig);
+      const db = getFirestore(app);
+      window.__ttReportFb = { db, doc, onSnapshot };
+      if (typeof window.__initReportSync === 'function') window.__initReportSync();
+    } catch (e) {}
+  </script>
+
+  <script>
+    const STORAGE_KEY = 'ps_tiktok_live_kpi_v1';
+    const REPORT_LANG_KEY = 'ps_tiktok_report_lang_v1';
+
+    const DEFAULT_DATA = {
+      settings: { monthlyTarget: 20, weeklyTarget: 5, minMinutes: 30, strictGreater: true, weekMode: 'calendar' },
+      accounts: [],
+      records: {}
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    let reportLang = params.get('lang') === 'zh' ? 'zh'
+      : (params.get('lang') === 'vi' ? 'vi' : (localStorage.getItem(REPORT_LANG_KEY) || 'vi'));
+
+    let currentYear = new Date().getFullYear();
+    let currentMonth = new Date().getMonth();
+    const monthParam = params.get('month');
+    if (monthParam && /^\d{4}-\d{2}$/.test(monthParam)) {
+      const [py, pm] = monthParam.split('-').map(Number);
+      currentYear = py;
+      currentMonth = pm - 1;
+    }
+
+    let dataState = loadLocalData();
+
+    function loadLocalData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            settings: { ...DEFAULT_DATA.settings, ...(parsed.settings || {}) },
+            accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
+            records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {}
+          };
+        }
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_DATA));
+    }
+
+    const TEXT = {
+      vi: {
+        backTracker: 'Trang nhập liệu',
+        allAcc: 'Tất cả tài khoản',
+        copyZh: 'Copy Link Tiếng Trung',
+        copiedZh: 'Đã copy link báo cáo Tiếng Trung!',
+        exportExcel: 'Xuất Excel',
+        print: 'In / Xuất PDF',
+        repTitle: 'BÁO CÁO KPI LIVE TIKTOK',
+        repSub: 'Tổng hợp tài khoản, thời khoá biểu live & lịch sử lên live trong tháng',
+        ruleFmt: (m, w, op, min) => `KPI: ${m} ngày/tháng • ${w} ngày/tuần • ${op}${min} phút/ngày`,
+        monthFmt: (y, m) => `Tháng ${pad2(m)} / ${y}`,
+        sumTotalAcc: 'Tổng Tài Khoản',
+        sumTotalAccSub: 'Tài khoản TikTok được báo cáo',
+        sumPassAcc: 'Tài Khoản Đạt KPI',
+        sumPassAccSub: (pct, m) => `Đạt ${pct}% (Mục tiêu ${m} ngày)`,
+        sumQualSessions: 'Buổi Live Đạt KPI',
+        sumQualSessionsSub: (s) => `Tổng ${s} buổi đã live trong tháng`,
+        sumTotalTime: 'Tổng Thời Lượng Live',
+        sumTotalTimeSub: (h) => `Tương đương ~${h} giờ lên sóng`,
+        sec1: 'Bảng Tổng Hợp KPI Tài Khoản & Người Live',
+        sec2: 'Thời Khoá Biểu Live Trong Tháng (Dạng Bảng Lịch)',
+        sec3: 'Lịch Sử Lên Live Chi Tiết',
+        histLiveOnly: 'Chỉ hiện buổi Đã Live',
+        histAll: 'Hiện cả Lịch Live & Vắng',
+        colAcc: 'Tên Tài Khoản TikTok',
+        colHost: 'Người Lên Live',
+        colKpiMonth: 'Số Ngày Đạt / Tháng',
+        colTotalMin: 'Tổng Phút Live',
+        colAvgMin: 'TB / Buổi',
+        colStatus: 'Đánh Giá KPI',
+        weekLabel: (n) => `Tuần ${n}`,
+        weekdays: ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'],
+        wdShort: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'],
+        legPass: 'Đạt KPI (>30p)',
+        legShort: 'Chưa đủ phút',
+        legSched: 'Lịch dự kiến',
+        legMissed: 'Vắng / Nghỉ',
+        statusPass: 'Đạt KPI',
+        statusProgress: 'Đang thực hiện',
+        statusWarn: 'Chưa đạt',
+        stLivePass: 'Đạt KPI',
+        stLiveShort: 'Thiếu phút',
+        stSched: 'Đã lên lịch',
+        stMissed: 'Vắng / Nghỉ',
+        colDate: 'Ngày Live',
+        colTimeSlot: 'Khung Giờ',
+        colMinutes: 'Số Phút Live',
+        colNote: 'Ghi Chú',
+        minUnit: 'phút',
+        emptyAcc: 'Chưa có dữ liệu tài khoản. Vui lòng nhập ở Trang nhập liệu.',
+        emptyHist: 'Chưa có lịch sử lên live trong tháng này.'
+      },
+      zh: {
+        backTracker: '返回录入端',
+        allAcc: '全部 TikTok 账号',
+        copyZh: '复制中文报告链接',
+        copiedZh: '已复制中文版报告链接！',
+        exportExcel: '导出 Excel',
+        print: '打印 / 导出 PDF',
+        repTitle: 'TikTok 直播 KPI 月度报告',
+        repSub: '账号汇总、月度直播排班表与直播历史记录',
+        ruleFmt: (m, w, op, min) => `KPI标准：每月${m}天 • 每周${w}天 • 单场${op}${min}分钟`,
+        monthFmt: (y, m) => `${y}年 ${m}月`,
+        sumTotalAcc: '账号总数',
+        sumTotalAccSub: '本月纳入统计的 TikTok 账号',
+        sumPassAcc: '月度达标账号',
+        sumPassAccSub: (pct, m) => `达标率 ${pct}% (目标 ${m} 天)`,
+        sumQualSessions: '达标直播场次',
+        sumQualSessionsSub: (s) => `本月累计开播 ${s} 场`,
+        sumTotalTime: '累计直播时长',
+        sumTotalTimeSub: (h) => `约合 ${h} 小时`,
+        sec1: '账号 KPI 与主播汇总表',
+        sec2: '月度直播时间表 (日历视图)',
+        sec3: '直播历史明细记录',
+        histLiveOnly: '仅显示已直播记录',
+        histAll: '显示全部 (含排班/缺播)',
+        colAcc: 'TikTok 账号名称',
+        colHost: '主播姓名',
+        colKpiMonth: '月度达标天数',
+        colTotalMin: '总直播时长',
+        colAvgMin: '场均时长',
+        colStatus: 'KPI 状态',
+        weekLabel: (n) => `第${n}周`,
+        weekdays: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+        wdShort: ['一', '二', '三', '四', '五', '六', '日'],
+        legPass: '达标 (>30分)',
+        legShort: '时长不足',
+        legSched: '已排班',
+        legMissed: '缺播/请假',
+        statusPass: '已达标',
+        statusProgress: '进行中',
+        statusWarn: '未达标',
+        stLivePass: '达标',
+        stLiveShort: '时长不足',
+        stSched: '已排班',
+        stMissed: '缺播/请假',
+        colDate: '直播日期',
+        colTimeSlot: '直播时段',
+        colMinutes: '直播时长 (分钟)',
+        colNote: '备注',
+        minUnit: '分钟',
+        emptyAcc: '暂无账号数据，请先在录入端添加账号与记录。',
+        emptyHist: '本月暂无直播记录。'
+      }
+    };
+
+    function L() { return TEXT[reportLang] || TEXT.vi; }
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function toISO(y, m, d) { return `${y}-${pad2(m + 1)}-${pad2(d)}`; }
+    function todayISO() { const n = new Date(); return toISO(n.getFullYear(), n.getMonth(), n.getDate()); }
+    function escHtml(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function isDayQualified(rec) {
+      if (!rec || rec.status !== 'live') return false;
+      const mins = Number(rec.minutes) || 0;
+      const limit = Number(dataState.settings.minMinutes) || 30;
+      return dataState.settings.strictGreater ? mins > limit : mins >= limit;
+    }
+
+    function getMonthStructure(year, month) {
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const days = [], weeks = [];
+      if (dataState.settings.weekMode === 'fixed') {
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dt = new Date(year, month, d);
+          const jsDay = dt.getDay();
+          days.push({ day: d, iso: toISO(year, month, d), monIdx: jsDay === 0 ? 6 : jsDay - 1, weekIdx: Math.min(4, Math.floor((d - 1) / 7)) });
+        }
+      } else {
+        let wkIdx = 0;
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dt = new Date(year, month, d);
+          const jsDay = dt.getDay();
+          const monIdx = jsDay === 0 ? 6 : jsDay - 1;
+          if (d > 1 && monIdx === 0) wkIdx++;
+          days.push({ day: d, iso: toISO(year, month, d), monIdx, weekIdx: wkIdx });
+        }
+      }
+      const maxWk = days[days.length - 1].weekIdx;
+      for (let w = 0; w <= maxWk; w++) weeks.push({ weekIdx: w, days: days.filter(x => x.weekIdx === w) });
+      return { daysInMonth, days, weeks };
+    }
+
+    function computeAccStats(acc, ms) {
+      const mTarget = Number(dataState.settings.monthlyTarget) || 20;
+      const wTarget = Number(dataState.settings.weeklyTarget) || 5;
+      let qualifiedDays = 0, liveCount = 0, scheduledDays = 0, totalMinutes = 0;
+      const weekStats = ms.weeks.map(wk => {
+        let wkQual = 0, wkMin = 0;
+        wk.days.forEach(d => {
+          const rec = dataState.records[`${acc.id}__${d.iso}`];
+          if (!rec) return;
+          if (rec.status === 'live') {
+            liveCount++;
+            const mins = Number(rec.minutes) || 0;
+            totalMinutes += mins;
+            wkMin += mins;
+            if (isDayQualified(rec)) { qualifiedDays++; wkQual++; }
+          } else if (rec.status === 'scheduled') {
+            scheduledDays++;
+          }
+        });
+        return { qualified: wkQual, minutes: wkMin, passed: wkQual >= wTarget };
+      });
+      const avgMin = liveCount ? Math.round(totalMinutes / liveCount) : 0;
+      const pct = Math.min(100, Math.round((qualifiedDays / mTarget) * 100));
+      return { qualifiedDays, liveCount, scheduledDays, totalMinutes, avgMin, pct, passedMonth: qualifiedDays >= mTarget, weekStats };
+    }
+
+    function setReportLang(lang) {
+      reportLang = lang;
+      try { localStorage.setItem(REPORT_LANG_KEY, lang); } catch (e) {}
+      renderReport();
+    }
+
+    function changeMonth(delta) {
+      currentMonth += delta;
+      if (currentMonth < 0) { currentMonth = 11; currentYear--; }
+      if (currentMonth > 11) { currentMonth = 0; currentYear++; }
+      renderReport();
+    }
+
+    function copyReportLink(lang) {
+      const mParam = `${currentYear}-${pad2(currentMonth + 1)}`;
+      const url = new URL(`tiktok-live-report.html?lang=${lang}&month=${mParam}`, window.location.href).href;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => showToast(L().copiedZh)).catch(() => prompt('Link:', url));
+      } else {
+        prompt('Link:', url);
+      }
+    }
+
+    function getFilteredAccounts() {
+      const sel = document.getElementById('filterAccountSelect').value;
+      if (sel === 'all') return dataState.accounts;
+      return dataState.accounts.filter(a => a.id === sel);
+    }
+
+    function renderReport() {
+      const t = L();
+      document.documentElement.lang = reportLang === 'zh' ? 'zh-CN' : 'vi';
+
+      document.querySelectorAll('#langSeg .lang-btn').forEach(b => b.classList.toggle('active', b.dataset.lang === reportLang));
+      document.getElementById('txtBackTracker').textContent = t.backTracker;
+      document.getElementById('txtCopyZh').textContent = t.copyZh;
+      document.getElementById('txtExportExcel').textContent = t.exportExcel;
+      document.getElementById('txtPrint').textContent = t.print;
+      document.getElementById('repTitle').textContent = t.repTitle;
+      document.getElementById('repSub').textContent = t.repSub;
+
+      const s = dataState.settings;
+      const op = s.strictGreater ? '>' : '≥';
+      document.getElementById('repRuleTag').textContent = t.ruleFmt(s.monthlyTarget, s.weeklyTarget, op, s.minMinutes);
+      document.getElementById('repMonthBox').textContent = t.monthFmt(currentYear, currentMonth + 1);
+
+      // Update account filter dropdown preserving selection
+      const accSel = document.getElementById('filterAccountSelect');
+      const prevVal = accSel.value || 'all';
+      accSel.innerHTML = `<option value="all">${t.allAcc}</option>` +
+        dataState.accounts.map(a => `<option value="${a.id}">${escHtml(a.accountName)}${a.hostName ? ' (' + escHtml(a.hostName) + ')' : ''}</option>`).join('');
+      accSel.value = dataState.accounts.some(a => a.id === prevVal) ? prevVal : 'all';
+
+      document.getElementById('sec1Title').textContent = t.sec1;
+      document.getElementById('sec2Title').textContent = t.sec2;
+      document.getElementById('sec3Title').textContent = t.sec3;
+      document.getElementById('optHistLiveOnly').textContent = t.histLiveOnly;
+      document.getElementById('optHistAll').textContent = t.histAll;
+      document.getElementById('calLegend').innerHTML = `
+        <span><i class="dot" style="background:#10b981;"></i>${t.legPass}</span>
+        <span><i class="dot" style="background:#f59e0b;"></i>${t.legShort}</span>
+        <span><i class="dot" style="background:#0ea5e9;"></i>${t.legSched}</span>
+        <span><i class="dot" style="background:#ef4444;"></i>${t.legMissed}</span>
+      `;
+
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const list = getFilteredAccounts();
+
+      renderSummaryCards(list, ms);
+      renderAccountSummary(list, ms);
+      renderCalendarSection(list, ms);
+      renderHistorySection();
+    }
+
+    function renderSummaryCards(list, ms) {
+      const t = L();
+      const totalAcc = list.length;
+      let passAcc = 0, totalQualSessions = 0, totalLiveSessions = 0, totalMinutes = 0;
+
+      list.forEach(acc => {
+        const st = computeAccStats(acc, ms);
+        if (st.passedMonth) passAcc++;
+        totalQualSessions += st.qualifiedDays;
+        totalLiveSessions += st.liveCount;
+        totalMinutes += st.totalMinutes;
+      });
+      const pct = totalAcc ? Math.round((passAcc / totalAcc) * 100) : 0;
+      const hours = (totalMinutes / 60).toFixed(1);
+
+      document.getElementById('summaryGrid').innerHTML = `
+        <div class="sum-card">
+          <div class="sum-lbl">${t.sumTotalAcc}</div>
+          <div class="sum-val">${totalAcc}</div>
+          <div class="sum-note">${t.sumTotalAccSub}</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">${t.sumPassAcc}</div>
+          <div class="sum-val" style="color:var(--emerald);">${passAcc} <span style="font-size:0.95rem;color:var(--text-muted);">/ ${totalAcc}</span></div>
+          <div class="sum-note">${t.sumPassAccSub(pct, dataState.settings.monthlyTarget)}</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">${t.sumQualSessions}</div>
+          <div class="sum-val" style="color:#4f46e5;">${totalQualSessions}</div>
+          <div class="sum-note">${t.sumQualSessionsSub(totalLiveSessions)}</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">${t.sumTotalTime}</div>
+          <div class="sum-val" style="color:var(--sky);">${totalMinutes} <span style="font-size:0.9rem;color:var(--text-muted);">${t.minUnit}</span></div>
+          <div class="sum-note">${t.sumTotalTimeSub(hours)}</div>
+        </div>
+      `;
+    }
+
+    function renderAccountSummary(list, ms) {
+      const t = L();
+      const wrap = document.getElementById('accountSummaryWrap');
+      if (list.length === 0) {
+        wrap.innerHTML = `<div class="empty-box">${t.emptyAcc}</div>`;
+        return;
+      }
+      const mTarget = Number(dataState.settings.monthlyTarget) || 20;
+      const wTarget = Number(dataState.settings.weeklyTarget) || 5;
+      const wkHeads = ms.weeks.map((w, i) => `<th>${t.weekLabel(i + 1)} (/${wTarget})</th>`).join('');
+
+      const rows = list.map((acc, idx) => {
+        const st = computeAccStats(acc, ms);
+        const barCol = st.passedMonth ? '#059669' : (st.pct >= 60 ? '#0284c7' : '#d97706');
+        const wkCells = st.weekStats.map(w => {
+          const cls = w.passed ? 'pass' : (w.qualified > 0 ? 'warn' : '');
+          return `<td><span class="wk-badge ${cls}">${w.qualified}/${wTarget}${w.passed ? ' ✓' : ''}</span></td>`;
+        }).join('');
+        const stPill = st.passedMonth
+          ? `<span class="status-pill pill-pass">${t.statusPass}</span>`
+          : (st.qualifiedDays + st.scheduledDays >= mTarget
+            ? `<span class="status-pill pill-sched">${t.statusProgress}</span>`
+            : `<span class="status-pill pill-short">${t.statusWarn}</span>`);
+
+        return `
+          <tr>
+            <td style="font-family:var(--font-mono);font-weight:700;color:var(--text-muted);">${idx + 1}</td>
+            <td style="font-weight:700;"><i class="fa-brands fa-tiktok" style="color:#e11d48;margin-right:6px;"></i>${escHtml(acc.accountName)}</td>
+            <td>${escHtml(acc.hostName || '—')}</td>
+            ${wkCells}
+            <td>
+              <div class="prog-wrap">
+                <span style="font-family:var(--font-mono);font-weight:800;color:${barCol};">${st.qualifiedDays}/${mTarget}</span>
+                <div class="prog-track"><div class="prog-fill" style="width:${st.pct}%;background:${barCol};"></div></div>
+              </div>
+            </td>
+            <td style="font-family:var(--font-mono);font-weight:700;">${st.totalMinutes} ${t.minUnit}</td>
+            <td style="font-family:var(--font-mono);color:var(--text-muted);">${st.avgMin} ${t.minUnit}</td>
+            <td>${stPill}</td>
+          </tr>`;
+      }).join('');
+
+      wrap.innerHTML = `
+        <table class="rep-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>${t.colAcc}</th>
+              <th>${t.colHost}</th>
+              ${wkHeads}
+              <th>${t.colKpiMonth}</th>
+              <th>${t.colTotalMin}</th>
+              <th>${t.colAvgMin}</th>
+              <th>${t.colStatus}</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+    }
+
+    function renderCalendarSection(list, ms) {
+      const t = L();
+      const wrap = document.getElementById('calendarWrap');
+      const tIso = todayISO();
+      const firstMonIdx = ms.days[0].monIdx;
+
+      let html = t.weekdays.map(w => `<div class="cal-head-cell">${w}</div>`).join('');
+      for (let pad = 0; pad < firstMonIdx; pad++) html += `<div class="cal-cell outside"></div>`;
+
+      ms.days.forEach(d => {
+        let entriesHtml = '';
+        list.forEach(acc => {
+          const rec = dataState.records[`${acc.id}__${d.iso}`];
+          if (!rec) return;
+          const host = rec.hostName || acc.hostName || '';
+          let cls = 'sched', rightTxt = rec.plannedTime || '20:00';
+          if (rec.status === 'live') {
+            cls = isDayQualified(rec) ? 'pass' : 'short';
+            rightTxt = `${rec.minutes}${reportLang === 'zh' ? '分' : 'p'}`;
+          } else if (rec.status === 'missed') {
+            cls = 'missed';
+            rightTxt = '✕';
+          }
+          entriesHtml += `
+            <div class="cal-entry ${cls}">
+              <div class="cal-entry-top">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(acc.accountName)}</span>
+                <span style="font-family:var(--font-mono);flex-shrink:0;">${escHtml(rightTxt)}</span>
+              </div>
+              ${host ? `<div class="cal-entry-host">${escHtml(host)}</div>` : ''}
+            </div>`;
+        });
+
+        html += `
+          <div class="cal-cell ${d.iso === tIso ? 'is-today' : ''}">
+            <div class="cal-date-row">
+              <span>${pad2(d.day)}/${pad2(currentMonth + 1)}</span>
+              <span style="font-size:0.65rem;color:var(--text-muted);">${t.weekLabel(d.weekIdx + 1)}</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;">${entriesHtml || `<span style="font-size:0.7rem;color:var(--text-faint);">—</span>`}</div>
+          </div>`;
+      });
+
+      wrap.innerHTML = `<div class="cal-grid">${html}</div>`;
+    }
+
+    function renderHistorySection() {
+      const t = L();
+      const wrap = document.getElementById('historyWrap');
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const list = getFilteredAccounts();
+      const accMap = Object.fromEntries(list.map(a => [a.id, a]));
+      const mode = document.getElementById('historyFilterSelect').value;
+
+      const entries = [];
+      ms.days.forEach(d => {
+        list.forEach(acc => {
+          const rec = dataState.records[`${acc.id}__${d.iso}`];
+          if (!rec) return;
+          if (mode === 'live_only' && rec.status !== 'live') return;
+          entries.push({ ...rec, dayObj: d, acc: accMap[acc.id] });
+        });
+      });
+      entries.sort((a, b) => b.date.localeCompare(a.date));
+
+      if (entries.length === 0) {
+        wrap.innerHTML = `<div class="empty-box">${t.emptyHist}</div>`;
+        return;
+      }
+
+      const rows = entries.map(e => {
+        let pill = '', timeSlot = e.plannedTime || '—', minText = '—';
+        if (e.status === 'live') {
+          const qual = isDayQualified(e);
+          pill = qual ? `<span class="status-pill pill-pass">${t.stLivePass}</span>` : `<span class="status-pill pill-short">${t.stLiveShort}</span>`;
+          timeSlot = (e.startTime && e.endTime) ? `${e.startTime} - ${e.endTime}` : (e.startTime || '—');
+          minText = `<strong>${e.minutes}</strong> ${t.minUnit}`;
+        } else if (e.status === 'scheduled') {
+          pill = `<span class="status-pill pill-sched">${t.stSched}</span>`;
+          minText = e.plannedMin ? `~${e.plannedMin} ${t.minUnit}` : '—';
+        } else {
+          pill = `<span class="status-pill pill-missed">${t.stMissed}</span>`;
+        }
+
+        return `
+          <tr>
+            <td style="font-family:var(--font-mono);font-weight:700;white-space:nowrap;">${e.date} <small style="color:var(--text-muted);">(${t.wdShort[e.dayObj.monIdx]} • ${t.weekLabel(e.dayObj.weekIdx + 1)})</small></td>
+            <td style="font-weight:700;">${escHtml(e.acc.accountName)}</td>
+            <td>${escHtml(e.hostName || e.acc.hostName || '—')}</td>
+            <td style="font-family:var(--font-mono);">${escHtml(timeSlot)}</td>
+            <td style="font-family:var(--font-mono);">${minText}</td>
+            <td>${pill}</td>
+            <td style="color:var(--text-muted);">${escHtml(e.note || '')}</td>
+          </tr>`;
+      }).join('');
+
+      wrap.innerHTML = `
+        <table class="rep-table">
+          <thead>
+            <tr>
+              <th>${t.colDate}</th>
+              <th>${t.colAcc}</th>
+              <th>${t.colHost}</th>
+              <th>${t.colTimeSlot}</th>
+              <th>${t.colMinutes}</th>
+              <th>${t.colStatus}</th>
+              <th>${t.colNote}</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+    }
+
+    function exportReportExcel() {
+      if (typeof XLSX === 'undefined') return;
+      const t = L();
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const list = getFilteredAccounts();
+      const mTarget = Number(dataState.settings.monthlyTarget) || 20;
+      const wTarget = Number(dataState.settings.weeklyTarget) || 5;
+
+      const sumHeaders = [t.colAcc, t.colHost, ...ms.weeks.map((w, i) => `${t.weekLabel(i + 1)} (/${wTarget})`), t.colKpiMonth, t.colTotalMin, t.colAvgMin, t.colStatus];
+      const sumRows = list.map(acc => {
+        const st = computeAccStats(acc, ms);
+        return [
+          acc.accountName, acc.hostName || '',
+          ...st.weekStats.map(w => `${w.qualified}/${wTarget}`),
+          `${st.qualifiedDays}/${mTarget}`, st.totalMinutes, st.avgMin,
+          st.passedMonth ? t.statusPass : t.statusWarn
+        ];
+      });
+
+      const histHeaders = [t.colDate, t.colAcc, t.colHost, t.colTimeSlot, t.colMinutes, t.colStatus, t.colNote];
+      const histRows = [];
+      ms.days.forEach(d => {
+        list.forEach(acc => {
+          const rec = dataState.records[`${acc.id}__${d.iso}`];
+          if (!rec) return;
+          const stTxt = rec.status === 'live' ? (isDayQualified(rec) ? t.stLivePass : t.stLiveShort) : (rec.status === 'scheduled' ? t.stSched : t.stMissed);
+          histRows.push([rec.date, acc.accountName, rec.hostName || acc.hostName || '', rec.status === 'live' ? `${rec.startTime || ''} - ${rec.endTime || ''}` : (rec.plannedTime || ''), rec.minutes || rec.plannedMin || 0, stTxt, rec.note || '']);
+        });
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([sumHeaders, ...sumRows]), 'KPI_Summary');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([histHeaders, ...histRows]), 'Live_History');
+      XLSX.writeFile(wb, `TikTok_Live_Report_${reportLang.toUpperCase()}_${currentYear}-${pad2(currentMonth + 1)}.xlsx`);
+    }
+
+    function showToast(msg) {
+      const w = document.getElementById('toastWrap');
+      const d = document.createElement('div');
+      d.className = 'toast';
+      d.textContent = msg;
+      w.appendChild(d);
+      setTimeout(() => d.remove(), 2800);
+    }
+
+    window.__initReportSync = function () {
+      if (!window.__ttReportFb) return;
+      const { db, doc, onSnapshot } = window.__ttReportFb;
+      try {
+        onSnapshot(doc(db, 'system_config', 'tiktok_live_kpi_v1'), (snap) => {
+          const pill = document.getElementById('syncPill');
+          const txt = document.getElementById('syncText');
+          if (!snap.exists()) { pill.className = 'sync-pill ok'; txt.textContent = 'Cloud Ready'; return; }
+          const remote = snap.data();
+          dataState = {
+            settings: { ...DEFAULT_DATA.settings, ...(remote.settings || {}) },
+            accounts: Array.isArray(remote.accounts) ? remote.accounts : [],
+            records: remote.records && typeof remote.records === 'object' ? remote.records : {}
+          };
+          pill.className = 'sync-pill ok';
+          txt.textContent = 'Cloud Live';
+          renderReport();
+        }, () => {
+          document.getElementById('syncPill').className = 'sync-pill local';
+          document.getElementById('syncText').textContent = 'Local Mode';
+        });
+      } catch (e) {}
+    };
+
+    // Listen for LocalStorage updates from Tracker tab on same browser
+    window.addEventListener('storage', (e) => {
+      if (e.key === STORAGE_KEY) {
+        dataState = loadLocalData();
+        renderReport();
+      }
+    });
+
+    renderReport();
+    if (window.__ttReportFb) window.__initReportSync();
+  </script>
+</body>
+</html>
