@@ -657,8 +657,8 @@
       </div>
 
       <form class="quick-add-form" onsubmit="handleQuickAddAccount(event)">
-        <input type="text" class="input-box" id="quickAccName" placeholder="Tên tài khoản TikTok (@...)" style="flex:1 1 170px;min-width:140px;max-width:220px;" required>
-        <input type="text" class="input-box" id="quickHostName" placeholder="Người lên live (tự điền)" style="flex:1 1 160px;min-width:135px;max-width:205px;">
+        <input type="text" class="input-box" id="quickAccName" placeholder="ID TikTok (@...)" style="flex:1 1 160px;min-width:135px;max-width:210px;" required>
+        <input type="text" class="input-box" id="quickDisplayName" placeholder="Tên hiển thị (VD: Angelik)" style="flex:1 1 155px;min-width:135px;max-width:200px;">
         <input type="time" class="input-box" id="quickDefaultTime" value="20:00" style="width:132px;min-width:128px;" title="Giờ live mặc định">
         <button type="submit" class="btn btn-primary">
           <i class="fa-solid fa-plus"></i>
@@ -707,7 +707,7 @@
     <!-- FILTER BAR -->
     <div class="filter-bar">
       <div class="filter-left">
-        <input type="text" class="input-box" id="searchInput" oninput="renderCurrentView()" placeholder="Tìm tài khoản hoặc người live..." style="width:240px;max-width:100%;">
+        <input type="text" class="input-box" id="searchInput" oninput="renderCurrentView()" placeholder="Tìm theo tên hoặc ID tài khoản..." style="width:240px;max-width:100%;">
         <select class="input-box" id="filterStatusSelect" onchange="renderCurrentView()">
           <option value="all">Tất cả tài khoản</option>
           <option value="pass">Đã đạt KPI tháng</option>
@@ -751,8 +751,8 @@
         </div>
 
         <div class="field-group">
-          <label class="field-label" for="sesHostInput">Người lên live</label>
-          <input type="text" class="input-box" id="sesHostInput" placeholder="Nhập tên người lên live...">
+          <label class="field-label" for="sesHostInput">Người lên live (buổi này, tuỳ chọn)</label>
+          <input type="text" class="input-box" id="sesHostInput" placeholder="Ai lên live buổi này? (tự điền nếu có)">
         </div>
 
         <div id="sesLiveFields">
@@ -816,17 +816,17 @@
   <div class="modal-backdrop" id="accountModal" onclick="if(event.target===this)closeModal('accountModal')">
     <div class="modal-box" style="max-width:440px;">
       <div class="modal-head">
-        <div class="modal-title">Sửa Thông Tin Tài Khoản &amp; Người Live</div>
+        <div class="modal-title">Sửa Thông Tin Tài Khoản</div>
         <button type="button" class="icon-mini-btn" onclick="closeModal('accountModal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
         <div class="field-group">
-          <label class="field-label" for="editAccNameInput">Tên tài khoản TikTok</label>
+          <label class="field-label" for="editAccNameInput">ID tài khoản TikTok</label>
           <input type="text" class="input-box" id="editAccNameInput">
         </div>
         <div class="field-group">
-          <label class="field-label" for="editAccHostInput">Người lên live mặc định</label>
-          <input type="text" class="input-box" id="editAccHostInput">
+          <label class="field-label" for="editDisplayNameInput">Tên hiển thị (trên báo cáo)</label>
+          <input type="text" class="input-box" id="editDisplayNameInput" placeholder="VD: ROYEN:ONE, Angelik, Fashion...">
         </div>
         <div class="field-group">
           <label class="field-label" for="editAccTimeInput">Giờ live dự kiến</label>
@@ -1100,6 +1100,22 @@
 
     const WEEKDAY_VI = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
+    const DISPLAY_NAME_MAP = {
+      'royen_one.official': 'ROYEN:ONE',
+      'angelik_276': 'Angelik',
+      'novarch_here': 'Fashion',
+      'miraclelive_01': 'Miracle',
+      'orion.here': 'Orion',
+      'pselris101': 'Lullaby'
+    };
+
+    function getDisplayName(acc) {
+      if (!acc) return '';
+      if (acc.displayName && acc.displayName.trim()) return acc.displayName.trim();
+      const norm = String(acc.accountName || '').trim().replace(/^@+/, '').toLowerCase();
+      return DISPLAY_NAME_MAP[norm] || acc.accountName || '';
+    }
+
     function computeAccountMonthStats(acc, ms) {
       const mTarget = Number(state.settings.monthlyTarget) || 20;
       const wTarget = Number(state.settings.weeklyTarget) || 5;
@@ -1129,87 +1145,107 @@
       return { qualifiedDays, shortDays, scheduledDays, missedDays, totalMinutes, pct, passedMonth: qualifiedDays >= mTarget, weekStats };
     }
 
-    // ==================== SMART KPI ALERTS & SUGGESTIONS ====================
+    // ==================== SMART KPI ALERTS & NEXT-WEEK SUGGESTIONS ====================
     function computeAccountAlerts(acc, ms) {
       const mTarget = Number(state.settings.monthlyTarget) || 20;
       const wTarget = Number(state.settings.weeklyTarget) || 5;
       const tIso = todayISO();
       const now = new Date();
       const isCurrentMonth = (currentYear === now.getFullYear() && currentMonth === now.getMonth());
-      const isPastMonth = (currentYear < now.getFullYear()) || (currentYear === now.getFullYear() && currentMonth < now.getMonth());
       const st = computeAccountMonthStats(acc, ms);
 
       const alerts = [];
       let severity = 'none'; // 'danger' | 'warn' | 'none'
       let suggestDates = [];
 
-      if (isCurrentMonth) {
-        const todayObj = ms.days.find(d => d.iso === tIso);
-        const curWkIdx = todayObj ? todayObj.weekIdx : 0;
-        const curWk = ms.weeks[curWkIdx];
-        const curWkStat = st.weekStats[curWkIdx];
+      // Chỉ cảnh báo & tính toán khi đang ở tháng hiện tại (không nhắc lại các tuần cũ đã trôi qua)
+      if (!isCurrentMonth) {
+        return { severity, alerts, suggestDates };
+      }
 
-        // 1. Current week check
-        if (curWk && curWkStat && curWkStat.qualified < wTarget) {
-          const neededW = wTarget - curWkStat.qualified;
-          const availWeekDays = curWk.days.filter(d => {
-            if (d.iso < tIso) return false;
-            const rec = state.records[`${acc.id}__${d.iso}`];
-            return !isDayQualified(rec);
-          });
-          const remCount = availWeekDays.length;
+      const todayObj = ms.days.find(d => d.iso === tIso);
+      const curWkIdx = todayObj ? todayObj.weekIdx : 0;
+      const curWk = ms.weeks[curWkIdx];
+      const curWkStat = st.weekStats[curWkIdx];
 
-          if (neededW > remCount) {
+      // 1. Chỉ xét tuần hiện tại (bỏ qua toàn bộ tuần cũ w < curWkIdx) & tính bù cho tuần tiếp theo
+      if (curWk && curWkStat && curWkStat.qualified < wTarget) {
+        const neededW = wTarget - curWkStat.qualified;
+        const availWeekDays = curWk.days.filter(d => {
+          if (d.iso < tIso) return false;
+          const rec = state.records[`${acc.id}__${d.iso}`];
+          return !isDayQualified(rec);
+        });
+        const remCount = availWeekDays.length;
+
+        if (neededW > remCount) {
+          // Tuần hiện tại không còn đủ ngày -> tính kế hoạch cho tuần tiếp theo (curWkIdx + 1)
+          const nextWkIdx = curWkIdx + 1;
+          const maxThisWeek = curWkStat.qualified + remCount;
+          if (nextWkIdx < ms.weeks.length) {
+            severity = 'warn';
+            const nextWk = ms.weeks[nextWkIdx];
+            const futureWeeks = ms.weeks.length - nextWkIdx;
+            const remainingMonthAfterThisWeek = Math.max(0, mTarget - (st.qualifiedDays + remCount));
+            const nextWkNeed = Math.min(
+              nextWk.days.length,
+              Math.max(wTarget, Math.ceil(remainingMonthAfterThisWeek / Math.max(1, futureWeeks)))
+            );
+            const nextPick = nextWk.days.filter(d => !isDayQualified(state.records[`${acc.id}__${d.iso}`])).slice(0, nextWkNeed);
+            const nextTags = nextPick.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
+            const curTags = availWeekDays.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
+
+            alerts.push({
+              type: 'warn',
+              text: `Tuần ${curWkIdx + 1} chỉ còn ${remCount} ngày (${curWkStat.qualified}/${wTarget})${curTags ? ` [live ${curTags}]` : ''} → Tuần ${nextWkIdx + 1} cần live ${nextWkNeed} ngày (${nextTags}) để kịp KPI ${mTarget} ngày`
+            });
+            suggestDates.push(...availWeekDays.map(d => d.iso), ...nextPick.map(d => d.iso));
+          } else {
+            // Đang ở tuần cuối cùng của tháng
             severity = 'danger';
-            const dayTags = availWeekDays.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
+            const curTags = availWeekDays.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
             alerts.push({
               type: 'danger',
-              text: `Tuần ${curWkIdx + 1}: mới ${curWkStat.qualified}/${wTarget} ngày, tuần chỉ còn ${remCount} ngày → Không kịp đủ 5 ngày tuần này${dayTags ? ` (cần live hết ${dayTags} + bù tuần sau)` : ' (cần bù sang tuần sau)'}`
+              text: `Tuần cuối ${curWkIdx + 1} chỉ còn ${remCount} ngày (${curWkStat.qualified}/${wTarget})${curTags ? ` → Cần live hết ${curTags}` : ''}`
             });
             suggestDates.push(...availWeekDays.map(d => d.iso));
-          } else if (remCount <= neededW + 1 || (todayObj && todayObj.monIdx >= 3)) {
-            if (severity !== 'danger') severity = 'warn';
-            const pickDays = availWeekDays.slice(0, neededW);
-            const dayTags = pickDays.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
-            alerts.push({
-              type: 'warn',
-              text: `Sắp hết Tuần ${curWkIdx + 1} (còn ${remCount} ngày): mới ${curWkStat.qualified}/${wTarget} → Gợi ý live thêm ${neededW} ngày: ${dayTags}`
-            });
-            suggestDates.push(...pickDays.map(d => d.iso));
           }
-        }
-
-        // 2. Monthly 20-day check
-        if (st.qualifiedDays < mTarget) {
-          const neededM = mTarget - st.qualifiedDays;
-          const availMonthDays = ms.days.filter(d => {
-            if (d.iso < tIso) return false;
-            const rec = state.records[`${acc.id}__${d.iso}`];
-            return !isDayQualified(rec);
+        } else if (remCount <= neededW + 1 || (todayObj && todayObj.monIdx >= 3)) {
+          severity = 'warn';
+          const pickDays = availWeekDays.slice(0, neededW);
+          const dayTags = pickDays.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
+          alerts.push({
+            type: 'warn',
+            text: `Sắp hết Tuần ${curWkIdx + 1} (còn ${remCount} ngày): hiện ${curWkStat.qualified}/${wTarget} → Gợi ý live ${neededW} ngày: ${dayTags}`
           });
-          const remM = availMonthDays.length;
-          if (neededM > remM) {
-            severity = 'danger';
-            alerts.push({
-              type: 'danger',
-              text: `Tháng thiếu ${neededM} ngày (${st.qualifiedDays}/${mTarget}), tháng chỉ còn ${remM} ngày trống → Báo động trễ KPI tháng!`
-            });
-            availMonthDays.forEach(d => { if (!suggestDates.includes(d.iso)) suggestDates.push(d.iso); });
-          } else if (remM <= neededM + 3 || (remM <= 10 && neededM / Math.max(1, remM) >= 0.7)) {
-            if (severity !== 'danger') severity = 'warn';
-            alerts.push({
-              type: 'warn',
-              text: `Áp lực cuối tháng: cần ${neededM}/${mTarget} ngày trong ${remM} ngày còn lại → Gợi ý xếp kín lịch bù`
-            });
-            availMonthDays.slice(0, neededM).forEach(d => { if (!suggestDates.includes(d.iso)) suggestDates.push(d.iso); });
-          }
+          suggestDates.push(...pickDays.map(d => d.iso));
         }
-      } else if (isPastMonth && !st.passedMonth) {
-        severity = 'danger';
-        alerts.push({
-          type: 'danger',
-          text: `Tháng này chỉ đạt ${st.qualifiedDays}/${mTarget} ngày (thiếu ${mTarget - st.qualifiedDays} ngày)`
+      }
+
+      // 2. Kiểm tra mục tiêu tháng 20 ngày tính từ hôm nay đến cuối tháng
+      if (st.qualifiedDays < mTarget) {
+        const neededM = mTarget - st.qualifiedDays;
+        const availMonthDays = ms.days.filter(d => {
+          if (d.iso < tIso) return false;
+          const rec = state.records[`${acc.id}__${d.iso}`];
+          return !isDayQualified(rec);
         });
+        const remM = availMonthDays.length;
+        if (neededM > remM) {
+          severity = 'danger';
+          alerts.push({
+            type: 'danger',
+            text: `Mục tiêu tháng: cần ${neededM} ngày (${st.qualifiedDays}/${mTarget}) nhưng chỉ còn ${remM} ngày trong tháng`
+          });
+          availMonthDays.forEach(d => { if (!suggestDates.includes(d.iso)) suggestDates.push(d.iso); });
+        } else if (remM <= neededM + 2) {
+          if (severity !== 'danger') severity = 'warn';
+          alerts.push({
+            type: 'warn',
+            text: `Tháng còn ${remM} ngày, cần live đủ ${neededM} ngày để đạt ${mTarget}/${mTarget}`
+          });
+          availMonthDays.slice(0, neededM).forEach(d => { if (!suggestDates.includes(d.iso)) suggestDates.push(d.iso); });
+        }
       }
 
       return { severity, alerts, suggestDates };
@@ -1230,7 +1266,7 @@
         if (!state.records[key]) {
           state.records[key] = {
             accountId: acc.id, date: iso, status: 'scheduled',
-            hostName: acc.hostName || '', plannedTime: acc.defaultTime || '20:00',
+            hostName: '', plannedTime: acc.defaultTime || '20:00',
             plannedMin: 45, note: 'Lịch bù gợi ý', updatedAt: Date.now()
           };
           added++;
@@ -1259,7 +1295,8 @@
       const previewChips = items.slice(0, 3).map(x => {
         const col = x.info.severity === 'danger' ? '#dc2626' : '#b45309';
         const bg = x.info.severity === 'danger' ? '#fee2e2' : '#fef3c7';
-        return `<span style="background:${bg};color:${col};padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(x.acc.accountName)}: ${escHtml(x.info.alerts[0].text.split('→')[0].trim())}</span>`;
+        const label = getDisplayName(x.acc);
+        return `<span style="background:${bg};color:${col};padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(label)}: ${escHtml(x.info.alerts[0].text.split('→')[0].trim())}</span>`;
       }).join('');
 
       const rowsHtml = alertsExpanded ? `
@@ -1268,14 +1305,14 @@
             <div class="alert-row">
               <div class="alert-row-left">
                 <strong style="color:${x.info.severity === 'danger' ? '#dc2626' : '#b45309'};">
-                  ${x.info.severity === 'danger' ? '🔴' : '⚠️'} ${escHtml(x.acc.accountName)}
+                  ${x.info.severity === 'danger' ? '🔴' : '⚠️'} ${escHtml(getDisplayName(x.acc))}
                 </strong>
-                <span style="color:var(--text-muted);">(${escHtml(x.acc.hostName || 'Chưa điền người live')})</span>
+                <span style="color:var(--text-muted);">(${escHtml(x.acc.accountName)})</span>
                 <span>• ${x.info.alerts.map(a => escHtml(a.text)).join(' | ')}</span>
               </div>
               ${x.info.suggestDates.length > 0 ? `
                 <button type="button" class="btn btn-xs btn-sky" onclick="autoScheduleSuggestions('${x.acc.id}')">
-                  <i class="fa-solid fa-calendar-check"></i> Tự xếp lịch bù (${x.info.suggestDates.length} ngày)
+                  <i class="fa-solid fa-calendar-check"></i> Tự xếp lịch gợi ý (${x.info.suggestDates.length} ngày)
                 </button>` : ''}
             </div>
           `).join('')}
@@ -1393,7 +1430,7 @@
       return state.accounts.filter(acc => {
         if (q) {
           const hit = (acc.accountName || '').toLowerCase().includes(q) ||
-            (acc.hostName || '').toLowerCase().includes(q) ||
+            getDisplayName(acc).toLowerCase().includes(q) ||
             (acc.note || '').toLowerCase().includes(q);
           if (!hit) return false;
         }
@@ -1473,10 +1510,10 @@
           if (rec) {
             if (rec.status === 'live') {
               const qual = isDayQualified(rec);
-              inner = `<div class="cell-badge ${qual ? 'pass' : 'short'}" title="${d.iso} • ${escHtml(rec.hostName || acc.hostName || '')} • ${rec.minutes} phút"><span>${rec.minutes}</span></div>`;
+              inner = `<div class="cell-badge ${qual ? 'pass' : 'short'}" title="${d.iso}${rec.hostName ? ' • ' + escHtml(rec.hostName) : ''} • ${rec.minutes} phút"><span>${rec.minutes}</span></div>`;
             } else if (rec.status === 'scheduled') {
               const hh = (rec.plannedTime || '20:00').split(':')[0];
-              inner = `<div class="cell-badge scheduled" title="${d.iso} • Lịch ${escHtml(rec.plannedTime || '20:00')} • ${escHtml(rec.hostName || acc.hostName || '')}"><span>${hh}h</span></div>`;
+              inner = `<div class="cell-badge scheduled" title="${d.iso} • Lịch ${escHtml(rec.plannedTime || '20:00')}${rec.hostName ? ' • ' + escHtml(rec.hostName) : ''}"><span>${hh}h</span></div>`;
             } else if (rec.status === 'missed') {
               inner = `<div class="cell-badge missed" title="${d.iso} • ${escHtml(rec.note || 'Vắng')}">✕</div>`;
             }
@@ -1488,14 +1525,17 @@
           ? `<span title="${escHtml(alertInfo.alerts.map(a => a.text).join('\n'))}" style="color:#dc2626;font-size:0.75rem;">🔴</span>`
           : (alertInfo.severity === 'warn' ? `<span title="${escHtml(alertInfo.alerts.map(a => a.text).join('\n'))}" style="color:#d97706;font-size:0.75rem;">⚠️</span>` : '');
 
+        const dispName = getDisplayName(acc);
+        const showSubId = dispName.toLowerCase() !== String(acc.accountName || '').toLowerCase();
+
         return `
           <tr>
             <td style="text-align:center;font-family:var(--font-mono);font-weight:700;color:var(--text-muted);">${rowIdx + 1}</td>
             <td class="acc-host-cell">
               <div class="acc-top">
-                <button type="button" class="acc-name-btn" onclick="openEditAccountModal('${acc.id}')" title="${escHtml(acc.accountName)}">
+                <button type="button" class="acc-name-btn" onclick="openEditAccountModal('${acc.id}')" title="${escHtml(dispName)} (${escHtml(acc.accountName)})">
                   <i class="fa-brands fa-tiktok" style="color:var(--tt-rose);font-size:0.72rem;flex-shrink:0;"></i>
-                  <span>${escHtml(acc.accountName)}</span>
+                  <span>${escHtml(dispName)}</span>
                 </button>
                 <div class="acc-actions">
                   <button type="button" class="icon-mini-btn" onclick="openBatchScheduleFor('${acc.id}')" title="Xếp lịch nhanh"><i class="fa-solid fa-calendar-plus"></i></button>
@@ -1503,10 +1543,7 @@
                   <button type="button" class="icon-mini-btn del" onclick="confirmDeleteAccount('${acc.id}')" title="Xoá"><i class="fa-solid fa-trash"></i></button>
                 </div>
               </div>
-              <button type="button" class="host-sub-btn" onclick="openEditAccountModal('${acc.id}')" title="Nhấn để sửa người lên live">
-                <i class="fa-regular fa-user" style="font-size:0.62rem;opacity:0.7;"></i>
-                <span>${escHtml(acc.hostName || '+ Điền người live')}</span>
-              </button>
+              ${showSubId ? `<div style="font-size:0.65rem;color:var(--text-muted);padding-left:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">@${escHtml(String(acc.accountName).replace(/^@+/, ''))}</div>` : ''}
             </td>
             <td class="kpi-cell-inner">
               <div class="kpi-top-row">
@@ -1539,8 +1576,8 @@
           <div class="m-acc-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div>
-                <strong>${escHtml(acc.accountName)}</strong>
-                <div style="font-size:0.74rem;color:var(--text-muted);">${escHtml(acc.hostName || 'Chưa điền người live')}</div>
+                <strong>${escHtml(getDisplayName(acc))}</strong>
+                <div style="font-size:0.72rem;color:var(--text-muted);">${escHtml(acc.accountName)}</div>
               </div>
               <div style="text-align:right;font-family:var(--font-mono);font-weight:800;">${st.qualifiedDays}/${mTarget} (${st.totalMinutes}p)</div>
             </div>
@@ -1561,7 +1598,7 @@
               <thead>
                 <tr class="week-group-row">
                   <th rowspan="2">#</th>
-                  <th rowspan="2" style="text-align:left;padding:0 8px;">Tài khoản &amp; Người live</th>
+                  <th rowspan="2" style="text-align:left;padding:0 8px;">Tài khoản TikTok</th>
                   <th rowspan="2" style="text-align:left;padding:0 8px;">KPI Tháng</th>
                   ${weekGroupHeaders}
                 </tr>
@@ -1590,13 +1627,14 @@
         list.forEach(acc => {
           const rec = state.records[`${acc.id}__${d.iso}`];
           if (!rec) return;
-          const host = rec.hostName || acc.hostName || '';
+          const host = rec.hostName || '';
+          const disp = getDisplayName(acc);
           let cls = 'scheduled', rightTxt = rec.plannedTime || '20:00';
           if (rec.status === 'live') { cls = isDayQualified(rec) ? 'pass' : 'short'; rightTxt = `${rec.minutes}p`; }
           else if (rec.status === 'missed') { cls = 'missed'; rightTxt = '✕'; }
           itemsHtml += `
             <div class="cal-item ${cls}" onclick="openSessionModal('${acc.id}', '${d.iso}')">
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;">${escHtml(acc.accountName)}${host ? ' • ' + escHtml(host) : ''}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;">${escHtml(disp)}${host ? ' • ' + escHtml(host) : ''}</span>
               <span style="font-family:var(--font-mono);font-weight:800;flex-shrink:0;">${escHtml(rightTxt)}</span>
             </div>`;
         });
@@ -1647,8 +1685,8 @@
         return `
           <tr>
             <td style="font-family:var(--font-mono);font-weight:700;">${e.date} <small style="color:var(--text-muted);">(${WEEKDAY_VI[e.dayObj.monIdx]} • T${e.dayObj.weekIdx + 1})</small></td>
-            <td style="font-weight:700;">${escHtml(e.acc.accountName)}</td>
-            <td>${escHtml(e.hostName || e.acc.hostName || '—')}</td>
+            <td style="font-weight:700;">${escHtml(getDisplayName(e.acc))} <small style="color:var(--text-muted);">(${escHtml(e.acc.accountName)})</small></td>
+            <td>${escHtml(e.hostName || '—')}</td>
             <td style="font-family:var(--font-mono);">${escHtml(timeStr)}</td>
             <td style="font-family:var(--font-mono);">${minStr}</td>
             <td>${statusTag}</td>
@@ -1689,8 +1727,7 @@
           : (st.qualifiedDays + st.scheduledDays >= mTarget ? `<span class="status-tag tag-sched">Đang chạy</span>` : `<span class="status-tag tag-short">Thiếu lịch</span>`);
         return `
           <tr>
-            <td style="font-weight:700;">${escHtml(acc.accountName)}</td>
-            <td>${escHtml(acc.hostName || '—')}</td>
+            <td style="font-weight:700;">${escHtml(getDisplayName(acc))} <small style="color:var(--text-muted);">(${escHtml(acc.accountName)})</small></td>
             ${wkCells}
             <td style="font-family:var(--font-mono);font-weight:800;">${st.qualifiedDays}/${mTarget} (${st.pct}%)</td>
             <td style="font-family:var(--font-mono);">${st.totalMinutes}p</td>
@@ -1701,7 +1738,7 @@
       container.innerHTML = `
         <div class="data-table-wrap">
           <table class="data-table">
-            <thead><tr><th>Tài khoản</th><th>Người live</th>${weekHeads}<th>KPI Tháng</th><th>Tổng phút</th><th>Trạng thái</th></tr></thead>
+            <thead><tr><th>Tài khoản</th>${weekHeads}<th>KPI Tháng</th><th>Tổng phút</th><th>Trạng thái</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>`;
@@ -1711,14 +1748,15 @@
     function handleQuickAddAccount(ev) {
       ev.preventDefault();
       const nameInput = document.getElementById('quickAccName');
-      const hostInput = document.getElementById('quickHostName');
+      const dispInput = document.getElementById('quickDisplayName');
       const timeInput = document.getElementById('quickDefaultTime');
       const rawName = (nameInput.value || '').trim();
       if (!rawName) return;
+      const norm = rawName.replace(/^@+/, '').toLowerCase();
       const acc = {
         id: 'acc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
         accountName: rawName,
-        hostName: (hostInput.value || '').trim(),
+        displayName: (dispInput.value || '').trim() || DISPLAY_NAME_MAP[norm] || '',
         defaultTime: timeInput.value || '20:00',
         note: '',
         createdAt: Date.now()
@@ -1726,9 +1764,9 @@
       state.accounts.push(acc);
       saveState();
       nameInput.value = '';
-      hostInput.value = '';
+      dispInput.value = '';
       renderAll();
-      showToast(`Đã thêm tài khoản ${acc.accountName}`, 'ok');
+      showToast(`Đã thêm tài khoản ${getDisplayName(acc)}`, 'ok');
     }
 
     function openEditAccountModal(accId) {
@@ -1736,7 +1774,7 @@
       if (!acc) return;
       editingAccountId = accId;
       document.getElementById('editAccNameInput').value = acc.accountName || '';
-      document.getElementById('editAccHostInput').value = acc.hostName || '';
+      document.getElementById('editDisplayNameInput').value = getDisplayName(acc);
       document.getElementById('editAccTimeInput').value = acc.defaultTime || '20:00';
       document.getElementById('editAccNoteInput').value = acc.note || '';
       openModal('accountModal');
@@ -1748,7 +1786,7 @@
       const newName = document.getElementById('editAccNameInput').value.trim();
       if (!newName) return;
       acc.accountName = newName;
-      acc.hostName = document.getElementById('editAccHostInput').value.trim();
+      acc.displayName = document.getElementById('editDisplayNameInput').value.trim();
       acc.defaultTime = document.getElementById('editAccTimeInput').value || '20:00';
       acc.note = document.getElementById('editAccNoteInput').value.trim();
       saveState();
@@ -1782,10 +1820,10 @@
       const monIdx = dt.getDay() === 0 ? 6 : dt.getDay() - 1;
 
       document.getElementById('sessionMetaInfo').innerHTML = `
-        <span><i class="fa-brands fa-tiktok" style="color:var(--tt-rose);margin-right:6px;"></i><strong>${escHtml(acc.accountName)}</strong></span>
+        <span><i class="fa-brands fa-tiktok" style="color:var(--tt-rose);margin-right:6px;"></i><strong>${escHtml(getDisplayName(acc))}</strong> <small style="color:var(--text-muted);">(${escHtml(acc.accountName)})</small></span>
         <span style="font-family:var(--font-mono);color:var(--accent-indigo);font-weight:700;">${dateISO} (${WEEKDAY_VI[monIdx]})</span>
       `;
-      document.getElementById('sesHostInput').value = (existing && existing.hostName) ? existing.hostName : (acc.hostName || '');
+      document.getElementById('sesHostInput').value = (existing && existing.hostName) ? existing.hostName : '';
       document.getElementById('sesStartInput').value = (existing && existing.startTime) ? existing.startTime : (acc.defaultTime || '20:00');
       document.getElementById('sesEndInput').value = (existing && existing.endTime) ? existing.endTime : '';
       document.getElementById('sesMinutesInput').value = (existing && existing.minutes != null) ? existing.minutes : 45;
@@ -1875,7 +1913,7 @@
       if (state.accounts.length === 0) { showToast('Vui lòng thêm tài khoản trước', 'warn'); return; }
       const sel = document.getElementById('batchAccSelect');
       sel.innerHTML = `<option value="__ALL__">Tất cả tài khoản</option>` +
-        state.accounts.map(a => `<option value="${a.id}">${escHtml(a.accountName)} ${a.hostName ? '(' + escHtml(a.hostName) + ')' : ''}</option>`).join('');
+        state.accounts.map(a => `<option value="${a.id}">${escHtml(getDisplayName(a))} (${escHtml(a.accountName)})</option>`).join('');
       if (preselectAccId) sel.value = preselectAccId;
       renderBatchWeekdays();
       openModal('batchModal');
@@ -1909,7 +1947,7 @@
           if (state.records[key]) return;
           state.records[key] = {
             accountId: acc.id, date: d.iso, status: 'scheduled',
-            hostName: acc.hostName || '', plannedTime: acc.defaultTime || plannedTime,
+            hostName: '', plannedTime: acc.defaultTime || plannedTime,
             plannedMin, note: '', updatedAt: Date.now()
           };
           added++;
@@ -1981,7 +2019,7 @@
       const ms = getMonthStructure(currentYear, currentMonth);
       const mTarget = Number(state.settings.monthlyTarget) || 20;
 
-      const matrixHeaders = ['#', 'Tài khoản TikTok', 'Người lên live', `Đạt KPI (${mTarget} ngày)`, 'Tổng phút', ...ms.days.map(d => `${pad2(d.day)}/${pad2(currentMonth + 1)} (${WEEKDAY_VI[d.monIdx]})`)];
+      const matrixHeaders = ['#', 'Tên Tài Khoản', 'ID TikTok', `Đạt KPI (${mTarget} ngày)`, 'Tổng phút', ...ms.days.map(d => `${pad2(d.day)}/${pad2(currentMonth + 1)} (${WEEKDAY_VI[d.monIdx]})`)];
       const matrixRows = state.accounts.map((acc, idx) => {
         const st = computeAccountMonthStats(acc, ms);
         const dayVals = ms.days.map(d => {
@@ -1991,17 +2029,17 @@
           if (rec.status === 'scheduled') return `Lịch ${rec.plannedTime || ''}`;
           return 'Vắng';
         });
-        return [idx + 1, acc.accountName, acc.hostName || '', `${st.qualifiedDays}/${mTarget}`, st.totalMinutes, ...dayVals];
+        return [idx + 1, getDisplayName(acc), acc.accountName, `${st.qualifiedDays}/${mTarget}`, st.totalMinutes, ...dayVals];
       });
 
-      const historyHeaders = ['Ngày', 'Tuần', 'Tài khoản', 'Người lên live', 'Trạng thái', 'Khung giờ', 'Số phút', 'KPI', 'Ghi chú'];
+      const historyHeaders = ['Ngày', 'Tuần', 'Tên Tài Khoản', 'Người lên live', 'Trạng thái', 'Khung giờ', 'Số phút', 'KPI', 'Ghi chú'];
       const historyRows = [];
       ms.days.forEach(d => {
         state.accounts.forEach(acc => {
           const rec = state.records[`${acc.id}__${d.iso}`];
           if (!rec) return;
           const kpiText = rec.status === 'live' ? (isDayQualified(rec) ? 'Đạt' : 'Thiếu') : rec.status;
-          historyRows.push([rec.date, `Tuần ${d.weekIdx + 1}`, acc.accountName, rec.hostName || acc.hostName || '', rec.status, rec.status === 'live' ? `${rec.startTime || ''} - ${rec.endTime || ''}` : (rec.plannedTime || ''), rec.minutes || rec.plannedMin || 0, kpiText, rec.note || '']);
+          historyRows.push([rec.date, `Tuần ${d.weekIdx + 1}`, getDisplayName(acc), rec.hostName || '', rec.status, rec.status === 'live' ? `${rec.startTime || ''} - ${rec.endTime || ''}` : (rec.plannedTime || ''), rec.minutes || rec.plannedMin || 0, kpiText, rec.note || '']);
         });
       });
 
