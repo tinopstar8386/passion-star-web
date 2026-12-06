@@ -3021,7 +3021,13 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import * as fsSdk from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } = fsSdk;
+    const fsQuery = fsSdk.query;
+    const fsWhere = fsSdk.where;
+    const fsGetDocs = fsSdk.getDocs;
+    const fsWriteBatch = fsSdk.writeBatch;
 
     const firebaseConfig = {
       apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
@@ -3034,7 +3040,19 @@
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
-    const db = getFirestore(app);
+    let db;
+    if (typeof fsSdk.initializeFirestore === 'function' && typeof fsSdk.persistentLocalCache === 'function') {
+      try {
+        const cacheCfg = typeof fsSdk.persistentMultipleTabManager === 'function'
+          ? fsSdk.persistentLocalCache({ tabManager: fsSdk.persistentMultipleTabManager() })
+          : fsSdk.persistentLocalCache();
+        db = fsSdk.initializeFirestore(app, { localCache: cacheCfg });
+      } catch (err) {
+        db = getFirestore(app);
+      }
+    } else {
+      db = getFirestore(app);
+    }
     const appId = 'passion-media-tracker';
 
     // =========================================================================
@@ -3170,6 +3188,13 @@
 
     let accounts = [...DEFAULT_ACCOUNTS];
     let posts = [];
+    const postsByIdMap = new Map();
+    const loadedPostWeeks = new Set();
+    const loadingPostWeeks = new Map();
+    const loadedHistoryAccounts = new Set();
+    const loadingHistoryAccounts = new Map();
+    let allPostsLoadedOnce = false;
+    let loadingAllPostsPromise = null;
     let groupAliases = {};
     let groupMetadata = { groups: {}, sectionTitle: '' };
     let groupSecurityCodes = { ...DEFAULT_GROUP_CODES };
@@ -3740,9 +3765,179 @@
     }
 
     function getPostsForWeek(weekMon = selectedWeekMonday) {
-      const clean = deduplicatePostsArray(posts);
-      if (weekMon === 'ALL') return clean;
-      return clean.filter(p => getPostWeekMonday(p) === weekMon);
+      if (weekMon === 'ALL') return posts;
+      return posts.filter(p => getPostWeekMonday(p) === weekMon);
+    }
+
+    const LIVE_WINDOW_START_MON = addDaysStr(currentRealtimeMonday, -7);
+    const LIVE_WINDOW_END_MON = addDaysStr(currentRealtimeMonday, 7);
+    const LIVE_WINDOW_START_DATE = LIVE_WINDOW_START_MON;
+    const LIVE_WINDOW_END_DATE = addDaysStr(LIVE_WINDOW_END_MON, 6);
+    const POSTS_CACHE_KEY = 'ps_tracker_posts_cache_v2';
+    const ACCOUNTS_CACHE_KEY = 'ps_tracker_accounts_cache_v1';
+
+    function isWeekInLiveWindow(wm) {
+      return Boolean(wm && wm >= LIVE_WINDOW_START_MON && wm <= LIVE_WINDOW_END_MON);
+    }
+
+    function normalizePostRecord(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      const copy = { ...raw };
+      copy.category = sanitizeVN(copy.category || '') || 'Bài đăng TikTok';
+      copy.note = sanitizeVN(copy.note || '');
+      if (!copy.weekMonday && copy.date) copy.weekMonday = getMondayOfWeekStr(copy.date);
+      return copy;
+    }
+
+    function persistPostsLocalCache() {
+      try {
+        const recent = posts
+          .filter(p => isWeekInLiveWindow(getPostWeekMonday(p)))
+          .slice(0, 350);
+        localStorage.setItem(POSTS_CACHE_KEY, JSON.stringify({
+          windowStart: LIVE_WINDOW_START_DATE,
+          windowEnd: LIVE_WINDOW_END_DATE,
+          items: recent
+        }));
+      } catch (e) {}
+    }
+
+    function rebuildPostsFromMap({ saveCache = true } = {}) {
+      posts = deduplicatePostsArray(Array.from(postsByIdMap.values()));
+      if (saveCache) persistPostsLocalCache();
+    }
+
+    function upsertLocalPost(postObj) {
+      const norm = normalizePostRecord(postObj);
+      if (!norm || !norm.id) return;
+      postsByIdMap.set(norm.id, norm);
+      rebuildPostsFromMap();
+    }
+
+    function removeLocalPost(postId) {
+      if (!postId) return;
+      postsByIdMap.delete(postId);
+      rebuildPostsFromMap();
+    }
+
+    async function commitCollectionWritesBatch(colName, entries) {
+      if (!Array.isArray(entries) || entries.length === 0) return;
+      const CHUNK_SIZE = 450;
+      for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
+        const chunk = entries.slice(i, i + CHUNK_SIZE);
+        if (typeof fsWriteBatch === 'function') {
+          try {
+            const batch = fsWriteBatch(db);
+            for (const item of chunk) {
+              if (!item || !item.id) continue;
+              batch.set(doc(db, 'artifacts', appId, 'public', 'data', colName, item.id), item, { merge: true });
+            }
+            await batch.commit();
+            continue;
+          } catch (e) {}
+        }
+        await Promise.all(
+          chunk
+            .filter(item => item && item.id)
+            .map(item => setDoc(doc(db, 'artifacts', appId, 'public', 'data', colName, item.id), item, { merge: true }))
+        );
+      }
+    }
+
+    async function ensureAllPostsLoadedOnce() {
+      if (allPostsLoadedOnce) return;
+      if (loadingAllPostsPromise) return loadingAllPostsPromise;
+      if (typeof fsGetDocs !== 'function') {
+        allPostsLoadedOnce = true;
+        return;
+      }
+      loadingAllPostsPromise = (async () => {
+        try {
+          const snap = await fsGetDocs(collection(db, 'artifacts', appId, 'public', 'data', 'posts'));
+          snap.forEach(s => {
+            const norm = normalizePostRecord({ id: s.id, ...s.data() });
+            if (norm) postsByIdMap.set(norm.id, norm);
+          });
+          allPostsLoadedOnce = true;
+          rebuildPostsFromMap({ saveCache: false });
+          renderAll();
+          if (currentPostModalAccountId) renderPostModalContent();
+        } catch (err) {
+          console.warn('ensureAllPostsLoadedOnce warning:', err);
+        } finally {
+          loadingAllPostsPromise = null;
+        }
+      })();
+      return loadingAllPostsPromise;
+    }
+
+    async function ensureWeekPostsLoaded(weekMon) {
+      if (!weekMon || weekMon === 'ALL') {
+        if (weekMon === 'ALL') return ensureAllPostsLoadedOnce();
+        return;
+      }
+      if (allPostsLoadedOnce || isWeekInLiveWindow(weekMon) || loadedPostWeeks.has(weekMon)) return;
+      if (loadingPostWeeks.has(weekMon)) return loadingPostWeeks.get(weekMon);
+      if (typeof fsQuery !== 'function' || typeof fsWhere !== 'function' || typeof fsGetDocs !== 'function') {
+        loadedPostWeeks.add(weekMon);
+        return;
+      }
+      const p = (async () => {
+        try {
+          const sunStr = addDaysStr(weekMon, 6);
+          const q = fsQuery(
+            collection(db, 'artifacts', appId, 'public', 'data', 'posts'),
+            fsWhere('date', '>=', weekMon),
+            fsWhere('date', '<=', sunStr)
+          );
+          const snap = await fsGetDocs(q);
+          snap.forEach(s => {
+            const norm = normalizePostRecord({ id: s.id, ...s.data() });
+            if (norm) postsByIdMap.set(norm.id, norm);
+          });
+          loadedPostWeeks.add(weekMon);
+          rebuildPostsFromMap({ saveCache: false });
+          renderAll();
+          if (currentPostModalAccountId) renderPostModalContent();
+        } catch (err) {
+          console.warn(`ensureWeekPostsLoaded(${weekMon}) warning:`, err);
+        } finally {
+          loadingPostWeeks.delete(weekMon);
+        }
+      })();
+      loadingPostWeeks.set(weekMon, p);
+      return p;
+    }
+
+    async function ensureAccountHistoryLoaded(accId) {
+      if (!accId || allPostsLoadedOnce || loadedHistoryAccounts.has(accId)) return;
+      if (loadingHistoryAccounts.has(accId)) return loadingHistoryAccounts.get(accId);
+      if (typeof fsQuery !== 'function' || typeof fsWhere !== 'function' || typeof fsGetDocs !== 'function') {
+        loadedHistoryAccounts.add(accId);
+        return;
+      }
+      const p = (async () => {
+        try {
+          const q = fsQuery(
+            collection(db, 'artifacts', appId, 'public', 'data', 'posts'),
+            fsWhere('accountId', '==', accId)
+          );
+          const snap = await fsGetDocs(q);
+          snap.forEach(s => {
+            const norm = normalizePostRecord({ id: s.id, ...s.data() });
+            if (norm) postsByIdMap.set(norm.id, norm);
+          });
+          loadedHistoryAccounts.add(accId);
+          rebuildPostsFromMap({ saveCache: false });
+          if (currentPostModalAccountId === accId) renderPostModalContent();
+        } catch (err) {
+          console.warn(`ensureAccountHistoryLoaded(${accId}) warning:`, err);
+        } finally {
+          loadingHistoryAccounts.delete(accId);
+        }
+      })();
+      loadingHistoryAccounts.set(accId, p);
+      return p;
     }
 
     function getKpiTargetsForWeek(weekMon = selectedWeekMonday) {
@@ -4811,6 +5006,7 @@
       selectedWeekMonday = addDaysStr(selectedWeekMonday, deltaDays);
       closeWeekPopover();
       renderAll();
+      ensureWeekPostsLoaded(selectedWeekMonday);
     }
 
     function jumpToRealtimeWeek() {
@@ -4829,12 +5025,17 @@
           addDaysStr(currentRealtimeMonday, 7),
           currentRealtimeMonday,
           addDaysStr(currentRealtimeMonday, -7),
-          addDaysStr(currentRealtimeMonday, -14),
-          addDaysStr(currentRealtimeMonday, -21),
           '2026-10-19',
           '2026-09-14',
           '2026-09-07'
         ]);
+        let cursorWk = addDaysStr(currentRealtimeMonday, 7);
+        let guard = 0;
+        while (cursorWk >= '2026-09-07' && guard < 60) {
+          weekSet.add(cursorWk);
+          cursorWk = addDaysStr(cursorWk, -7);
+          guard++;
+        }
         posts.forEach(p => {
           const wm = getPostWeekMonday(p);
           if (wm) weekSet.add(wm);
@@ -4844,11 +5045,13 @@
           const sun = addDaysStr(wm, 6);
           const isCur = wm === currentRealtimeMonday;
           const isSel = wm === selectedWeekMonday;
+          const isLoaded = allPostsLoadedOnce || isWeekInLiveWindow(wm) || loadedPostWeeks.has(wm);
           const cnt = getPostsForWeek(wm).length;
+          const badgeTxt = isLoaded ? `${cnt} bài` : (cnt > 0 ? `${cnt} bài` : 'Bấm xem');
           return `
             <button type="button" class="sb-nav-btn ${isSel ? 'active' : ''}" onclick="selectWeekFromPopover('${wm}')" style="margin-bottom:2px;">
               <span>📅 ${formatShortDateVN(wm)} → ${formatShortDateVN(sun)} ${isCur ? '<strong style="color:#34d399;margin-left:4px;">(Tuần này)</strong>' : ''}</span>
-              <span class="sb-pill">${cnt} bài</span>
+              <span class="sb-pill">${badgeTxt}</span>
             </button>
           `;
         }).join('');
@@ -4864,6 +5067,7 @@
       selectedWeekMonday = wm;
       closeWeekPopover();
       renderAll();
+      ensureWeekPostsLoaded(wm);
     }
 
     function saveKpiTargets() {
@@ -5510,6 +5714,8 @@
         }
         const finalDate = res.videoId ? (res.dateStr || dateInp) : dateInp;
         const finalCat = (res.isPhoto && catVal === 'Clip nhảy') ? 'Ảnh' : catVal;
+        const targetWeekMon = getMondayOfWeekStr(finalDate);
+        await ensureWeekPostsLoaded(targetWeekMon);
         const dup = findExistingDuplicate(acc.id, res.videoId, res.cleanUrl);
         const postId = dup ? dup.id : (res.videoId ? `scan_${acc.id}_${res.videoId}` : `post_${Date.now()}`);
         const postObj = {
@@ -5517,16 +5723,14 @@
           accountId: acc.id,
           date: finalDate,
           postTime: res.timeStr || '',
-          weekMonday: getMondayOfWeekStr(finalDate),
+          weekMonday: targetWeekMon,
           category: finalCat,
           link: res.cleanUrl,
           status: 'ĐÃ ĐĂNG',
           note: dup ? (dup.note || '') : `Dán nhanh (${res.timeStr})${res.title ? ' • ' + res.title : ''}`,
           updatedAt: Date.now()
         };
-        const idx = posts.findIndex(p => p.id === postId);
-        if (idx >= 0) posts[idx] = postObj;
-        else posts.unshift(postObj);
+        upsertLocalPost(postObj);
         closeQuickPasteModal();
         renderAll();
         try {
@@ -5641,7 +5845,10 @@
     async function confirmSmartPasteSave() {
       const valid = pendingSmartPasteItems.filter(it => it.isValid && it.matchedAcc);
       if (valid.length === 0) return;
+      const missingWeeks = Array.from(new Set(valid.map(it => it.weekMon).filter(Boolean)));
+      await Promise.all(missingWeeks.map(wm => ensureWeekPostsLoaded(wm)));
       let saved = 0;
+      const batchObjs = [];
       for (const it of valid) {
         const acc = it.matchedAcc;
         const dup = findExistingDuplicate(acc.id, it.videoId, it.cleanUrl);
@@ -5658,11 +5865,9 @@
           note: dup ? (dup.note || '') : `Smart Paste (${it.timeStr})${it.title ? ' • ' + it.title : ''}`,
           updatedAt: Date.now() + saved
         };
-        const idx = posts.findIndex(p => p.id === postId);
-        if (idx >= 0) posts[idx] = obj;
-        else posts.unshift(obj);
+        upsertLocalPost(obj);
+        batchObjs.push(obj);
         saved++;
-        try { await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'posts', postId), obj, { merge: true }); } catch (e) {}
       }
       if (pendingSmartPasteSourceId) {
         const src = document.getElementById(pendingSmartPasteSourceId);
@@ -5670,6 +5875,7 @@
       }
       closeSmartPasteModal();
       renderAll();
+      try { await commitCollectionWritesBatch('posts', batchObjs); } catch (e) {}
       showToast(`🎉 Đã lưu thành công ${saved} bài đăng TikTok lên Firebase!`, 'success');
     }
 
@@ -5719,6 +5925,9 @@
       document.getElementById('pmTabWeek')?.classList.toggle('active', t === 'WEEK');
       document.getElementById('pmTabAll')?.classList.toggle('active', t === 'ALL');
       renderPostModalContent();
+      if (t === 'ALL' && currentPostModalAccountId) {
+        ensureAccountHistoryLoaded(currentPostModalAccountId);
+      }
     }
 
     function renderPostModalContent() {
@@ -5836,6 +6045,7 @@
         showToast(`⛔ Link thuộc ${res.handleStr}, không khớp với ${acc.handle}!`, 'error');
         return;
       }
+      await ensureWeekPostsLoaded(res.weekMon);
       const dup = findExistingDuplicate(acc.id, res.videoId, res.cleanUrl);
       const postId = dup ? dup.id : (res.videoId ? `scan_${acc.id}_${res.videoId}` : `post_${Date.now()}`);
       const obj = {
@@ -5850,9 +6060,7 @@
         note: `Gắn nhanh (${res.timeStr})${res.title ? ' • ' + res.title : ''}`,
         updatedAt: Date.now()
       };
-      const idx = posts.findIndex(p => p.id === postId);
-      if (idx >= 0) posts[idx] = obj;
-      else posts.unshift(obj);
+      upsertLocalPost(obj);
       if (inp) inp.value = '';
       renderPostModalContent();
       renderAll();
@@ -5991,6 +6199,8 @@
         }
       }
 
+      const targetWeekMon = getMondayOfWeekStr(dateVal);
+      await ensureWeekPostsLoaded(targetWeekMon);
       const dup = findExistingDuplicate(accId, vid, resolvedLink, editId);
       const postId = editId || (dup ? dup.id : (vid ? `scan_${accId}_${vid}` : `post_${Date.now()}`));
       const postObj = {
@@ -5998,7 +6208,7 @@
         accountId: accId,
         date: dateVal,
         postTime: finalPostTime,
-        weekMonday: getMondayOfWeekStr(dateVal),
+        weekMonday: targetWeekMon,
         category: catVal,
         link: resolvedLink,
         status: statusVal,
@@ -6012,9 +6222,7 @@
         await registerInvalidLinkInRegistry(vid, resolvedLink, postObj.invalidReason, accId);
       }
 
-      const idx = posts.findIndex(p => p.id === postId);
-      if (idx >= 0) posts[idx] = postObj;
-      else posts.unshift(postObj);
+      upsertLocalPost(postObj);
 
       resetPostEditorForm(currentPostModalAccountId || '');
       if (currentPostModalAccountId) renderPostModalContent();
@@ -6056,7 +6264,7 @@
           ? 'Bài đăng sẽ bị xóa khỏi danh sách hiển thị, nhưng mã link vẫn được giữ trong Sổ Đen Không Hợp Lệ (dán lại vẫn bị chặn).'
           : 'Bài đăng sẽ bị gỡ khỏi tiến độ KPI tuần và xóa đồng bộ trên Firebase.',
         async () => {
-          posts = posts.filter(p => p.id !== postId);
+          removeLocalPost(postId);
           if (currentPostModalAccountId) renderPostModalContent();
           renderAll();
           try {
@@ -6114,6 +6322,7 @@
       p.invalidReason = reason;
       p.invalidAt = Date.now();
       p.updatedAt = Date.now();
+      upsertLocalPost(p);
 
       if (p.link || vid) {
         await registerInvalidLinkInRegistry(vid, p.link, reason, p.accountId);
@@ -6142,6 +6351,7 @@
       p.status = 'ĐÃ ĐĂNG';
       p.invalidReason = '';
       p.updatedAt = Date.now();
+      upsertLocalPost(p);
 
       if (p.link || vid) {
         await removeInvalidLinkFromRegistry(vid, p.link);
@@ -6328,7 +6538,7 @@
           try { localStorage.setItem('ps_group_aliases', JSON.stringify(groupAliases)); } catch (err) {}
           try {
             await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'group_aliases'), groupAliases);
-            await Promise.all(touched.map(a => setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', a.id), a, { merge: true })));
+            await commitCollectionWritesBatch('accounts', touched);
           } catch (err) {}
         } else {
           roots.forEach(rk => {
@@ -6959,7 +7169,9 @@
     }
 
     async function ingestApifyItems(items, targetWeek, specificAccId = null) {
+      await ensureWeekPostsLoaded(targetWeek);
       let saved = 0;
+      const batchObjs = [];
       for (const item of (items || [])) {
         const vid = String(item.id || item.videoId || '');
         if (!vid) continue;
@@ -6991,9 +7203,12 @@
           note: `Tự dò Apify (${pTimeStr})${item.text ? ' • ' + String(item.text).trim().slice(0, 50) : ''}`,
           updatedAt: Date.now() + saved
         };
-        posts.unshift(postObj);
+        upsertLocalPost(postObj);
+        batchObjs.push(postObj);
         saved++;
-        try { await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'posts', postId), postObj, { merge: true }); } catch (e) {}
+      }
+      if (batchObjs.length > 0) {
+        try { await commitCollectionWritesBatch('posts', batchObjs); } catch (e) {}
       }
       return saved;
     }
@@ -7555,6 +7770,7 @@
         return;
       }
       let count = 0;
+      const batchObjs = [];
       for (let r = 1; r < rawRows.length; r++) {
         const row = rawRows[r];
         if (!row || row.length === 0) continue;
@@ -7606,9 +7822,12 @@
           note: noteVal,
           updatedAt: Date.now() + r
         };
-        posts.unshift(obj);
+        upsertLocalPost(obj);
+        batchObjs.push(obj);
         count++;
-        try { setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'posts', postId), obj, { merge: true }); } catch (e) {}
+      }
+      if (batchObjs.length > 0) {
+        try { await commitCollectionWritesBatch('posts', batchObjs); } catch (e) {}
       }
       renderAll();
       closeReportHubModal();
@@ -7758,6 +7977,20 @@
         if (idx >= 0 && idx < APIFY_ACCOUNTS.length) activeApifyIndex = idx;
         apifyQuotaCache = JSON.parse(localStorage.getItem('ps_apify_quota_cache') || '{}');
       } catch (e) {}
+      try {
+        const cachedAccs = JSON.parse(localStorage.getItem(ACCOUNTS_CACHE_KEY) || 'null');
+        if (Array.isArray(cachedAccs) && cachedAccs.length > 0) accounts = cachedAccs;
+      } catch (e) {}
+      try {
+        const cachedPosts = JSON.parse(localStorage.getItem(POSTS_CACHE_KEY) || 'null');
+        if (cachedPosts && Array.isArray(cachedPosts.items) && cachedPosts.items.length > 0) {
+          cachedPosts.items.forEach(item => {
+            const norm = normalizePostRecord(item);
+            if (norm && norm.id) postsByIdMap.set(norm.id, norm);
+          });
+          rebuildPostsFromMap({ saveCache: false });
+        }
+      } catch (e) {}
     }
 
     function setupOperatorModeFromUrl() {
@@ -7844,6 +8077,7 @@
           });
           list.sort((a, b) => (a.role === 'GROUP' ? -1 : 1) - (b.role === 'GROUP' ? -1 : 1) || ((a.order || 999) - (b.order || 999)));
           accounts = list;
+          try { localStorage.setItem(ACCOUNTS_CACHE_KEY, JSON.stringify(list)); } catch (e) {}
           setupOperatorModeFromUrl();
           renderAll();
         }
@@ -7854,17 +8088,36 @@
         if (txt) txt.textContent = 'Chế độ Offline cục bộ';
       });
 
-      // Listen Posts
-      onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'posts'), (snap) => {
-        const list = [];
+      // Listen Posts (Tối ưu v2: chỉ lắng nghe cửa sổ 3 tuần hoạt động; các tuần cũ tải theo nhu cầu + IndexedDB Cache)
+      const postsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'posts');
+      const canWindowPosts = typeof fsQuery === 'function' && typeof fsWhere === 'function';
+      const postsListenerTarget = canWindowPosts
+        ? fsQuery(postsColRef, fsWhere('date', '>=', LIVE_WINDOW_START_DATE), fsWhere('date', '<=', LIVE_WINDOW_END_DATE))
+        : postsColRef;
+
+      loadedPostWeeks.add(LIVE_WINDOW_START_MON);
+      loadedPostWeeks.add(currentRealtimeMonday);
+      loadedPostWeeks.add(LIVE_WINDOW_END_MON);
+
+      onSnapshot(postsListenerTarget, (snap) => {
+        if (canWindowPosts) {
+          for (const [existingId, existingPost] of postsByIdMap.entries()) {
+            const d = String(existingPost?.date || '');
+            if (d >= LIVE_WINDOW_START_DATE && d <= LIVE_WINDOW_END_DATE) {
+              postsByIdMap.delete(existingId);
+            }
+          }
+        } else {
+          postsByIdMap.clear();
+          allPostsLoadedOnce = true;
+        }
         snap.forEach(s => {
-          const raw = { id: s.id, ...s.data() };
-          raw.category = sanitizeVN(raw.category || '') || 'Bài đăng TikTok';
-          raw.note = sanitizeVN(raw.note || '');
-          list.push(raw);
+          const norm = normalizePostRecord({ id: s.id, ...s.data() });
+          if (norm && norm.id) postsByIdMap.set(norm.id, norm);
         });
-        posts = deduplicatePostsArray(list);
+        rebuildPostsFromMap();
         renderAll();
+        if (currentPostModalAccountId) renderPostModalContent();
       });
     }
 
