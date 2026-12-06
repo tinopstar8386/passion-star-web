@@ -897,8 +897,8 @@
       </nav>
 
       <div class="legend-bar">
-        <span class="legend-item"><span class="dot dot-pass"></span>Đạt (&gt;30p)</span>
-        <span class="legend-item"><span class="dot dot-short"></span>Thiếu phút</span>
+        <span class="legend-item"><span class="dot dot-pass"></span>Đạt (≥30p)</span>
+        <span class="legend-item"><span class="dot dot-short"></span>Thiếu giờ (&lt;30p)</span>
         <span class="legend-item"><span class="dot dot-sched"></span>Đã lên lịch</span>
         <span class="legend-item"><span class="dot dot-missed"></span>Vắng</span>
         <span class="legend-item"><span class="dot dot-empty"></span>Trống</span>
@@ -984,7 +984,7 @@
             </div>
             <div class="chip-row" style="margin-top:4px;">
               <button type="button" class="min-chip" onclick="setQuickMin(20)">20p</button>
-              <button type="button" class="min-chip" onclick="setQuickMin(31)">31p</button>
+              <button type="button" class="min-chip" onclick="setQuickMin(30)">30p</button>
               <button type="button" class="min-chip" onclick="setQuickMin(45)">45p</button>
               <button type="button" class="min-chip" onclick="setQuickMin(60)">60p</button>
               <button type="button" class="min-chip" onclick="setQuickMin(90)">90p</button>
@@ -1196,8 +1196,8 @@
           <div class="field-group">
             <label class="field-label" for="setStrictGreater">Điều kiện tính đạt</label>
             <select class="input-box" id="setStrictGreater">
+              <option value="gte">Tối thiểu (≥ 30 phút)</option>
               <option value="gt">Trên (&gt; 30 phút, tức ≥ 31p)</option>
-              <option value="gte">Từ (≥ 30 phút)</option>
             </select>
           </div>
         </div>
@@ -1273,7 +1273,8 @@
         monthlyTarget: 20,
         weeklyTarget: 5,
         minMinutes: 30,
-        strictGreater: true,
+        strictGreater: false,
+        customStrictOverride: false,
         weekMode: 'calendar',
         cloudSync: true,
         adminPin: ''
@@ -1303,10 +1304,12 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
+          const mergedSettings = { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) };
+          if (!mergedSettings.customStrictOverride) mergedSettings.strictGreater = false;
           return {
             ...DEFAULT_STATE,
             ...parsed,
-            settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
+            settings: mergedSettings,
             accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
             records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
             groupAccessTokens: parsed.groupAccessTokens && typeof parsed.groupAccessTokens === 'object' ? parsed.groupAccessTokens : {}
@@ -1438,6 +1441,26 @@
       const curWkIdx = todayObj ? todayObj.weekIdx : 0;
       const curWk = ms.weeks[curWkIdx];
       const curWkStat = st.weekStats[curWkIdx];
+      const limit = Number(state.settings.minMinutes) || 30;
+
+      // 0. Cảnh báo các ngày live thiếu giờ (<30p) trong tuần hiện tại hoặc từ hôm nay
+      if (curWk) {
+        const shortWeekDays = curWk.days.filter(d => {
+          const rec = state.records[`${acc.id}__${d.iso}`];
+          return rec && rec.status === 'live' && !isDayQualified(rec);
+        });
+        if (shortWeekDays.length > 0) {
+          severity = 'warn';
+          const shortTags = shortWeekDays.map(d => {
+            const r = state.records[`${acc.id}__${d.iso}`];
+            return `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)}: ${r.minutes}p)`;
+          }).join(', ');
+          alerts.push({
+            type: 'warn',
+            text: `Thiếu giờ (<${limit}p) tại ${shortTags} → Phải live lại đủ ${limit}p mới được tính KPI!`
+          });
+        }
+      }
 
       // 1. Chỉ xét tuần hiện tại (bỏ qua toàn bộ tuần cũ w < curWkIdx) & tính bù cho tuần tiếp theo
       if (curWk && curWkStat && curWkStat.qualified < wTarget) {
@@ -1962,7 +1985,10 @@
         let statusTag = '', timeStr = e.plannedTime || '—', minStr = '—';
         if (e.status === 'live') {
           const qual = isDayQualified(e);
-          statusTag = qual ? `<span class="status-tag tag-pass">Đạt KPI</span>` : `<span class="status-tag tag-short">Thiếu phút</span>`;
+          const limit = Number(state.settings.minMinutes) || 30;
+          statusTag = qual
+            ? `<span class="status-tag tag-pass">Đạt KPI</span>`
+            : `<span class="status-tag tag-short" title="Thiếu giờ, phải live lại đủ ${limit}p">Thiếu giờ (&lt;${limit}p • Cần live lại)</span>`;
           timeStr = (e.startTime && e.endTime) ? `${e.startTime} - ${e.endTime}` : (e.startTime || '—');
           minStr = `<strong>${e.minutes}</strong> phút`;
         } else if (e.status === 'scheduled') {
@@ -2159,9 +2185,10 @@
       const mins = Number(document.getElementById('sesMinutesInput').value) || 0;
       const limit = Number(state.settings.minMinutes) || 30;
       const pass = state.settings.strictGreater ? mins > limit : mins >= limit;
+      const ruleText = state.settings.strictGreater ? `>${limit}p` : `tối thiểu ${limit}p`;
       document.getElementById('sesKpiPreview').innerHTML = pass
-        ? `<span class="status-tag tag-pass"><i class="fa-solid fa-check"></i> ĐẠT KPI</span>`
-        : `<span class="status-tag tag-short"><i class="fa-solid fa-triangle-exclamation"></i> Chưa đủ (${state.settings.strictGreater ? '>' : '≥'}${limit}p)</span>`;
+        ? `<span class="status-tag tag-pass"><i class="fa-solid fa-check"></i> ĐẠT KPI (≥${limit}p)</span>`
+        : `<span class="status-tag tag-short"><i class="fa-solid fa-triangle-exclamation"></i> Thiếu giờ (${mins}/${limit}p) — Phải live lại đủ ${ruleText}!</span>`;
     }
 
     function saveCurrentSession() {
@@ -2191,7 +2218,12 @@
       }
       closeModal('sessionModal');
       renderAll();
-      showToast(`Đã lưu dữ liệu ngày ${date}`, 'ok');
+      if (sessionMode === 'live' && !isDayQualified(rec)) {
+        const limit = Number(state.settings.minMinutes) || 30;
+        showToast(`⚠️ Thiếu giờ (${rec.minutes}p < ${limit}p): Ngày ${date} chưa đạt, phải live lại đủ ${limit}p!`, 'warn');
+      } else {
+        showToast(`Đã lưu dữ liệu ngày ${date}`, 'ok');
+      }
     }
 
     function clearCurrentSession() {
@@ -2292,6 +2324,7 @@
       state.settings.weeklyTarget = Math.max(1, Number(document.getElementById('setWeeklyTarget').value) || 5);
       state.settings.minMinutes = Math.max(1, Number(document.getElementById('setMinMinutes').value) || 30);
       state.settings.strictGreater = document.getElementById('setStrictGreater').value === 'gt';
+      state.settings.customStrictOverride = true;
       state.settings.weekMode = document.getElementById('setWeekMode').value;
       state.settings.cloudSync = document.getElementById('setCloudSync').checked;
       saveState();
@@ -2892,7 +2925,10 @@
           if (remoteHasMore) {
             state.accounts = Array.isArray(remote.accounts) ? remote.accounts : state.accounts;
             state.records = remote.records || state.records;
-            if (remote.settings) state.settings = { ...state.settings, ...remote.settings };
+            if (remote.settings) {
+              state.settings = { ...state.settings, ...remote.settings };
+              if (!state.settings.customStrictOverride) state.settings.strictGreater = false;
+            }
             if (remote.groupAccessTokens) state.groupAccessTokens = remote.groupAccessTokens;
             state.updatedAt = remote.updatedAt || Date.now();
             if (!isOperatorMode() && ensureGroupTokens()) {

@@ -572,7 +572,7 @@
     const REPORT_LANG_KEY = 'ps_tiktok_report_lang_v2';
 
     const DEFAULT_DATA = {
-      settings: { monthlyTarget: 20, weeklyTarget: 5, minMinutes: 30, strictGreater: true, weekMode: 'calendar' },
+      settings: { monthlyTarget: 20, weeklyTarget: 5, minMinutes: 30, strictGreater: false, customStrictOverride: false, weekMode: 'calendar' },
       accounts: [],
       records: {}
     };
@@ -597,8 +597,10 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
+          const merged = { ...DEFAULT_DATA.settings, ...(parsed.settings || {}) };
+          if (!merged.customStrictOverride) merged.strictGreater = false;
           return {
-            settings: { ...DEFAULT_DATA.settings, ...(parsed.settings || {}) },
+            settings: merged,
             accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
             records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {}
           };
@@ -641,15 +643,15 @@
         weekLabel: (n) => `Tuần ${n}`,
         weekdays: ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'],
         wdShort: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'],
-        legPass: 'Đạt KPI (>30p)',
-        legShort: 'Chưa đủ phút',
+        legPass: 'Đạt KPI (≥30p)',
+        legShort: 'Thiếu giờ (<30p)',
         legSched: 'Lịch dự kiến',
         legMissed: 'Vắng / Nghỉ',
         statusPass: 'Đạt KPI',
         statusProgress: 'Đang thực hiện',
         statusWarn: 'Chưa đạt',
         stLivePass: 'Đạt KPI',
-        stLiveShort: 'Thiếu phút',
+        stLiveShort: 'Thiếu giờ (<30p)',
         stSched: 'Đã lên lịch',
         stMissed: 'Vắng / Nghỉ',
         colDate: 'Ngày Live',
@@ -693,15 +695,15 @@
         weekLabel: (n) => `第${n}周`,
         weekdays: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
         wdShort: ['一', '二', '三', '四', '五', '六', '日'],
-        legPass: '达标 (>30分)',
-        legShort: '时长不足',
+        legPass: '达标 (≥30分)',
+        legShort: '时长不足 (<30分)',
         legSched: '已排班',
         legMissed: '缺播/请假',
         statusPass: '已达标',
         statusProgress: '进行中',
         statusWarn: '未达标',
         stLivePass: '达标',
-        stLiveShort: '时长不足',
+        stLiveShort: '时长不足 (<30分)',
         stSched: '已排班',
         stMissed: '缺播/请假',
         colDate: '直播日期',
@@ -1083,8 +1085,10 @@
           const txt = document.getElementById('syncText');
           if (!snap.exists()) { pill.className = 'sync-pill ok'; txt.textContent = 'Cloud Ready'; return; }
           const remote = snap.data();
+          const merged = { ...DEFAULT_DATA.settings, ...(remote.settings || {}) };
+          if (!merged.customStrictOverride) merged.strictGreater = false;
           dataState = {
-            settings: { ...DEFAULT_DATA.settings, ...(remote.settings || {}) },
+            settings: merged,
             accounts: Array.isArray(remote.accounts) ? remote.accounts : [],
             records: remote.records && typeof remote.records === 'object' ? remote.records : {}
           };
