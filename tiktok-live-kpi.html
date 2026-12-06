@@ -953,7 +953,7 @@
 
         <div class="field-group">
           <label class="field-label" for="sesHostInput">Người lên live (buổi này, tuỳ chọn)</label>
-          <input type="text" class="input-box" id="sesHostInput" placeholder="Ai lên live buổi này? (tự điền nếu có)">
+          <input type="text" class="input-box" id="sesHostInput" oninput="updateSchedHostPreview()" placeholder="Ai lên live buổi này? (điền tên idol để nhắc nhận tài khoản)">
         </div>
 
         <div id="sesLiveFields">
@@ -1008,6 +1008,7 @@
               <input type="number" min="1" max="1440" class="input-box" id="sesPlannedMinInput" value="45">
             </div>
           </div>
+          <div id="sesSchedNotice" style="margin-top:10px;padding:9px 11px;border-radius:9px;font-size:0.77rem;font-weight:600;line-height:1.45;"></div>
         </div>
 
         <div class="field-group">
@@ -1443,7 +1444,57 @@
       const curWkStat = st.weekStats[curWkIdx];
       const limit = Number(state.settings.minMinutes) || 30;
 
-      // 0. Cảnh báo các ngày live thiếu giờ (<30p) trong tuần hiện tại hoặc từ hôm nay
+      // 0. Kiểm tra lịch đã set (nhắn idol xuống nhận tài khoản / cần set người lên live)
+      const todayRec = state.records[`${acc.id}__${tIso}`];
+      let handoverDate = null;
+      let handoverActionLabel = '';
+      if (todayRec && todayRec.status === 'scheduled') {
+        const host = (todayRec.hostName || '').trim();
+        const tTime = todayRec.plannedTime || '20:00';
+        handoverDate = tIso;
+        if (host) {
+          if (severity === 'none') severity = 'info';
+          handoverActionLabel = 'Xem lịch';
+          alerts.push({
+            type: 'info',
+            text: `📩 Hôm nay (${tTime} • Idol: ${host}): Đã set lịch đầy đủ → Nhắn idol xuống nhận tài khoản!`
+          });
+        } else {
+          if (severity !== 'danger') severity = 'warn';
+          handoverActionLabel = 'Set người live';
+          alerts.push({
+            type: 'warn',
+            text: `⚠️ Hôm nay (${tTime}): Đã set lịch nhưng chưa có người lên live → Hôm nay cần set người lên live và xuống nhận tài khoản!`
+          });
+        }
+      } else if (curWk) {
+        // Kiểm tra các lịch đã set trong tuần hiện tại (>= hôm nay)
+        const upcomingScheds = curWk.days
+          .filter(d => d.iso > tIso)
+          .map(d => ({ d, rec: state.records[`${acc.id}__${d.iso}`] }))
+          .filter(x => x.rec && x.rec.status === 'scheduled');
+        const withHost = upcomingScheds.filter(x => (x.rec.hostName || '').trim());
+        const noHost = upcomingScheds.filter(x => !(x.rec.hostName || '').trim());
+        if (withHost.length > 0) {
+          if (severity === 'none') severity = 'info';
+          const tags = withHost.map(x => `${WEEKDAY_VI[x.d.monIdx]}(${pad2(x.d.day)}: ${x.rec.hostName.trim()})`).join(', ');
+          alerts.push({
+            type: 'info',
+            text: `📩 Đã set lịch & người live (${tags}) → Nhắn idol xuống nhận tài khoản!`
+          });
+        }
+        if (noHost.length > 0) {
+          if (severity !== 'danger') severity = 'warn';
+          if (!handoverDate) { handoverDate = noHost[0].d.iso; handoverActionLabel = 'Set người live'; }
+          const tags = noHost.map(x => `${WEEKDAY_VI[x.d.monIdx]}(${pad2(x.d.day)})`).join(', ');
+          alerts.push({
+            type: 'warn',
+            text: `⚠️ Lịch (${tags}) chưa set người lên live → Cần set người lên live và xuống nhận tài khoản!`
+          });
+        }
+      }
+
+      // 0b. Cảnh báo các ngày live thiếu giờ (<30p) trong tuần hiện tại
       if (curWk) {
         const shortWeekDays = curWk.days.filter(d => {
           const rec = state.records[`${acc.id}__${d.iso}`];
@@ -1542,7 +1593,7 @@
         }
       }
 
-      return { severity, alerts, suggestDates };
+      return { severity, alerts, suggestDates, handoverDate, handoverActionLabel };
     }
 
     function autoScheduleSuggestions(accId) {
@@ -1577,7 +1628,7 @@
           saveState(true);
         }
         renderAll();
-        showToast(`Đã tự xếp ${added} lịch bù cho ${acc.accountName}`, 'ok');
+        showToast(`⚠️ Đã xếp ${added} lịch live (chưa có người live) — Cần set người lên live và xuống nhận tài khoản!`, 'warn', 4800);
       } else {
         showToast('Các ngày gợi ý đã có lịch từ trước rồi', 'ok');
       }
@@ -1601,39 +1652,55 @@
       }
 
       const hasDanger = items.some(x => x.info.severity === 'danger');
+      const hasWarn = items.some(x => x.info.severity === 'warn');
       const previewChips = items.slice(0, 3).map(x => {
-        const col = x.info.severity === 'danger' ? '#dc2626' : '#b45309';
-        const bg = x.info.severity === 'danger' ? '#fee2e2' : '#fef3c7';
+        const sev = x.info.severity;
+        const col = sev === 'danger' ? '#dc2626' : (sev === 'warn' ? '#b45309' : '#0369a1');
+        const bg = sev === 'danger' ? '#fee2e2' : (sev === 'warn' ? '#fef3c7' : '#e0f2fe');
         const label = getDisplayName(x.acc);
-        return `<span style="background:${bg};color:${col};padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(label)}: ${escHtml(x.info.alerts[0].text.split('→')[0].trim())}</span>`;
+        return `<span style="background:${bg};color:${col};padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(label)}: ${escHtml(x.info.alerts[0].text)}</span>`;
       }).join('');
 
       const rowsHtml = alertsExpanded ? `
         <div class="alert-list">
-          ${items.map(x => `
+          ${items.map(x => {
+            const sev = x.info.severity;
+            const icon = sev === 'danger' ? '🔴' : (sev === 'warn' ? '⚠️' : '📩');
+            const titleCol = sev === 'danger' ? '#dc2626' : (sev === 'warn' ? '#b45309' : '#0369a1');
+            return `
             <div class="alert-row">
               <div class="alert-row-left">
-                <strong style="color:${x.info.severity === 'danger' ? '#dc2626' : '#b45309'};">
-                  ${x.info.severity === 'danger' ? '🔴' : '⚠️'} ${escHtml(getDisplayName(x.acc))}
+                <strong style="color:${titleCol};">
+                  ${icon} ${escHtml(getDisplayName(x.acc))}
                 </strong>
                 <span style="color:var(--text-muted);">(${escHtml(x.acc.accountName)})</span>
                 <span>• ${x.info.alerts.map(a => escHtml(a.text)).join(' | ')}</span>
               </div>
-              ${x.info.suggestDates.length > 0 ? `
-                <button type="button" class="btn btn-xs btn-sky" onclick="autoScheduleSuggestions('${x.acc.id}')">
-                  <i class="fa-solid fa-calendar-check"></i> Tự xếp lịch gợi ý (${x.info.suggestDates.length} ngày)
-                </button>` : ''}
-            </div>
-          `).join('')}
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${x.info.handoverDate ? `
+                  <button type="button" class="btn btn-xs btn-amber" onclick="openSessionModal('${x.acc.id}', '${x.info.handoverDate}')">
+                    <i class="fa-solid fa-user-pen"></i> ${escHtml(x.info.handoverActionLabel || 'Set người live')}
+                  </button>` : ''}
+                ${x.info.suggestDates.length > 0 ? `
+                  <button type="button" class="btn btn-xs btn-sky" onclick="autoScheduleSuggestions('${x.acc.id}')">
+                    <i class="fa-solid fa-calendar-check"></i> Tự xếp lịch gợi ý (${x.info.suggestDates.length} ngày)
+                  </button>` : ''}
+              </div>
+            </div>`;
+          }).join('')}
         </div>` : '';
 
+      const stripStyle = (!hasDanger && !hasWarn)
+        ? 'background:#f0f9ff;border-color:#bae6fd;'
+        : '';
+
       host.innerHTML = `
-        <div class="alert-strip ${hasDanger ? 'urgent' : ''}">
+        <div class="alert-strip ${hasDanger ? 'urgent' : ''}" style="${stripStyle}">
           <div class="alert-head">
             <div class="alert-summary">
-              <span>${hasDanger ? '🚨' : '⚠️'} Cảnh báo tiến độ KPI (${items.length} tài khoản):</span>
+              <span>${hasDanger ? '🚨' : (hasWarn ? '⚠️' : '📩')} Nhắc lịch &amp; Tiến độ KPI (${items.length} nhóm):</span>
               ${!alertsExpanded ? previewChips : ''}
-              ${!alertsExpanded && items.length > 3 ? `<span style="font-size:0.72rem;color:var(--text-muted);">+${items.length - 3} TK khác</span>` : ''}
+              ${!alertsExpanded && items.length > 3 ? `<span style="font-size:0.72rem;color:var(--text-muted);">+${items.length - 3} nhóm khác</span>` : ''}
             </div>
             <button type="button" class="btn btn-xs btn-ghost" onclick="toggleAlertsExpand()">
               <span>${alertsExpanded ? 'Thu gọn' : 'Xem chi tiết & gợi ý'}</span>
@@ -2160,6 +2227,24 @@
       document.querySelectorAll('#sessionModal .mode-pill').forEach(btn => btn.classList.toggle('active', btn.dataset.mode === mode));
       document.getElementById('sesLiveFields').style.display = mode === 'live' ? 'block' : 'none';
       document.getElementById('sesSchedFields').style.display = mode === 'scheduled' ? 'block' : 'none';
+      updateSchedHostPreview();
+    }
+
+    function updateSchedHostPreview() {
+      const box = document.getElementById('sesSchedNotice');
+      if (!box || sessionMode !== 'scheduled') return;
+      const host = (document.getElementById('sesHostInput')?.value || '').trim();
+      if (host) {
+        box.style.background = '#f0f9ff';
+        box.style.border = '1px solid #bae6fd';
+        box.style.color = '#0369a1';
+        box.innerHTML = `📩 Đã có người lên live (<strong>${escHtml(host)}</strong>) — Sau khi lưu lịch, nhớ <strong>nhắn idol xuống nhận tài khoản</strong>!`;
+      } else {
+        box.style.background = '#fffbeb';
+        box.style.border = '1px solid #fde68a';
+        box.style.color = '#b45309';
+        box.innerHTML = `⚠️ Chưa set người lên live — <strong>Cần set người lên live và xuống nhận tài khoản!</strong>`;
+      }
     }
 
     function setQuickMin(mins) {
@@ -2220,7 +2305,15 @@
       renderAll();
       if (sessionMode === 'live' && !isDayQualified(rec)) {
         const limit = Number(state.settings.minMinutes) || 30;
-        showToast(`⚠️ Thiếu giờ (${rec.minutes}p < ${limit}p): Ngày ${date} chưa đạt, phải live lại đủ ${limit}p!`, 'warn');
+        showToast(`⚠️ Thiếu giờ (${rec.minutes}p < ${limit}p): Ngày ${date} chưa đạt, phải live lại đủ ${limit}p!`, 'warn', 4500);
+      } else if (sessionMode === 'scheduled') {
+        const acc = state.accounts.find(a => a.id === accountId);
+        const disp = acc ? getDisplayName(acc) : '';
+        if (rec.hostName) {
+          showToast(`📩 Đã set lịch ${disp} (${rec.plannedTime} • Idol: ${rec.hostName}) — Nhắn idol xuống nhận tài khoản!`, 'ok', 5000);
+        } else {
+          showToast(`⚠️ Đã set lịch ${disp} (${rec.plannedTime}) nhưng chưa có người live — Cần set người lên live và xuống nhận tài khoản!`, 'warn', 5000);
+        }
       } else {
         showToast(`Đã lưu dữ liệu ngày ${date}`, 'ok');
       }
@@ -2305,7 +2398,11 @@
       }
       closeModal('batchModal');
       renderAll();
-      showToast(`Đã xếp thêm ${added} lịch live trong tháng`, 'ok');
+      if (added > 0) {
+        showToast(`⚠️ Đã xếp ${added} lịch live (chưa set người live) — Cần set người lên live và xuống nhận tài khoản!`, 'warn', 4800);
+      } else {
+        showToast('Các ngày đã chọn đều đã có dữ liệu', 'ok');
+      }
     }
 
     // ==================== SETTINGS, EXPORT & FIREBASE BACKUP ====================
@@ -3173,7 +3270,7 @@
       }
     });
 
-    function showToast(msg, type = 'ok') {
+    function showToast(msg, type = 'ok', duration = 3400) {
       const wrap = document.getElementById('toastWrap');
       const div = document.createElement('div');
       div.className = 'toast';
@@ -3182,7 +3279,7 @@
         : '<i class="fa-solid fa-circle-exclamation" style="color:#fbbf24;"></i>';
       div.innerHTML = `${icon}<span>${escHtml(msg)}</span>`;
       wrap.appendChild(div);
-      setTimeout(() => div.remove(), 3200);
+      setTimeout(() => div.remove(), duration);
     }
 
     if (!isOperatorMode()) {
