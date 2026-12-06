@@ -1921,8 +1921,10 @@
 
         // ================= LOGIC BÁO ĐỘNG KHẨN THIẾT BỊ [TẠM] (ALL SHEETS, PC / MOBILE / DESKTOP APP) =================
         const TEMP_ALARMS_KEY = 'passion_temp_device_alarms';
+        const DELETED_TEMP_ALARMS_KEY = 'passion_temp_device_alarms_deleted';
         const LEGACY_ALARMS_KEY = 'prime_radiant_alarms';
         const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+        const DELETED_ALARM_TTL_MS = 14 * ONE_DAY_MS;
         let lastTempAlarmSyncAt = 0;
 
         function getTodayVN() {
@@ -2005,18 +2007,78 @@
             return current;
         }
 
+        function loadDeletedTempAlarms() {
+            const cutoff = Date.now() - DELETED_ALARM_TTL_MS;
+            const cleaned = {};
+            try {
+                const raw = JSON.parse(localStorage.getItem(DELETED_TEMP_ALARMS_KEY) || '{}');
+                if (raw && typeof raw === 'object') {
+                    Object.entries(raw).forEach(([id, ts]) => {
+                        if (id && typeof ts === 'number' && ts >= cutoff) {
+                            cleaned[id] = ts;
+                        }
+                    });
+                }
+            } catch (_) {}
+            return cleaned;
+        }
+
+        function saveDeletedTempAlarms(mapObj) {
+            const cutoff = Date.now() - DELETED_ALARM_TTL_MS;
+            const cleaned = {};
+            Object.entries(mapObj || {}).forEach(([id, ts]) => {
+                if (id && typeof ts === 'number' && ts >= cutoff) {
+                    cleaned[id] = ts;
+                }
+            });
+            try {
+                localStorage.setItem(DELETED_TEMP_ALARMS_KEY, JSON.stringify(cleaned));
+            } catch (_) {}
+            return cleaned;
+        }
+
+        function findTempAlarmMatch(alarms, sheetName, account, deviceText, email = '') {
+            if (!Array.isArray(alarms) || alarms.length === 0) return null;
+            const targetId = getTempAlarmId(sheetName, account, deviceText);
+            const exact = alarms.find(a => a && a.id === targetId);
+            if (exact) return exact;
+
+            const normSheet = String(sheetName || currentSheetName || '').trim().toLowerCase();
+            const normEmail = String(email || '').trim().toLowerCase();
+            const normDev = normalizeDeviceText(deviceText).toLowerCase();
+            if (normEmail && normDev) {
+                return alarms.find(a =>
+                    a &&
+                    String(a.sheetName || '').trim().toLowerCase() === normSheet &&
+                    String(a.email || '').trim().toLowerCase() === normEmail &&
+                    normalizeDeviceText(a.device).toLowerCase() === normDev
+                ) || null;
+            }
+            return null;
+        }
+
         function saveTempAlarms(alarms, options = {}) {
             const safeList = Array.isArray(alarms) ? alarms : [];
+            const deletedIds = options.deletedIds ? saveDeletedTempAlarms(options.deletedIds) : loadDeletedTempAlarms();
             try {
                 localStorage.setItem(TEMP_ALARMS_KEY, JSON.stringify(safeList));
             } catch (_) {}
 
             if (options.syncFirestore && window.db && window.fs) {
-                window.fs.setDoc(
+                return window.fs.setDoc(
                     window.fs.doc(window.db, "2fa_cache", "temp_device_alarms"),
-                    { alarms: safeList, updatedAt: Date.now() }
+                    { alarms: safeList, deletedIds, updatedAt: Date.now() }
                 ).catch(() => {});
             }
+            return Promise.resolve();
+        }
+
+        function waitFirestoreSyncBriefly(syncPromise, maxWaitMs = 1200) {
+            if (!syncPromise || typeof syncPromise.then !== 'function') return Promise.resolve();
+            return Promise.race([
+                syncPromise.catch(() => {}),
+                new Promise(resolve => setTimeout(resolve, maxWaitMs))
+            ]);
         }
 
         async function syncTempAlarmsFromFirestore(force = false) {
@@ -2028,27 +2090,51 @@
             try {
                 const snap = await window.fs.getDoc(window.fs.doc(window.db, "2fa_cache", "temp_device_alarms"));
                 if (!snap.exists()) return;
-                const remoteAlarms = snap.data()?.alarms;
+                const docData = snap.data() || {};
+                const remoteAlarms = docData.alarms;
                 if (!Array.isArray(remoteAlarms)) return;
+
+                const mergedDeleted = { ...loadDeletedTempAlarms() };
+                if (docData.deletedIds && typeof docData.deletedIds === 'object') {
+                    Object.entries(docData.deletedIds).forEach(([id, ts]) => {
+                        if (id && typeof ts === 'number' && (!mergedDeleted[id] || ts > mergedDeleted[id])) {
+                            mergedDeleted[id] = ts;
+                        }
+                    });
+                }
 
                 const localAlarms = loadTempAlarms();
                 const mergedMap = new Map();
-                localAlarms.forEach(a => { if (a && a.id) mergedMap.set(a.id, a); });
+                localAlarms.forEach(a => {
+                    if (!a || !a.id) return;
+                    const delTs = mergedDeleted[a.id];
+                    if (typeof delTs === 'number' && (typeof a.addedAt !== 'number' || delTs >= a.addedAt)) {
+                        return;
+                    }
+                    mergedMap.set(a.id, a);
+                });
 
                 remoteAlarms.forEach(remote => {
                     if (!remote || !remote.id) return;
+                    const delTs = mergedDeleted[remote.id];
+                    if (typeof delTs === 'number' && (typeof remote.addedAt !== 'number' || delTs >= remote.addedAt)) {
+                        return;
+                    }
                     const local = mergedMap.get(remote.id);
                     if (!local) {
                         mergedMap.set(remote.id, remote);
                     } else if (local.preExisting && !remote.preExisting) {
-                        // Ưu tiên mốc thời gian thực từ máy đã tạo
                         mergedMap.set(remote.id, remote);
-                    } else if (typeof remote.addedAt === 'number' && typeof local.addedAt === 'number' && remote.addedAt > local.addedAt && !remote.preExisting && local.preExisting) {
+                    } else if (!local.preExisting && remote.preExisting) {
+                        // Giữ mốc thời gian thực từ máy đã tạo
+                    } else if (typeof remote.addedAt === 'number' && typeof local.addedAt === 'number' && remote.addedAt > local.addedAt) {
                         mergedMap.set(remote.id, remote);
+                    } else if (remote.acknowledgedDate && !local.acknowledgedDate && remote.dateAdded === local.dateAdded) {
+                        mergedMap.set(remote.id, { ...local, acknowledgedDate: remote.acknowledgedDate });
                     }
                 });
 
-                saveTempAlarms(Array.from(mergedMap.values()), { syncFirestore: false });
+                saveTempAlarms(Array.from(mergedMap.values()), { syncFirestore: false, deletedIds: mergedDeleted });
             } catch (_) {}
         }
 
@@ -2075,36 +2161,41 @@
         function isDeviceOverdueInTable(item, deviceText) {
             if (!item || !isTemporaryDeviceText(deviceText)) return false;
             const account = item.tenIdol || item.email || '';
-            const id = getTempAlarmId(currentSheetName, account, deviceText);
             const alarms = loadTempAlarms();
-            const match = alarms.find(a => a.id === id);
-            // Nếu thiết bị [TẠM] đã có sẵn trên Sheet mà chưa từng lưu timestamp -> coi là quá hạn cần out ngay
-            if (!match) return true;
+            const match = findTempAlarmMatch(alarms, currentSheetName, account, deviceText, item.email || '');
+            // Chưa có mốc trong localStorage -> chờ checkPrimeRadiantAlarms / Firestore đồng bộ trước, không báo quá hạn giả
+            if (!match) return false;
             return isTempAlarmOverdue(match);
         }
 
         function findRowIndexForAlarm(alarm) {
             if (!alarm || !Array.isArray(allData)) return -1;
+            if (alarm.sheetName && alarm.sheetName !== currentSheetName) return -1;
             const accKey = String(alarm.account || '').trim().toLowerCase();
             const emailKey = String(alarm.email || '').trim().toLowerCase();
+            if (emailKey) {
+                const byEmail = allData.findIndex(item => item && String(item.email || '').trim().toLowerCase() === emailKey);
+                if (byEmail >= 0) return byEmail;
+            }
             return allData.findIndex(item => {
                 if (!item) return false;
-                const iEmail = String(item.email || '').trim().toLowerCase();
                 const iName = String(item.tenIdol || '').trim().toLowerCase();
                 const iLabel = String(item.tenIdol || item.email || '').trim().toLowerCase();
-                if (emailKey && iEmail && iEmail === emailKey) return true;
                 return iLabel === accKey || (iName && iName === accKey);
             });
         }
 
         function triggerPrimeRadiantAlarm(accountIdentifier, deviceName, options = {}) {
-            if (!deviceName) return;
+            if (!deviceName) return Promise.resolve();
             const sheetName = options.sheetName || currentSheetName;
             // Chỉ theo dõi thiết bị [TẠM] (hoặc truyền forceTrack)
-            if (!options.forceTrack && !isTemporaryDeviceText(deviceName)) return;
+            if (!options.forceTrack && !isTemporaryDeviceText(deviceName)) return Promise.resolve();
 
             const alarms = loadTempAlarms();
             const id = getTempAlarmId(sheetName, accountIdentifier, deviceName);
+            const deletedIds = loadDeletedTempAlarms();
+            if (deletedIds[id]) delete deletedIds[id];
+
             const today = getTodayVN();
             const now = Date.now();
             const existingIdx = alarms.findIndex(a => a.id === id);
@@ -2134,16 +2225,25 @@
                     acknowledgedDate: ''
                 };
             }
-            saveTempAlarms(alarms, { syncFirestore: true });
+            return saveTempAlarms(alarms, { syncFirestore: true, deletedIds });
         }
 
-        function removeTempAlarmForDevice(accountIdentifier, deviceName, sheetName = currentSheetName) {
+        function removeTempAlarmForDevice(accountIdentifier, deviceName, sheetName = currentSheetName, email = '') {
             const targetId = getTempAlarmId(sheetName, accountIdentifier, deviceName);
-            const alarms = loadTempAlarms().filter(a => a.id !== targetId);
-            saveTempAlarms(alarms, { syncFirestore: true });
+            const matched = findTempAlarmMatch(loadTempAlarms(), sheetName, accountIdentifier, deviceName, email);
+            const removedId = matched ? matched.id : targetId;
+            const deletedIds = loadDeletedTempAlarms();
+            const now = Date.now();
+            deletedIds[targetId] = now;
+            if (removedId) deletedIds[removedId] = now;
+
+            const alarms = loadTempAlarms().filter(a => a.id !== targetId && a.id !== removedId);
+            const syncPromise = saveTempAlarms(alarms, { syncFirestore: true, deletedIds });
             document.querySelectorAll('.alarm-toast').forEach(el => {
-                if (el.getAttribute('data-alarm-id') === targetId) el.remove();
+                const tid = el.getAttribute('data-alarm-id');
+                if (tid === targetId || tid === removedId) el.remove();
             });
+            return syncPromise;
         }
 
         function playUrgentAlarmBeep() {
@@ -2265,7 +2365,7 @@
                 sheetName: alarm.sheetName || currentSheetName,
                 pass: sessionPass
             })
-            .then(() => {
+            .then(async () => {
                 runScript('logDeviceAction', {
                     account: item.tenIdol || item.email,
                     actionType: 'Out thiết bị [TẠM]',
@@ -2276,7 +2376,9 @@
                 allData[rowIndex].thietBiIdol = newDeviceString;
                 allData[rowIndex].thietBiTroLi = "";
                 syncCurrentSheetToFirebase();
-                removeTempAlarmForDevice(alarm.account, alarm.device, alarm.sheetName || currentSheetName);
+                await waitFirestoreSyncBriefly(
+                    removeTempAlarmForDevice(alarm.account, alarm.device, alarm.sheetName || currentSheetName, item.email || '')
+                );
                 updateRowDeviceCell(rowIndex);
                 checkPrimeRadiantAlarms({ silent: true });
                 showToast(`✅ Đã xóa thiết bị [TẠM] khỏi ${item.tenIdol || item.email}!`, 'success', 4000);
@@ -2297,8 +2399,8 @@
 
             const nowMs = Date.now();
             const today = getTodayVN();
-            const yesterday = getYesterdayVN();
             let alarms = loadTempAlarms();
+            const deletedIds = loadDeletedTempAlarms();
             const currentRows = Array.isArray(allData) ? allData : [];
 
             // Tạo danh sách thiết bị [TẠM] hiện hữu trên bảng đang mở
@@ -2323,26 +2425,43 @@
                     if (!alarm || !alarm.id) return false;
                     const sheet = alarm.sheetName || currentSheetName;
                     if (sheet === currentSheetName) {
-                        return activeTempMap.has(alarm.id);
+                        if (activeTempMap.has(alarm.id)) return true;
+                        // Kiểm tra fallback theo email + tên máy nếu tên Idol trên sheet vừa đổi
+                        const fallbackHit = Array.from(activeTempMap.values()).some(info =>
+                            info.item.email && alarm.email &&
+                            String(info.item.email).trim().toLowerCase() === String(alarm.email).trim().toLowerCase() &&
+                            normalizeDeviceText(info.devText).toLowerCase() === normalizeDeviceText(alarm.device).toLowerCase()
+                        );
+                        return fallbackHit;
                     }
                     return true;
                 });
                 if (alarms.length !== prevLen) mutated = true;
             }
 
-            // 2. Tự động nhận diện các thiết bị [TẠM] đã có sẵn trên Sheet nhưng chưa có timestamp
+            // 2. Tự động ghi nhận các thiết bị [TẠM] mới thấy chưa có mốc thời gian:
+            // Bắt đầu theo dõi từ hôm nay (preExisting: false) để không báo thoát giả khi vừa thêm rồi thoát ra vô lại trong ngày.
             const alarmMap = new Map(alarms.map(a => [a.id, a]));
             activeTempMap.forEach((info, id) => {
                 if (!alarmMap.has(id)) {
+                    const fallbackMatch = findTempAlarmMatch(alarms, currentSheetName, info.account, info.devText, info.item.email || '');
+                    if (fallbackMatch) {
+                        fallbackMatch.id = id;
+                        fallbackMatch.account = info.account;
+                        alarmMap.set(id, fallbackMatch);
+                        mutated = true;
+                        return;
+                    }
+                    if (deletedIds[id]) delete deletedIds[id];
                     const entry = {
                         id,
                         sheetName: currentSheetName,
                         account: info.account,
                         email: info.item.email || '',
                         device: normalizeDeviceText(info.devText),
-                        dateAdded: yesterday,
-                        addedAt: nowMs - (25 * 3600 * 1000),
-                        preExisting: true,
+                        dateAdded: today,
+                        addedAt: nowMs,
+                        preExisting: false,
                         acknowledgedDate: ''
                     };
                     alarms.push(entry);
@@ -2381,13 +2500,17 @@
             });
 
             if (mutated || options.syncFirestore) {
-                saveTempAlarms(alarms, { syncFirestore: Boolean(options.syncFirestore) });
+                saveTempAlarms(alarms, { syncFirestore: Boolean(options.syncFirestore), deletedIds });
             }
 
             renderTempDeviceUrgentBanner(overdueInSheet, trackingInSheet);
 
-            // Cập nhật badge đỏ trực tiếp trong các ô thiết bị đang quá hạn
-            overdueInSheet.forEach(({ rowIndex }) => {
+            // Đồng bộ lại badge trong tất cả các ô có thiết bị [TẠM] (cả quá hạn lẫn đang theo dõi trong ngày)
+            const rowsToRefresh = new Set([
+                ...overdueInSheet.map(x => x.rowIndex),
+                ...trackingInSheet.map(x => x.rowIndex)
+            ]);
+            rowsToRefresh.forEach((rowIndex) => {
                 if (rowIndex >= 0) updateRowDeviceCell(rowIndex);
             });
 
@@ -2816,6 +2939,7 @@
 
         function forceRefreshData() {
             if (!sessionPass) return;
+            const thisReqId = ++currentFetchRequestId;
             currentlyExpandedRowIndex = -1;
             showToast('Đang tải dữ liệu mới từ máy chủ...', 'success');
             document.getElementById('dataTableBody').innerHTML = generateSkeletonHTML();
@@ -2823,6 +2947,7 @@
             const reqSheetName = (currentSheetName === 'Velion' ? 'Velion Technologies' : currentSheetName);
             runScript('getSheetData', { sheetName: reqSheetName, pass: sessionPass })
                 .then(async (data) => {
+                    if (thisReqId !== currentFetchRequestId) return;
                     let loadedData = sanitizeAccountData(data);
                     if ((!loadedData || loadedData.length === 0) && window.db && window.fs) {
                         try {
@@ -2833,6 +2958,7 @@
                             }
                         } catch (e) {}
                     }
+                    if (thisReqId !== currentFetchRequestId) return;
                     allData = loadedData;
                     renderTable(allData);
                     resetTimer();
@@ -2844,6 +2970,7 @@
                     showToast('Đã đồng bộ với Google Sheets!', 'success');
                 })
                 .catch(async (error) => {
+                    if (thisReqId !== currentFetchRequestId) return;
                     if (error.message && error.message.includes("AUTH_FAILED")) {
                         lockApp();
                         return;
@@ -2853,6 +2980,7 @@
                             const safeID = currentSheetName.replace(/\s+/g, '_');
                             const docSnap = await window.fs.getDoc(window.fs.doc(window.db, "2fa_cache", safeID));
                             if (docSnap.exists() && docSnap.data().dataArray && docSnap.data().dataArray.length > 0) {
+                                if (thisReqId !== currentFetchRequestId) return;
                                 allData = sanitizeAccountData(docSnap.data().dataArray);
                                 renderTable(allData);
                                 syncTempAlarmsFromFirestore().finally(() => checkPrimeRadiantAlarms());
@@ -5160,20 +5288,23 @@
             input.parentElement.innerHTML = `<div class="px-3 py-1 flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin text-indigo-500 text-[10px]"></i><span class="text-[11px] text-slate-500">Đang lưu...</span></div>`;
 
             const savedScrollY = window.scrollY;
-            runScript('updateDeviceToMasterSheet', { targetEmail: item.email, targetTiktok: item.tiktokId, targetName: item.tenIdol, newDeviceString: finalString, sheetName: currentSheetName, pass: sessionPass })
-                .then(() => {
+            const activeSheet = currentSheetName;
+            runScript('updateDeviceToMasterSheet', { targetEmail: item.email, targetTiktok: item.tiktokId, targetName: item.tenIdol, newDeviceString: finalString, sheetName: activeSheet, pass: sessionPass })
+                .then(async () => {
                     allData[rowIndex].thietBiIdol = finalString;
                     allData[rowIndex].thietBiTroLi = "";
                     if (newVal) learnCustomDeviceEntries([newVal]);
                     const accName = item.tenIdol || item.email;
+                    const syncJobs = [];
                     if (isTemporaryDeviceText(oldDevice) && (!newVal || !isTemporaryDeviceText(newVal) || normalizeDeviceText(newVal).toLowerCase() !== normalizeDeviceText(oldDevice).toLowerCase())) {
-                        removeTempAlarmForDevice(accName, oldDevice, currentSheetName);
+                        syncJobs.push(removeTempAlarmForDevice(accName, oldDevice, activeSheet, item.email || ''));
                     }
                     if (newVal && isTemporaryDeviceText(newVal)) {
                         const changed = !isTemporaryDeviceText(oldDevice) || normalizeDeviceText(newVal).toLowerCase() !== normalizeDeviceText(oldDevice).toLowerCase();
-                        triggerPrimeRadiantAlarm(accName, newVal, { isJustAdded: changed, sheetName: currentSheetName, email: item.email });
+                        syncJobs.push(triggerPrimeRadiantAlarm(accName, newVal, { isJustAdded: changed, sheetName: activeSheet, email: item.email }));
                     }
-                    syncCurrentSheetToFirebase();
+                    syncJobs.push(syncCurrentSheetToFirebase());
+                    await waitFirestoreSyncBriefly(Promise.all(syncJobs));
                     updateRowDeviceCell(rowIndex);
                     checkPrimeRadiantAlarms({ silent: true });
                     window.scrollTo({ top: savedScrollY, behavior: 'instant' });
@@ -5197,15 +5328,17 @@
             tagElem.innerHTML = `<div class="px-3 py-1 flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin text-rose-500 text-[10px]"></i><span class="text-[11px] text-rose-500 font-medium">Đang xóa...</span></div>`;
 
             const savedScrollY = window.scrollY;
-            runScript('updateDeviceToMasterSheet', { targetEmail: item.email, targetTiktok: item.tiktokId, targetName: item.tenIdol, newDeviceString: finalString, sheetName: currentSheetName, pass: sessionPass })
-                .then(() => {
+            const activeSheet = currentSheetName;
+            runScript('updateDeviceToMasterSheet', { targetEmail: item.email, targetTiktok: item.tiktokId, targetName: item.tenIdol, newDeviceString: finalString, sheetName: activeSheet, pass: sessionPass })
+                .then(async () => {
                     runScript('logDeviceAction', { account: item.tenIdol || item.email, actionType: 'Xóa thiết bị', device: deletedDevice, pass: sessionPass }).catch(() => {});
                     allData[rowIndex].thietBiIdol = finalString;
                     allData[rowIndex].thietBiTroLi = "";
+                    const syncJobs = [syncCurrentSheetToFirebase()];
                     if (isTemporaryDeviceText(deletedDevice)) {
-                        removeTempAlarmForDevice(item.tenIdol || item.email, deletedDevice, currentSheetName);
+                        syncJobs.push(removeTempAlarmForDevice(item.tenIdol || item.email, deletedDevice, activeSheet, item.email || ''));
                     }
-                    syncCurrentSheetToFirebase();
+                    await waitFirestoreSyncBriefly(Promise.all(syncJobs));
                     updateRowDeviceCell(rowIndex);
                     checkPrimeRadiantAlarms({ silent: true });
                     window.scrollTo({ top: savedScrollY, behavior: 'instant' });
@@ -5869,9 +6002,10 @@
 
             const finalString = resultArr.join(', ');
             const savedScrollY = window.scrollY;
+            const activeSheet = currentSheetName;
 
-            runScript('updateDeviceToMasterSheet', { targetEmail: item.email, targetTiktok: item.tiktokId, targetName: item.tenIdol, newDeviceString: finalString, sheetName: currentSheetName, pass: sessionPass })
-                .then(() => {
+            runScript('updateDeviceToMasterSheet', { targetEmail: item.email, targetTiktok: item.tiktokId, targetName: item.tenIdol, newDeviceString: finalString, sheetName: activeSheet, pass: sessionPass })
+                .then(async () => {
                     logsToPush.forEach(l => {
                         runScript('logDeviceAction', { account: item.tenIdol || item.email, actionType: l.action, device: l.dev, pass: sessionPass }).catch(() => {});
                     });
@@ -5879,18 +6013,19 @@
                     allData[targetIndex].thietBiTroLi = "";
                     learnCustomDeviceEntries(resultArr);
 
+                    const syncJobs = [];
                     alarmsToRemove.forEach(oldDev => {
-                        removeTempAlarmForDevice(accLabel, oldDev, currentSheetName);
+                        syncJobs.push(removeTempAlarmForDevice(accLabel, oldDev, activeSheet, item.email || ''));
                     });
                     alarmsToTrigger.forEach(a => {
-                        triggerPrimeRadiantAlarm(accLabel, a.dev, {
+                        syncJobs.push(triggerPrimeRadiantAlarm(accLabel, a.dev, {
                             isJustAdded: a.isJustAdded,
-                            sheetName: currentSheetName,
+                            sheetName: activeSheet,
                             email: item.email
-                        });
+                        }));
                     });
-
-                    syncCurrentSheetToFirebase();
+                    syncJobs.push(syncCurrentSheetToFirebase());
+                    await waitFirestoreSyncBriefly(Promise.all(syncJobs));
 
                     // Cập nhật ô thiết bị ngay tại hàng đó mà không render lại toàn bộ trang
                     updateRowDeviceCell(targetIndex);

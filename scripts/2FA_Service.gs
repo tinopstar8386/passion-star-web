@@ -131,19 +131,8 @@ function handleAppScriptRequest(e) {
  * 5. Acc Idol mới: Vùng M51:U69, kết thúc tại ô "Account on Agency" ở cột M.
  * 6. Acc Idol Retire: Vùng W3:AN106 gồm 2 cột song song (W:AE và AF:AN).
  */
-function getSheetData(sheetName) {
-  const ss = getMasterSpreadsheet();
-  const sheet = ss.getSheetByName("Tkhoan");
-  if (!sheet) throw new Error("Không tìm thấy trang tính 'Tkhoan' trong bảng tính.");
-
-  const values = sheet.getDataRange().getValues();
+function resolveTkhoanSectionBounds(values) {
   const numRows = values.length;
-
-  // Chuẩn hóa tên tab truy vấn
-  const tab = (sheetName || "Passion Star").toString().trim();
-  const normTab = tab.toLowerCase();
-
-  // Định vị các mốc tiêu đề động trong trang tính
   let idolTeamHeaderRow = -1;     // Dòng header "TEAM | Email..." của Idol Team (~ row 50)
   let velionTitleRow = -1;        // Dòng tiêu đề "Velion Agency..." (~ row 94)
   let primeRadiantTitleRow = -1;  // Dòng tiêu đề "Prime Radiant Agency..." (~ row 106)
@@ -164,7 +153,7 @@ function getSheetData(sheetName) {
     // 1. Mốc Idol Team (tìm tiêu đề IDOL TEAM hoặc hàng header TEAM + Email)
     if (aLower.includes("idol team") || (colA === "TEAM" && bLower.includes("email") && idolTeamHeaderRow === -1)) {
       if (aLower.includes("idol team") && i + 1 < numRows && (values[i + 1][0] || "").toString().trim() === "TEAM") {
-        idolTeamHeaderRow = i + 1; // Hàng tiêu đề cột là hàng kế tiếp
+        idolTeamHeaderRow = i + 1;
       } else if (idolTeamHeaderRow === -1) {
         idolTeamHeaderRow = i;
       }
@@ -197,7 +186,7 @@ function getSheetData(sheetName) {
       const isAccMoiColHeader = (mLower === "email" || mLower.includes("email đăng nhập") || mLower === "outlook") &&
                                 (accMoiStartRow !== -1 || colP.includes("idol") || colP.includes("user") || (i >= 35 && i <= 80));
       if (isAccMoiTitle || isAccMoiColHeader) {
-        accMoiStartRow = i + 1; // Bắt đầu ngay sau dòng tiêu đề / header cột
+        accMoiStartRow = i + 1;
       }
     }
 
@@ -216,6 +205,80 @@ function getSheetData(sheetName) {
   if (passionTitleRow === -1) passionTitleRow = 120;     // Row 121
   if (endDataRow === -1) endDataRow = Math.min(passionTitleRow + 26, numRows);
 
+  const sectionMarkers = [velionTitleRow, primeRadiantTitleRow, passionTitleRow, endDataRow]
+    .filter(idx => idx >= 0)
+    .sort((a, b) => a - b);
+
+  function getNextBoundary(afterIdx, fallbackEnd) {
+    for (let k = 0; k < sectionMarkers.length; k++) {
+      if (sectionMarkers[k] > afterIdx) return sectionMarkers[k];
+    }
+    return fallbackEnd;
+  }
+
+  let velionStart = velionTitleRow + 1;
+  if (velionStart < numRows && (values[velionStart][0] || "").toString().trim().toUpperCase() === "TEAM") {
+    velionStart++;
+  }
+
+  let primeStart = primeRadiantTitleRow + 1;
+  if (primeStart < numRows && (values[primeStart][0] || "").toString().trim().toUpperCase() === "TEAM") {
+    primeStart++;
+  }
+
+  let passionStart = passionTitleRow + 1;
+  while (passionStart < numRows && (!(values[passionStart][1] || "").toString().trim() && !(values[passionStart][0] || "").toString().trim())) {
+    passionStart++;
+  }
+  if (passionStart < numRows && (values[passionStart][0] || "").toString().trim().toUpperCase() === "TEAM") {
+    passionStart++;
+  }
+
+  const idolStart = idolTeamHeaderRow + 1;
+  const idolEnd = getNextBoundary(idolTeamHeaderRow, velionTitleRow);
+  const velionEnd = getNextBoundary(velionTitleRow, primeRadiantTitleRow);
+  const primeEnd = getNextBoundary(primeRadiantTitleRow, passionTitleRow);
+  const passionEnd = getNextBoundary(passionTitleRow, endDataRow > passionStart ? endDataRow : Math.min(passionStart + 25, numRows));
+
+  return {
+    numRows,
+    idolTeamHeaderRow,
+    velionTitleRow,
+    primeRadiantTitleRow,
+    passionTitleRow,
+    endDataRow,
+    accMoiStartRow,
+    accMoiEndRow,
+    mainDataStart: Math.min(idolStart, velionStart, primeStart, passionStart),
+    idolTeam: { start: idolStart, end: idolEnd },
+    velion: { start: velionStart, end: velionEnd },
+    primeRadiant: { start: primeStart, end: primeEnd },
+    passionStar: { start: passionStart, end: passionEnd }
+  };
+}
+
+function getSheetData(sheetName) {
+  const ss = getMasterSpreadsheet();
+  const sheet = ss.getSheetByName("Tkhoan");
+  if (!sheet) throw new Error("Không tìm thấy trang tính 'Tkhoan' trong bảng tính.");
+
+  const values = sheet.getDataRange().getValues();
+  const bounds = resolveTkhoanSectionBounds(values);
+  const {
+    numRows,
+    idolTeamHeaderRow,
+    velionTitleRow,
+    primeRadiantTitleRow,
+    passionTitleRow,
+    endDataRow,
+    accMoiStartRow,
+    accMoiEndRow
+  } = bounds;
+
+  // Chuẩn hóa tên tab truy vấn
+  const tab = (sheetName || "Passion Star").toString().trim();
+  const normTab = tab.toLowerCase();
+
   // =========================================================================
   // XỬ LÝ TRẢ VỀ THEO TỪNG TAB YÊU CẦU
   // =========================================================================
@@ -224,8 +287,8 @@ function getSheetData(sheetName) {
   if (normTab.includes("idol team") || normTab === "idol") {
     const list = [];
     let currentTeam = "";
-    const startIdx = idolTeamHeaderRow + 1; // Sau dòng 50 -> Dòng 51
-    const endIdx = velionTitleRow;           // Đến trước dòng 94
+    const startIdx = bounds.idolTeam.start;
+    const endIdx = bounds.idolTeam.end;
 
     for (let i = startIdx; i < endIdx && i < numRows; i++) {
       const row = values[i];
@@ -268,12 +331,8 @@ function getSheetData(sheetName) {
   // 2. VELION / VELION TECHNOLOGIES (Vùng A96:J105, từ sau header đến trước Prime Radiant)
   if (normTab.includes("velion")) {
     const list = [];
-    let startIdx = velionTitleRow + 1; // Sau dòng 94
-    // Bỏ qua dòng tiêu đề cột nếu có (Dòng 95: TEAM | Email...)
-    if (startIdx < numRows && (values[startIdx][0] || "").toString().trim().toUpperCase() === "TEAM") {
-      startIdx++;
-    }
-    const endIdx = primeRadiantTitleRow; // Đến trước Prime Radiant (~ dòng 106)
+    const startIdx = bounds.velion.start;
+    const endIdx = bounds.velion.end;
 
     for (let i = startIdx; i < endIdx && i < numRows; i++) {
       const row = values[i];
@@ -310,12 +369,8 @@ function getSheetData(sheetName) {
   // 3. PRIME RADIANT (Vùng A108:J120, từ sau header đến trước Passion Star)
   if (normTab.includes("prime radiant") || normTab.includes("radiant")) {
     const list = [];
-    let startIdx = primeRadiantTitleRow + 1; // Sau dòng 106
-    // Bỏ qua dòng tiêu đề cột nếu có (Dòng 107)
-    if (startIdx < numRows && (values[startIdx][0] || "").toString().trim().toUpperCase() === "TEAM") {
-      startIdx++;
-    }
-    const endIdx = passionTitleRow; // Đến trước Passion Star (~ dòng 121)
+    const startIdx = bounds.primeRadiant.start;
+    const endIdx = bounds.primeRadiant.end;
 
     for (let i = startIdx; i < endIdx && i < numRows; i++) {
       const row = values[i];
@@ -352,16 +407,8 @@ function getSheetData(sheetName) {
   // 4. PASSION STAR (Vùng A123:J145, kết thúc tại ô "End Data")
   if (normTab.includes("passion")) {
     const list = [];
-    let startIdx = passionTitleRow + 1;
-    // Bỏ qua dòng trống hoặc header (Dòng 122 trống -> bắt đầu dòng 123)
-    while (startIdx < numRows && (!(values[startIdx][1] || "").toString().trim() && !(values[startIdx][0] || "").toString().trim())) {
-      startIdx++;
-    }
-    if (startIdx < numRows && (values[startIdx][0] || "").toString().trim().toUpperCase() === "TEAM") {
-      startIdx++;
-    }
-
-    const endIdx = endDataRow !== -1 ? endDataRow : Math.min(startIdx + 25, numRows);
+    const startIdx = bounds.passionStar.start;
+    const endIdx = bounds.passionStar.end;
 
     for (let i = startIdx; i < endIdx && i < numRows; i++) {
       const row = values[i];
@@ -579,12 +626,25 @@ function updateDeviceToMasterSheet(targetEmail, targetTiktok, targetName, newDev
   const cleanTiktok = (targetTiktok || "").toString().trim().toLowerCase();
   const cleanName = (targetName || "").toString().trim().toLowerCase();
   const normSheet = (targetSheetName || "").toString().trim().toLowerCase();
-  const preferAccMoi = normSheet.includes("mới") || normSheet.includes("moi") || normSheet.includes("waiting");
-  const preferRetire = normSheet.includes("retire");
+
+  const isAccMoi = normSheet.includes("mới") || normSheet.includes("moi") || normSheet.includes("waiting");
+  const isRetire = normSheet.includes("retire");
+  const isIdolTeam = normSheet.includes("idol team") || normSheet === "idol";
+  const isVelion = normSheet.includes("velion");
+  const isPrimeRadiant = normSheet.includes("prime radiant") || normSheet.includes("radiant") || normSheet === "pr";
+  const isPassionStar = !isIdolTeam && !isPrimeRadiant && (normSheet.includes("passion") || normSheet === "ps");
+
+  function matchByMode(rowEmail, rowTiktok, rowName, mode) {
+    if (mode === "email") return Boolean(cleanEmail && rowEmail === cleanEmail);
+    if (mode === "tiktok") return Boolean(cleanTiktok && rowTiktok === cleanTiktok);
+    if (mode === "name") return Boolean(cleanName && cleanName !== "blank" && rowName === cleanName && (rowEmail || rowTiktok));
+    return false;
+  }
 
   // Nếu đang ở Acc Idol mới và có sheet riêng tên "Acc Idol mới", kiểm tra cập nhật trên đó trước
-  if (preferAccMoi) {
+  if (isAccMoi) {
     const dedicatedNames = ["Acc Idol mới", "Acc Idol Mới", "Idol mới", "TK Idol Waiting"];
+    const modes = ["email", "tiktok", "name"];
     for (let sIdx = 0; sIdx < dedicatedNames.length; sIdx++) {
       const dSheet = ss.getSheetByName(dedicatedNames[sIdx]);
       if (!dSheet) continue;
@@ -592,15 +652,16 @@ function updateDeviceToMasterSheet(targetEmail, targetTiktok, targetName, newDev
       if (dVals.length === 0) continue;
       const hasTeamCol = (dVals[0][0] || "").toString().trim().toUpperCase() === "TEAM";
       const off = hasTeamCol ? 1 : 0;
-      for (let r = 0; r < dVals.length; r++) {
-        const em = (dVals[r][off] || "").toString().trim().toLowerCase();
-        const nm = (dVals[r][off + 3] || "").toString().trim().toLowerCase();
-        const tt = (dVals[r][off + 4] || "").toString().trim().toLowerCase();
-        if ((cleanEmail && em === cleanEmail) ||
-            (cleanTiktok && tt === cleanTiktok) ||
-            (cleanName && cleanName !== "blank" && nm === cleanName)) {
-          dSheet.getRange(r + 1, off + 6).setValue(newDeviceString);
-          return { success: true, row: r + 1, section: "acc_moi_sheet" };
+      for (let m = 0; m < modes.length; m++) {
+        for (let r = 0; r < dVals.length; r++) {
+          const em = (dVals[r][off] || "").toString().trim().toLowerCase();
+          const nm = (dVals[r][off + 3] || "").toString().trim().toLowerCase();
+          const tt = (dVals[r][off + 4] || "").toString().trim().toLowerCase();
+          if (matchByMode(em, tt, nm, modes[m])) {
+            dSheet.getRange(r + 1, off + 6).setValue(newDeviceString);
+            dSheet.getRange(r + 1, off + 7).setValue("");
+            return { success: true, row: r + 1, section: "acc_moi_sheet" };
+          }
         }
       }
     }
@@ -610,70 +671,123 @@ function updateDeviceToMasterSheet(targetEmail, targetTiktok, targetName, newDev
   if (!sheet) throw new Error("Không tìm thấy trang tính Tkhoan");
 
   const values = sheet.getDataRange().getValues();
+  const bounds = resolveTkhoanSectionBounds(values);
 
-  function tryUpdateAccMoi(row, rowIdx) {
+  function tryUpdateAccMoi(row, rowIdx, mode) {
     if (row.length <= 12) return null;
     const emailM = (row[12] || "").toString().trim().toLowerCase();
     const nameP = row.length > 15 ? (row[15] || "").toString().trim().toLowerCase() : "";
     const tiktokQ = row.length > 16 ? (row[16] || "").toString().trim().toLowerCase() : "";
-    if ((cleanEmail && emailM === cleanEmail) ||
-        (cleanTiktok && tiktokQ === cleanTiktok) ||
-        (cleanName && cleanName !== "blank" && nameP === cleanName && (emailM || tiktokQ))) {
+    if (!emailM.includes("@") && (emailM === "email" || emailM.includes("email đăng nhập") || emailM === "outlook" || nameP === "tên idol" || nameP === "usersname")) {
+      return null;
+    }
+    if (matchByMode(emailM, tiktokQ, nameP, mode)) {
       sheet.getRange(rowIdx + 1, 18).setValue(newDeviceString); // Cột R
+      sheet.getRange(rowIdx + 1, 19).setValue("");              // Xóa Cột S (thietBiTroLi đã gộp)
       return { success: true, row: rowIdx + 1, section: "acc_moi" };
     }
     return null;
   }
 
-  function tryUpdateMain(row, rowIdx) {
+  function tryUpdateMain(row, rowIdx, mode, sectionLabel) {
+    const teamA = (row[0] || "").toString().trim().toLowerCase();
     const emailA = (row[1] || "").toString().trim().toLowerCase();
     const tiktokA = (row[5] || "").toString().trim().toLowerCase();
     const nameA = (row[4] || "").toString().trim().toLowerCase();
-    if ((cleanEmail && emailA === cleanEmail) ||
-        (cleanTiktok && tiktokA === cleanTiktok) ||
-        (cleanName && cleanName !== "blank" && nameA === cleanName && emailA)) {
+    if (teamA === "team" || emailA === "email đăng nhập" || emailA === "outlook" || teamA.includes("end data") || teamA === "end") {
+      return null;
+    }
+    if (matchByMode(emailA, tiktokA, nameA, mode)) {
       sheet.getRange(rowIdx + 1, 7).setValue(newDeviceString); // Cột G
-      return { success: true, row: rowIdx + 1, section: "main" };
+      sheet.getRange(rowIdx + 1, 8).setValue("");              // Xóa Cột H (thietBiTroLi đã gộp)
+      return { success: true, row: rowIdx + 1, section: sectionLabel || "main" };
     }
     return null;
   }
 
-  function tryUpdateRetire(row, rowIdx) {
+  function tryUpdateRetire(row, rowIdx, mode) {
     if (row.length <= 22) return null;
     const emailW = (row[22] || "").toString().trim().toLowerCase();
     const nameZ = row.length > 25 ? (row[25] || "").toString().trim().toLowerCase() : "";
     const tiktokAA = row.length > 26 ? (row[26] || "").toString().trim().toLowerCase() : "";
-    if ((cleanEmail && emailW === cleanEmail) ||
-        (cleanTiktok && tiktokAA === cleanTiktok) ||
-        (cleanName && cleanName !== "blank" && nameZ === cleanName && emailW)) {
+    if (emailW === "outlook" || emailW.includes("end data") || emailW.includes("end  data")) {
+      return null;
+    }
+    if (matchByMode(emailW, tiktokAA, nameZ, mode)) {
       sheet.getRange(rowIdx + 1, 28).setValue(newDeviceString); // Cột AB
       return { success: true, row: rowIdx + 1, section: "retire" };
     }
     return null;
   }
 
-  // Quét ưu tiên đúng phân vùng theo tab đang mở trên 2fa.html trước
-  if (preferAccMoi) {
-    for (let i = 0; i < values.length; i++) {
-      const hit = tryUpdateAccMoi(values[i], i);
-      if (hit) return hit;
+  function searchMainRange(startIdx, endIdx, modes, sectionLabel) {
+    const from = Math.max(0, startIdx);
+    const to = Math.min(values.length, endIdx);
+    for (let m = 0; m < modes.length; m++) {
+      for (let i = from; i < to; i++) {
+        const hit = tryUpdateMain(values[i], i, modes[m], sectionLabel);
+        if (hit) return hit;
+      }
     }
-  } else if (preferRetire) {
-    for (let i = 0; i < values.length; i++) {
-      const hit = tryUpdateRetire(values[i], i);
-      if (hit) return hit;
-    }
+    return null;
   }
 
-  // Fallback quét toàn bộ 3 phân vùng
-  for (let i = 0; i < values.length; i++) {
-    const row = values[i];
-    const hitMain = tryUpdateMain(row, i);
-    if (hitMain) return hitMain;
-    const hitMoi = tryUpdateAccMoi(row, i);
-    if (hitMoi) return hitMoi;
-    const hitRet = tryUpdateRetire(row, i);
-    if (hitRet) return hitRet;
+  const strictModes = ["email", "tiktok", "name"];
+
+  // 1. Quét ĐÚNG phân vùng của tab đang mở trên 2fa.html
+  if (isAccMoi) {
+    const startIdx = bounds.accMoiStartRow !== -1 ? bounds.accMoiStartRow : 45;
+    const endIdx = bounds.accMoiEndRow !== -1 ? bounds.accMoiEndRow : values.length;
+    for (let m = 0; m < strictModes.length; m++) {
+      for (let i = startIdx; i < endIdx && i < values.length; i++) {
+        const hit = tryUpdateAccMoi(values[i], i, strictModes[m]);
+        if (hit) return hit;
+      }
+    }
+  } else if (isRetire) {
+    const endIdx = Math.min(106, values.length);
+    for (let m = 0; m < strictModes.length; m++) {
+      for (let i = 2; i < endIdx; i++) {
+        const hit = tryUpdateRetire(values[i], i, strictModes[m]);
+        if (hit) return hit;
+      }
+    }
+  } else if (isPrimeRadiant) {
+    const hit = searchMainRange(bounds.primeRadiant.start, bounds.primeRadiant.end, strictModes, "prime_radiant");
+    if (hit) return hit;
+  } else if (isPassionStar) {
+    const hit = searchMainRange(bounds.passionStar.start, bounds.passionStar.end, strictModes, "passion_star");
+    if (hit) return hit;
+  } else if (isVelion) {
+    const hit = searchMainRange(bounds.velion.start, bounds.velion.end, strictModes, "velion");
+    if (hit) return hit;
+  } else if (isIdolTeam) {
+    const hit = searchMainRange(bounds.idolTeam.start, bounds.idolTeam.end, strictModes, "idol_team");
+    if (hit) return hit;
+  }
+
+  // 2. Fallback an toàn: nếu đã chỉ định rõ tab chính (PR/PS/Velion/Idol Team),
+  // CHỈ cho phép fallback theo EMAIL chính xác tuyệt đối (KHÔNG bao giờ match theo tên Idol/TikTok sang tab khác!)
+  if (isPrimeRadiant || isPassionStar || isVelion || isIdolTeam) {
+    if (cleanEmail) {
+      const emailFallback = searchMainRange(bounds.mainDataStart, values.length, ["email"], "main_email_fallback");
+      if (emailFallback) return emailFallback;
+    }
+    throw new Error("Không tìm thấy tài khoản tương ứng trong tab " + targetSheetName + " trên Google Sheet.");
+  }
+
+  // 3. Fallback cho caller không truyền sheetName: ưu tiên khớp email trên toàn bảng trước rồi mới tới tiktok/name
+  for (let m = 0; m < strictModes.length; m++) {
+    for (let i = bounds.mainDataStart; i < values.length; i++) {
+      const hitMain = tryUpdateMain(values[i], i, strictModes[m], "main");
+      if (hitMain) return hitMain;
+    }
+    for (let i = 0; i < values.length; i++) {
+      const hitMoi = tryUpdateAccMoi(values[i], i, strictModes[m]);
+      if (hitMoi) return hitMoi;
+      const hitRet = tryUpdateRetire(values[i], i, strictModes[m]);
+      if (hitRet) return hitRet;
+    }
   }
 
   throw new Error("Không tìm thấy tài khoản tương ứng để cập nhật thiết bị trên Google Sheet.");
