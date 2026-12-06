@@ -2449,76 +2449,206 @@
             else { body.setAttribute('data-theme', 'dark'); showToast("Đã chuyển giao diện Tối", "info", 1500); }
         }
 
-        function isTeamOffOnDate(teamName, targetDateStr, leavesList) {
-            if (!teamName || !targetDateStr) return false;
-            const leaves = leavesList || window.globalOffLeaves || [];
-            if (!leaves || leaves.length === 0) return false;
-            
-            const tClean = String(teamName).toLowerCase().replace(/[\s:_ -]/g, '');
-            
-            // Từ khóa nhận diện riêng biệt cho từng team / idol (tránh nhận nhầm giáo viên như Ken, Dino, U)
-            const coreKeys = new Set();
-            if (tClean.includes('elris') || tClean.includes('bee')) { coreKeys.add('elris'); coreKeys.add('bee'); }
-            else if (tClean.includes('bnart') || tClean.includes('vnart')) { coreKeys.add('bnart'); coreKeys.add('vnart'); }
-            else if (tClean.includes('royen')) { coreKeys.add('royen'); coreKeys.add('royenone'); }
-            else if (tClean.includes('orion')) { coreKeys.add('orion'); }
-            else if (tClean.includes('angelik')) { coreKeys.add('angelik'); }
-            else if (tClean.includes('fashion')) { coreKeys.add('fashion'); }
-            else if (tClean.includes('miracle')) { coreKeys.add('miracle'); }
-            else { coreKeys.add(tClean); }
+        function normalizeOffMatchKey(str) {
+            return String(str || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/đ/gi, 'd')
+                .toLowerCase()
+                .replace(/[\s:_.\-()]+/g, '')
+                .trim();
+        }
 
-            // Nhận diện nhân sự Livestream thuộc team từ danh sách nhân sự off_employees
+        function resolveSubgroupCoreKeys(rawGroupOrTeam) {
+            const raw = String(rawGroupOrTeam || '').replace(/\s+/g, ' ').trim();
+            if (!raw) return [];
+            const up = raw.toUpperCase();
+            let sub = raw;
+            if (raw.includes('-')) {
+                sub = raw.split('-').slice(1).join('-').trim();
+            } else if (up.startsWith('TEAM ')) {
+                const tokens = raw.split(' ');
+                if (tokens.length >= 3) sub = tokens.slice(2).join(' ').trim();
+            }
+            const tClean = normalizeOffMatchKey(sub || raw);
+            const fullClean = normalizeOffMatchKey(raw);
+            const keys = new Set();
+            if (tClean.includes('elris') || tClean.includes('bee') || fullClean.includes('elris') || fullClean.includes('bee')) {
+                keys.add('elris'); keys.add('bee');
+            } else if (tClean.includes('bnart') || tClean.includes('vnart') || fullClean.includes('bnart') || fullClean.includes('vnart')) {
+                keys.add('bnart'); keys.add('vnart');
+            } else if (tClean.includes('royen') || fullClean.includes('royen')) {
+                keys.add('royen'); keys.add('royenone');
+            } else if (tClean.includes('orion') || fullClean.includes('orion')) {
+                keys.add('orion');
+            } else if (tClean.includes('angelik') || fullClean.includes('angelik')) {
+                keys.add('angelik');
+            } else if (tClean.includes('fashion') || fullClean.includes('fashion')) {
+                keys.add('fashion');
+            } else if (tClean.includes('miracle') || fullClean.includes('miracle')) {
+                keys.add('miracle');
+            } else if (tClean.includes('lullaby') || fullClean.includes('lullaby')) {
+                keys.add('lullaby');
+            } else if (tClean) {
+                keys.add(tClean);
+            }
+            return Array.from(keys);
+        }
+
+        function isNonLivestreamRoleOrGroup(roleStr, groupStr = '') {
+            const rUp = String(roleStr || '').toUpperCase();
+            const gUp = String(groupStr || '').toUpperCase();
+            return (
+                rUp.includes('TEACHER') || rUp.includes('MANAGER') || rUp.includes('MEDIA') || rUp.includes('ACCOUNTANT') || rUp.includes('HR') ||
+                gUp.includes('TEACHER') || gUp === 'MANAGER' || gUp.includes('MEDIA') || gUp.includes('GIMBAL') || gUp.includes('ACCOUNTANT')
+            );
+        }
+
+        function getActiveOffEmployeesForDate(targetDateStr) {
+            const masterList = Array.isArray(window.globalOffEmployees) ? window.globalOffEmployees : [];
+            const monthMap = window.globalOffMonthEmployeesMap;
+            const ym = String(targetDateStr || '').slice(0, 7);
+
+            let base = (monthMap && ym && Array.isArray(monthMap[ym]) && monthMap[ym].length > 0) ? monthMap[ym] : null;
+            if (!base && monthMap && ym) {
+                const prevMonths = Object.keys(monthMap)
+                    .filter(k => k < ym && Array.isArray(monthMap[k]) && monthMap[k].length > 0)
+                    .sort()
+                    .reverse();
+                if (prevMonths.length > 0) base = monthMap[prevMonths[0]];
+            }
+            if (!base) base = masterList;
+
+            const seen = new Set();
+            const out = [];
+            for (const item of base) {
+                const cleanName = String(item?.name || '').trim();
+                if (!cleanName) continue;
+                const k = normalizeOffMatchKey(cleanName);
+                if (!k || seen.has(k)) continue;
+                seen.add(k);
+                const masterMatch = masterList.find(m => normalizeOffMatchKey(m?.name) === k);
+                out.push({
+                    name: cleanName,
+                    group: String(item.group || masterMatch?.group || '').replace(/\s+/g, ' ').trim(),
+                    role: String(item.role || masterMatch?.role || 'LIVESTEAM').trim(),
+                    customBadge: String(item.customBadge || masterMatch?.customBadge || '').trim()
+                });
+            }
+            return out;
+        }
+        window.getActiveOffEmployeesForDate = getActiveOffEmployeesForDate;
+
+        function getTeamLeaveSummaryOnDate(teamName, targetDateStr, leavesList) {
+            if (!teamName || !targetDateStr) return { isAnyOff: false, isAllOff: false, totalMembers: 0, offMembers: 0 };
+            const leaves = leavesList || window.globalOffLeaves || [];
+            if (!leaves || leaves.length === 0) return { isAnyOff: false, isAllOff: false, totalMembers: 0, offMembers: 0 };
+
+            const coreKeys = new Set(resolveSubgroupCoreKeys(teamName));
+            if (coreKeys.size === 0) return { isAnyOff: false, isAllOff: false, totalMembers: 0, offMembers: 0 };
+
+            // Nhận diện nhân sự Livestream thuộc team theo danh sách nhân sự tháng (đồng bộ 100% với off.html)
+            const activeEmps = getActiveOffEmployeesForDate(targetDateStr);
             const memberNames = new Set();
-            if (Array.isArray(window.globalOffEmployees)) {
-                for (const emp of window.globalOffEmployees) {
-                    const eRole = String(emp.role || '').toUpperCase();
-                    // Bỏ qua Giáo viên, Quản lý, Kỹ thuật - chỉ xét nhân sự livestream
-                    if (eRole && !eRole.includes('LIVE')) continue;
-                    
-                    const eName = String(emp.name || '').toLowerCase().replace(/[\s:_ -]/g, '');
-                    const eBadge = String(emp.customBadge || '').toLowerCase().replace(/[\s:_ -]/g, '');
-                    const eGroup = String(emp.group || '').toLowerCase().replace(/[\s:_ -]/g, '');
-                    
-                    for (const k of coreKeys) {
-                        if (eName === k || eBadge === k || (eGroup && eGroup.includes(k))) {
-                            if (eName) memberNames.add(eName);
-                            break;
-                        }
+            const nonLiveNames = new Set();
+            const knownLiveSubs = new Set(['ANGELIK', 'ORION', 'FASHION', 'ROYEN:ONE', 'ELRIS', 'BEE', 'MIRACLE', 'LULLABY', 'BNART', 'VNART']);
+
+            for (const emp of activeEmps) {
+                const eName = normalizeOffMatchKey(emp.name);
+                if (!eName) continue;
+                const eRoleUp = String(emp.role || '').trim().toUpperCase();
+                const eGroupUp = String(emp.group || '').replace(/\s+/g, ' ').trim().toUpperCase();
+                if (isNonLivestreamRoleOrGroup(eRoleUp, eGroupUp)) {
+                    nonLiveNames.add(eName);
+                    continue;
+                }
+                const isLiveEmp = !eRoleUp || eRoleUp.includes('LIVE') || eGroupUp.startsWith('TEAM ') || knownLiveSubs.has(eGroupUp);
+                if (!isLiveEmp) continue;
+
+                const empKeys = new Set([
+                    ...resolveSubgroupCoreKeys(emp.group),
+                    ...resolveSubgroupCoreKeys(emp.customBadge),
+                    eName
+                ]);
+                for (const k of coreKeys) {
+                    if (empKeys.has(k)) {
+                        memberNames.add(eName);
+                        break;
                     }
                 }
             }
 
-            return leaves.some(l => {
-                if (!l || !l.date) return false;
-                if (l.date !== targetDateStr) return false;
-                if (l.swapFrom === targetDateStr) return false;
-                const status = String(l.status || 'approved').toLowerCase();
-                if (status !== 'approved' && status !== 'pending') return false;
+            // Khử trùng lặp theo (tên, ngày) giống rebuildLeavesIndex của off.html (ưu tiên Approved > Pending)
+            const dedupByEmpDate = new Map();
+            const swappedAwayNames = new Set();
 
-                // Tuyệt đối không tính lịch nghỉ của Giáo viên (Teacher), Quản lý (Manager), Media, Kỹ thuật
-                const role = String(l.role || '').toUpperCase();
-                if (role.includes('TEACHER') || role.includes('MANAGER') || role.includes('MEDIA') || role.includes('ACCOUNTANT') || role.includes('HR')) {
-                    return false;
+            for (const raw of leaves) {
+                if (!raw || !raw.date || !raw.name) continue;
+                const dStr = String(raw.date).trim();
+                const lName = normalizeOffMatchKey(raw.name);
+                if (!lName) continue;
+                const status = String(raw.status || 'Approved').trim();
+                const statusLow = status.toLowerCase();
+                if (statusLow !== 'approved' && statusLow !== 'pending') continue;
+
+                const k = `${lName}__${dStr}`;
+                const existing = dedupByEmpDate.get(k);
+                const updatedAt = String(raw.updatedAt || '');
+                const docId = String(raw.docId || '');
+                const preferNew = !existing ||
+                    (existing.statusLow === 'pending' && statusLow === 'approved') ||
+                    (statusLow === existing.statusLow && updatedAt > existing.updatedAt) ||
+                    (docId && docId.endsWith(`_${dStr}`) && !existing.docId.endsWith(`_${dStr}`));
+
+                if (preferNew) {
+                    dedupByEmpDate.set(k, { ...raw, lName, dStr, statusLow, updatedAt, docId });
+                }
+            }
+
+            for (const lv of dedupByEmpDate.values()) {
+                if (lv.swapFrom === targetDateStr && lv.statusLow === 'approved') {
+                    swappedAwayNames.add(lv.lName);
+                }
+            }
+
+            const offMemberNames = new Set();
+            let directTeamLeaveHit = false;
+
+            for (const l of dedupByEmpDate.values()) {
+                if (l.dStr !== targetDateStr) continue;
+                if (l.swapFrom === targetDateStr) continue;
+                if (swappedAwayNames.has(l.lName)) continue;
+                if (nonLiveNames.has(l.lName)) continue;
+
+                // 1. Khớp trực tiếp theo nhân sự Livestream đang thuộc nhóm ở tháng đó
+                if (memberNames.has(l.lName)) {
+                    offMemberNames.add(l.lName);
+                    continue;
                 }
 
-                const lName = String(l.name || '').toLowerCase().replace(/[\s:_ -]/g, '');
-                const lGroup = String(l.group || '').toLowerCase().replace(/[\s:_ -]/g, '');
+                // 2. Fallback theo tên/nhóm trên đơn nghỉ (chỉ khi không phải Teacher/Manager/Media/HR/Accountant)
+                if (isNonLivestreamRoleOrGroup(l.role, l.group)) continue;
 
-                // 1. Nếu tên người nghỉ trùng với nhân sự livestream của team
-                if (memberNames.has(lName)) return true;
-
-                // 2. So khớp với coreKeys của team
+                const lGroupKeys = new Set(resolveSubgroupCoreKeys(l.group));
                 for (const k of coreKeys) {
-                    if (lName === k) return true;
-                    if (lGroup === k) return true;
-                    if (k.length >= 3) {
-                        if (lName.includes(k) || (lName.length >= 4 && k.includes(lName))) return true;
-                        if (lGroup.includes(k)) return true;
+                    if (l.lName === k || lGroupKeys.has(k)) {
+                        directTeamLeaveHit = true;
+                        break;
+                    }
+                    if (k.length >= 3 && (l.lName.includes(k) || (l.lName.length >= 4 && k.includes(l.lName)))) {
+                        directTeamLeaveHit = true;
+                        break;
                     }
                 }
+            }
 
-                return false;
-            });
+            const isAnyOff = offMemberNames.size > 0 || directTeamLeaveHit;
+            const isAllOff = memberNames.size > 0 && offMemberNames.size >= memberNames.size;
+            return { isAnyOff, isAllOff, totalMembers: memberNames.size, offMembers: offMemberNames.size };
+        }
+
+        function isTeamOffOnDate(teamName, targetDateStr, leavesList) {
+            return getTeamLeaveSummaryOnDate(teamName, targetDateStr, leavesList).isAnyOff;
         }
         window.isTeamOffOnDate = isTeamOffOnDate;
 
@@ -2532,13 +2662,13 @@
             teams.forEach((team, index) => {
                 let isTraffic = (typeof window.isTrafficGroup === 'function') ? window.isTrafficGroup(team.name) : team.isTraffic;
                 team.isTraffic = !!isTraffic;
+                const leaveSummary = getTeamLeaveSummaryOnDate(team.name, targetDateStr, offLeaves);
                 
                 if (team.isTraffic) {
-                    // Nhóm lưu lượng (Orion, Royen:One, Bee nếu đặt lưu lượng): xoay ca không nghỉ trên timeline
-                    activeStatus[index] = true;
+                    // Nhóm lưu lượng xoay ca: luôn ON trừ khi 100% thành viên nhóm đều nghỉ ngày này
+                    activeStatus[index] = !leaveSummary.isAllOff;
                 } else {
-                    const isOff = isTeamOffOnDate(team.name, targetDateStr, offLeaves);
-                    if (isOff) {
+                    if (leaveSummary.isAnyOff) {
                         activeStatus[index] = false;
                     } else if (offLeaves.length > 0) {
                         // Ngày không có lịch nghỉ -> bật hoạt động cho idol/nhóm
@@ -2986,7 +3116,7 @@
                                 <span onclick="openEditTeamNameModal(${index})" style="font-weight:800; font-size:13px; margin-left:4px; max-width: 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; text-decoration: underline dotted var(--border-dark);" title="Nhấp để đổi tên nhóm">${team.name}</span>
                                 <button type="button" class="btn-sub-edit-team" onclick="openEditTeamNameModal(${index})" title="Đổi tên nhóm này">✏️</button>
                                 ${team.isTraffic ? '<span style="font-size:10px; color:#7c3aed; font-weight:800; margin-left:2px;" title="Nhóm Lưu Lượng (Luân phiên không nghỉ)">⚡</span>' : ''}
-                                ${!activeStatus[index] && !team.isTraffic ? '<span style="font-size:9px; color:#ef4444; font-weight:800; background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.3); border-radius:4px; padding:1px 4px; margin-left:3px;" title="Nhóm nghỉ phép ngày này">OFF</span>' : ''}
+                                ${!activeStatus[index] ? '<span style="font-size:9px; color:#ef4444; font-weight:800; background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.3); border-radius:4px; padding:1px 4px; margin-left:3px;" title="Nhóm nghỉ phép ngày này">OFF</span>' : ''}
                             </div>
                             <div style="display: flex; align-items: center; gap: 4px;">
                                 ${showDailyRoom ? `<button type="button" class="btn-room-toggle ${roomClass}" onclick="toggleTeamRoom(${index})" title="Bấm để chuyển giữa Tầng G và Tầng 2">${roomLabel}</button>` : ''}
@@ -4107,16 +4237,29 @@
                             }
                         }
 
-                        // Nạp timeline_teams & timeline_daily (nếu cần) song song
+                        // Nạp timeline_teams, off_month_employees & timeline_daily (nếu cần) song song
                         const needRemoteDaily = Boolean(window.isMakeupViewerMode || !localStorage.getItem(LOCAL_STORAGE_KEY_DAILY));
-                        const [teamSnapshot, dailyDocSnap] = await Promise.all([
+                        const [teamSnapshot, monthEmpSnapshot, dailyDocSnap] = await Promise.all([
                             window.fs.getDocs(window.fs.collection(window.db, "timeline_teams")),
+                            window.fs.getDocs(window.fs.collection(window.db, "off_month_employees")).catch(() => null),
                             needRemoteDaily
                                 ? window.fs.getDoc(window.fs.doc(window.db, "system_config", "timeline_daily")).catch(() => null)
                                 : Promise.resolve(null)
                         ]);
                         if (dailyDocSnap && dailyDocSnap.exists()) {
                             remoteDailyConfig = dailyDocSnap.data();
+                        }
+
+                        window.globalOffMonthEmployeesMap = window.globalOffMonthEmployeesMap || {};
+                        if (monthEmpSnapshot) {
+                            const initMonthEmpMap = {};
+                            monthEmpSnapshot.forEach((doc) => {
+                                const d = doc.data();
+                                if (d && Array.isArray(d.employees)) {
+                                    initMonthEmpMap[doc.id] = d.employees;
+                                }
+                            });
+                            window.globalOffMonthEmployeesMap = initMonthEmpMap;
                         }
 
                         let rawTimelineData = [];
@@ -4159,15 +4302,20 @@
                         }
 
                         window.globalOffEmployees = window.globalOffEmployees || [];
+                        window.globalOffMonthEmployeesMap = window.globalOffMonthEmployeesMap || {};
                         window.globalOffLeaves = window.globalOffLeaves || [];
+                        window.hasCloudTrafficGroups = Boolean(cloudGeneralData && Array.isArray(cloudGeneralData.trafficGroups));
                         window.trafficGroups = trafficGroups;
 
                         const isTrafficGroup = (nameOrId) => {
                             if (!nameOrId) return false;
-                            const clean = String(nameOrId).toUpperCase().replace(/[\s:_ -]/g, '');
+                            const rawUpper = String(nameOrId).replace(/\s+/g, ' ').trim().toUpperCase();
+                            const subUpper = rawUpper.includes('-') ? rawUpper.split('-').pop().trim() : rawUpper;
+                            const clean = rawUpper.replace(/[\s:_ -]/g, '');
+                            const cleanSub = subUpper.replace(/[\s:_ -]/g, '');
                             // CHỈ ÁP DỤNG CHO NHÓM XOAY CA NHIỀU NGƯỜI (ORION 9 NGƯỜI, ROYEN:ONE 10 NGƯỜI)
                             // Các idol đơn lẻ (Elris, Angelik, Fashion, Miracle) khi có lịch nghỉ phép trên off.html bắt buộc phải OFF trên Timeline
-                            const cleanAliases = new Set([clean]);
+                            const cleanAliases = new Set([clean, cleanSub]);
                             if (clean === 'ROYENONE' || clean === 'ROYEN' || clean.includes('ROYEN')) {
                                 cleanAliases.add('ROYENONE');
                                 cleanAliases.add('ROYEN');
@@ -4180,9 +4328,12 @@
 
                             const tList = window.trafficGroups || trafficGroups || [];
                             for (const item of tList) {
-                                const itClean = String(item).toUpperCase().replace(/[\s:_ -]/g, '');
+                                const itRaw = String(item || '').replace(/\s+/g, ' ').trim().toUpperCase();
+                                const itSub = itRaw.includes('-') ? itRaw.split('-').pop().trim() : itRaw;
+                                const itClean = itRaw.replace(/[\s:_ -]/g, '');
+                                const itSubClean = itSub.replace(/[\s:_ -]/g, '');
                                 for (const al of cleanAliases) {
-                                    if (al === itClean || (al.length >= 3 && itClean.length >= 3 && (al.includes(itClean) || itClean.includes(al)))) {
+                                    if (al && (al === itClean || al === itSubClean)) {
                                         return true;
                                     }
                                 }
@@ -4266,8 +4417,24 @@
                         updateDailyDateDisplay(); 
                         showToast("Đã đồng bộ dữ liệu thành công!", "success", 2000);
 
-                        // Realtime sync v2 từ off_month_leaves (cửa sổ 3 tháng), off_meta/roster_and_groups và system_config (0 lệnh đọc kép!)
+                        // Realtime sync v2 từ off_month_leaves (cửa sổ 3 tháng), off_month_employees, off_meta/roster_and_groups và system_config
                         try {
+                            function refreshAllTeamOffStates() {
+                                const curToday = getFormattedDate(new Date());
+                                const curTom = new Date();
+                                curTom.setDate(curTom.getDate() + 1);
+                                const curTomorrow = getFormattedDate(curTom);
+                                const curLeaves = window.globalOffLeaves || [];
+                                teams.forEach(t => {
+                                    t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
+                                    const sToday = getTeamLeaveSummaryOnDate(t.name, curToday, curLeaves);
+                                    const sTom = getTeamLeaveSummaryOnDate(t.name, curTomorrow, curLeaves);
+                                    t.isOffToday = t.isTraffic ? sToday.isAllOff : sToday.isAnyOff;
+                                    t.isOffTomorrow = t.isTraffic ? sTom.isAllOff : sTom.isAnyOff;
+                                });
+                                updateDailyDateDisplay();
+                            }
+
                             if (window.fs && window.fs.onSnapshot && window.PSOffCloudV2) {
                                 const nowTl = new Date();
                                 const tlWindowMgr = window.PSOffCloudV2.createMonthLeavesWindow(
@@ -4279,12 +4446,7 @@
                                             realtimeLeaves.push({ docId, ...val });
                                         }
                                         window.globalOffLeaves = realtimeLeaves;
-                                        teams.forEach(t => {
-                                            t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
-                                            t.isOffToday = !t.isTraffic && isTeamOffOnDate(t.name, todayStr, realtimeLeaves);
-                                            t.isOffTomorrow = !t.isTraffic && isTeamOffOnDate(t.name, tomorrowStr, realtimeLeaves);
-                                        });
-                                        updateDailyDateDisplay();
+                                        refreshAllTeamOffStates();
                                         if (document.getElementById('customDatePickerPopover')?.classList.contains('show')) {
                                             renderCustomCalendarGrid();
                                         }
@@ -4299,25 +4461,39 @@
                                 };
                                 window.syncTimelineLeavesWindow();
 
+                                // Danh sách nhân sự theo tháng (off_month_employees) — đồng bộ chuẩn 100% với off.html
+                                window.fs.onSnapshot(
+                                    window.fs.collection(window.db, "off_month_employees"),
+                                    snap => {
+                                        const nextMap = {};
+                                        snap.forEach(d => {
+                                            const data = d.data();
+                                            if (data && Array.isArray(data.employees)) {
+                                                nextMap[d.id] = data.employees;
+                                            }
+                                        });
+                                        window.globalOffMonthEmployeesMap = nextMap;
+                                        refreshAllTeamOffStates();
+                                    },
+                                    err => console.warn("[Timeline onSnapshot off_month_employees]", err)
+                                );
+
                                 // Bundle nhân sự gốc & cấu hình nhóm (1 Read duy nhất thay vì đọc lẻ off_employees + off_groups!)
                                 window.PSOffCloudV2.subscribeRosterAndGroups(
                                     window.db,
                                     window.fs,
                                     ({ employees, groups }) => {
                                         window.globalOffEmployees = employees;
-                                        for (const [gId, gData] of Object.entries(groups || {})) {
-                                            if (gData && gData.isTraffic) {
-                                                if (gData.name && !window.trafficGroups.includes(gData.name)) window.trafficGroups.push(gData.name);
-                                                if (!window.trafficGroups.includes(gId)) window.trafficGroups.push(gId);
+                                        // Chỉ dùng groups.isTraffic làm fallback nếu system_config/general chưa có trafficGroups
+                                        if (!window.hasCloudTrafficGroups) {
+                                            for (const [gId, gData] of Object.entries(groups || {})) {
+                                                if (gData && gData.isTraffic) {
+                                                    if (gData.name && !window.trafficGroups.includes(gData.name)) window.trafficGroups.push(gData.name);
+                                                    if (!window.trafficGroups.includes(gId)) window.trafficGroups.push(gId);
+                                                }
                                             }
                                         }
-                                        const curLeaves = window.globalOffLeaves || [];
-                                        teams.forEach(t => {
-                                            t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
-                                            t.isOffToday = !t.isTraffic && isTeamOffOnDate(t.name, todayStr, curLeaves);
-                                            t.isOffTomorrow = !t.isTraffic && isTeamOffOnDate(t.name, tomorrowStr, curLeaves);
-                                        });
-                                        updateDailyDateDisplay();
+                                        refreshAllTeamOffStates();
                                     },
                                     err => console.warn("[Timeline onSnapshot off_meta]", err)
                                 );
@@ -4341,12 +4517,10 @@
                                             }
                                         }
                                     }
-                                    if (gd.trafficGroups) {
+                                    if (Array.isArray(gd.trafficGroups)) {
+                                        window.hasCloudTrafficGroups = true;
                                         window.trafficGroups = [...gd.trafficGroups];
-                                        teams.forEach(t => {
-                                            t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
-                                        });
-                                        updateDailyDateDisplay();
+                                        refreshAllTeamOffStates();
                                     }
                                 });
 
