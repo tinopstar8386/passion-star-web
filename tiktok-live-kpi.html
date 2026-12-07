@@ -277,14 +277,41 @@
       display: flex; align-items: center; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted);
     }
 
-    /* Custom Time Picker Trigger & Popover */
-    .time-trigger-btn {
-      display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: var(--bg-input); border: 1px solid var(--border-strong); color: var(--text-primary);
-      border-radius: 8px; padding: 7px 10px; font-size: 0.8rem; font-family: var(--font-mono);
-      font-weight: 700; cursor: pointer; min-width: 98px; transition: 0.15s ease;
+    /* Direct Editable Time Input + Quick-Pick Popover */
+    .time-field-wrap {
+      display: inline-flex; align-items: center; width: 100%;
+      background: var(--bg-input); border: 1px solid var(--border-strong);
+      border-radius: 8px; overflow: hidden; transition: 0.15s ease;
     }
-    .time-trigger-btn:hover { border-color: var(--accent-indigo); }
+    .time-field-wrap:hover { border-color: var(--accent-indigo); }
+    .time-field-wrap:focus-within {
+      border-color: var(--accent-indigo);
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+    }
+    .time-field-wrap.compact { width: 112px; flex-shrink: 0; }
+    .time-field-wrap.is-invalid {
+      border-color: var(--danger) !important;
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.16) !important;
+    }
+    .time-text-input {
+      flex: 1; min-width: 0; border: none; background: transparent;
+      color: var(--text-primary); padding: 7px 6px 7px 10px;
+      font-size: 0.84rem; font-family: var(--font-mono); font-weight: 700;
+      outline: none; letter-spacing: 0.02em;
+    }
+    .time-text-input::placeholder { color: var(--text-faint); font-weight: 500; }
+    .time-picker-icon-btn {
+      flex-shrink: 0; border: none; border-left: 1px solid var(--border-hairline);
+      background: transparent; color: var(--accent-indigo);
+      width: 32px; align-self: stretch; min-height: 32px;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: 0.12s ease; font-size: 0.8rem;
+    }
+    .time-picker-icon-btn:hover { background: var(--bg-subtle); color: var(--text-primary); }
+    .time-hint {
+      font-size: 0.69rem; color: var(--text-muted); margin-top: 4px;
+      display: flex; align-items: center; gap: 5px;
+    }
     .tp-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 10px; }
     .tp-chip {
       padding: 6px 4px; border-radius: 7px; border: 1px solid var(--border-hairline);
@@ -850,11 +877,12 @@
       <form class="quick-add-form admin-only" onsubmit="handleQuickAddAccount(event)">
         <input type="text" class="input-box" id="quickAccName" placeholder="ID TikTok (@...)" style="flex:1 1 150px;min-width:125px;max-width:195px;" required>
         <input type="text" class="input-box" id="quickDisplayName" placeholder="Tên hiển thị (VD: Angelik)" style="flex:1 1 145px;min-width:125px;max-width:185px;">
-        <input type="hidden" id="quickDefaultTime" value="20:00">
-        <button type="button" class="time-trigger-btn" id="quickDefaultTimeBtn" onclick="openTimePicker(event, 'quickDefaultTime', this)" title="Chọn giờ live mặc định">
-          <span><i class="fa-regular fa-clock" style="margin-right:5px;color:var(--accent-indigo);"></i><span class="tp-val-text">20:00</span></span>
-          <i class="fa-solid fa-chevron-down" style="font-size:0.64rem;opacity:0.55;"></i>
-        </button>
+        <div class="time-field-wrap compact" title="Gõ trực tiếp giờ (VD: 2000 hoặc 20:00) hoặc bấm icon đồng hồ">
+          <input type="text" class="time-text-input" id="quickDefaultTime" value="20:00" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="8" placeholder="20:00" data-allow-empty="0" onfocus="handleTimeInputFocus(this)" onmouseup="handleTimeInputMouseUp(event, this)" oninput="handleTimeInputLive(this)" onblur="handleTimeInputBlur(this)" onkeydown="handleTimeInputKeydown(event, this)">
+          <button type="button" class="time-picker-icon-btn" id="quickDefaultTimeBtn" tabindex="-1" onclick="openTimePicker(event, 'quickDefaultTime', this.closest('.time-field-wrap'), false)" title="Chọn nhanh khung giờ">
+            <i class="fa-regular fa-clock"></i>
+          </button>
+        </div>
         <button type="submit" class="btn btn-sm btn-primary">
           <i class="fa-solid fa-plus"></i>
           <span>Thêm</span>
@@ -897,8 +925,8 @@
       </nav>
 
       <div class="legend-bar">
-        <span class="legend-item"><span class="dot dot-pass"></span>Đạt (≥30p)</span>
-        <span class="legend-item"><span class="dot dot-short"></span>Thiếu giờ (&lt;30p)</span>
+        <span class="legend-item"><span class="dot dot-pass"></span><span id="legendPassLabel">Đủ giờ (≥30p)</span></span>
+        <span class="legend-item"><span class="dot dot-short"></span><span id="legendShortLabel">Thiếu giờ (&lt;30p)</span></span>
         <span class="legend-item"><span class="dot dot-sched"></span>Đã lên lịch</span>
         <span class="legend-item"><span class="dot dot-missed"></span>Vắng</span>
         <span class="legend-item"><span class="dot dot-empty"></span>Trống</span>
@@ -933,7 +961,7 @@
   </div>
 
   <!-- MODAL: LOG / SCHEDULE SESSION -->
-  <div class="modal-backdrop" id="sessionModal" onclick="if(event.target===this)closeModal('sessionModal')">
+  <div class="modal-backdrop" id="sessionModal" onclick="if(event.target===this)handleModalBackdropClick('sessionModal')">
     <div class="modal-box">
       <div class="modal-head">
         <div class="modal-title">Ghi Nhận / Lên Lịch Live</div>
@@ -959,36 +987,39 @@
         <div id="sesLiveFields">
           <div class="field-row-2">
             <div class="field-group">
-              <label class="field-label">Giờ bắt đầu (tuỳ chọn)</label>
-              <input type="hidden" id="sesStartInput" value="">
-              <button type="button" class="time-trigger-btn" id="sesStartInputBtn" onclick="openTimePicker(event, 'sesStartInput', this, true)" style="width:100%;">
-                <span><i class="fa-regular fa-clock" style="margin-right:6px;color:var(--accent-indigo);"></i><span class="tp-val-text">--:--</span></span>
-                <i class="fa-solid fa-chevron-down" style="font-size:0.65rem;opacity:0.55;"></i>
-              </button>
+              <label class="field-label" for="sesStartInput">Giờ bắt đầu (tuỳ chọn)</label>
+              <div class="time-field-wrap">
+                <input type="text" class="time-text-input" id="sesStartInput" value="" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="8" placeholder="VD: 20:00" data-allow-empty="1" onfocus="handleTimeInputFocus(this)" onmouseup="handleTimeInputMouseUp(event, this)" oninput="handleTimeInputLive(this)" onblur="handleTimeInputBlur(this)" onkeydown="handleTimeInputKeydown(event, this)">
+                <button type="button" class="time-picker-icon-btn" id="sesStartInputBtn" tabindex="-1" onclick="openTimePicker(event, 'sesStartInput', this.closest('.time-field-wrap'), true)" title="Chọn nhanh giờ bắt đầu">
+                  <i class="fa-regular fa-clock"></i>
+                </button>
+              </div>
             </div>
             <div class="field-group">
-              <label class="field-label">Giờ kết thúc (tuỳ chọn)</label>
-              <input type="hidden" id="sesEndInput" value="">
-              <button type="button" class="time-trigger-btn" id="sesEndInputBtn" onclick="openTimePicker(event, 'sesEndInput', this, true)" style="width:100%;">
-                <span><i class="fa-regular fa-clock" style="margin-right:6px;color:var(--accent-indigo);"></i><span class="tp-val-text">--:--</span></span>
-                <i class="fa-solid fa-chevron-down" style="font-size:0.65rem;opacity:0.55;"></i>
-              </button>
+              <label class="field-label" for="sesEndInput">Giờ kết thúc (tuỳ chọn)</label>
+              <div class="time-field-wrap">
+                <input type="text" class="time-text-input" id="sesEndInput" value="" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="8" placeholder="VD: 20:45" data-allow-empty="1" onfocus="handleTimeInputFocus(this)" onmouseup="handleTimeInputMouseUp(event, this)" oninput="handleTimeInputLive(this)" onblur="handleTimeInputBlur(this)" onkeydown="handleTimeInputKeydown(event, this)">
+                <button type="button" class="time-picker-icon-btn" id="sesEndInputBtn" tabindex="-1" onclick="openTimePicker(event, 'sesEndInput', this.closest('.time-field-wrap'), true)" title="Chọn nhanh giờ kết thúc">
+                  <i class="fa-regular fa-clock"></i>
+                </button>
+              </div>
             </div>
           </div>
+          <div class="time-hint"><i class="fa-regular fa-keyboard"></i> Gõ thẳng không cần xoá (VD: <code>2030</code>, <code>930</code>, <code>20:30</code>) • Nhấn <code>Tab</code> sang ô tiếp theo</div>
 
           <div class="field-group" style="margin-top:8px;">
             <label class="field-label" for="sesMinutesInput">Số phút đã live</label>
-            <div style="display:flex;align-items:center;gap:10px;">
-              <input type="number" min="0" max="1440" class="input-box" id="sesMinutesInput" style="width:110px;font-family:var(--font-mono);font-weight:800;font-size:0.95rem;" oninput="updateKpiPreview()">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <input type="number" min="0" max="1440" class="input-box" id="sesMinutesInput" style="width:110px;font-family:var(--font-mono);font-weight:800;font-size:0.95rem;" onfocus="selectOnFocus(this)" onmouseup="keepFocusSelection(event, this)" oninput="sesLiveTouched=true;updateKpiPreview()">
               <span id="sesKpiPreview"></span>
             </div>
             <div class="chip-row" style="margin-top:4px;">
-              <button type="button" class="min-chip" onclick="setQuickMin(20)">20p</button>
-              <button type="button" class="min-chip" onclick="setQuickMin(30)">30p</button>
-              <button type="button" class="min-chip" onclick="setQuickMin(45)">45p</button>
-              <button type="button" class="min-chip" onclick="setQuickMin(60)">60p</button>
-              <button type="button" class="min-chip" onclick="setQuickMin(90)">90p</button>
-              <button type="button" class="min-chip" onclick="setQuickMin(120)">120p</button>
+              <button type="button" class="min-chip" tabindex="-1" onclick="setQuickMin(20)">20p</button>
+              <button type="button" class="min-chip" tabindex="-1" onclick="setQuickMin(30)">30p</button>
+              <button type="button" class="min-chip" tabindex="-1" onclick="setQuickMin(45)">45p</button>
+              <button type="button" class="min-chip" tabindex="-1" onclick="setQuickMin(60)">60p</button>
+              <button type="button" class="min-chip" tabindex="-1" onclick="setQuickMin(90)">90p</button>
+              <button type="button" class="min-chip" tabindex="-1" onclick="setQuickMin(120)">120p</button>
             </div>
           </div>
         </div>
@@ -996,18 +1027,20 @@
         <div id="sesSchedFields" style="display:none;">
           <div class="field-row-2">
             <div class="field-group">
-              <label class="field-label">Giờ dự kiến lên live</label>
-              <input type="hidden" id="sesPlannedTimeInput" value="20:00">
-              <button type="button" class="time-trigger-btn" id="sesPlannedTimeInputBtn" onclick="openTimePicker(event, 'sesPlannedTimeInput', this)" style="width:100%;">
-                <span><i class="fa-regular fa-clock" style="margin-right:6px;color:var(--accent-indigo);"></i><span class="tp-val-text">20:00</span></span>
-                <i class="fa-solid fa-chevron-down" style="font-size:0.65rem;opacity:0.55;"></i>
-              </button>
+              <label class="field-label" for="sesPlannedTimeInput">Giờ dự kiến lên live</label>
+              <div class="time-field-wrap">
+                <input type="text" class="time-text-input" id="sesPlannedTimeInput" value="20:00" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="8" placeholder="20:00" data-allow-empty="0" onfocus="handleTimeInputFocus(this)" onmouseup="handleTimeInputMouseUp(event, this)" oninput="handleTimeInputLive(this)" onblur="handleTimeInputBlur(this)" onkeydown="handleTimeInputKeydown(event, this)">
+                <button type="button" class="time-picker-icon-btn" id="sesPlannedTimeInputBtn" tabindex="-1" onclick="openTimePicker(event, 'sesPlannedTimeInput', this.closest('.time-field-wrap'), false)" title="Chọn nhanh giờ dự kiến">
+                  <i class="fa-regular fa-clock"></i>
+                </button>
+              </div>
             </div>
             <div class="field-group">
               <label class="field-label" for="sesPlannedMinInput">Thời lượng dự kiến (phút)</label>
-              <input type="number" min="1" max="1440" class="input-box" id="sesPlannedMinInput" value="45">
+              <input type="number" min="1" max="1440" class="input-box" id="sesPlannedMinInput" value="45" onfocus="selectOnFocus(this)" onmouseup="keepFocusSelection(event, this)" oninput="sesSchedTouched=true">
             </div>
           </div>
+          <div class="time-hint"><i class="fa-regular fa-keyboard"></i> Gõ thẳng giờ (VD: <code>2030</code> → <code>20:30</code>) • Chuyển sang <strong>Đã Live</strong> vẫn giữ nguyên giờ đã nhập</div>
           <div id="sesSchedNotice" style="margin-top:10px;padding:9px 11px;border-radius:9px;font-size:0.77rem;font-weight:600;line-height:1.45;"></div>
         </div>
 
@@ -1027,7 +1060,7 @@
   </div>
 
   <!-- MODAL: EDIT ACCOUNT -->
-  <div class="modal-backdrop" id="accountModal" onclick="if(event.target===this)closeModal('accountModal')">
+  <div class="modal-backdrop" id="accountModal" onclick="if(event.target===this)handleModalBackdropClick('accountModal')">
     <div class="modal-box" style="max-width:440px;">
       <div class="modal-head">
         <div class="modal-title">Sửa Thông Tin Tài Khoản</div>
@@ -1043,12 +1076,13 @@
           <input type="text" class="input-box" id="editDisplayNameInput" placeholder="VD: ROYEN:ONE, Angelik, Fashion...">
         </div>
         <div class="field-group">
-          <label class="field-label">Giờ live dự kiến</label>
-          <input type="hidden" id="editAccTimeInput" value="20:00">
-          <button type="button" class="time-trigger-btn" id="editAccTimeInputBtn" onclick="openTimePicker(event, 'editAccTimeInput', this)" style="width:100%;">
-            <span><i class="fa-regular fa-clock" style="margin-right:6px;color:var(--accent-indigo);"></i><span class="tp-val-text">20:00</span></span>
-            <i class="fa-solid fa-chevron-down" style="font-size:0.65rem;opacity:0.55;"></i>
-          </button>
+          <label class="field-label" for="editAccTimeInput">Giờ live dự kiến</label>
+          <div class="time-field-wrap">
+            <input type="text" class="time-text-input" id="editAccTimeInput" value="20:00" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="8" placeholder="20:00" data-allow-empty="0" onfocus="handleTimeInputFocus(this)" onmouseup="handleTimeInputMouseUp(event, this)" oninput="handleTimeInputLive(this)" onblur="handleTimeInputBlur(this)" onkeydown="handleTimeInputKeydown(event, this)">
+            <button type="button" class="time-picker-icon-btn" id="editAccTimeInputBtn" tabindex="-1" onclick="openTimePicker(event, 'editAccTimeInput', this.closest('.time-field-wrap'), false)" title="Chọn nhanh khung giờ">
+              <i class="fa-regular fa-clock"></i>
+            </button>
+          </div>
         </div>
         <div class="field-group">
           <label class="field-label" for="editAccNoteInput">Ghi chú</label>
@@ -1066,7 +1100,7 @@
   </div>
 
   <!-- MODAL: BATCH SCHEDULE -->
-  <div class="modal-backdrop" id="batchModal" onclick="if(event.target===this)closeModal('batchModal')">
+  <div class="modal-backdrop" id="batchModal" onclick="if(event.target===this)handleModalBackdropClick('batchModal')">
     <div class="modal-box" style="max-width:480px;">
       <div class="modal-head">
         <div class="modal-title">Xếp Lịch Live Nhanh Trong Tháng</div>
@@ -1083,16 +1117,17 @@
         </div>
         <div class="field-row-2">
           <div class="field-group">
-            <label class="field-label">Giờ dự kiến</label>
-            <input type="hidden" id="batchTimeInput" value="20:00">
-            <button type="button" class="time-trigger-btn" id="batchTimeInputBtn" onclick="openTimePicker(event, 'batchTimeInput', this)" style="width:100%;">
-              <span><i class="fa-regular fa-clock" style="margin-right:6px;color:var(--accent-indigo);"></i><span class="tp-val-text">20:00</span></span>
-              <i class="fa-solid fa-chevron-down" style="font-size:0.65rem;opacity:0.55;"></i>
-            </button>
+            <label class="field-label" for="batchTimeInput">Giờ dự kiến</label>
+            <div class="time-field-wrap">
+              <input type="text" class="time-text-input" id="batchTimeInput" value="20:00" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="8" placeholder="20:00" data-allow-empty="0" onfocus="handleTimeInputFocus(this)" onmouseup="handleTimeInputMouseUp(event, this)" oninput="handleTimeInputLive(this)" onblur="handleTimeInputBlur(this)" onkeydown="handleTimeInputKeydown(event, this)">
+              <button type="button" class="time-picker-icon-btn" id="batchTimeInputBtn" tabindex="-1" onclick="openTimePicker(event, 'batchTimeInput', this.closest('.time-field-wrap'), false)" title="Chọn nhanh khung giờ">
+                <i class="fa-regular fa-clock"></i>
+              </button>
+            </div>
           </div>
           <div class="field-group">
             <label class="field-label" for="batchMinInput">Thời lượng dự kiến (phút)</label>
-            <input type="number" class="input-box" id="batchMinInput" value="45" min="1">
+            <input type="number" class="input-box" id="batchMinInput" value="45" min="1" onfocus="selectOnFocus(this)" onmouseup="keepFocusSelection(event, this)">
           </div>
         </div>
         <div style="font-size:0.75rem;color:var(--text-muted);">Lưu ý: Chỉ điền lịch vào các ngày còn trống, không ghi đè dữ liệu đã live.</div>
@@ -1294,6 +1329,8 @@
     let alertsExpanded = false;
     let editingSessionKey = null;
     let sessionMode = 'live';
+    let sesLiveTouched = false;
+    let sesSchedTouched = false;
     let editingAccountId = null;
     let activeOperatorAccountId = null;
     let cloudPushTimer = null;
@@ -1719,8 +1756,13 @@
     // ==================== HEADER & RENDERING ====================
     function updateHeaderLinks() {
       const op = state.settings.strictGreater ? '>' : '≥';
+      const limit = Number(state.settings.minMinutes) || 30;
       document.getElementById('kpiRulePill').textContent =
-        `${state.settings.monthlyTarget} ngày/tháng • ${state.settings.weeklyTarget} ngày/tuần • ${op}${state.settings.minMinutes}p/ngày`;
+        `${state.settings.monthlyTarget} ngày/tháng • ${state.settings.weeklyTarget} ngày/tuần • ${op}${limit}p/ngày`;
+      const lp = document.getElementById('legendPassLabel');
+      const ls = document.getElementById('legendShortLabel');
+      if (lp) lp.textContent = `Đủ giờ (${op}${limit}p)`;
+      if (ls) ls.textContent = `Thiếu giờ (<${limit}p)`;
       const mParam = `${currentYear}-${pad2(currentMonth + 1)}`;
       document.getElementById('btnOpenReport').href = `tiktok-live-report.html?month=${mParam}`;
     }
@@ -2053,8 +2095,9 @@
         if (e.status === 'live') {
           const qual = isDayQualified(e);
           const limit = Number(state.settings.minMinutes) || 30;
+          const op = state.settings.strictGreater ? '>' : '≥';
           statusTag = qual
-            ? `<span class="status-tag tag-pass">Đạt KPI</span>`
+            ? `<span class="status-tag tag-pass">Đủ giờ (${op}${limit}p)</span>`
             : `<span class="status-tag tag-short" title="Thiếu giờ, phải live lại đủ ${limit}p">Thiếu giờ (&lt;${limit}p • Cần live lại)</span>`;
           timeStr = (e.startTime && e.endTime) ? `${e.startTime} - ${e.endTime}` : (e.startTime || '—');
           minStr = `<strong>${e.minutes}</strong> phút`;
@@ -2105,7 +2148,7 @@
           const tagCls = w.passed ? 'tag-pass' : (w.qualified > 0 ? 'tag-short' : 'tag-missed');
           return `<td><span class="status-tag ${tagCls}" style="font-family:var(--font-mono);">${w.qualified}/${wTarget} ${w.passed ? '✓' : ''}</span><div style="font-size:0.69rem;color:var(--text-muted);margin-top:2px;">${w.minutes}p</div></td>`;
         }).join('');
-        const monthTag = st.passedMonth ? `<span class="status-tag tag-pass">Đạt KPI</span>`
+        const monthTag = st.passedMonth ? `<span class="status-tag tag-pass">Đạt KPI tháng</span>`
           : (st.qualifiedDays + st.scheduledDays >= mTarget ? `<span class="status-tag tag-sched">Đang chạy</span>` : `<span class="status-tag tag-short">Thiếu lịch</span>`);
         return `
           <tr>
@@ -2132,6 +2175,7 @@
       const nameInput = document.getElementById('quickAccName');
       const dispInput = document.getElementById('quickDisplayName');
       const timeInput = document.getElementById('quickDefaultTime');
+      normalizeTimeInput(timeInput, false);
       const rawName = (nameInput.value || '').trim();
       if (!rawName) return;
       const norm = rawName.replace(/^@+/, '').toLowerCase();
@@ -2168,9 +2212,11 @@
       if (!acc) return;
       const newName = document.getElementById('editAccNameInput').value.trim();
       if (!newName) return;
+      const editTimeEl = document.getElementById('editAccTimeInput');
+      normalizeTimeInput(editTimeEl, false);
       acc.accountName = newName;
       acc.displayName = document.getElementById('editDisplayNameInput').value.trim();
-      acc.defaultTime = document.getElementById('editAccTimeInput').value || '20:00';
+      acc.defaultTime = editTimeEl.value || '20:00';
       acc.note = document.getElementById('editAccNoteInput').value.trim();
       saveState();
       closeModal('accountModal');
@@ -2198,6 +2244,8 @@
       const acc = state.accounts.find(a => a.id === accountId);
       if (!acc) return;
       editingSessionKey = { accountId, date: dateISO };
+      sesLiveTouched = false;
+      sesSchedTouched = false;
       const existing = state.records[`${accountId}__${dateISO}`];
       const [y, m, d] = dateISO.split('-').map(Number);
       const dt = new Date(y, m - 1, d);
@@ -2207,22 +2255,55 @@
         <span><i class="fa-brands fa-tiktok" style="color:var(--tt-rose);margin-right:6px;"></i><strong>${escHtml(getDisplayName(acc))}</strong> <small style="color:var(--text-muted);">(${escHtml(acc.accountName)})</small></span>
         <span style="font-family:var(--font-mono);color:var(--accent-indigo);font-weight:700;">${dateISO} (${WEEKDAY_VI[monIdx]})</span>
       `;
+      const defaultTime = acc.defaultTime || '20:00';
+      const initPlannedTime = (existing && existing.plannedTime) ? existing.plannedTime
+        : ((existing && existing.startTime) ? existing.startTime : defaultTime);
+      const initPlannedMin = (existing && existing.plannedMin != null) ? existing.plannedMin
+        : ((existing && existing.minutes != null) ? existing.minutes : 45);
+      const initStartTime = (existing && existing.startTime) ? existing.startTime : initPlannedTime;
+      const initEndTime = (existing && existing.endTime) ? existing.endTime : '';
+      const initMinutes = (existing && existing.minutes != null) ? existing.minutes : initPlannedMin;
+
       document.getElementById('sesHostInput').value = (existing && existing.hostName) ? existing.hostName : '';
-      setTimeFieldValue('sesStartInput', (existing && existing.startTime) ? existing.startTime : (acc.defaultTime || '20:00'));
-      setTimeFieldValue('sesEndInput', (existing && existing.endTime) ? existing.endTime : '');
-      document.getElementById('sesMinutesInput').value = (existing && existing.minutes != null) ? existing.minutes : 45;
-      setTimeFieldValue('sesPlannedTimeInput', (existing && existing.plannedTime) ? existing.plannedTime : (acc.defaultTime || '20:00'));
-      document.getElementById('sesPlannedMinInput').value = (existing && existing.plannedMin) ? existing.plannedMin : 45;
+      setTimeFieldValue('sesStartInput', initStartTime);
+      setTimeFieldValue('sesEndInput', initEndTime);
+      document.getElementById('sesMinutesInput').value = initMinutes;
+      setTimeFieldValue('sesPlannedTimeInput', initPlannedTime);
+      document.getElementById('sesPlannedMinInput').value = initPlannedMin;
       document.getElementById('sesNoteInput').value = (existing && existing.note) ? existing.note : '';
       document.getElementById('btnClearSession').style.visibility = existing ? 'visible' : 'hidden';
 
-      setSessionMode(existing ? existing.status : 'live');
+      setSessionMode(existing ? existing.status : 'live', true);
       updateKpiPreview();
       openModal('sessionModal');
       setTimeout(() => document.getElementById('sesHostInput')?.focus(), 50);
     }
 
-    function setSessionMode(mode) {
+    function setSessionMode(mode, isInit = false) {
+      if (!isInit) {
+        closeTimePicker(true);
+        if (sessionMode === 'live') {
+          normalizeTimeInput(document.getElementById('sesStartInput'), false);
+          normalizeTimeInput(document.getElementById('sesEndInput'), false);
+        } else if (sessionMode === 'scheduled') {
+          normalizeTimeInput(document.getElementById('sesPlannedTimeInput'), false);
+        }
+        if (mode === 'live' && !sesLiveTouched) {
+          const pTime = parseFlexibleTime(document.getElementById('sesPlannedTimeInput').value);
+          if (pTime) setTimeFieldValue('sesStartInput', pTime);
+          const pMin = Number(document.getElementById('sesPlannedMinInput').value);
+          if (pMin > 0 && !parseFlexibleTime(document.getElementById('sesEndInput').value)) {
+            document.getElementById('sesMinutesInput').value = pMin;
+          }
+          autoCalcDuration();
+          updateKpiPreview();
+        } else if (mode === 'scheduled' && !sesSchedTouched) {
+          const sTime = parseFlexibleTime(document.getElementById('sesStartInput').value);
+          if (sTime) setTimeFieldValue('sesPlannedTimeInput', sTime);
+          const lMin = Number(document.getElementById('sesMinutesInput').value);
+          if (lMin > 0) document.getElementById('sesPlannedMinInput').value = lMin;
+        }
+      }
       sessionMode = mode;
       document.querySelectorAll('#sessionModal .mode-pill').forEach(btn => btn.classList.toggle('active', btn.dataset.mode === mode));
       document.getElementById('sesLiveFields').style.display = mode === 'live' ? 'block' : 'none';
@@ -2248,13 +2329,14 @@
     }
 
     function setQuickMin(mins) {
+      sesLiveTouched = true;
       document.getElementById('sesMinutesInput').value = mins;
       updateKpiPreview();
     }
 
     function autoCalcDuration() {
-      const s = document.getElementById('sesStartInput').value;
-      const e = document.getElementById('sesEndInput').value;
+      const s = parseFlexibleTime(document.getElementById('sesStartInput').value);
+      const e = parseFlexibleTime(document.getElementById('sesEndInput').value);
       if (!s || !e) return;
       const [sh, sm] = s.split(':').map(Number);
       const [eh, em] = e.split(':').map(Number);
@@ -2270,14 +2352,28 @@
       const mins = Number(document.getElementById('sesMinutesInput').value) || 0;
       const limit = Number(state.settings.minMinutes) || 30;
       const pass = state.settings.strictGreater ? mins > limit : mins >= limit;
+      const op = state.settings.strictGreater ? '>' : '≥';
       const ruleText = state.settings.strictGreater ? `>${limit}p` : `tối thiểu ${limit}p`;
       document.getElementById('sesKpiPreview').innerHTML = pass
-        ? `<span class="status-tag tag-pass"><i class="fa-solid fa-check"></i> ĐẠT KPI (≥${limit}p)</span>`
+        ? `<span class="status-tag tag-pass"><i class="fa-solid fa-check"></i> Đủ giờ (${op}${limit}p)</span>`
         : `<span class="status-tag tag-short"><i class="fa-solid fa-triangle-exclamation"></i> Thiếu giờ (${mins}/${limit}p) — Phải live lại đủ ${ruleText}!</span>`;
     }
 
     function saveCurrentSession() {
       if (!editingSessionKey) return;
+      closeTimePicker(true);
+      const startEl = document.getElementById('sesStartInput');
+      const endEl = document.getElementById('sesEndInput');
+      const plannedEl = document.getElementById('sesPlannedTimeInput');
+      const prevStart = startEl.value;
+      const prevEnd = endEl.value;
+      if (sessionMode === 'live') {
+        const sNorm = normalizeTimeInput(startEl, false);
+        const eNorm = normalizeTimeInput(endEl, false);
+        if ((sNorm && sNorm !== prevStart) || (eNorm && eNorm !== prevEnd)) autoCalcDuration();
+      } else if (sessionMode === 'scheduled') {
+        normalizeTimeInput(plannedEl, false);
+      }
       const { accountId, date } = editingSessionKey;
       const rec = {
         accountId, date, status: sessionMode,
@@ -2287,10 +2383,10 @@
       };
       if (sessionMode === 'live') {
         rec.minutes = Math.max(0, Number(document.getElementById('sesMinutesInput').value) || 0);
-        rec.startTime = document.getElementById('sesStartInput').value || '';
-        rec.endTime = document.getElementById('sesEndInput').value || '';
+        rec.startTime = startEl.value || '';
+        rec.endTime = endEl.value || '';
       } else if (sessionMode === 'scheduled') {
-        rec.plannedTime = document.getElementById('sesPlannedTimeInput').value || '20:00';
+        rec.plannedTime = plannedEl.value || '20:00';
         rec.plannedMin = Math.max(1, Number(document.getElementById('sesPlannedMinInput').value) || 45);
       }
       const key = `${accountId}__${date}`;
@@ -2367,8 +2463,11 @@
     }
 
     function applyBatchSchedule() {
+      closeTimePicker(true);
+      const batchTimeEl = document.getElementById('batchTimeInput');
+      normalizeTimeInput(batchTimeEl, false);
       const targetAcc = document.getElementById('batchAccSelect').value;
-      const plannedTime = document.getElementById('batchTimeInput').value || '20:00';
+      const plannedTime = batchTimeEl.value || '20:00';
       const plannedMin = Math.max(1, Number(document.getElementById('batchMinInput').value) || 45);
       const ms = getMonthStructure(currentYear, currentMonth);
       const targetAccounts = targetAcc === '__ALL__' ? state.accounts : state.accounts.filter(a => a.id === targetAcc);
@@ -2479,13 +2578,13 @@
         return [idx + 1, getDisplayName(acc), acc.accountName, `${st.qualifiedDays}/${mTarget}`, st.totalMinutes, ...dayVals];
       });
 
-      const historyHeaders = ['Ngày', 'Tuần', 'Tên Tài Khoản', 'Người lên live', 'Trạng thái', 'Khung giờ', 'Số phút', 'KPI', 'Ghi chú'];
+      const historyHeaders = ['Ngày', 'Tuần', 'Tên Tài Khoản', 'Người lên live', 'Trạng thái', 'Khung giờ', 'Số phút', 'Đủ giờ', 'Ghi chú'];
       const historyRows = [];
       ms.days.forEach(d => {
         state.accounts.forEach(acc => {
           const rec = state.records[`${acc.id}__${d.iso}`];
           if (!rec) return;
-          const kpiText = rec.status === 'live' ? (isDayQualified(rec) ? 'Đạt' : 'Thiếu') : rec.status;
+          const kpiText = rec.status === 'live' ? (isDayQualified(rec) ? 'Đủ giờ' : 'Thiếu giờ') : rec.status;
           historyRows.push([rec.date, `Tuần ${d.weekIdx + 1}`, getDisplayName(acc), rec.hostName || '', rec.status, rec.status === 'live' ? `${rec.startTime || ''} - ${rec.endTime || ''}` : (rec.plannedTime || ''), rec.minutes || rec.plannedMin || 0, kpiText, rec.note || '']);
         });
       });
@@ -3054,15 +3153,160 @@
     function openModal(id) { document.getElementById(id).classList.add('open'); }
     function closeModal(id) {
       document.getElementById(id).classList.remove('open');
-      closeTimePicker();
+      closeTimePicker(false);
+    }
+    function handleModalBackdropClick(id) {
+      const tp = document.getElementById('timePickerPopover');
+      if (tp && tp.classList.contains('open')) { closeTimePicker(true); return; }
+      const mp = document.getElementById('monthPickerPopover');
+      if (mp && mp.classList.contains('open')) { closeMonthPicker(); return; }
+      closeModal(id);
     }
 
-    // ==================== CUSTOM MONTH/YEAR & 24H TIME PICKERS ====================
+    // ==================== DIRECT TIME INPUT + CUSTOM 24H PICKER ====================
     let mpViewYear = currentYear;
     let tpTargetId = null;
     let tpAllowEmpty = false;
     let tpHour = 20;
     let tpMin = 0;
+
+    function selectOnFocus(el) {
+      if (!el) return;
+      el.dataset.justFocused = '1';
+      try { el.select(); } catch (e) {}
+    }
+
+    function keepFocusSelection(ev, el) {
+      if (el && el.dataset.justFocused === '1') {
+        ev.preventDefault();
+        el.dataset.justFocused = '';
+      }
+    }
+
+    function parseFlexibleTime(raw) {
+      const s = String(raw == null ? '' : raw).trim().toLowerCase();
+      if (!s) return '';
+      let h = -1, m = -1;
+      const sepMatch = s.match(/^(\d{1,2})\s*[:h.,\-\s]\s*(\d{0,2})$/);
+      if (sepMatch) {
+        h = Number(sepMatch[1]);
+        m = sepMatch[2] === '' ? 0 : Number(sepMatch[2]);
+      } else if (/^\d{1,4}$/.test(s)) {
+        if (s.length <= 2) {
+          h = Number(s);
+          m = 0;
+        } else if (s.length === 3) {
+          const h1 = Number(s.slice(0, 1)), m1 = Number(s.slice(1));
+          const h2 = Number(s.slice(0, 2)), m2 = Number(s.slice(2));
+          if (m1 < 60 && h1 <= 23) { h = h1; m = m1; }
+          else if (h2 <= 23 && m2 < 60) { h = h2; m = m2; }
+        } else {
+          h = Number(s.slice(0, 2));
+          m = Number(s.slice(2, 4));
+        }
+      } else {
+        return null;
+      }
+      if (h === 24 && m === 0) { h = 0; m = 0; }
+      if (isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+      return `${pad2(h)}:${pad2(m)}`;
+    }
+
+    function setTimeFieldValue(inputId, val) {
+      const inp = document.getElementById(inputId);
+      if (!inp) return;
+      inp.value = val || '';
+      inp.dataset.prevValid = val || '';
+      inp.closest('.time-field-wrap')?.classList.remove('is-invalid');
+    }
+
+    function markSessionTimeTouched(id) {
+      if (id === 'sesStartInput' || id === 'sesEndInput') sesLiveTouched = true;
+      else if (id === 'sesPlannedTimeInput') sesSchedTouched = true;
+    }
+
+    function handleTimeInputFocus(el) {
+      const pop = document.getElementById('timePickerPopover');
+      if (pop && pop.classList.contains('open') && tpTargetId && tpTargetId !== el.id) {
+        closeTimePicker(true);
+      } else if (pop && pop.classList.contains('open')) {
+        closeTimePicker(false);
+      }
+      const curParsed = parseFlexibleTime(el.value);
+      if (curParsed !== null) el.dataset.prevValid = curParsed;
+      selectOnFocus(el);
+    }
+
+    function handleTimeInputMouseUp(ev, el) {
+      keepFocusSelection(ev, el);
+    }
+
+    function handleTimeInputLive(el) {
+      el.dataset.justFocused = '';
+      el.closest('.time-field-wrap')?.classList.remove('is-invalid');
+      markSessionTimeTouched(el.id);
+      if (el.id === 'sesStartInput' || el.id === 'sesEndInput') {
+        const raw = el.value.trim();
+        const isExplicitComplete = /^\d{1,2}[:h.,\-\s]\d{2}$/.test(raw) || /^\d{3,4}$/.test(raw);
+        if (isExplicitComplete) autoCalcDuration();
+      }
+    }
+
+    function normalizeTimeInput(el, notifyInvalid = true) {
+      if (!el) return '';
+      const allowEmpty = el.dataset.allowEmpty === '1';
+      const raw = (el.value || '').trim();
+      const wrap = el.closest('.time-field-wrap');
+      if (!raw) {
+        if (allowEmpty) {
+          el.value = '';
+          el.dataset.prevValid = '';
+          wrap?.classList.remove('is-invalid');
+          return '';
+        }
+        const fallback = el.dataset.prevValid || '20:00';
+        el.value = fallback;
+        wrap?.classList.remove('is-invalid');
+        return fallback;
+      }
+      const parsed = parseFlexibleTime(raw);
+      if (parsed === null) {
+        const fallback = el.dataset.prevValid || (allowEmpty ? '' : '20:00');
+        el.value = fallback;
+        if (wrap) {
+          wrap.classList.add('is-invalid');
+          setTimeout(() => wrap.classList.remove('is-invalid'), 1200);
+        }
+        if (notifyInvalid) showToast('Giờ không hợp lệ — nhập từ 00:00 đến 23:59 (VD: 2030 hoặc 20:30)', 'warn', 2600);
+        return fallback;
+      }
+      el.value = parsed;
+      el.dataset.prevValid = parsed;
+      wrap?.classList.remove('is-invalid');
+      if (el.id === 'sesStartInput' || el.id === 'sesEndInput') autoCalcDuration();
+      return parsed;
+    }
+
+    function handleTimeInputBlur(el) {
+      el.dataset.justFocused = '';
+      normalizeTimeInput(el, true);
+    }
+
+    function handleTimeInputKeydown(ev, el) {
+      if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        const step = ev.shiftKey ? 15 : 5;
+        const delta = ev.key === 'ArrowUp' ? step : -step;
+        const base = parseFlexibleTime(el.value) || el.dataset.prevValid || '20:00';
+        const [bh, bm] = base.split(':').map(Number);
+        const total = ((bh * 60 + bm) + delta + 1440) % 1440;
+        const nextVal = `${pad2(Math.floor(total / 60))}:${pad2(total % 60)}`;
+        setTimeFieldValue(el.id, nextVal);
+        markSessionTimeTouched(el.id);
+        if (el.id === 'sesStartInput' || el.id === 'sesEndInput') autoCalcDuration();
+        try { el.select(); } catch (e) {}
+      }
+    }
 
     function positionPopoverNear(pop, anchorEl) {
       const rect = anchorEl.getBoundingClientRect();
@@ -3074,7 +3318,7 @@
 
     function toggleMonthPicker(ev) {
       ev.stopPropagation();
-      closeTimePicker();
+      closeTimePicker(true);
       const pop = document.getElementById('monthPickerPopover');
       if (pop.classList.contains('open')) {
         pop.classList.remove('open');
@@ -3119,28 +3363,21 @@
       document.getElementById('monthPickerPopover')?.classList.remove('open');
     }
 
-    function setTimeFieldValue(inputId, val) {
-      const inp = document.getElementById(inputId);
-      const btn = document.getElementById(inputId + 'Btn');
-      if (inp) inp.value = val || '';
-      if (btn) {
-        const span = btn.querySelector('.tp-val-text');
-        if (span) span.textContent = val || '--:--';
-      }
-    }
-
-    function openTimePicker(ev, inputId, btnEl, allowEmpty = false) {
+    function openTimePicker(ev, inputId, anchorEl, allowEmpty = false) {
       if (ev) ev.stopPropagation();
       closeMonthPicker();
       const pop = document.getElementById('timePickerPopover');
-      if (pop.classList.contains('open') && tpTargetId === inputId) {
-        closeTimePicker();
-        return;
+      if (pop.classList.contains('open')) {
+        if (tpTargetId === inputId) {
+          closeTimePicker(true);
+          return;
+        }
+        closeTimePicker(true);
       }
       tpTargetId = inputId;
       tpAllowEmpty = allowEmpty;
-      const curVal = (document.getElementById(inputId)?.value || '').trim();
-      if (/^\d{2}:\d{2}$/.test(curVal)) {
+      const curVal = parseFlexibleTime(document.getElementById(inputId)?.value || '');
+      if (curVal && /^\d{2}:\d{2}$/.test(curVal)) {
         const [h, m] = curVal.split(':').map(Number);
         tpHour = h; tpMin = m;
       } else {
@@ -3148,7 +3385,7 @@
       }
       renderTimePicker();
       pop.classList.add('open');
-      positionPopoverNear(pop, btnEl);
+      positionPopoverNear(pop, anchorEl);
     }
 
     function renderTimePicker() {
@@ -3161,25 +3398,40 @@
           ${presets.map(p => `<button type="button" class="tp-chip ${p === curStr ? 'active' : ''}" onclick="selectTimePreset('${p}')">${p}</button>`).join('')}
         </div>
         <div class="tp-stepper-row">
-          <button type="button" class="btn btn-xs" onclick="stepTimeHour(-1)">-</button>
-          <input type="number" min="0" max="23" class="tp-num-box" id="tpHourBox" value="${pad2(tpHour)}" onchange="tpHour=Math.max(0,Math.min(23,Number(this.value)||0));applyCustomTimeInputs(false)">
-          <button type="button" class="btn btn-xs" onclick="stepTimeHour(1)">+</button>
+          <button type="button" class="btn btn-xs" tabindex="-1" onclick="stepTimeHour(-1)">-</button>
+          <input type="number" min="0" max="23" class="tp-num-box" id="tpHourBox" value="${pad2(tpHour)}" onfocus="selectOnFocus(this)" onmouseup="keepFocusSelection(event, this)" oninput="syncPopoverTimeLive()">
+          <button type="button" class="btn btn-xs" tabindex="-1" onclick="stepTimeHour(1)">+</button>
           <span style="font-weight:800;">:</span>
-          <button type="button" class="btn btn-xs" onclick="stepTimeMin(-5)">-</button>
-          <input type="number" min="0" max="59" class="tp-num-box" id="tpMinBox" value="${pad2(tpMin)}" onchange="tpMin=Math.max(0,Math.min(59,Number(this.value)||0));applyCustomTimeInputs(false)">
-          <button type="button" class="btn btn-xs" onclick="stepTimeMin(5)">+</button>
+          <button type="button" class="btn btn-xs" tabindex="-1" onclick="stepTimeMin(-5)">-</button>
+          <input type="number" min="0" max="59" class="tp-num-box" id="tpMinBox" value="${pad2(tpMin)}" onfocus="selectOnFocus(this)" onmouseup="keepFocusSelection(event, this)" oninput="syncPopoverTimeLive()">
+          <button type="button" class="btn btn-xs" tabindex="-1" onclick="stepTimeMin(5)">+</button>
         </div>
         <div class="mp-foot">
-          ${tpAllowEmpty ? `<button type="button" class="btn btn-xs btn-ghost" onclick="selectTimePreset('')">Xoá giờ</button>` : '<span></span>'}
+          ${tpAllowEmpty ? `<button type="button" class="btn btn-xs btn-ghost" tabindex="-1" onclick="selectTimePreset('')">Xoá giờ</button>` : '<span></span>'}
           <button type="button" class="btn btn-xs btn-primary" onclick="applyCustomTimeInputs(true)">Xong (Enter)</button>
         </div>`;
     }
 
+    function syncPopoverTimeLive() {
+      if (!tpTargetId) return;
+      const hEl = document.getElementById('tpHourBox');
+      const mEl = document.getElementById('tpMinBox');
+      const hRaw = hEl ? hEl.value.trim() : '';
+      const mRaw = mEl ? mEl.value.trim() : '';
+      if (hRaw !== '') tpHour = Math.max(0, Math.min(23, Number(hRaw) || 0));
+      if (mRaw !== '') tpMin = Math.max(0, Math.min(59, Number(mRaw) || 0));
+      setTimeFieldValue(tpTargetId, `${pad2(tpHour)}:${pad2(tpMin)}`);
+      markSessionTimeTouched(tpTargetId);
+      if (tpTargetId === 'sesStartInput' || tpTargetId === 'sesEndInput') autoCalcDuration();
+    }
+
     function selectTimePreset(val) {
       if (!tpTargetId) return;
-      setTimeFieldValue(tpTargetId, val);
-      if (tpTargetId === 'sesStartInput' || tpTargetId === 'sesEndInput') autoCalcDuration();
-      closeTimePicker();
+      const target = tpTargetId;
+      setTimeFieldValue(target, val);
+      markSessionTimeTouched(target);
+      if (target === 'sesStartInput' || target === 'sesEndInput') autoCalcDuration();
+      closeTimePicker(false);
     }
 
     function stepTimeHour(d) {
@@ -3200,13 +3452,19 @@
       const mEl = document.getElementById('tpMinBox');
       if (hEl) tpHour = Math.max(0, Math.min(23, Number(hEl.value) || 0));
       if (mEl) tpMin = Math.max(0, Math.min(59, Number(mEl.value) || 0));
-      setTimeFieldValue(tpTargetId, `${pad2(tpHour)}:${pad2(tpMin)}`);
-      if (tpTargetId === 'sesStartInput' || tpTargetId === 'sesEndInput') autoCalcDuration();
-      if (closeAfter) closeTimePicker();
+      const target = tpTargetId;
+      setTimeFieldValue(target, `${pad2(tpHour)}:${pad2(tpMin)}`);
+      markSessionTimeTouched(target);
+      if (target === 'sesStartInput' || target === 'sesEndInput') autoCalcDuration();
+      if (closeAfter) closeTimePicker(false);
     }
 
-    function closeTimePicker() {
-      document.getElementById('timePickerPopover')?.classList.remove('open');
+    function closeTimePicker(commitPending = false) {
+      const pop = document.getElementById('timePickerPopover');
+      if (commitPending && pop && pop.classList.contains('open') && tpTargetId) {
+        syncPopoverTimeLive();
+      }
+      pop?.classList.remove('open');
       tpTargetId = null;
     }
 
@@ -3216,8 +3474,8 @@
       if (mp && mp.classList.contains('open') && !mp.contains(e.target) && !e.target.closest('#monthPickerTrigger')) {
         closeMonthPicker();
       }
-      if (tp && tp.classList.contains('open') && !tp.contains(e.target) && !e.target.closest('.time-trigger-btn')) {
-        closeTimePicker();
+      if (tp && tp.classList.contains('open') && !tp.contains(e.target) && !e.target.closest('.time-picker-icon-btn')) {
+        closeTimePicker(true);
       }
     });
 
@@ -3238,7 +3496,7 @@
       if (e.key === 'Escape') {
         const tp = document.getElementById('timePickerPopover');
         const mp = document.getElementById('monthPickerPopover');
-        if (tp && tp.classList.contains('open')) { closeTimePicker(); return; }
+        if (tp && tp.classList.contains('open')) { closeTimePicker(false); return; }
         if (mp && mp.classList.contains('open')) { closeMonthPicker(); return; }
         const modalIds = ['sessionModal', 'accountModal', 'batchModal', 'groupLinksModal', 'backupModal', 'settingsModal'];
         for (const id of modalIds) {
