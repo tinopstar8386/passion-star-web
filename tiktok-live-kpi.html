@@ -204,11 +204,12 @@
     /* KPI Summary Cards */
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 10px;
       margin-bottom: 12px;
     }
-    @media (max-width: 960px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 1180px) { .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 760px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 520px) { .stats-grid { grid-template-columns: 1fr; } }
 
     .stat-card {
@@ -416,16 +417,50 @@
     .alert-row {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
-      gap: 8px;
-      background: rgba(255, 255, 255, 0.72);
-      padding: 6px 10px;
-      border-radius: 8px;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.82);
+      padding: 9px 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(15, 23, 42, 0.06);
       font-size: 0.76rem;
     }
-    html[data-theme="dark"] .alert-row { background: rgba(15, 23, 42, 0.55); }
-    .alert-row-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    html[data-theme="dark"] .alert-row { background: rgba(15, 23, 42, 0.58); border-color: rgba(148, 163, 184, 0.14); }
+    .alert-row-left { display: flex; flex-direction: column; gap: 5px; flex: 1 1 360px; min-width: 0; }
+    .alert-row-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .alert-row-msgs { display: flex; flex-direction: column; gap: 3px; color: var(--text-secondary); line-height: 1.45; }
+    .plan-box {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+      margin-top: 2px; padding: 5px 8px; border-radius: 7px;
+      background: var(--bg-subtle); border: 1px solid var(--border-hairline);
+      font-size: 0.72rem;
+    }
+    .plan-wk-chip {
+      display: inline-flex; align-items: center; gap: 3px;
+      padding: 2px 6px; border-radius: 5px;
+      background: var(--bg-panel); border: 1px solid var(--border-strong);
+      font-family: var(--font-mono); font-weight: 700; font-size: 0.69rem;
+      color: var(--text-primary);
+    }
+    .plan-wk-chip.tight { border-color: #f59e0b; color: #b45309; background: #fffbeb; }
+    html[data-theme="dark"] .plan-wk-chip.tight { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    .countdown-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 999px;
+      font-family: var(--font-mono); font-size: 0.72rem; font-weight: 800;
+      background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe;
+    }
+    html[data-theme="dark"] .countdown-pill { background: rgba(99, 102, 241, 0.2); color: #c7d2fe; border-color: rgba(99, 102, 241, 0.4); }
+    .kpi-cushion-tag {
+      margin-top: 3px; font-size: 0.61rem; font-weight: 700; line-height: 1.2;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      cursor: pointer;
+    }
+    .kpi-cushion-tag.danger { color: #dc2626; }
+    .kpi-cushion-tag.tight { color: #d97706; }
+    .kpi-cushion-tag.ok { color: #059669; }
+    .kpi-cushion-tag.safe { color: var(--text-muted); }
 
     /* Tabs & Legend */
     .tabs-bar {
@@ -1457,180 +1492,327 @@
       return { qualifiedDays, shortDays, scheduledDays, missedDays, totalMinutes, pct, passedMonth: qualifiedDays >= mTarget, weekStats };
     }
 
-    // ==================== SMART KPI ALERTS & NEXT-WEEK SUGGESTIONS ====================
+    // ==================== SMART KPI ALERTS, COUNTDOWN & EXACT TARGET PLANNER ====================
+    function getMonthTimeContext(ms) {
+      const tIso = todayISO();
+      const now = new Date();
+      const curYM = currentYear * 12 + currentMonth;
+      const nowYM = now.getFullYear() * 12 + now.getMonth();
+      const isCurrentMonth = curYM === nowYM;
+      const isPastMonth = curYM < nowYM;
+      const isFutureMonth = curYM > nowYM;
+      const remainingCalendarDays = isPastMonth
+        ? 0
+        : (isFutureMonth ? ms.daysInMonth : ms.days.filter(d => d.iso >= tIso).length);
+      return { tIso, isCurrentMonth, isPastMonth, isFutureMonth, remainingCalendarDays };
+    }
+
+    function computeExactTargetPlan(acc, ms, st = null) {
+      const mTarget = Number(state.settings.monthlyTarget) || 20;
+      const wTarget = Number(state.settings.weeklyTarget) || 5;
+      const stats = st || computeAccountMonthStats(acc, ms);
+      const ctx = getMonthTimeContext(ms);
+      const neededDays = Math.max(0, mTarget - stats.qualifiedDays);
+
+      if (ctx.isPastMonth) {
+        return {
+          ...ctx,
+          mTarget, wTarget,
+          qualifiedDays: stats.qualifiedDays,
+          neededDays,
+          usableDays: [],
+          usableCount: 0,
+          missedFutureCount: 0,
+          scheduledUsableCount: 0,
+          bufferDays: -neededDays,
+          shortfallDays: neededDays,
+          maxPossible: stats.qualifiedDays,
+          riskLevel: neededDays === 0 ? 'done' : 'past_miss',
+          weekBreakdown: [],
+          exactDates: [],
+          newDatesToAdd: [],
+          gapUnscheduled: neededDays,
+          excessScheduled: 0,
+          pacePerWeek: 0
+        };
+      }
+
+      const futureOrTodayDays = ctx.isFutureMonth ? ms.days : ms.days.filter(d => d.iso >= ctx.tIso);
+      const usableDays = [];
+      let missedFutureCount = 0;
+      let scheduledUsableCount = 0;
+
+      futureOrTodayDays.forEach(d => {
+        const rec = state.records[`${acc.id}__${d.iso}`];
+        if (rec && isDayQualified(rec)) return;
+        if (rec && rec.status === 'missed') {
+          missedFutureCount++;
+          return;
+        }
+        usableDays.push(d);
+        if (rec && rec.status === 'scheduled') scheduledUsableCount++;
+      });
+
+      const usableCount = usableDays.length;
+      const bufferDays = usableCount - neededDays; // >=0: số ngày được nghỉ tối đa; 0: vừa khít; <0: chắc chắn thiếu
+      const shortfallDays = Math.max(0, neededDays - usableCount);
+      const maxPossible = stats.qualifiedDays + usableCount;
+      const gapUnscheduled = Math.max(0, neededDays - scheduledUsableCount);
+      const excessScheduled = Math.max(0, scheduledUsableCount - neededDays);
+
+      let riskLevel = 'safe';
+      if (neededDays === 0) riskLevel = 'done';
+      else if (bufferDays < 0) riskLevel = 'impossible';
+      else if (bufferDays === 0) riskLevel = 'exact';
+      else if (bufferDays <= 2) riskLevel = 'tight';
+
+      // Chia kế hoạch chính xác sao cho qualifiedDays + totalAllocated === mTarget (hoặc tối đa usableCount)
+      const targetPick = Math.min(neededDays, usableCount);
+      const remWeekBuckets = [];
+      ms.weeks.forEach(wk => {
+        const wkUsable = usableDays.filter(d => d.weekIdx === wk.weekIdx);
+        if (wkUsable.length === 0) return;
+        const wkStat = stats.weekStats[wk.weekIdx] || { qualified: 0 };
+        const schedDays = wkUsable.filter(d => state.records[`${acc.id}__${d.iso}`]?.status === 'scheduled');
+        const emptyDays = wkUsable.filter(d => state.records[`${acc.id}__${d.iso}`]?.status !== 'scheduled');
+        remWeekBuckets.push({
+          weekIdx: wk.weekIdx,
+          label: wk.label,
+          shortLabel: wk.shortLabel,
+          alreadyQual: wkStat.qualified,
+          schedDays,
+          emptyDays,
+          cap: wkUsable.length,
+          alloc: 0
+        });
+      });
+
+      let left = targetPick;
+      // Bước 1: Ưu tiên giữ các ngày đã lên lịch sẵn
+      for (const b of remWeekBuckets) {
+        if (left <= 0) break;
+        const take = Math.min(left, b.schedDays.length);
+        b.alloc += take;
+        left -= take;
+      }
+      // Bước 2: Phân bổ đều các tuần còn chưa đạt chỉ tiêu tuần (wTarget)
+      let guard = 0;
+      while (left > 0 && guard < 100) {
+        guard++;
+        const candidates = remWeekBuckets.filter(b => b.alloc < b.cap && (b.alreadyQual + b.alloc) < wTarget);
+        if (candidates.length === 0) break;
+        candidates.sort((a, b) => (a.alreadyQual + a.alloc) - (b.alreadyQual + b.alloc) || a.weekIdx - b.weekIdx);
+        candidates[0].alloc++;
+        left--;
+      }
+      // Bước 3: Nếu vẫn còn thiếu (do đầu tháng nghỉ nhiều), phân bổ thêm vào tuần còn chỗ trống (6-7 ngày/tuần)
+      guard = 0;
+      while (left > 0 && guard < 100) {
+        guard++;
+        const candidates = remWeekBuckets.filter(b => b.alloc < b.cap);
+        if (candidates.length === 0) break;
+        candidates.sort((a, b) => (b.cap - b.alloc) - (a.cap - a.alloc) || a.weekIdx - b.weekIdx);
+        candidates[0].alloc++;
+        left--;
+      }
+
+      const exactDates = [];
+      const newDatesToAdd = [];
+      const weekBreakdown = remWeekBuckets
+        .filter(b => b.alloc > 0)
+        .map(b => {
+          const chosenSched = b.schedDays.slice(0, b.alloc);
+          const extraNeed = Math.max(0, b.alloc - chosenSched.length);
+          // Ưu tiên chọn ngày T2–T6 trước, sau đó mới tới T7/CN
+          const sortedEmpty = [...b.emptyDays].sort((a, c) => {
+            const aWknd = a.monIdx >= 5 ? 1 : 0;
+            const cWknd = c.monIdx >= 5 ? 1 : 0;
+            return aWknd - cWknd || a.day - c.day;
+          });
+          const chosenNew = sortedEmpty.slice(0, extraNeed).sort((a, c) => a.day - c.day);
+          const picked = [...chosenSched, ...chosenNew].sort((a, c) => a.day - c.day);
+          picked.forEach(d => exactDates.push(d.iso));
+          chosenNew.forEach(d => {
+            const existingRec = state.records[`${acc.id}__${d.iso}`];
+            if (!existingRec) newDatesToAdd.push(d.iso);
+          });
+          return {
+            weekIdx: b.weekIdx,
+            label: b.label,
+            shortLabel: b.shortLabel,
+            alreadyQual: b.alreadyQual,
+            needMore: b.alloc,
+            totalInWeek: b.alreadyQual + b.alloc,
+            cap: b.cap,
+            isTightWeek: b.alloc >= b.cap && b.alloc > 0,
+            newCount: chosenNew.length,
+            pickedDays: picked
+          };
+        });
+
+      const pacePerWeek = remWeekBuckets.length > 0 ? Number((neededDays / remWeekBuckets.length).toFixed(1)) : neededDays;
+
+      return {
+        ...ctx,
+        mTarget, wTarget,
+        qualifiedDays: stats.qualifiedDays,
+        neededDays,
+        usableDays,
+        usableCount,
+        missedFutureCount,
+        scheduledUsableCount,
+        bufferDays,
+        shortfallDays,
+        maxPossible,
+        riskLevel,
+        weekBreakdown,
+        exactDates,
+        newDatesToAdd,
+        gapUnscheduled,
+        excessScheduled,
+        pacePerWeek
+      };
+    }
+
     function computeAccountAlerts(acc, ms) {
       const mTarget = Number(state.settings.monthlyTarget) || 20;
       const wTarget = Number(state.settings.weeklyTarget) || 5;
-      const tIso = todayISO();
-      const now = new Date();
-      const isCurrentMonth = (currentYear === now.getFullYear() && currentMonth === now.getMonth());
       const st = computeAccountMonthStats(acc, ms);
+      const plan = computeExactTargetPlan(acc, ms, st);
 
       const alerts = [];
-      let severity = 'none'; // 'danger' | 'warn' | 'none'
-      let suggestDates = [];
+      let severity = 'none'; // 'danger' | 'warn' | 'info' | 'none'
+      let suggestDates = [...plan.newDatesToAdd];
 
-      // Chỉ cảnh báo & tính toán khi đang ở tháng hiện tại (không nhắc lại các tuần cũ đã trôi qua)
-      if (!isCurrentMonth) {
-        return { severity, alerts, suggestDates };
+      if (plan.isPastMonth) {
+        return { severity, alerts, suggestDates: [], handoverDate: null, handoverActionLabel: '', plan };
       }
 
+      const tIso = plan.tIso;
       const todayObj = ms.days.find(d => d.iso === tIso);
       const curWkIdx = todayObj ? todayObj.weekIdx : 0;
       const curWk = ms.weeks[curWkIdx];
       const curWkStat = st.weekStats[curWkIdx];
       const limit = Number(state.settings.minMinutes) || 30;
 
-      // 0. Kiểm tra lịch đã set (nhắn idol xuống nhận tài khoản / cần set người lên live)
-      const todayRec = state.records[`${acc.id}__${tIso}`];
+      // 1. Báo động & đếm ngày còn lại cho mục tiêu đủ đúng mTarget (20) ngày
+      if (plan.riskLevel === 'impossible') {
+        severity = 'danger';
+        const missedNote = plan.missedFutureCount > 0 ? ` (đang báo Vắng ${plan.missedFutureCount} ngày sắp tới)` : '';
+        alerts.push({
+          type: 'danger',
+          text: `🚨 BÁO ĐỘNG THIẾU NGÀY: Cần ${plan.neededDays} ngày (${st.qualifiedDays}/${mTarget}) nhưng chỉ còn ${plan.usableCount} ngày có thể live → Thiếu ${plan.shortfallDays} ngày, tối đa đạt ${plan.maxPossible}/${mTarget}${missedNote}!`
+        });
+      } else if (plan.riskLevel === 'exact') {
+        severity = 'danger';
+        alerts.push({
+          type: 'danger',
+          text: `🔥 VỪA KHÍT ĐÚNG ${mTarget} NGÀY: Còn đúng ${plan.usableCount} ngày (${st.qualifiedDays}/${mTarget}) → KHÔNG ĐƯỢC NGHỈ thêm ngày nào! Nghỉ 1 ngày nữa sẽ thiếu KPI!`
+        });
+      } else if (plan.riskLevel === 'tight') {
+        severity = 'warn';
+        alerts.push({
+          type: 'warn',
+          text: `⚠️ RẤT SÁT (${st.qualifiedDays}/${mTarget}): Còn ${plan.usableCount} ngày, cần live ${plan.neededDays} ngày → Chỉ còn ${plan.bufferDays} ngày nữa là vừa khít ${mTarget} ngày (nghỉ quá ${plan.bufferDays} ngày sẽ thiếu KPI)!`
+        });
+      }
+
+      // 2. Chỉ xét bàn giao & tuần hiện tại khi đang ở tháng hiện tại
       let handoverDate = null;
       let handoverActionLabel = '';
-      if (todayRec && todayRec.status === 'scheduled') {
-        const host = (todayRec.hostName || '').trim();
-        const tTime = todayRec.plannedTime || '20:00';
-        handoverDate = tIso;
-        if (host) {
-          if (severity === 'none') severity = 'info';
-          handoverActionLabel = 'Xem lịch';
-          alerts.push({
-            type: 'info',
-            text: `📩 Hôm nay (${tTime} • Idol: ${host}): Đã set lịch đầy đủ → Nhắn idol xuống nhận tài khoản!`
-          });
-        } else {
-          if (severity !== 'danger') severity = 'warn';
-          handoverActionLabel = 'Set người live';
-          alerts.push({
-            type: 'warn',
-            text: `⚠️ Hôm nay (${tTime}): Đã set lịch nhưng chưa có người lên live → Hôm nay cần set người lên live và xuống nhận tài khoản!`
-          });
-        }
-      } else if (curWk) {
-        // Kiểm tra các lịch đã set trong tuần hiện tại (>= hôm nay)
-        const upcomingScheds = curWk.days
-          .filter(d => d.iso > tIso)
-          .map(d => ({ d, rec: state.records[`${acc.id}__${d.iso}`] }))
-          .filter(x => x.rec && x.rec.status === 'scheduled');
-        const withHost = upcomingScheds.filter(x => (x.rec.hostName || '').trim());
-        const noHost = upcomingScheds.filter(x => !(x.rec.hostName || '').trim());
-        if (withHost.length > 0) {
-          if (severity === 'none') severity = 'info';
-          const tags = withHost.map(x => `${WEEKDAY_VI[x.d.monIdx]}(${pad2(x.d.day)}: ${x.rec.hostName.trim()})`).join(', ');
-          alerts.push({
-            type: 'info',
-            text: `📩 Đã set lịch & người live (${tags}) → Nhắn idol xuống nhận tài khoản!`
-          });
-        }
-        if (noHost.length > 0) {
-          if (severity !== 'danger') severity = 'warn';
-          if (!handoverDate) { handoverDate = noHost[0].d.iso; handoverActionLabel = 'Set người live'; }
-          const tags = noHost.map(x => `${WEEKDAY_VI[x.d.monIdx]}(${pad2(x.d.day)})`).join(', ');
-          alerts.push({
-            type: 'warn',
-            text: `⚠️ Lịch (${tags}) chưa set người lên live → Cần set người lên live và xuống nhận tài khoản!`
-          });
-        }
-      }
-
-      // 0b. Cảnh báo các ngày live thiếu giờ (<30p) trong tuần hiện tại
-      if (curWk) {
-        const shortWeekDays = curWk.days.filter(d => {
-          const rec = state.records[`${acc.id}__${d.iso}`];
-          return rec && rec.status === 'live' && !isDayQualified(rec);
-        });
-        if (shortWeekDays.length > 0) {
-          severity = 'warn';
-          const shortTags = shortWeekDays.map(d => {
-            const r = state.records[`${acc.id}__${d.iso}`];
-            return `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)}: ${r.minutes}p)`;
-          }).join(', ');
-          alerts.push({
-            type: 'warn',
-            text: `Thiếu giờ (<${limit}p) tại ${shortTags} → Phải live lại đủ ${limit}p mới được tính KPI!`
-          });
-        }
-      }
-
-      // 1. Chỉ xét tuần hiện tại (bỏ qua toàn bộ tuần cũ w < curWkIdx) & tính bù cho tuần tiếp theo
-      if (curWk && curWkStat && curWkStat.qualified < wTarget) {
-        const neededW = wTarget - curWkStat.qualified;
-        const availWeekDays = curWk.days.filter(d => {
-          if (d.iso < tIso) return false;
-          const rec = state.records[`${acc.id}__${d.iso}`];
-          return !isDayQualified(rec);
-        });
-        const remCount = availWeekDays.length;
-
-        if (neededW > remCount) {
-          // Tuần hiện tại không còn đủ ngày -> tính kế hoạch cho tuần tiếp theo (curWkIdx + 1)
-          const nextWkIdx = curWkIdx + 1;
-          const maxThisWeek = curWkStat.qualified + remCount;
-          if (nextWkIdx < ms.weeks.length) {
-            severity = 'warn';
-            const nextWk = ms.weeks[nextWkIdx];
-            const futureWeeks = ms.weeks.length - nextWkIdx;
-            const remainingMonthAfterThisWeek = Math.max(0, mTarget - (st.qualifiedDays + remCount));
-            const nextWkNeed = Math.min(
-              nextWk.days.length,
-              Math.max(wTarget, Math.ceil(remainingMonthAfterThisWeek / Math.max(1, futureWeeks)))
-            );
-            const nextPick = nextWk.days.filter(d => !isDayQualified(state.records[`${acc.id}__${d.iso}`])).slice(0, nextWkNeed);
-            const nextTags = nextPick.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
-            const curTags = availWeekDays.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
-
+      if (plan.isCurrentMonth) {
+        const todayRec = state.records[`${acc.id}__${tIso}`];
+        if (todayRec && todayRec.status === 'scheduled') {
+          const host = (todayRec.hostName || '').trim();
+          const tTime = todayRec.plannedTime || '20:00';
+          handoverDate = tIso;
+          if (host) {
+            if (severity === 'none') severity = 'info';
+            handoverActionLabel = 'Xem lịch';
+            alerts.push({
+              type: 'info',
+              text: `📩 Hôm nay (${tTime} • Idol: ${host}): Đã set lịch đầy đủ → Nhắn idol xuống nhận tài khoản!`
+            });
+          } else {
+            if (severity !== 'danger') severity = 'warn';
+            handoverActionLabel = 'Set người live';
             alerts.push({
               type: 'warn',
-              text: `Tuần ${curWkIdx + 1} chỉ còn ${remCount} ngày (${curWkStat.qualified}/${wTarget})${curTags ? ` [live ${curTags}]` : ''} → Tuần ${nextWkIdx + 1} cần live ${nextWkNeed} ngày (${nextTags}) để kịp KPI ${mTarget} ngày`
+              text: `⚠️ Hôm nay (${tTime}): Đã set lịch nhưng chưa có người lên live → Cần set người lên live và xuống nhận tài khoản!`
             });
-            suggestDates.push(...availWeekDays.map(d => d.iso), ...nextPick.map(d => d.iso));
-          } else {
-            // Đang ở tuần cuối cùng của tháng
-            severity = 'danger';
+          }
+        } else if (curWk) {
+          const upcomingScheds = curWk.days
+            .filter(d => d.iso > tIso)
+            .map(d => ({ d, rec: state.records[`${acc.id}__${d.iso}`] }))
+            .filter(x => x.rec && x.rec.status === 'scheduled');
+          const withHost = upcomingScheds.filter(x => (x.rec.hostName || '').trim());
+          const noHost = upcomingScheds.filter(x => !(x.rec.hostName || '').trim());
+          if (withHost.length > 0) {
+            if (severity === 'none') severity = 'info';
+            const tags = withHost.map(x => `${WEEKDAY_VI[x.d.monIdx]}(${pad2(x.d.day)}: ${x.rec.hostName.trim()})`).join(', ');
+            alerts.push({
+              type: 'info',
+              text: `📩 Đã set lịch & người live (${tags}) → Nhắn idol xuống nhận tài khoản!`
+            });
+          }
+          if (noHost.length > 0) {
+            if (severity !== 'danger') severity = 'warn';
+            if (!handoverDate) { handoverDate = noHost[0].d.iso; handoverActionLabel = 'Set người live'; }
+            const tags = noHost.map(x => `${WEEKDAY_VI[x.d.monIdx]}(${pad2(x.d.day)})`).join(', ');
+            alerts.push({
+              type: 'warn',
+              text: `⚠️ Lịch (${tags}) chưa set người lên live → Cần set người lên live và xuống nhận tài khoản!`
+            });
+          }
+        }
+
+        // Cảnh báo các ngày live thiếu giờ (<30p) trong tuần hiện tại
+        if (curWk) {
+          const shortWeekDays = curWk.days.filter(d => {
+            const rec = state.records[`${acc.id}__${d.iso}`];
+            return rec && rec.status === 'live' && !isDayQualified(rec);
+          });
+          if (shortWeekDays.length > 0) {
+            if (severity !== 'danger') severity = 'warn';
+            const shortTags = shortWeekDays.map(d => {
+              const r = state.records[`${acc.id}__${d.iso}`];
+              return `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)}: ${r.minutes}p)`;
+            }).join(', ');
+            alerts.push({
+              type: 'warn',
+              text: `⏱️ Thiếu giờ (<${limit}p) tại ${shortTags} → Phải live lại đủ ${limit}p mới được tính ngày KPI!`
+            });
+          }
+        }
+
+        // Cảnh báo tiến độ tuần hiện tại nếu sát hạn
+        if (curWk && curWkStat && curWkStat.qualified < wTarget && plan.neededDays > 0) {
+          const neededW = wTarget - curWkStat.qualified;
+          const availWeekDays = curWk.days.filter(d => {
+            if (d.iso < tIso) return false;
+            const rec = state.records[`${acc.id}__${d.iso}`];
+            return !isDayQualified(rec) && rec?.status !== 'missed';
+          });
+          const remCount = availWeekDays.length;
+          if (neededW > remCount) {
+            if (severity !== 'danger') severity = 'warn';
             const curTags = availWeekDays.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
             alerts.push({
-              type: 'danger',
-              text: `Tuần cuối ${curWkIdx + 1} chỉ còn ${remCount} ngày (${curWkStat.qualified}/${wTarget})${curTags ? ` → Cần live hết ${curTags}` : ''}`
+              type: 'warn',
+              text: `Tuần ${curWkIdx + 1} chỉ còn ${remCount} ngày (${curWkStat.qualified}/${wTarget})${curTags ? ` [live ${curTags}]` : ''} → Cần bù ở các tuần sau theo kế hoạch bên dưới`
             });
-            suggestDates.push(...availWeekDays.map(d => d.iso));
+          } else if (remCount <= neededW + 1) {
+            if (severity !== 'danger') severity = 'warn';
+            alerts.push({
+              type: 'warn',
+              text: `Tuần ${curWkIdx + 1} còn ${remCount} ngày (${curWkStat.qualified}/${wTarget}) → Cần live thêm ${neededW} ngày tuần này`
+            });
           }
-        } else if (remCount <= neededW + 1 || (todayObj && todayObj.monIdx >= 3)) {
-          severity = 'warn';
-          const pickDays = availWeekDays.slice(0, neededW);
-          const dayTags = pickDays.map(d => `${WEEKDAY_VI[d.monIdx]}(${pad2(d.day)})`).join(', ');
-          alerts.push({
-            type: 'warn',
-            text: `Sắp hết Tuần ${curWkIdx + 1} (còn ${remCount} ngày): hiện ${curWkStat.qualified}/${wTarget} → Gợi ý live ${neededW} ngày: ${dayTags}`
-          });
-          suggestDates.push(...pickDays.map(d => d.iso));
         }
       }
 
-      // 2. Kiểm tra mục tiêu tháng 20 ngày tính từ hôm nay đến cuối tháng
-      if (st.qualifiedDays < mTarget) {
-        const neededM = mTarget - st.qualifiedDays;
-        const availMonthDays = ms.days.filter(d => {
-          if (d.iso < tIso) return false;
-          const rec = state.records[`${acc.id}__${d.iso}`];
-          return !isDayQualified(rec);
-        });
-        const remM = availMonthDays.length;
-        if (neededM > remM) {
-          severity = 'danger';
-          alerts.push({
-            type: 'danger',
-            text: `Mục tiêu tháng: cần ${neededM} ngày (${st.qualifiedDays}/${mTarget}) nhưng chỉ còn ${remM} ngày trong tháng`
-          });
-          availMonthDays.forEach(d => { if (!suggestDates.includes(d.iso)) suggestDates.push(d.iso); });
-        } else if (remM <= neededM + 2) {
-          if (severity !== 'danger') severity = 'warn';
-          alerts.push({
-            type: 'warn',
-            text: `Tháng còn ${remM} ngày, cần live đủ ${neededM} ngày để đạt ${mTarget}/${mTarget}`
-          });
-          availMonthDays.slice(0, neededM).forEach(d => { if (!suggestDates.includes(d.iso)) suggestDates.push(d.iso); });
-        }
-      }
-
-      return { severity, alerts, suggestDates, handoverDate, handoverActionLabel };
+      return { severity, alerts, suggestDates, handoverDate, handoverActionLabel, plan };
     }
 
     function autoScheduleSuggestions(accId) {
@@ -1638,19 +1820,20 @@
       if (!acc) return;
       const ms = getMonthStructure(currentYear, currentMonth);
       const info = computeAccountAlerts(acc, ms);
-      if (!info.suggestDates.length) {
-        showToast('Không còn ngày trống gợi ý trong tuần/tháng này', 'warn');
+      const dates = info.plan.newDatesToAdd || [];
+      if (!dates.length) {
+        showToast(`Nhóm ${getDisplayName(acc)} đã xếp đủ lịch cho mục tiêu ${info.plan.mTarget} ngày rồi!`, 'ok');
         return;
       }
       let added = 0;
       const patch = {};
-      info.suggestDates.forEach(iso => {
+      dates.forEach(iso => {
         const key = `${acc.id}__${iso}`;
         if (!state.records[key]) {
           const rec = {
             accountId: acc.id, date: iso, status: 'scheduled',
             hostName: '', plannedTime: acc.defaultTime || '20:00',
-            plannedMin: 45, note: 'Lịch bù gợi ý', updatedAt: Date.now()
+            plannedMin: 45, note: `Gợi ý đủ ${info.plan.mTarget} ngày`, updatedAt: Date.now()
           };
           state.records[key] = rec;
           patch[key] = rec;
@@ -1665,9 +1848,9 @@
           saveState(true);
         }
         renderAll();
-        showToast(`⚠️ Đã xếp ${added} lịch live (chưa có người live) — Cần set người lên live và xuống nhận tài khoản!`, 'warn', 4800);
+        showToast(`📅 Đã xếp thêm ${added} ngày cho ${getDisplayName(acc)} để đủ mốc ${info.plan.mTarget} ngày — Nhớ set người lên live!`, 'ok', 4800);
       } else {
-        showToast('Các ngày gợi ý đã có lịch từ trước rồi', 'ok');
+        showToast('Các ngày gợi ý đã có dữ liệu từ trước rồi', 'ok');
       }
     }
 
@@ -1678,49 +1861,149 @@
       return state.accounts;
     }
 
+    function openPlannerDetails() {
+      alertsExpanded = true;
+      renderAlertStrip();
+      document.getElementById('alertStripHost')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
     function renderAlertStrip() {
       const host = document.getElementById('alertStripHost');
       const ms = getMonthStructure(currentYear, currentMonth);
-      const items = getScopedAccounts().map(acc => ({ acc, info: computeAccountAlerts(acc, ms) })).filter(x => x.info.alerts.length > 0);
+      const scoped = getScopedAccounts();
+      const ctx = getMonthTimeContext(ms);
 
-      if (items.length === 0) {
+      if (scoped.length === 0 || ctx.isPastMonth) {
         host.innerHTML = '';
         return;
       }
 
-      const hasDanger = items.some(x => x.info.severity === 'danger');
-      const hasWarn = items.some(x => x.info.severity === 'warn');
-      const previewChips = items.slice(0, 3).map(x => {
-        const sev = x.info.severity;
-        const col = sev === 'danger' ? '#dc2626' : (sev === 'warn' ? '#b45309' : '#0369a1');
-        const bg = sev === 'danger' ? '#fee2e2' : (sev === 'warn' ? '#fef3c7' : '#e0f2fe');
+      const mTarget = Number(state.settings.monthlyTarget) || 20;
+      const allItems = scoped.map(acc => ({ acc, info: computeAccountAlerts(acc, ms) }));
+
+      // Sắp xếp ưu tiên: thiếu chắc -> vừa khít -> sát nút -> cảnh báo khác -> an toàn -> đã xong
+      const riskOrder = { impossible: 0, exact: 1, tight: 2, safe: 3, done: 4 };
+      allItems.sort((a, b) => {
+        const ra = riskOrder[a.info.plan.riskLevel] ?? 3;
+        const rb = riskOrder[b.info.plan.riskLevel] ?? 3;
+        if (ra !== rb) return ra - rb;
+        return a.info.plan.bufferDays - b.info.plan.bufferDays;
+      });
+
+      const impossibleCnt = allItems.filter(x => x.info.plan.riskLevel === 'impossible').length;
+      const exactCnt = allItems.filter(x => x.info.plan.riskLevel === 'exact').length;
+      const tightCnt = allItems.filter(x => x.info.plan.riskLevel === 'tight').length;
+      const doneCnt = allItems.filter(x => x.info.plan.riskLevel === 'done').length;
+
+      const hasDanger = impossibleCnt > 0 || exactCnt > 0 || allItems.some(x => x.info.severity === 'danger');
+      const hasWarn = tightCnt > 0 || allItems.some(x => x.info.severity === 'warn');
+
+      const summaryPills = [];
+      if (impossibleCnt > 0) summaryPills.push(`<span style="background:#fee2e2;color:#dc2626;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:800;">🚨 ${impossibleCnt} nhóm thiếu ngày</span>`);
+      if (exactCnt > 0) summaryPills.push(`<span style="background:#ffedd5;color:#c2410c;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:800;">🔥 ${exactCnt} nhóm vừa khít (nghỉ 0d)</span>`);
+      if (tightCnt > 0) summaryPills.push(`<span style="background:#fef3c7;color:#b45309;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">⚠️ ${tightCnt} nhóm sát nút (dư ≤2d)</span>`);
+      if (summaryPills.length === 0) {
+        const safeItems = allItems.filter(x => x.info.plan.riskLevel === 'safe');
+        if (safeItems.length > 0) {
+          const minBuf = Math.min(...safeItems.map(x => x.info.plan.bufferDays));
+          const maxNeed = Math.max(...safeItems.map(x => x.info.plan.neededDays));
+          summaryPills.push(`<span style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">📊 Cần tối đa ${maxNeed} ngày • Nhóm sát nhất còn ${minBuf} ngày dự phòng trước khi vừa khít ${mTarget} ngày</span>`);
+        } else if (doneCnt === allItems.length) {
+          summaryPills.push(`<span style="background:#dcfce7;color:#047857;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">✅ Tất cả ${doneCnt} nhóm đều đã đủ ${mTarget} ngày!</span>`);
+        }
+      }
+
+      const previewChips = !alertsExpanded ? allItems.slice(0, 3).map(x => {
+        const p = x.info.plan;
         const label = getDisplayName(x.acc);
-        return `<span style="background:${bg};color:${col};padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(label)}: ${escHtml(x.info.alerts[0].text)}</span>`;
-      }).join('');
+        if (p.riskLevel === 'impossible') {
+          return `<span style="background:#fee2e2;color:#dc2626;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(label)}: thiếu ${p.shortfallDays}d (còn ${p.usableCount}d / cần ${p.neededDays}d)</span>`;
+        }
+        if (p.riskLevel === 'exact') {
+          return `<span style="background:#ffedd5;color:#c2410c;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(label)}: vừa khít ${p.usableCount}/${p.neededDays}d (không được nghỉ!)</span>`;
+        }
+        if (p.riskLevel === 'tight') {
+          return `<span style="background:#fef3c7;color:#b45309;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(label)}: nghỉ ≤${p.bufferDays}d nữa là vừa khít ${mTarget}d</span>`;
+        }
+        if (p.riskLevel === 'done') {
+          return `<span style="background:#dcfce7;color:#047857;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(label)}: ✓ Đủ ${p.qualifiedDays}/${mTarget}d</span>`;
+        }
+        return `<span style="background:#f1f5f9;color:#334155;padding:2px 8px;border-radius:999px;font-size:0.71rem;font-weight:700;">${escHtml(label)}: cần ${p.neededDays}d • nghỉ tối đa ${p.bufferDays}d</span>`;
+      }).join('') : '';
 
       const rowsHtml = alertsExpanded ? `
         <div class="alert-list">
-          ${items.map(x => {
-            const sev = x.info.severity;
-            const icon = sev === 'danger' ? '🔴' : (sev === 'warn' ? '⚠️' : '📩');
-            const titleCol = sev === 'danger' ? '#dc2626' : (sev === 'warn' ? '#b45309' : '#0369a1');
+          ${allItems.map(x => {
+            const p = x.info.plan;
+            const icon = p.riskLevel === 'impossible' ? '🚨'
+              : (p.riskLevel === 'exact' ? '🔥'
+              : (p.riskLevel === 'tight' ? '⚠️'
+              : (p.riskLevel === 'done' ? '✅' : '📊')));
+            const titleCol = (p.riskLevel === 'impossible' || p.riskLevel === 'exact') ? '#dc2626'
+              : (p.riskLevel === 'tight' ? '#b45309'
+              : (p.riskLevel === 'done' ? '#059669' : '#0369a1'));
+
+            let cushionBadge = '';
+            if (p.riskLevel === 'done') {
+              cushionBadge = `<span class="status-tag tag-pass">✓ Đủ ${p.qualifiedDays}/${mTarget} ngày</span>`;
+            } else if (p.riskLevel === 'impossible') {
+              cushionBadge = `<span class="status-tag tag-missed">Thiếu chắc ${p.shortfallDays} ngày (max ${p.maxPossible}/${mTarget})</span>`;
+            } else if (p.riskLevel === 'exact') {
+              cushionBadge = `<span class="status-tag tag-missed">Vừa khít! Nghỉ 0 ngày (live kín ${p.usableCount} ngày còn lại)</span>`;
+            } else if (p.riskLevel === 'tight') {
+              cushionBadge = `<span class="status-tag tag-short">Còn ${p.bufferDays} ngày dự phòng là vừa khít ${mTarget} ngày</span>`;
+            } else {
+              cushionBadge = `<span class="status-tag tag-sched">Còn ${p.usableCount}d • Cần ${p.neededDays}d • Được nghỉ tối đa ${p.bufferDays} ngày</span>`;
+            }
+
+            let planHtml = '';
+            if (p.neededDays > 0 && p.weekBreakdown.length > 0) {
+              const wkChips = p.weekBreakdown.map(w =>
+                `<span class="plan-wk-chip ${w.isTightWeek ? 'tight' : ''}" title="${w.label}: đã đạt ${w.alreadyQual}, cần live thêm ${w.needMore} ngày trong ${w.cap} ngày còn lại">${w.shortLabel}: +${w.needMore}d${w.isTightWeek ? ' (kín)' : ''}</span>`
+              ).join('');
+              const schedNote = p.gapUnscheduled === 0
+                ? `<span style="color:#059669;font-weight:700;">• Đã xếp đủ lịch (${p.scheduledUsableCount}d${p.excessScheduled > 0 ? `, dư ${p.excessScheduled}d` : ''})</span>`
+                : `<span style="color:#0369a1;font-weight:700;">• Đã xếp ${p.scheduledUsableCount}d, cần xếp thêm ${p.gapUnscheduled}d</span>`;
+              const sumLabel = p.shortfallDays > 0
+                ? `Tối đa +${p.usableCount}d → ${p.maxPossible}/${mTarget}`
+                : `Tổng +${p.neededDays}d → đúng ${mTarget}/${mTarget}`;
+              planHtml = `
+                <div class="plan-box">
+                  <strong style="color:var(--text-primary);"><i class="fa-solid fa-calculator" style="color:var(--accent-indigo);margin-right:4px;"></i>Chia lịch đủ ${mTarget} ngày (~${p.pacePerWeek}d/tuần):</strong>
+                  ${wkChips}
+                  <span style="font-family:var(--font-mono);font-weight:800;color:${p.shortfallDays > 0 ? '#dc2626' : '#059669'};">(${sumLabel})</span>
+                  ${schedNote}
+                </div>`;
+            }
+
+            const extraMsgs = x.info.alerts.length > 0
+              ? `<div class="alert-row-msgs">${x.info.alerts.map(a => `<div>• ${escHtml(a.text)}</div>`).join('')}</div>`
+              : '';
+
+            const addCount = p.newDatesToAdd.length;
+            const autoBtnLabel = p.shortfallDays > 0
+              ? `Xếp kín ${addCount} ngày còn lại`
+              : `Tự xếp đủ ${mTarget} ngày (+${addCount}d)`;
+
             return `
             <div class="alert-row">
               <div class="alert-row-left">
-                <strong style="color:${titleCol};">
-                  ${icon} ${escHtml(getDisplayName(x.acc))}
-                </strong>
-                <span style="color:var(--text-muted);">(${escHtml(x.acc.accountName)})</span>
-                <span>• ${x.info.alerts.map(a => escHtml(a.text)).join(' | ')}</span>
+                <div class="alert-row-head">
+                  <strong style="color:${titleCol};">${icon} ${escHtml(getDisplayName(x.acc))}</strong>
+                  <span style="color:var(--text-muted);font-family:var(--font-mono);font-size:0.72rem;">(${p.qualifiedDays}/${mTarget})</span>
+                  ${cushionBadge}
+                </div>
+                ${extraMsgs}
+                ${planHtml}
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                 ${x.info.handoverDate ? `
                   <button type="button" class="btn btn-xs btn-amber" onclick="openSessionModal('${x.acc.id}', '${x.info.handoverDate}')">
                     <i class="fa-solid fa-user-pen"></i> ${escHtml(x.info.handoverActionLabel || 'Set người live')}
                   </button>` : ''}
-                ${x.info.suggestDates.length > 0 ? `
+                ${addCount > 0 ? `
                   <button type="button" class="btn btn-xs btn-sky" onclick="autoScheduleSuggestions('${x.acc.id}')">
-                    <i class="fa-solid fa-calendar-check"></i> Tự xếp lịch gợi ý (${x.info.suggestDates.length} ngày)
+                    <i class="fa-solid fa-calendar-check"></i> ${autoBtnLabel}
                   </button>` : ''}
               </div>
             </div>`;
@@ -1730,17 +2013,22 @@
       const stripStyle = (!hasDanger && !hasWarn)
         ? 'background:#f0f9ff;border-color:#bae6fd;'
         : '';
+      const countdownLabel = ctx.isFutureMonth
+        ? `Tháng ${pad2(currentMonth + 1)} có ${ctx.remainingCalendarDays} ngày`
+        : `Còn ${ctx.remainingCalendarDays}/${ms.daysInMonth} ngày trong tháng`;
 
       host.innerHTML = `
         <div class="alert-strip ${hasDanger ? 'urgent' : ''}" style="${stripStyle}">
           <div class="alert-head">
             <div class="alert-summary">
-              <span>${hasDanger ? '🚨' : (hasWarn ? '⚠️' : '📩')} Nhắc lịch &amp; Tiến độ KPI (${items.length} nhóm):</span>
-              ${!alertsExpanded ? previewChips : ''}
-              ${!alertsExpanded && items.length > 3 ? `<span style="font-size:0.72rem;color:var(--text-muted);">+${items.length - 3} nhóm khác</span>` : ''}
+              <span class="countdown-pill"><i class="fa-regular fa-hourglass-half"></i> ${countdownLabel}</span>
+              <span>${hasDanger ? '🚨' : (hasWarn ? '⚠️' : '🧮')} Báo động &amp; Tính đủ ${mTarget} ngày:</span>
+              ${summaryPills.join('')}
+              ${previewChips}
+              ${!alertsExpanded && allItems.length > 3 ? `<span style="font-size:0.71rem;color:var(--text-muted);">+${allItems.length - 3} nhóm</span>` : ''}
             </div>
             <button type="button" class="btn btn-xs btn-ghost" onclick="toggleAlertsExpand()">
-              <span>${alertsExpanded ? 'Thu gọn' : 'Xem chi tiết & gợi ý'}</span>
+              <span>${alertsExpanded ? 'Thu gọn' : `Xem tính toán đủ ${mTarget} ngày`}</span>
               <i class="fa-solid fa-chevron-${alertsExpanded ? 'up' : 'down'}"></i>
             </button>
           </div>
@@ -1789,15 +2077,21 @@
     function renderStats() {
       const ms = getMonthStructure(currentYear, currentMonth);
       const tIso = todayISO();
+      const ctx = getMonthTimeContext(ms);
       const scoped = getScopedAccounts();
       const totalAcc = scoped.length;
+      const mTarget = Number(state.settings.monthlyTarget) || 20;
       let monthPassCount = 0, weekPassSlots = 0, currentWeekIdx = 0, todayLive = 0, todaySched = 0;
+      let dangerCount = 0, tightCount = 0;
       const todayDayObj = ms.days.find(d => d.iso === tIso);
       if (todayDayObj) currentWeekIdx = todayDayObj.weekIdx;
 
       scoped.forEach(acc => {
         const st = computeAccountMonthStats(acc, ms);
+        const plan = computeExactTargetPlan(acc, ms, st);
         if (st.passedMonth) monthPassCount++;
+        if (plan.riskLevel === 'impossible' || plan.riskLevel === 'exact') dangerCount++;
+        else if (plan.riskLevel === 'tight') tightCount++;
         if (st.weekStats[currentWeekIdx] && st.weekStats[currentWeekIdx].passed) weekPassSlots++;
         const tRec = state.records[`${acc.id}__${tIso}`];
         if (tRec) {
@@ -1807,8 +2101,26 @@
       });
 
       const pctAcc = totalAcc ? Math.round((monthPassCount / totalAcc) * 100) : 0;
+      const remColor = ctx.isPastMonth ? 'var(--text-muted)'
+        : (dangerCount > 0 ? '#dc2626' : (tightCount > 0 ? '#d97706' : '#4f46e5'));
+      const remIconBg = dangerCount > 0 ? '#fef2f2' : (tightCount > 0 ? '#fffbeb' : '#eef2ff');
+      const remSub = ctx.isPastMonth
+        ? 'Tháng này đã kết thúc'
+        : (dangerCount > 0
+          ? `🚨 ${dangerCount} nhóm thiếu/vừa khít${tightCount > 0 ? ` • ${tightCount} sát` : ''}`
+          : (tightCount > 0
+            ? `⚠️ ${tightCount} nhóm sắp vừa khít (dư ≤2d)`
+            : (ctx.isFutureMonth ? `Tháng ${pad2(currentMonth + 1)} • Mục tiêu ${mTarget} ngày` : `Tính cả hôm nay đến ${ms.daysInMonth}/${pad2(currentMonth + 1)}`)));
 
       document.getElementById('statsGrid').innerHTML = `
+        <div class="stat-card" style="cursor:pointer;" onclick="openPlannerDetails()" title="Bấm để mở bảng tính toán đủ ${mTarget} ngày">
+          <div>
+            <div class="stat-label">Ngày Còn Lại Trong Tháng</div>
+            <div class="stat-value" style="color:${remColor};">${ctx.remainingCalendarDays} <span style="font-size:0.9rem;color:var(--text-muted);">/ ${ms.daysInMonth}d</span></div>
+            <div class="stat-sub">${remSub}</div>
+          </div>
+          <div class="stat-icon" style="background:${remIconBg};color:${remColor};"><i class="fa-regular fa-hourglass-half"></i></div>
+        </div>
         <div class="stat-card">
           <div>
             <div class="stat-label">Tổng Tài Khoản</div>
@@ -1821,7 +2133,7 @@
           <div>
             <div class="stat-label">Đạt KPI Tháng</div>
             <div class="stat-value" style="color:#059669;">${monthPassCount} <span style="font-size:0.9rem;color:var(--text-muted);">/ ${totalAcc}</span></div>
-            <div class="stat-sub">Tỷ lệ ${pctAcc}% (Mục tiêu ${state.settings.monthlyTarget} ngày)</div>
+            <div class="stat-sub">Tỷ lệ ${pctAcc}% (Mục tiêu ${mTarget} ngày)</div>
           </div>
           <div class="stat-icon" style="background:#ecfdf5;color:#059669;"><i class="fa-solid fa-trophy"></i></div>
         </div>
@@ -1946,6 +2258,33 @@
           ? `<span title="${escHtml(alertInfo.alerts.map(a => a.text).join('\n'))}" style="color:#dc2626;font-size:0.75rem;">🔴</span>`
           : (alertInfo.severity === 'warn' ? `<span title="${escHtml(alertInfo.alerts.map(a => a.text).join('\n'))}" style="color:#d97706;font-size:0.75rem;">⚠️</span>` : '');
 
+        const plan = alertInfo.plan;
+        let cushionCls = 'safe', cushionTxt = '', cushionTip = '';
+        if (!plan.isPastMonth) {
+          const wkSummary = plan.weekBreakdown.map(w => `${w.shortLabel}: +${w.needMore}d`).join(', ');
+          if (plan.riskLevel === 'done') {
+            cushionCls = 'ok';
+            cushionTxt = `✓ Đủ ${mTarget}/${mTarget} ngày`;
+            cushionTip = `Đã hoàn thành mục tiêu ${mTarget} ngày/tháng`;
+          } else if (plan.riskLevel === 'impossible') {
+            cushionCls = 'danger';
+            cushionTxt = `🚨 Thiếu ${plan.shortfallDays}d (max ${plan.maxPossible})`;
+            cushionTip = `Cần ${plan.neededDays} ngày nhưng chỉ còn ${plan.usableCount} ngày → Thiếu ${plan.shortfallDays} ngày${wkSummary ? ` • Chia: ${wkSummary}` : ''}`;
+          } else if (plan.riskLevel === 'exact') {
+            cushionCls = 'danger';
+            cushionTxt = `🔥 Vừa khít! Nghỉ 0d`;
+            cushionTip = `Còn đúng ${plan.usableCount} ngày = cần ${plan.neededDays} ngày. Không được nghỉ thêm ngày nào!${wkSummary ? ` • Chia: ${wkSummary}` : ''}`;
+          } else if (plan.riskLevel === 'tight') {
+            cushionCls = 'tight';
+            cushionTxt = `⚠️ Sát! Nghỉ ≤${plan.bufferDays}d`;
+            cushionTip = `Còn ${plan.usableCount} ngày, cần ${plan.neededDays} ngày → Nghỉ tối đa ${plan.bufferDays} ngày là vừa khít ${mTarget} ngày${wkSummary ? ` • Gợi ý: ${wkSummary}` : ''}`;
+          } else {
+            cushionCls = 'safe';
+            cushionTxt = `Còn ${plan.usableCount}d • Dư ${plan.bufferDays}d`;
+            cushionTip = `Cần ${plan.neededDays} ngày trong ${plan.usableCount} ngày còn lại → Được phép nghỉ tối đa ${plan.bufferDays} ngày${wkSummary ? ` • Gợi ý: ${wkSummary}` : ''}`;
+          }
+        }
+
         const dispName = getDisplayName(acc);
         const showSubId = dispName.toLowerCase() !== String(acc.accountName || '').toLowerCase();
 
@@ -1975,6 +2314,7 @@
                 <div class="kpi-progress-fill" style="width:${st.pct}%;background:${fillColor};"></div>
               </div>
               <div class="week-pills-mini">${wkPills}</div>
+              ${cushionTxt ? `<div class="kpi-cushion-tag ${cushionCls}" onclick="openPlannerDetails()" title="${escHtml(cushionTip)}">${cushionTxt}</div>` : ''}
             </td>
             ${cellsHtml}
           </tr>`;
@@ -1983,6 +2323,15 @@
       // Mobile card fallback (<860px)
       const mobileCardsHtml = list.map(acc => {
         const st = computeAccountMonthStats(acc, ms);
+        const p = computeExactTargetPlan(acc, ms, st);
+        let mSub = '';
+        if (!p.isPastMonth) {
+          if (p.riskLevel === 'done') mSub = `<span style="color:#059669;font-weight:700;">✓ Đủ ${mTarget} ngày</span>`;
+          else if (p.riskLevel === 'impossible') mSub = `<span style="color:#dc2626;font-weight:700;">🚨 Thiếu ${p.shortfallDays}d (còn ${p.usableCount}d / cần ${p.neededDays}d)</span>`;
+          else if (p.riskLevel === 'exact') mSub = `<span style="color:#dc2626;font-weight:700;">🔥 Vừa khít! Nghỉ 0d (còn ${p.usableCount}d)</span>`;
+          else if (p.riskLevel === 'tight') mSub = `<span style="color:#d97706;font-weight:700;">⚠️ Nghỉ ≤${p.bufferDays}d là vừa khít ${mTarget}d</span>`;
+          else mSub = `<span style="color:var(--text-muted);">Còn ${p.usableCount}d • Cần ${p.neededDays}d • Nghỉ tối đa ${p.bufferDays}d</span>`;
+        }
         const dayBtns = ms.days.map(d => {
           const rec = state.records[`${acc.id}__${d.iso}`];
           let cls = 'empty', txt = pad2(d.day);
@@ -2002,6 +2351,7 @@
               </div>
               <div style="text-align:right;font-family:var(--font-mono);font-weight:800;">${st.qualifiedDays}/${mTarget} (${st.totalMinutes}p)</div>
             </div>
+            ${mSub ? `<div style="font-size:0.72rem;margin-top:4px;">${mSub}</div>` : ''}
             <div class="m-day-grid">${dayBtns}</div>
           </div>`;
       }).join('');
@@ -2144,18 +2494,45 @@
       const weekHeads = ms.weeks.map(w => `<th>${w.label} (/${wTarget})</th>`).join('');
       const rows = list.map(acc => {
         const st = computeAccountMonthStats(acc, ms);
+        const p = computeExactTargetPlan(acc, ms, st);
         const wkCells = st.weekStats.map(w => {
           const tagCls = w.passed ? 'tag-pass' : (w.qualified > 0 ? 'tag-short' : 'tag-missed');
           return `<td><span class="status-tag ${tagCls}" style="font-family:var(--font-mono);">${w.qualified}/${wTarget} ${w.passed ? '✓' : ''}</span><div style="font-size:0.69rem;color:var(--text-muted);margin-top:2px;">${w.minutes}p</div></td>`;
         }).join('');
+
+        let planCell = '—';
+        if (p.isPastMonth) {
+          planCell = p.neededDays === 0
+            ? `<span class="status-tag tag-pass">Đủ ${mTarget}/${mTarget}</span>`
+            : `<span style="font-size:0.74rem;color:var(--text-muted);">Thiếu ${p.neededDays} ngày</span>`;
+        } else if (p.riskLevel === 'done') {
+          planCell = `<span class="status-tag tag-pass">✓ Đủ ${p.qualifiedDays}/${mTarget} ngày</span>`;
+        } else {
+          const wkPlanStr = p.weekBreakdown.map(w => `${w.shortLabel}: +${w.needMore}d`).join(' • ');
+          const headline = p.riskLevel === 'impossible'
+            ? `<span style="color:#dc2626;font-weight:800;">🚨 Thiếu ${p.shortfallDays}d</span> (còn ${p.usableCount}d / cần ${p.neededDays}d)`
+            : (p.riskLevel === 'exact'
+              ? `<span style="color:#dc2626;font-weight:800;">🔥 Vừa khít! Nghỉ 0d</span> (còn ${p.usableCount}d)`
+              : (p.riskLevel === 'tight'
+                ? `<span style="color:#d97706;font-weight:800;">⚠️ Nghỉ ≤${p.bufferDays}d</span> (còn ${p.usableCount}d / cần ${p.neededDays}d)`
+                : `Còn <strong>${p.usableCount}d</strong> • Cần <strong>${p.neededDays}d</strong> • Nghỉ tối đa <strong>${p.bufferDays}d</strong>`));
+          const btnHtml = p.newDatesToAdd.length > 0
+            ? ` <button type="button" class="btn btn-xs btn-sky" style="margin-top:4px;" onclick="autoScheduleSuggestions('${acc.id}')"><i class="fa-solid fa-calendar-check"></i> +${p.newDatesToAdd.length}d đủ ${mTarget}</button>`
+            : '';
+          planCell = `<div style="font-size:0.74rem;line-height:1.4;">${headline}${wkPlanStr ? `<div style="font-family:var(--font-mono);font-size:0.69rem;color:var(--text-muted);margin-top:2px;">Gợi ý: ${wkPlanStr}</div>` : ''}${btnHtml}</div>`;
+        }
+
         const monthTag = st.passedMonth ? `<span class="status-tag tag-pass">Đạt KPI tháng</span>`
-          : (st.qualifiedDays + st.scheduledDays >= mTarget ? `<span class="status-tag tag-sched">Đang chạy</span>` : `<span class="status-tag tag-short">Thiếu lịch</span>`);
+          : (p.riskLevel === 'impossible' ? `<span class="status-tag tag-missed">Thiếu chắc ${p.shortfallDays}d</span>`
+          : (p.riskLevel === 'exact' ? `<span class="status-tag tag-missed">Vừa khít 0d</span>`
+          : (st.qualifiedDays + st.scheduledDays >= mTarget ? `<span class="status-tag tag-sched">Đang chạy</span>` : `<span class="status-tag tag-short">Thiếu lịch</span>`)));
         return `
           <tr>
             <td style="font-weight:700;">${escHtml(getDisplayName(acc))} <small style="color:var(--text-muted);">(${escHtml(acc.accountName)})</small></td>
             ${wkCells}
             <td style="font-family:var(--font-mono);font-weight:800;">${st.qualifiedDays}/${mTarget} (${st.pct}%)</td>
             <td style="font-family:var(--font-mono);">${st.totalMinutes}p</td>
+            <td>${planCell}</td>
             <td>${monthTag}</td>
           </tr>`;
       }).join('');
@@ -2163,7 +2540,7 @@
       container.innerHTML = `
         <div class="data-table-wrap">
           <table class="data-table">
-            <thead><tr><th>Tài khoản</th>${weekHeads}<th>KPI Tháng</th><th>Tổng phút</th><th>Trạng thái</th></tr></thead>
+            <thead><tr><th>Tài khoản</th>${weekHeads}<th>KPI Tháng</th><th>Tổng phút</th><th>Còn lại &amp; Gợi ý đủ ${mTarget} ngày</th><th>Trạng thái</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>`;
