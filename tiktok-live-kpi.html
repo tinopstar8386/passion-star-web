@@ -1557,8 +1557,6 @@
       const bufferDays = usableCount - neededDays; // >=0: số ngày được nghỉ tối đa; 0: vừa khít; <0: chắc chắn thiếu
       const shortfallDays = Math.max(0, neededDays - usableCount);
       const maxPossible = stats.qualifiedDays + usableCount;
-      const gapUnscheduled = Math.max(0, neededDays - scheduledUsableCount);
-      const excessScheduled = Math.max(0, scheduledUsableCount - neededDays);
 
       let riskLevel = 'safe';
       if (neededDays === 0) riskLevel = 'done';
@@ -1566,7 +1564,9 @@
       else if (bufferDays === 0) riskLevel = 'exact';
       else if (bufferDays <= 2) riskLevel = 'tight';
 
-      // Chia kế hoạch chính xác sao cho qualifiedDays + totalAllocated === mTarget (hoặc tối đa usableCount)
+      // Chia kế hoạch tuân thủ ĐỒNG THỜI cả 2 quy tắc:
+      // 1) Mỗi tuần trọn vẹn còn lại BẮT BUỘC đạt tối thiểu wTarget (5 ngày/tuần)
+      // 2) Tổng tháng đạt đủ mTarget (20 ngày/tháng)
       const targetPick = Math.min(neededDays, usableCount);
       const remWeekBuckets = [];
       ms.weeks.forEach(wk => {
@@ -1575,10 +1575,15 @@
         const wkStat = stats.weekStats[wk.weekIdx] || { qualified: 0 };
         const schedDays = wkUsable.filter(d => state.records[`${acc.id}__${d.iso}`]?.status === 'scheduled');
         const emptyDays = wkUsable.filter(d => state.records[`${acc.id}__${d.iso}`]?.status !== 'scheduled');
+        const isPartialMonthWeek = wk.days.length < wTarget;
+        const canHitWeeklyTarget = !isPartialMonthWeek && (wkStat.qualified + wkUsable.length >= wTarget);
         remWeekBuckets.push({
           weekIdx: wk.weekIdx,
           label: wk.label,
           shortLabel: wk.shortLabel,
+          totalWeekDays: wk.days.length,
+          isPartialMonthWeek,
+          canHitWeeklyTarget,
           alreadyQual: wkStat.qualified,
           schedDays,
           emptyDays,
@@ -1587,33 +1592,45 @@
         });
       });
 
-      let left = targetPick;
-      // Bước 1: Ưu tiên giữ các ngày đã lên lịch sẵn
-      for (const b of remWeekBuckets) {
-        if (left <= 0) break;
-        const take = Math.min(left, b.schedDays.length);
-        b.alloc += take;
-        left -= take;
-      }
-      // Bước 2: Phân bổ đều các tuần còn chưa đạt chỉ tiêu tuần (wTarget)
-      let guard = 0;
-      while (left > 0 && guard < 100) {
-        guard++;
-        const candidates = remWeekBuckets.filter(b => b.alloc < b.cap && (b.alreadyQual + b.alloc) < wTarget);
-        if (candidates.length === 0) break;
-        candidates.sort((a, b) => (a.alreadyQual + a.alloc) - (b.alreadyQual + b.alloc) || a.weekIdx - b.weekIdx);
-        candidates[0].alloc++;
-        left--;
-      }
-      // Bước 3: Nếu vẫn còn thiếu (do đầu tháng nghỉ nhiều), phân bổ thêm vào tuần còn chỗ trống (6-7 ngày/tuần)
-      guard = 0;
-      while (left > 0 && guard < 100) {
-        guard++;
-        const candidates = remWeekBuckets.filter(b => b.alloc < b.cap);
-        if (candidates.length === 0) break;
-        candidates.sort((a, b) => (b.cap - b.alloc) - (a.cap - a.alloc) || a.weekIdx - b.weekIdx);
-        candidates[0].alloc++;
-        left--;
+      if (targetPick > 0) {
+        // Bước 1: Giữ nguyên toàn bộ các ngày người dùng đã xếp lịch sẵn
+        for (const b of remWeekBuckets) {
+          b.alloc = b.schedDays.length;
+        }
+
+        // Bước 2: Bắt buộc mỗi tuần đầy đủ còn lại phải đạt ít nhất wTarget (5 ngày/tuần)
+        for (const b of remWeekBuckets) {
+          if (b.canHitWeeklyTarget) {
+            const minForWeek = Math.max(0, wTarget - b.alreadyQual);
+            if (b.alloc < minForWeek) b.alloc = Math.min(b.cap, minForWeek);
+          }
+        }
+
+        // Bước 3: Bù thêm nếu tổng vẫn chưa đủ mTarget (20 ngày/tháng)
+        const allocatedSoFar = remWeekBuckets.reduce((s, b) => s + b.alloc, 0);
+        let left = Math.max(0, targetPick - allocatedSoFar);
+
+        // Bước 3a: Điền vào các tuần chưa đủ wTarget (tuần lẻ cuối tháng hoặc tuần hiện tại còn ít ngày)
+        let guard = 0;
+        while (left > 0 && guard < 100) {
+          guard++;
+          const candidates = remWeekBuckets.filter(b => b.alloc < b.cap && (b.alreadyQual + b.alloc) < wTarget);
+          if (candidates.length === 0) break;
+          candidates.sort((a, b) => a.weekIdx - b.weekIdx);
+          candidates[0].alloc++;
+          left--;
+        }
+
+        // Bước 3b: Nếu vẫn chưa đủ 20 ngày/tháng (do đầu tháng nghỉ nhiều), tăng 6–7 ngày/tuần đều cho các tuần còn trống
+        guard = 0;
+        while (left > 0 && guard < 100) {
+          guard++;
+          const candidates = remWeekBuckets.filter(b => b.alloc < b.cap);
+          if (candidates.length === 0) break;
+          candidates.sort((a, b) => (a.alreadyQual + a.alloc) - (b.alreadyQual + b.alloc) || (b.cap - b.alloc) - (a.cap - a.alloc) || a.weekIdx - b.weekIdx);
+          candidates[0].alloc++;
+          left--;
+        }
       }
 
       const exactDates = [];
@@ -1640,6 +1657,8 @@
             weekIdx: b.weekIdx,
             label: b.label,
             shortLabel: b.shortLabel,
+            totalWeekDays: b.totalWeekDays,
+            isPartialMonthWeek: b.isPartialMonthWeek,
             alreadyQual: b.alreadyQual,
             needMore: b.alloc,
             totalInWeek: b.alreadyQual + b.alloc,
@@ -1650,6 +1669,10 @@
           };
         });
 
+      const totalAllocated = weekBreakdown.reduce((s, w) => s + w.needMore, 0);
+      const projectedTotal = stats.qualifiedDays + totalAllocated;
+      const gapUnscheduled = newDatesToAdd.length;
+      const excessScheduled = Math.max(0, scheduledUsableCount - totalAllocated);
       const pacePerWeek = remWeekBuckets.length > 0 ? Number((neededDays / remWeekBuckets.length).toFixed(1)) : neededDays;
 
       return {
@@ -1664,6 +1687,8 @@
         bufferDays,
         shortfallDays,
         maxPossible,
+        totalAllocated,
+        projectedTotal,
         riskLevel,
         weekBreakdown,
         exactDates,
@@ -1958,18 +1983,21 @@
 
             let planHtml = '';
             if (p.neededDays > 0 && p.weekBreakdown.length > 0) {
-              const wkChips = p.weekBreakdown.map(w =>
-                `<span class="plan-wk-chip ${w.isTightWeek ? 'tight' : ''}" title="${w.label}: đã đạt ${w.alreadyQual}, cần live thêm ${w.needMore} ngày trong ${w.cap} ngày còn lại">${w.shortLabel}: +${w.needMore}d${w.isTightWeek ? ' (kín)' : ''}</span>`
-              ).join('');
+              const wkChips = p.weekBreakdown.map(w => {
+                const partialTag = w.isPartialMonthWeek ? ` lẻ ${w.totalWeekDays}d` : '';
+                return `<span class="plan-wk-chip ${w.isTightWeek ? 'tight' : ''}" title="${w.label}${w.isPartialMonthWeek ? ` (tuần lẻ cuối tháng chỉ có ${w.totalWeekDays} ngày)` : ''}: đã đạt ${w.alreadyQual}, cần live thêm ${w.needMore} ngày trong ${w.cap} ngày còn lại">${w.shortLabel}${partialTag}: +${w.needMore}d${w.isTightWeek ? ' (kín)' : ''}</span>`;
+              }).join('');
               const schedNote = p.gapUnscheduled === 0
                 ? `<span style="color:#059669;font-weight:700;">• Đã xếp đủ lịch (${p.scheduledUsableCount}d${p.excessScheduled > 0 ? `, dư ${p.excessScheduled}d` : ''})</span>`
                 : `<span style="color:#0369a1;font-weight:700;">• Đã xếp ${p.scheduledUsableCount}d, cần xếp thêm ${p.gapUnscheduled}d</span>`;
               const sumLabel = p.shortfallDays > 0
                 ? `Tối đa +${p.usableCount}d → ${p.maxPossible}/${mTarget}`
-                : `Tổng +${p.neededDays}d → đúng ${mTarget}/${mTarget}`;
+                : (p.projectedTotal > mTarget
+                  ? `Tổng +${p.totalAllocated}d → ${p.projectedTotal}/${mTarget} (đủ ≥${p.wTarget}d/tuần)`
+                  : `Tổng +${p.totalAllocated}d → đúng ${mTarget}/${mTarget}`);
               planHtml = `
                 <div class="plan-box">
-                  <strong style="color:var(--text-primary);"><i class="fa-solid fa-calculator" style="color:var(--accent-indigo);margin-right:4px;"></i>Chia lịch đủ ${mTarget} ngày (~${p.pacePerWeek}d/tuần):</strong>
+                  <strong style="color:var(--text-primary);"><i class="fa-solid fa-calculator" style="color:var(--accent-indigo);margin-right:4px;"></i>Chia lịch đủ ${mTarget}d &amp; ≥${p.wTarget}d/tuần:</strong>
                   ${wkChips}
                   <span style="font-family:var(--font-mono);font-weight:800;color:${p.shortfallDays > 0 ? '#dc2626' : '#059669'};">(${sumLabel})</span>
                   ${schedNote}
@@ -2508,7 +2536,7 @@
         } else if (p.riskLevel === 'done') {
           planCell = `<span class="status-tag tag-pass">✓ Đủ ${p.qualifiedDays}/${mTarget} ngày</span>`;
         } else {
-          const wkPlanStr = p.weekBreakdown.map(w => `${w.shortLabel}: +${w.needMore}d`).join(' • ');
+          const wkPlanStr = p.weekBreakdown.map(w => `${w.shortLabel}${w.isPartialMonthWeek ? `(${w.totalWeekDays}d)` : ''}: +${w.needMore}d`).join(' • ');
           const headline = p.riskLevel === 'impossible'
             ? `<span style="color:#dc2626;font-weight:800;">🚨 Thiếu ${p.shortfallDays}d</span> (còn ${p.usableCount}d / cần ${p.neededDays}d)`
             : (p.riskLevel === 'exact'
