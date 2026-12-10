@@ -1,0 +1,991 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GiftFX</title>
+<style>
+:root{
+  --bg:#07060f;--glass:rgba(255,255,255,.06);--bd:rgba(255,255,255,.12);
+  --tx:#eef0ff;--mu:#9aa0c7;--pink:#ff2d95;--vio:#7c3aed;--cy:#22d3ee;
+  --ok:#34d399;--warn:#fbbf24;--err:#f87171;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+
+/* ===== OVERLAY BASE (100% transparent by default for OBS / TikTok LIVE Studio) ===== */
+html.ov,body.ov{background:transparent !important;overflow:hidden;width:100%;height:100%}
+html.ov body.ov.has-bg{background:var(--ov-bg,transparent) !important}
+#ovl{position:fixed;inset:0;display:none;pointer-events:none;overflow:hidden}
+body.ov #ovl{display:block}
+body.ov #ctl{display:none}
+
+/* ===== CONTROL PANEL ===== */
+#ctl{min-height:100vh;overflow-x:hidden}
+#ctl::before,#ctl::after{content:"";position:fixed;width:600px;height:600px;border-radius:50%;filter:blur(130px);opacity:.32;z-index:-1;pointer-events:none;animation:drift 18s ease-in-out infinite alternate}
+#ctl::before{background:var(--vio);top:-150px;left:-100px}
+#ctl::after{background:var(--pink);bottom:-200px;right:-100px;animation-delay:-9s}
+@keyframes drift{to{transform:translate(120px,80px) scale(1.2)}}
+
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 28px;border-bottom:1px solid var(--bd);backdrop-filter:blur(16px);position:sticky;top:0;z-index:5;background:rgba(7,6,15,.72)}
+.logo{font-weight:900;font-size:22px;background:linear-gradient(90deg,var(--pink),var(--vio),var(--cy));-webkit-background-clip:text;color:transparent}
+.status{font-size:13px;color:var(--tx);display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--bd)}
+.dot{width:9px;height:9px;border-radius:50%;background:#64748b;flex-shrink:0}
+.dot.on{background:var(--ok);box-shadow:0 0 12px var(--ok)}
+.dot.warn{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+.dot.err{background:var(--err);box-shadow:0 0 10px var(--err)}
+
+main{display:grid;grid-template-columns:1fr 390px;gap:22px;padding:24px 28px;max-width:1440px;margin:auto}
+@media(max-width:980px){main{grid-template-columns:1fr;padding:16px}}
+.card{background:var(--glass);border:1px solid var(--bd);border-radius:20px;padding:20px;backdrop-filter:blur(20px);box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.side{display:flex;flex-direction:column;gap:20px}
+h2{margin:0 0 14px;font-size:12px;text-transform:uppercase;letter-spacing:.14em;color:var(--mu);display:flex;justify-content:space-between;align-items:center}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+.gift{position:relative;border:1px solid var(--bd);border-radius:16px;padding:16px 8px 12px;text-align:center;cursor:pointer;background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.02));transition:.2s}
+.gift:hover{transform:translateY(-4px);border-color:var(--c);box-shadow:0 0 24px -4px var(--c)}
+.gift:active{transform:scale(.96)}
+.ic{font-size:44px;height:60px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 14px var(--c))}
+.ic img,.ic video{max-height:56px;max-width:100%;border-radius:8px;object-fit:contain}
+.gift b{display:block;margin-top:6px;font-size:14px}
+.gift span{font-size:11px;color:var(--mu)}
+.tools{position:absolute;top:6px;right:6px;display:flex;gap:4px;opacity:0;transition:.2s}
+.gift:hover .tools{opacity:1}
+.tools button{width:24px;height:24px;border-radius:8px;border:0;background:rgba(0,0,0,.6);color:#fff;cursor:pointer}
+.add{display:flex;align-items:center;justify-content:center;flex-direction:column;border-style:dashed;color:var(--mu);font-size:13px;gap:6px;min-height:140px}
+.add i{font-style:normal;font-size:28px}
+
+label{display:block;font-size:12px;color:var(--mu);margin:11px 0 5px}
+input,select{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--bd);background:rgba(0,0,0,.35);color:var(--tx);font:inherit;outline:none}
+input:focus,select:focus{border-color:var(--cy)}
+input[type=color]{padding:2px;height:40px}
+.btn{border:0;border-radius:12px;padding:11px 14px;color:#fff;cursor:pointer;background:linear-gradient(120deg,var(--pink),var(--vio));font:inherit;font-size:13px;font-weight:700;width:100%;transition:.18s;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:hover{filter:brightness(1.12)}
+.btn:active{transform:scale(.98)}
+.btn.cy{background:linear-gradient(120deg,#0891b2,var(--vio))}
+.btn.ghost{background:rgba(255,255,255,.06);border:1px solid var(--bd);color:var(--tx)}
+.btn.ghost:hover{background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.25)}
+.btn.active{background:rgba(34,211,238,.18);border:1px solid var(--cy);color:#a5f3fc;box-shadow:0 0 18px -4px rgba(34,211,238,.55)}
+.btn.danger{background:rgba(248,113,113,.14);border:1px solid rgba(248,113,113,.4);color:#fecaca}
+.btn.sm{padding:9px 10px;font-size:12px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+
+/* Overlay Connection Box */
+.url-box{display:flex;gap:6px;align-items:stretch}
+.url-box input{font-family:Consolas,'JetBrains Mono',monospace;font-size:12px;color:#a5f3fc;background:rgba(0,0,0,.48);padding:9px 10px}
+.url-box .btn{width:auto;flex-shrink:0;padding:0 14px}
+.ov-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ov-pill{font-size:11px;padding:4px 9px;border-radius:999px;background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.35);color:#a7f3d0;display:inline-flex;align-items:center;gap:5px}
+.ov-pill.empty{background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.3);color:#fde68a}
+.alert-offline{margin-bottom:12px;padding:10px 12px;border-radius:12px;background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);color:#fecaca;font-size:12px;line-height:1.5;display:none}
+.alert-offline.on{display:block}
+.alert-offline code{background:rgba(0,0,0,.4);padding:2px 6px;border-radius:6px;color:#fff}
+.lan-note{margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px dashed var(--bd);font-size:11px;color:var(--mu);display:none;word-break:break-all}
+.lan-note.on{display:block}
+.lan-note code{color:#c4b5fd}
+.hint{font-size:12px;color:var(--mu);line-height:1.6;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)}
+.hint b{color:#e2e8f0}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.68);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
+.modal.on{display:flex}
+.modal .card{width:440px;max-width:100%;max-height:92vh;overflow:auto;background:#12102a}
+#toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,90px);padding:11px 20px;border-radius:999px;background:#1d1a3a;border:1px solid var(--cy);font-size:13px;transition:.3s;z-index:30;pointer-events:none;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#toast.on{transform:translate(-50%,0)}
+
+/* ===== OVERLAY STAGE & CALIBRATION GUIDE ===== */
+#cv{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:4vmin;pointer-events:none}
+#stage video,#stage img{max-width:92vw;max-height:76vh;object-fit:contain;animation:pop .45s cubic-bezier(.2,1.35,.4,1)}
+#big{font-size:clamp(96px,24vmin,260px);line-height:1;filter:drop-shadow(0 0 36px var(--c,#ff2d95));animation:pop .55s cubic-bezier(.2,1.35,.4,1)}
+#banner{
+  position:fixed;left:50%;bottom:8%;max-width:90vw;text-align:center;
+  transform:translate(-50%,36px) scale(.92);opacity:0;
+  padding:.5em 1.25em;border-radius:999px;font-weight:800;
+  font-size:clamp(18px,3.8vmin,42px);line-height:1.25;color:#fff;
+  background:linear-gradient(120deg,rgba(255,45,149,.92),rgba(124,58,237,.92),rgba(34,211,238,.92));
+  border:2px solid rgba(255,255,255,.65);
+  box-shadow:0 0 32px rgba(255,45,149,.65);
+  text-shadow:0 2px 10px rgba(0,0,0,.55);
+  transition:all .45s cubic-bezier(.2,1.3,.4,1);
+}
+#banner.on{opacity:1;transform:translate(-50%,0) scale(1)}
+#banner.welcome{bottom:auto;top:11%}
+@keyframes pop{from{transform:scale(.25) rotate(-8deg);opacity:0}to{transform:none;opacity:1}}
+
+/* Calibration Safe Frame (only shown when toggled ON from Control Panel) */
+#guide{
+  position:fixed;inset:10px;display:none;pointer-events:none;
+  border:2px dashed rgba(34,211,238,.85);border-radius:14px;
+  background:rgba(15,23,42,.22);
+  box-shadow:inset 0 0 40px rgba(34,211,238,.18);
+}
+#guide.on{display:flex;align-items:center;justify-content:center}
+#guide::before,#guide::after{content:"";position:absolute;background:rgba(34,211,238,.35)}
+#guide::before{left:50%;top:12%;bottom:12%;width:1px}
+#guide::after{top:50%;left:12%;right:12%;height:1px}
+.g-corner{position:absolute;width:28px;height:28px;border:4px solid #ff2d95}
+.g-tl{top:-2px;left:-2px;border-right:0;border-bottom:0;border-top-left-radius:12px}
+.g-tr{top:-2px;right:-2px;border-left:0;border-bottom:0;border-top-right-radius:12px}
+.g-bl{bottom:-2px;left:-2px;border-right:0;border-top:0;border-bottom-left-radius:12px}
+.g-br{bottom:-2px;right:-2px;border-left:0;border-top:0;border-bottom-right-radius:12px}
+.g-badge{
+  position:relative;z-index:2;padding:14px 22px;border-radius:16px;text-align:center;
+  background:rgba(7,6,15,.84);border:1px solid rgba(34,211,238,.7);
+  box-shadow:0 12px 36px rgba(0,0,0,.6);backdrop-filter:blur(8px);
+}
+.g-badge strong{display:block;font-size:18px;color:#fff;margin-bottom:4px}
+.g-badge span{display:block;font-size:13px;color:#67e8f9;font-family:Consolas,monospace}
+.g-badge small{display:block;font-size:11px;color:#cbd5e1;margin-top:6px}
+</style>
+</head>
+<body>
+
+<div id="ctl">
+  <header>
+    <div class="logo">GiftFX Studio</div>
+    <div class="status"><span class="dot" id="dot"></span><span id="st">Đang kiểm tra kết nối...</span></div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Thư viện quà <span>Bấm để phát lên OBS / TTU</span></h2>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <aside class="side">
+      <div class="card">
+        <h2>Cửa sổ Overlay (OBS / TTU) <span id="ovCountLabel" style="text-transform:none;letter-spacing:0"></span></h2>
+
+        <div class="alert-offline" id="offlineAlert">
+          <b>Chưa bật Local Server!</b><br>
+          Hãy chạy file <code>bat\start_giftfx.bat</code> rồi mở lại trang tại <code>http://localhost:3456/GiftFX.html</code> để kết nối OBS / TikTok LIVE Studio.
+        </div>
+
+        <label style="margin-top:0">Link Overlay (dán vào OBS / TikTok LIVE Studio)</label>
+        <div class="url-box">
+          <input id="ovUrl" readonly value="http://localhost:3456/GiftFX.html?mode=overlay" onclick="this.select()">
+          <button class="btn cy" id="btnCopy" onclick="copyOvUrl()">Copy</button>
+        </div>
+
+        <label>Nền Overlay</label>
+        <select id="bg" onchange="updateOvUrl()">
+          <option value="transparent">Trong suốt (Chuẩn OBS / TTU — không cần Chroma Key)</option>
+          <option value="#00ff00">Xanh lá #00ff00 (Chroma Key)</option>
+          <option value="#000000">Đen #000000</option>
+        </select>
+
+        <div class="row" style="margin-top:12px">
+          <button class="btn ghost sm" id="btnGuide" onclick="toggleGuide()">📐 Khung căn chỉnh</button>
+          <button class="btn ghost sm" onclick="testOverlay()">✨ Test nhanh</button>
+          <button class="btn danger sm" onclick="clearOverlay()">⏹ Xóa màn</button>
+        </div>
+
+        <div class="ov-pills" id="ovPills"></div>
+
+        <div style="margin-top:10px">
+          <button class="btn ghost sm" onclick="openPreview()">Mở xem trước (cửa sổ trình duyệt)</button>
+        </div>
+
+        <div class="lan-note" id="lanNote"></div>
+
+        <div class="hint">
+          <b>OBS Studio:</b> Sources → <b>+</b> → <i>Browser</i> → dán link trên → chọn kích thước <b>1920×1080</b> (ngang) hoặc <b>1080×1920</b> (dọc).<br>
+          <b>TikTok LIVE Studio (TTU):</b> Thêm nguồn → <i>Liên kết (Link)</i> → dán link trên → bật <b>Khung căn chỉnh</b> để kéo đúng vị trí rồi tắt đi.
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Welcome người xem</h2>
+        <label style="margin-top:0">Tên người dùng</label>
+        <input id="uname" placeholder="vd: Minh Anh">
+        <label>Mẫu câu (dùng {name})</label>
+        <input id="tpl" value="Welcome {name} 👋">
+        <div style="margin-top:14px"><button class="btn" onclick="sendWelcome()">Hiện Welcome</button></div>
+      </div>
+    </aside>
+  </main>
+
+  <div class="modal" id="md">
+    <div class="card">
+      <h2 id="mt">Quà mới</h2>
+      <div class="row">
+        <div><label>Tên quà</label><input id="f_name"></div>
+        <div style="max-width:86px"><label>Emoji</label><input id="f_emoji" value="🎁"></div>
+      </div>
+      <label>Câu hiện trên video ({name}, {gift}, {emoji})</label>
+      <input id="f_text" value="{name} đã tặng {gift} {emoji}">
+      <div class="row">
+        <div>
+          <label>Hiệu ứng nền</label>
+          <select id="f_fx">
+            <option value="burst">Nổ emoji</option>
+            <option value="rain">Mưa emoji</option>
+            <option value="fireworks">Pháo hoa</option>
+            <option value="none">Không</option>
+          </select>
+        </div>
+        <div><label>Thời lượng (giây)</label><input id="f_dur" type="number" value="5" min="1" max="30"></div>
+      </div>
+      <label>Màu phát sáng</label><input id="f_color" type="color" value="#ff2d95">
+      <label>Video / ảnh / GIF (tùy chọn)</label><input type="file" id="f_media" accept="video/*,image/*">
+      <label>Âm thanh (tùy chọn)</label><input type="file" id="f_sound" accept="audio/*">
+      <div class="row" style="margin-top:18px">
+        <button class="btn ghost" onclick="closeM()">Hủy</button>
+        <button class="btn" id="btnSaveGift" onclick="saveGift()">Lưu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<!-- ===== OVERLAY VIEW ===== -->
+<div id="ovl">
+  <canvas id="cv"></canvas>
+  <div id="stage"></div>
+  <div id="banner"></div>
+  <div id="guide">
+    <div class="g-corner g-tl"></div>
+    <div class="g-corner g-tr"></div>
+    <div class="g-corner g-bl"></div>
+    <div class="g-corner g-br"></div>
+    <div class="g-badge">
+      <strong>GiftFX Overlay • Đã kết nối</strong>
+      <span id="gRes">0 × 0</span>
+      <small>Căn vị trí trong OBS / TTU xong hãy bấm tắt "Khung căn chỉnh"</small>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const searchParams = new URLSearchParams(location.search);
+const hashQuery = new URLSearchParams((location.hash.split('?')[1]) || '');
+const isOv = searchParams.get('mode') === 'overlay' || location.hash.startsWith('#overlay') || window.name === 'giftfx-overlay';
+const isHttp = location.protocol === 'http:' || location.protocol === 'https:';
+
+/* ================= OVERLAY MODE ================= */
+if (isOv) {
+  document.documentElement.classList.add('ov');
+  document.body.classList.add('ov');
+  document.title = 'GiftFX Overlay';
+
+  const bgp = searchParams.get('bg') || hashQuery.get('bg');
+  if (bgp && bgp !== 'transparent') {
+    document.body.classList.add('has-bg');
+    document.body.style.setProperty('--ov-bg', bgp);
+  }
+
+  const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), banner = $('banner'), guide = $('guide'), gRes = $('gRes');
+  let vw = innerWidth, vh = innerHeight;
+  let clientId = null;
+  let resizeTimer = null;
+
+  function updateGuideRes() {
+    const orient = vw >= vh ? 'Ngang' : 'Dọc';
+    gRes.textContent = `${vw} × ${vh} (${orient})`;
+  }
+
+  function resizeCanvas() {
+    vw = innerWidth;
+    vh = innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.max(1, Math.round(vw * dpr));
+    cv.height = Math.max(1, Math.round(vh * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    updateGuideRes();
+    if (clientId && isHttp) {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        fetch('/api/giftfx/overlay-meta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: clientId, width: vw, height: vh })
+        }).catch(() => {});
+      }, 250);
+    }
+  }
+  resizeCanvas();
+  addEventListener('resize', resizeCanvas);
+
+  // Particles engine (idles at 0% CPU when empty)
+  let P = [], rafId = null;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  function ensureLoop() {
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(stepParticles);
+  }
+
+  function stepParticles() {
+    ctx.clearRect(0, 0, vw, vh);
+    if (!P.length) {
+      rafId = null;
+      return;
+    }
+    for (const p of P) {
+      p.x += p.vx;
+      p.y += p.vy;
+      if (p.g) p.vy += p.g;
+      p.r = (p.r || 0) + (p.vr || 0);
+      p.life--;
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.life / 30));
+      if (p.t === 'e') {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.r);
+        ctx.font = p.s + 'px "Segoe UI Emoji","Apple Color Emoji",serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(p.e, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = p.c;
+        ctx.shadowColor = p.c;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+    ctx.globalAlpha = 1;
+    P = P.filter(p => p.life > 0 && p.y < vh + 90);
+    if (P.length) {
+      rafId = requestAnimationFrame(stepParticles);
+    } else {
+      ctx.clearRect(0, 0, vw, vh);
+      rafId = null;
+    }
+  }
+
+  const rain = (e, n = 65) => {
+    for (let i = 0; i < n; i++) {
+      P.push({ t: 'e', e, x: rnd(0, vw), y: rnd(-vh, -20), vx: rnd(-1, 1), vy: rnd(3, 8), s: rnd(24, 58), r: rnd(-.5, .5), vr: rnd(-.03, .03), life: 360 });
+    }
+    ensureLoop();
+  };
+  const burst = (e, x = vw / 2, y = vh / 2, n = 48) => {
+    for (let i = 0; i < n; i++) {
+      const a = rnd(0, Math.PI * 2), v = rnd(4, 15);
+      P.push({ t: 'e', e, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: .24, s: rnd(22, 50), r: 0, vr: rnd(-.1, .1), life: 95 });
+    }
+    ensureLoop();
+  };
+  const fw = () => {
+    const x = rnd(.15, .85) * vw, y = rnd(.12, .52) * vh, h = rnd(0, 360);
+    for (let i = 0; i < 85; i++) {
+      const a = rnd(0, Math.PI * 2), v = rnd(2, 10);
+      P.push({ t: 'd', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: .12, c: `hsl(${h + rnd(-30, 30)},100%,62%)`, s: rnd(2, 4.5), life: 72 });
+    }
+    ensureLoop();
+  };
+
+  let queue = [], busy = false, runToken = 0;
+  let activeAudio = null, activeTimers = [], activeBlobUrls = [];
+
+  function cleanupRunMedia() {
+    for (const t of activeTimers) clearTimeout(t);
+    activeTimers = [];
+    if (activeAudio) {
+      try { activeAudio.pause(); activeAudio.currentTime = 0; } catch {}
+      activeAudio = null;
+    }
+    stage.querySelectorAll('video').forEach(v => { try { v.pause(); } catch {} });
+    stage.innerHTML = '';
+    for (const u of activeBlobUrls) {
+      try { URL.revokeObjectURL(u); } catch {}
+    }
+    activeBlobUrls = [];
+  }
+
+  function clearAll() {
+    runToken++;
+    queue = [];
+    cleanupRunMedia();
+    P = [];
+    ctx.clearRect(0, 0, vw, vh);
+    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+    banner.className = '';
+    banner.textContent = '';
+  }
+
+  function wait(ms, token) {
+    return new Promise(resolve => {
+      const id = setTimeout(resolve, ms);
+      const poll = setInterval(() => {
+        if (token !== runToken) {
+          clearTimeout(id);
+          clearInterval(poll);
+          resolve();
+        }
+      }, 60);
+      setTimeout(() => clearInterval(poll), ms + 80);
+    });
+  }
+
+  function later(fn, ms, token) {
+    const id = setTimeout(() => {
+      if (token === runToken) fn();
+    }, ms);
+    activeTimers.push(id);
+  }
+
+  const fmt = (t, d) => (t || '')
+    .replace(/\{name\}/g, d.user || 'Bạn')
+    .replace(/\{gift\}/g, d.gift?.name || '')
+    .replace(/\{emoji\}/g, d.gift?.emoji || '');
+
+  function resolveMediaUrl(val) {
+    if (!val) return '';
+    if (val instanceof Blob) {
+      const u = URL.createObjectURL(val);
+      activeBlobUrls.push(u);
+      return u;
+    }
+    return String(val);
+  }
+
+  async function showBanner(text, cls, ms, token) {
+    banner.textContent = text;
+    banner.className = cls || '';
+    void banner.offsetWidth;
+    banner.classList.add('on');
+    await wait(ms, token);
+    if (token !== runToken) return;
+    banner.classList.remove('on');
+    await wait(450, token);
+  }
+
+  async function run(d, token) {
+    cleanupRunMedia();
+
+    if (d.type === 'test') {
+      document.documentElement.style.setProperty('--c', '#22d3ee');
+      burst('✨', vw / 2, vh / 2, 42);
+      later(fw, 250, token);
+      later(fw, 650, token);
+      const el = document.createElement('div');
+      el.id = 'big';
+      el.textContent = '🎉';
+      stage.appendChild(el);
+      await showBanner(`GiftFX Overlay OK (${vw}×${vh})`, '', 3200, token);
+      if (token === runToken) cleanupRunMedia();
+      return;
+    }
+
+    if (d.type === 'welcome') {
+      burst('✨', vw / 2, vh * .22, 34);
+      await showBanner(fmt(d.template, d), 'welcome', 4000, token);
+      return;
+    }
+
+    const g = d.gift || {};
+    document.documentElement.style.setProperty('--c', g.color || '#ff2d95');
+
+    if (g.sound) {
+      const a = new Audio(resolveMediaUrl(g.sound));
+      activeAudio = a;
+      a.play().catch(() => {});
+    }
+
+    if (g.media) {
+      const isVideo = g.mediaType === 'video';
+      const el = document.createElement(isVideo ? 'video' : 'img');
+      el.src = resolveMediaUrl(g.media);
+      if (isVideo) {
+        el.autoplay = true;
+        el.playsInline = true;
+        el.muted = Boolean(g.sound);
+        el.play().catch(() => {
+          // Fallback if browser blocks unmuted autoplay
+          el.muted = true;
+          el.play().catch(() => {});
+        });
+      }
+      stage.appendChild(el);
+    } else {
+      const el = document.createElement('div');
+      el.id = 'big';
+      el.textContent = g.emoji || '🎁';
+      stage.appendChild(el);
+    }
+
+    const e = g.emoji || '🎁';
+    if (g.effect === 'rain') rain(e);
+    if (g.effect === 'burst') {
+      burst(e);
+      later(() => burst(e, vw * .3, vh * .5, 30), 480, token);
+      later(() => burst(e, vw * .7, vh * .5, 30), 880, token);
+    }
+    if (g.effect === 'fireworks') {
+      for (let i = 0; i < 8; i++) later(fw, i * 420, token);
+    }
+
+    await showBanner(fmt(g.text, d), '', (g.duration || 5) * 1000, token);
+    if (token === runToken) cleanupRunMedia();
+  }
+
+  async function pump() {
+    if (busy) return;
+    busy = true;
+    while (queue.length) {
+      const item = queue.shift();
+      const token = ++runToken;
+      try {
+        await run(item, token);
+      } catch (err) {
+        console.error('[GiftFX Overlay]', err);
+      }
+    }
+    busy = false;
+  }
+
+  const seenSeq = new Set();
+  function handleIncoming(d) {
+    if (!d || !d.type) return;
+    if (d.seq != null) {
+      if (seenSeq.has(d.seq)) return;
+      seenSeq.add(d.seq);
+      if (seenSeq.size > 200) {
+        const first = seenSeq.values().next().value;
+        seenSeq.delete(first);
+      }
+    }
+    if (d.type === 'guide') {
+      guide.classList.toggle('on', Boolean(d.on));
+      updateGuideRes();
+      return;
+    }
+    if (d.type === 'clear') {
+      clearAll();
+      return;
+    }
+    if (d.type === 'play' || d.type === 'welcome' || d.type === 'test') {
+      queue.push(d);
+      pump();
+    }
+  }
+
+  // Primary transport: Local Server SSE (auto-reconnects if server restarts!)
+  if (isHttp) {
+    const connectSSE = () => {
+      const es = new EventSource(`/api/giftfx/events?role=overlay&w=${vw}&h=${vh}`);
+      es.addEventListener('hello', ev => {
+        try {
+          const data = JSON.parse(ev.data);
+          clientId = data.id;
+          guide.classList.toggle('on', Boolean(data.guideOn));
+          updateGuideRes();
+        } catch {}
+      });
+      es.addEventListener('trigger', ev => {
+        try { handleIncoming(JSON.parse(ev.data)); } catch {}
+      });
+    };
+    connectSSE();
+  }
+
+  // Fallback transport for browser preview popup / file://
+  addEventListener('message', e => handleIncoming(e.data));
+  try {
+    const bc = new BroadcastChannel('giftfx');
+    bc.onmessage = e => handleIncoming(e.data);
+  } catch {}
+  if (opener) {
+    try { opener.postMessage({ type: 'ready' }, '*'); } catch {}
+  }
+}
+
+/* ================= CONTROL PANEL MODE ================= */
+else {
+  let cfg = { gifts: [], tpl: 'Welcome {name} 👋', name: '' };
+  let serverOnline = false;
+  let serverStatus = { overlayCount: 0, overlays: [], guideOn: false, lanIps: [] };
+  let previewWin = null;
+  let editing = null;
+  let cur = {};
+
+  const DEF = [
+    ['Hoa hồng', '🌹', '#ff2d55', 'rain'],
+    ['Trái tim', '💖', '#ff2d95', 'burst'],
+    ['Pháo hoa', '🎆', '#fbbf24', 'fireworks'],
+    ['Vương miện', '👑', '#fde047', 'burst'],
+    ['Tên lửa', '🚀', '#22d3ee', 'rain'],
+    ['Sư tử', '🦁', '#fb923c', 'burst']
+  ].map(([name, emoji, color, effect], i) => ({
+    id: 'd' + i, name, emoji, color, effect,
+    text: '{name} đã tặng {gift} {emoji}',
+    duration: 5
+  }));
+
+  // IndexedDB fallback (used only when opened offline without local server)
+  const dbp = new Promise(r => {
+    const q = indexedDB.open('giftfx', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('kv');
+    q.onsuccess = () => r(q.result);
+    q.onerror = () => r(null);
+  });
+  async function kvGet(k) {
+    const db = await dbp;
+    if (!db) return null;
+    return new Promise(r => {
+      const q = db.transaction('kv').objectStore('kv').get(k);
+      q.onsuccess = () => r(q.result);
+      q.onerror = () => r(null);
+    });
+  }
+  async function kvSet(k, v) {
+    const db = await dbp;
+    if (!db) return;
+    try { db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); } catch {}
+  }
+
+  let toastTimer = null;
+  function toast(m) {
+    const t = $('toast');
+    t.textContent = m;
+    t.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('on'), 2400);
+  }
+
+  function buildOverlayUrl() {
+    const base = isHttp
+      ? `${location.origin}${location.pathname}?mode=overlay`
+      : 'http://localhost:3456/GiftFX.html?mode=overlay';
+    const bg = $('bg').value;
+    return bg && bg !== 'transparent' ? `${base}&bg=${encodeURIComponent(bg)}` : base;
+  }
+
+  window.updateOvUrl = () => {
+    $('ovUrl').value = buildOverlayUrl();
+  };
+
+  window.copyOvUrl = async () => {
+    const url = $('ovUrl').value;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      $('ovUrl').select();
+      document.execCommand('copy');
+    }
+    const btn = $('btnCopy');
+    btn.textContent = 'Đã copy ✓';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+    toast('Đã copy link Overlay — dán vào OBS / TTU');
+  };
+
+  function renderConnectionUI() {
+    const dot = $('dot'), st = $('st'), pills = $('ovPills'), cntLabel = $('ovCountLabel');
+    const offlineAlert = $('offlineAlert'), btnGuide = $('btnGuide'), lanNote = $('lanNote');
+
+    const previewOpen = Boolean(previewWin && !previewWin.closed);
+    if (!serverOnline) {
+      offlineAlert.classList.add('on');
+      if (previewOpen) {
+        dot.className = 'dot warn';
+        st.textContent = 'Chế độ thử (chưa bật Local Server)';
+      } else {
+        dot.className = 'dot err';
+        st.textContent = 'Chưa bật Local Server';
+      }
+      cntLabel.textContent = 'Offline';
+      pills.innerHTML = '<span class="ov-pill empty">Chạy bat\\start_giftfx.bat để kết nối OBS / TTU</span>';
+      btnGuide.classList.remove('active');
+      lanNote.classList.remove('on');
+      return;
+    }
+
+    offlineAlert.classList.remove('on');
+    const n = serverStatus.overlayCount || 0;
+    const overlays = serverStatus.overlays || [];
+    btnGuide.classList.toggle('active', Boolean(serverStatus.guideOn));
+    btnGuide.textContent = serverStatus.guideOn ? '📐 Tắt khung căn' : '📐 Khung căn chỉnh';
+
+    if (n > 0) {
+      dot.className = 'dot on';
+      st.textContent = `OBS / Overlay đã kết nối (${n})`;
+      cntLabel.textContent = `${n} đang kết nối`;
+      pills.innerHTML = overlays.map((o, idx) => {
+        const res = o.width && o.height ? ` • ${o.width}×${o.height}` : '';
+        return `<span class="ov-pill">● Overlay #${idx + 1}${res}</span>`;
+      }).join('');
+    } else {
+      dot.className = 'dot warn';
+      st.textContent = 'Server OK • Chờ mở Overlay trên OBS / TTU';
+      cntLabel.textContent = '0 kết nối';
+      pills.innerHTML = '<span class="ov-pill empty">Chưa thấy OBS / TTU kết nối — dán link trên vào Browser / Link Source</span>';
+    }
+
+    if (serverStatus.lanIps && serverStatus.lanIps.length) {
+      const port = serverStatus.port || 3456;
+      lanNote.innerHTML = `📱 Mở bảng điều khiển trên điện thoại (cùng Wi-Fi): <code>http://${serverStatus.lanIps[0]}:${port}/GiftFX.html</code>`;
+      lanNote.classList.add('on');
+    } else {
+      lanNote.classList.remove('on');
+    }
+  }
+
+  async function saveConfig() {
+    cfg.tpl = $('tpl').value;
+    cfg.name = $('uname').value;
+    if (serverOnline) {
+      try {
+        await fetch('/api/giftfx/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cfg)
+        });
+      } catch {}
+    } else {
+      await kvSet('cfg', cfg);
+    }
+  }
+
+  const previewUrls = [];
+  function renderGifts() {
+    while (previewUrls.length) {
+      try { URL.revokeObjectURL(previewUrls.pop()); } catch {}
+    }
+    $('grid').innerHTML = cfg.gifts.map(g => {
+      let thumb = g.emoji || '🎁';
+      if (g.media) {
+        let u = g.media;
+        if (g.media instanceof Blob) {
+          u = URL.createObjectURL(g.media);
+          previewUrls.push(u);
+        }
+        thumb = g.mediaType === 'video'
+          ? `<video src="${u}" muted loop autoplay playsinline></video>`
+          : `<img src="${u}" alt="">`;
+      }
+      return `<div class="gift" style="--c:${g.color || '#ff2d95'}" onclick="play('${g.id}')">
+        <div class="tools">
+          <button title="Sửa" onclick="event.stopPropagation();openM('${g.id}')">✎</button>
+          <button title="Xóa" onclick="event.stopPropagation();del('${g.id}')">✕</button>
+        </div>
+        <div class="ic">${thumb}</div>
+        <b>${escapeHtml(g.name)}</b>
+        <span>${g.media ? 'Video/ảnh' : g.effect}</span>
+      </div>`;
+    }).join('') + `<div class="gift add" onclick="openM()"><i>＋</i>Thêm quà</div>`;
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  const bc = (() => { try { return new BroadcastChannel('giftfx'); } catch { return null; } })();
+
+  async function send(o) {
+    if (serverOnline) {
+      try {
+        const res = await fetch('/api/giftfx/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(o)
+        });
+        const data = await res.json();
+        if (o.type !== 'clear' && o.type !== 'guide' && data.delivered === 0) {
+          toast('Chưa có OBS / TTU nào kết nối link Overlay!');
+        }
+        return data;
+      } catch {
+        toast('Mất kết nối Local Server!');
+        return null;
+      }
+    }
+
+    // Offline fallback (browser preview popup only)
+    if (!previewWin || previewWin.closed) {
+      toast('Hãy chạy bat\\start_giftfx.bat hoặc bấm "Mở xem trước"');
+      return null;
+    }
+    previewWin.postMessage(o, '*');
+    if (bc) bc.postMessage(o);
+    return { ok: true, delivered: 1 };
+  }
+
+  window.play = id => {
+    const g = cfg.gifts.find(x => x.id === id);
+    if (!g) return;
+    send({ type: 'play', user: $('uname').value.trim() || 'Bạn', gift: g });
+  };
+
+  window.sendWelcome = () => {
+    saveConfig();
+    send({ type: 'welcome', user: $('uname').value.trim() || 'Bạn', template: $('tpl').value });
+  };
+
+  window.toggleGuide = async () => {
+    const next = !serverStatus.guideOn;
+    serverStatus.guideOn = next;
+    renderConnectionUI();
+    await send({ type: 'guide', on: next });
+    toast(next ? 'Đã bật khung căn chỉnh trên Overlay' : 'Đã tắt khung căn chỉnh');
+  };
+
+  window.testOverlay = () => {
+    send({ type: 'test' });
+  };
+
+  window.clearOverlay = () => {
+    send({ type: 'clear' });
+    toast('Đã xóa hiệu ứng trên Overlay');
+  };
+
+  window.openPreview = () => {
+    const url = isHttp ? buildOverlayUrl() : (location.href.split('#')[0] + '#overlay?bg=' + encodeURIComponent($('bg').value));
+    previewWin = window.open(url, 'giftfx-overlay', 'width=960,height=540');
+    renderConnectionUI();
+    const chk = setInterval(() => {
+      if (!previewWin || previewWin.closed) {
+        clearInterval(chk);
+        renderConnectionUI();
+      }
+    }, 1000);
+  };
+
+  window.del = id => {
+    if (confirm('Xóa quà này?')) {
+      cfg.gifts = cfg.gifts.filter(g => g.id !== id);
+      saveConfig();
+      renderGifts();
+    }
+  };
+
+  window.openM = id => {
+    editing = id || null;
+    const g = cfg.gifts.find(x => x.id === id) || {
+      name: '', emoji: '🎁', text: '{name} đã tặng {gift} {emoji}',
+      effect: 'burst', duration: 5, color: '#ff2d95'
+    };
+    cur = { media: g.media, mediaType: g.mediaType, sound: g.sound };
+    $('mt').textContent = id ? 'Sửa quà' : 'Quà mới';
+    for (const k of ['name', 'emoji', 'text', 'color']) $('f_' + k).value = g[k];
+    $('f_fx').value = g.effect;
+    $('f_dur').value = g.duration;
+    $('f_media').value = '';
+    $('f_sound').value = '';
+    $('md').classList.add('on');
+  };
+
+  window.closeM = () => $('md').classList.remove('on');
+
+  async function uploadFile(file) {
+    const res = await fetch('/api/giftfx/upload', {
+      method: 'POST',
+      headers: {
+        'Content-Type': file.type || 'application/octet-stream',
+        'X-Filename': encodeURIComponent(file.name || 'media')
+      },
+      body: file
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Upload thất bại');
+    return data.url;
+  }
+
+  window.saveGift = async () => {
+    const btn = $('btnSaveGift');
+    const m = $('f_media').files[0];
+    const s = $('f_sound').files[0];
+    btn.disabled = true;
+    btn.textContent = 'Đang lưu...';
+    try {
+      if (m) {
+        cur.mediaType = m.type.startsWith('video') ? 'video' : 'image';
+        cur.media = serverOnline ? await uploadFile(m) : m;
+      }
+      if (s) {
+        cur.sound = serverOnline ? await uploadFile(s) : s;
+      }
+      const g = {
+        id: editing || 'g' + Date.now(),
+        name: $('f_name').value.trim() || 'Quà',
+        emoji: $('f_emoji').value.trim() || '🎁',
+        text: $('f_text').value,
+        effect: $('f_fx').value,
+        duration: +$('f_dur').value || 5,
+        color: $('f_color').value,
+        ...cur
+      };
+      cfg.gifts = editing ? cfg.gifts.map(x => x.id === editing ? g : x) : [...cfg.gifts, g];
+      await saveConfig();
+      renderGifts();
+      closeM();
+      toast('Đã lưu quà!');
+    } catch (err) {
+      toast('Lỗi lưu file: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Lưu';
+    }
+  };
+
+  $('tpl').oninput = $('uname').oninput = () => saveConfig();
+
+  async function initControl() {
+    updateOvUrl();
+
+    if (isHttp) {
+      try {
+        const res = await fetch('/api/giftfx/status', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.ok) {
+            serverOnline = true;
+            serverStatus = data;
+          }
+        }
+      } catch {}
+    }
+
+    if (serverOnline) {
+      // Load persisted config from disk
+      try {
+        const res = await fetch('/api/giftfx/config', { cache: 'no-store' });
+        const data = await res.json();
+        if (data && data.ok && data.config && Array.isArray(data.config.gifts)) {
+          cfg = data.config;
+        } else {
+          cfg = { gifts: DEF, tpl: $('tpl').value, name: '' };
+          await saveConfig();
+        }
+      } catch {
+        cfg = { gifts: DEF, tpl: $('tpl').value, name: '' };
+      }
+
+      // Live SSE for real-time OBS/TTU connection status
+      const es = new EventSource('/api/giftfx/events?role=control');
+      es.addEventListener('status', ev => {
+        try {
+          serverOnline = true;
+          serverStatus = JSON.parse(ev.data);
+          renderConnectionUI();
+        } catch {}
+      });
+      es.onerror = () => {
+        if (es.readyState === EventSource.CLOSED) {
+          serverOnline = false;
+          renderConnectionUI();
+        }
+      };
+    } else {
+      const saved = await kvGet('cfg');
+      cfg = saved || { gifts: DEF, tpl: $('tpl').value, name: '' };
+    }
+
+    $('tpl').value = cfg.tpl || 'Welcome {name} 👋';
+    $('uname').value = cfg.name || '';
+    renderGifts();
+    renderConnectionUI();
+  }
+
+  initControl();
+}
+</script>
+</body>
+</html>
