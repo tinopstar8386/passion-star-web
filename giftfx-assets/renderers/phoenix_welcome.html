@@ -1,0 +1,1260 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Chào Mừng Tứ Ka Trở Về Nhà — EPIC Phoenix Wings</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@800;900&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  body.preview-bg {
+    background: radial-gradient(ellipse at 50% 48%, #1e050a 0%, #090204 58%, #020001 100%);
+  }
+  canvas {
+    display: block;
+    max-width: 100vw;
+    max-height: 100vh;
+    object-fit: contain;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080"></canvas>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const NAME_TEXT = (params.get('name') || 'TỨ KA').trim() || 'TỨ KA';
+  const MODE = params.get('mode') || 'play'; // 'play' | 'preview' | 'render' | 'samples'
+  const FPS = parseFloat(params.get('fps') || '60');
+  const DURATION = parseFloat(params.get('duration') || '6.2');
+  const IMG_URL = params.get('img') || '../img/phoenix_banner_blank.png';
+
+  if (MODE === 'preview') document.body.classList.add('preview-bg');
+
+  const W = 1920, H = 1080;
+  const CX = W / 2, CY = H / 2 + 8;
+
+  // Displayed banner base rectangle inside 1920x1080 canvas (generous margin for huge flapping wings!)
+  const BW = 1380;
+  const BH = Math.round(BW * (576 / 1024)); // 776px
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: true });
+
+  // Offscreen WebGL canvas for hardware-interpolated 2D skeletal wing-flap mesh (96x54 grid)
+  const glCanvas = document.createElement('canvas');
+  glCanvas.width = W; glCanvas.height = H;
+  const gl = glCanvas.getContext('webgl', {
+    alpha: true,
+    antialias: true,
+    premultipliedAlpha: true,
+    preserveDrawingBuffer: true
+  });
+
+  // Offscreen sweep compositing buffer
+  const sweepBuf = document.createElement('canvas');
+  sweepBuf.width = W; sweepBuf.height = H;
+  const sCtx = sweepBuf.getContext('2d', { alpha: true });
+
+  const nameBuf = document.createElement('canvas');
+  nameBuf.width = W; nameBuf.height = H;
+  const nCtx = nameBuf.getContext('2d', { alpha: true });
+
+  function renderPhoenixHeroName(c) {
+    c.clearRect(0, 0, W, H);
+    const label = NAME_TEXT.toUpperCase();
+    const chars = Array.from(label);
+    const heroY = CY + 6;
+    const maxW = 685;
+
+    let fontSize = 164;
+    let tracking = chars.length <= 6 ? 10 : (chars.length <= 10 ? 5 : 2);
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    // Auto-fit cleanly inside the Phoenix center shield (between inner wings)
+    while (fontSize > 52) {
+      c.font = `900 ${fontSize}px "Playfair Display", "Georgia", serif`;
+      const total = chars.reduce((acc, ch) => acc + c.measureText(ch).width, 0) + tracking * Math.max(0, chars.length - 1);
+      if (total <= maxW) break;
+      fontSize -= 4;
+    }
+
+    c.font = `900 ${fontSize}px "Playfair Display", "Georgia", serif`;
+    const widths = chars.map(ch => c.measureText(ch).width);
+    const totalW = widths.reduce((a, b) => a + b, 0) + tracking * Math.max(0, chars.length - 1);
+    let curX = CX - totalW / 2;
+    const centers = [];
+    for (let i = 0; i < chars.length; i++) {
+      centers.push({ ch: chars[i], x: curX + widths[i] / 2, w: widths[i] });
+      curX += widths[i] + tracking;
+    }
+
+    // 1. Deep imperial fire drop shadow
+    c.save();
+    c.shadowColor = 'rgba(18, 2, 4, 0.96)';
+    c.shadowBlur = 28;
+    c.shadowOffsetY = 14;
+    c.fillStyle = '#140204';
+    for (const it of centers) c.fillText(it.ch, it.x, heroY + 6);
+    c.restore();
+
+    // 2. Warm crimson-gold halo behind text
+    c.save();
+    c.shadowColor = 'rgba(255, 145, 30, 0.55)';
+    c.shadowBlur = 32;
+    c.fillStyle = 'rgba(255, 180, 60, 0.35)';
+    for (const it of centers) c.fillText(it.ch, it.x, heroY);
+    c.restore();
+
+    // 3. Thick dark obsidian-bronze outer rim
+    c.lineJoin = 'round';
+    c.lineWidth = Math.max(10, fontSize * 0.125);
+    c.strokeStyle = '#330b03';
+    for (const it of centers) c.strokeText(it.ch, it.x, heroY + 6);
+
+    // 4. 11-layer sculpted 3D solid antique gold-bronze extrusion
+    const depth = Math.max(6, Math.round(fontSize * 0.078));
+    for (let d = depth; d >= 1; d--) {
+      const ratio = d / depth;
+      const r = Math.round(lerp(194, 68, ratio));
+      const g = Math.round(lerp(126, 30, ratio));
+      const b = Math.round(lerp(24, 5, ratio));
+      c.fillStyle = `rgb(${r},${g},${b})`;
+      c.lineWidth = Math.max(4, fontSize * 0.048);
+      c.strokeStyle = `rgb(${Math.max(22, r - 35)},${Math.max(8, g - 16)},3)`;
+      for (const it of centers) {
+        c.strokeText(it.ch, it.x, heroY + d);
+        c.fillText(it.ch, it.x, heroY + d);
+      }
+    }
+
+    // 5. Outer gleaming 24K molten gold bevel rim
+    const goldRim = c.createLinearGradient(0, heroY - fontSize * 0.56, 0, heroY + fontSize * 0.52);
+    goldRim.addColorStop(0.00, '#FFFFF6');
+    goldRim.addColorStop(0.22, '#FFEE9E');
+    goldRim.addColorStop(0.50, '#D88E18');
+    goldRim.addColorStop(0.76, '#FFE88F');
+    goldRim.addColorStop(1.00, '#9A5408');
+    c.lineWidth = Math.max(6, fontSize * 0.074);
+    c.strokeStyle = goldRim;
+    for (const it of centers) c.strokeText(it.ch, it.x, heroY);
+
+    // Recessed inner engraving groove
+    c.lineWidth = Math.max(2.2, fontSize * 0.026);
+    c.strokeStyle = '#5c2305';
+    for (const it of centers) c.strokeText(it.ch, it.x, heroY);
+
+    // 6. Sculpted 24K liquid-gold face fill (matching original TỨ KA imperial gold)
+    const goldFace = c.createLinearGradient(0, heroY - fontSize * 0.54, 0, heroY + fontSize * 0.48);
+    goldFace.addColorStop(0.00, '#FFFFF8');
+    goldFace.addColorStop(0.16, '#FFF2AE');
+    goldFace.addColorStop(0.38, '#F6C24A');
+    goldFace.addColorStop(0.52, '#BA6E0C');
+    goldFace.addColorStop(0.68, '#EFA82A');
+    goldFace.addColorStop(0.86, '#FFEC9B');
+    goldFace.addColorStop(1.00, '#A85F0A');
+
+    for (let i = 0; i < centers.length; i++) {
+      const it = centers[i];
+      c.fillStyle = goldFace;
+      c.fillText(it.ch, it.x, heroY);
+
+      // Signature crimson ruby diamond inlay on key characters (non-space, max 4 rubies)
+      if (it.ch !== ' ' && fontSize >= 76 && (i === 0 || i === Math.floor(centers.length / 2) || (chars.length <= 6 && i === centers.length - 1))) {
+        const rx = it.x;
+        const ry = heroY + fontSize * 0.03;
+        const rh = Math.max(6, fontSize * 0.072);
+        const rw = rh * 0.62;
+        c.save();
+        c.translate(rx, ry);
+        c.beginPath();
+        c.moveTo(0, -rh); c.lineTo(rw, 0); c.lineTo(0, rh); c.lineTo(-rw, 0);
+        c.closePath();
+        const rg = c.createLinearGradient(0, -rh, 0, rh);
+        rg.addColorStop(0, '#FF6B78');
+        rg.addColorStop(0.45, '#E00D22');
+        rg.addColorStop(1, '#7A030E');
+        c.fillStyle = rg;
+        c.fill();
+        c.lineWidth = 1.6;
+        c.strokeStyle = '#FFF2AA';
+        c.stroke();
+        c.restore();
+      }
+    }
+    c.restore();
+  }
+
+  // Deterministic PRNG
+  function mulberry32(seed) {
+    return function() {
+      let a = seed += 0x6D2B79F5;
+      a = Math.imul(a ^ (a >>> 15), a | 1);
+      a ^= a + Math.imul(a ^ (a >>> 7), a | 61);
+      return ((a ^ (a >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const rng = mulberry32(20267777);
+
+  // Math & easing helpers
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const easeOutQuart = t => 1 - Math.pow(1 - clamp(t, 0, 1), 4);
+  const easeOutExpo = t => { const x = clamp(t, 0, 1); return x === 1 ? 1 : 1 - Math.pow(2, -10 * x); };
+  const easeInCubic = t => { const x = clamp(t, 0, 1); return x * x * x; };
+  const easeInExpo = t => { const x = clamp(t, 0, 1); return x === 0 ? 0 : Math.pow(2, 10 * x - 10); };
+  const easeInOutSine = t => -(Math.cos(Math.PI * clamp(t, 0, 1)) - 1) / 2;
+
+  // =========================================================================
+  // PARTICLE & GOD-RAY POOLS
+  // =========================================================================
+  // 1. Explosive Radial Supernova Sparks @ Impact (t = 0.44s)
+  const impactSparks = Array.from({ length: 150 }, () => {
+    const angle = rng() * Math.PI * 2;
+    const speed = 440 + rng() * 1260;
+    const startR = 35 + rng() * 120;
+    const kind = rng();
+    return {
+      angle,
+      speed,
+      x0: CX + Math.cos(angle) * startR * 1.55,
+      y0: CY + Math.sin(angle) * startR * 0.85,
+      len: 16 + rng() * 38,
+      thick: 1.6 + rng() * 3.0,
+      life: 0.55 + rng() * 1.25,
+      gravity: 120 + rng() * 220,
+      drag: 1.9 + rng() * 2.2,
+      palette: kind < 0.68 ? 'gold' : (kind < 0.88 ? 'crimson' : 'violet')
+    };
+  });
+
+  // 2. Wingbeat Shedding Fire Embers (continuously spawned from animated wingtips!)
+  const wingEmbers = Array.from({ length: 90 }, (_, idx) => ({
+    side: idx % 2 === 0 ? -1 : 1,
+    slot: rng(),             // which feather along outer wing edge
+    cycleOffset: rng() * 1.48,
+    driftX: (rng() - 0.5) * 140,
+    driftY: -(45 + rng() * 130),
+    r: 1.8 + rng() * 3.8,
+    life: 0.65 + rng() * 0.95,
+    streak: rng() < 0.42
+  }));
+
+  // 3. Rising Imperial Fire Embers & Magic Sparks (3D depth parallax)
+  const risingEmbers = Array.from({ length: 110 }, () => {
+    const kind = rng();
+    return {
+      x: CX + (rng() - 0.5) * 1760,
+      y: CY + (rng() - 0.5) * 900,
+      vx: (rng() - 0.5) * 48 + 14,
+      vy: -(40 + rng() * 98),
+      swayAmp: 14 + rng() * 30,
+      swayFreq: 1.4 + rng() * 2.6,
+      r: 1.5 + rng() * 3.8,
+      phase: rng() * Math.PI * 2,
+      palette: kind < 0.62 ? 'gold' : (kind < 0.84 ? 'crimson' : 'violet'),
+      isStreak: rng() < 0.36
+    };
+  });
+
+  // 4. Volumetric Rotating God-Rays behind the Phoenix Banner
+  const godRays = Array.from({ length: 26 }, (_, i) => ({
+    angle: (i / 26) * Math.PI * 2 + (rng() - 0.5) * 0.08,
+    width: 0.036 + rng() * 0.062,
+    len: 460 + rng() * 290,
+    alpha: 0.20 + rng() * 0.28,
+    speed: (i % 2 === 0 ? 1 : -1) * (0.075 + rng() * 0.06),
+    phase: rng() * Math.PI * 2
+  }));
+
+  // =========================================================================
+  // PHOENIX WING KINEMATICS (SHARED BY WEBGL MESH + LIVE WINGTIP EMBER EMITTERS)
+  // =========================================================================
+  // Wingbeat timeline:
+  //   0.00 - 0.44s : Wings tucked tight backward/upward (+0.32 rad, compressed)
+  //   0.44 - 0.92s : EXPLOSIVE WING-SPREAD POWER DOWNSTROKE (+0.32 -> -0.28 rad!)
+  //   0.92 - 5.35s : Majestic rhythmic phoenix wingbeats (period ~1.48s)
+  //                  Downstrokes peak at t ≈ 1.72s, 3.20s, 4.68s (synced to wing-whoosh SFX!)
+  //   5.35 - 6.20s : Final heroic launch downstroke!
+  function wingKinematics(t, tipDist, side) {
+    // Organic phase lag: outer primary feathers trail 0.16s behind the inner shoulder!
+    const lag = tipDist * 0.16;
+    const asym = side === 1 ? 0.025 : 0.0;
+    const ts = Math.max(0, t - lag - asym);
+
+    let angle = 0;       // positive = wings sweep UP/IN; negative = wings thrust DOWN/OUT
+    let spread = 1.0;    // horizontal 3D foreshortening scale
+    let liftY = 0;       // subtle vertical shoulder heave
+
+    if (ts < 0.44) {
+      // Diving tucked posture before slam
+      angle = 0.30;
+      spread = 0.78;
+      liftY = -0.02;
+    } else if (ts < 0.96) {
+      // EXPLOSIVE IMPACT UNFOLD + POWERFUL OPENING DOWNSTROKE!
+      const p = (ts - 0.44) / 0.52;
+      if (p < 0.48) {
+        // Violent snap open & sweep downward
+        const u = easeOutExpo(p / 0.48);
+        angle = lerp(0.30, -0.25, u);
+        spread = lerp(0.78, 1.08, u);
+        liftY = lerp(-0.02, 0.025, u);
+      } else {
+        // Elastic rebound into majestic glide
+        const u = easeInOutSine((p - 0.48) / 0.52);
+        angle = lerp(-0.25, 0.06, u);
+        spread = lerp(1.08, 0.98, u);
+        liftY = lerp(0.025, -0.005, u);
+      }
+    } else if (ts < 5.30) {
+      // Continuous majestic phoenix hovering wingbeats (period = 1.48s)
+      // Asymmetric bird wave: smooth slow rise -> faster commanding downstroke!
+      const cyc = ((ts - 0.96) / 1.48) % 1.0;
+      // Shape curve: upstroke [0..0.46] -> powerful downstroke [0.46..0.78] -> glide [0.78..1.0]
+      let wave;
+      if (cyc < 0.46) {
+        wave = lerp(0.06, 0.27, easeInOutSine(cyc / 0.46)); // lift wings gracefully high
+      } else if (cyc < 0.76) {
+        wave = lerp(0.27, -0.25, easeOutCubic((cyc - 0.46) / 0.30)); // powerful phoenix downstroke!
+      } else {
+        wave = lerp(-0.25, 0.06, easeInOutSine((cyc - 0.76) / 0.24)); // royal follow-through
+      }
+      // Outer feather tips bend further (whip flexibility)
+      angle = wave * (1.0 + tipDist * 0.48);
+      // 3D foreshortening: wings compress horizontally slightly when raised, widen on downstroke
+      spread = 1.0 - wave * 0.36;
+      liftY = -wave * 0.045;
+    } else {
+      // Final powerful launch thrust on exit
+      const p = clamp((ts - 5.30) / 0.55, 0, 1);
+      angle = lerp(0.18, -0.34, easeOutCubic(p)) * (1.0 + tipDist * 0.4);
+      spread = lerp(0.92, 1.12, easeOutCubic(p));
+      liftY = lerp(-0.01, 0.04, p);
+    }
+
+    // Fine organic golden-feather tip flutter
+    const flutter = Math.sin(t * 9.5 + tipDist * 7.0 + side * 1.3) * 0.016 * tipDist;
+    return { angle: angle + flutter, spread, liftY };
+  }
+
+  // Computes deformed vertex position (in normalized image coords [0..1]x[0..1])
+  function deformVertex(u, v, t, swingAngle) {
+    let x = u, y = v;
+
+    // 1. LEFT PHOENIX WING DEFORMATION (Shoulder Pivot @ u=0.272, v=0.415)
+    // Rigid center text ('T' curl starts at u≈0.258) stays 100% locked!
+    const wLeftX = smoothstep(0.276, 0.205, u);
+    const vMaxL = 0.455 + clamp(u - 0.04, 0, 0.25) * 0.72;
+    const wLeftY = smoothstep(vMaxL + 0.065, vMaxL - 0.045, v);
+    const wL = wLeftX * wLeftY;
+
+    if (wL > 0.0005) {
+      const px = 0.272, py = 0.415;
+      const dx = u - px;
+      const dy = v - py;
+      // Aspect-corrected radial distance along wing (0 at shoulder -> 1 at top-left primary tip)
+      const tipDist = clamp(Math.hypot(dx * 1.78, dy) / 0.52, 0, 1);
+      const k = wingKinematics(t, tipDist, -1);
+
+      // Left wing sweeps clockwise (+) to lift UP, counter-clockwise (-) to thrust DOWN
+      const a = k.angle * wL;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const sdx = dx * lerp(1.0, k.spread, wL);
+      // Correct for 16:9 aspect ratio during rotation so feathers never shear!
+      const rx = (sdx * 1.7778 * ca - dy * sa) / 1.7778;
+      const ry = (sdx * 1.7778 * sa + dy * ca) + k.liftY * wL;
+      x = px + rx;
+      y = py + ry;
+    }
+
+    // 2. RIGHT PHOENIX WING DEFORMATION (Shoulder Pivot @ u=0.728, v=0.415)
+    const wRightX = smoothstep(0.724, 0.795, u);
+    const vMaxR = 0.455 + clamp(0.96 - u, 0, 0.25) * 0.72;
+    const wRightY = smoothstep(vMaxR + 0.065, vMaxR - 0.045, v);
+    const wR = wRightX * wRightY;
+
+    if (wR > 0.0005) {
+      const px = 0.728, py = 0.415;
+      const dx = u - px;
+      const dy = v - py;
+      const tipDist = clamp(Math.hypot(dx * 1.78, dy) / 0.52, 0, 1);
+      const k = wingKinematics(t, tipDist, +1);
+
+      // Right wing mirrors rotation direction (-a lifts UP, +a thrusts DOWN)
+      const a = -k.angle * wR;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const sdx = dx * lerp(1.0, k.spread, wR);
+      const rx = (sdx * 1.7778 * ca - dy * sa) / 1.7778;
+      const ry = (sdx * 1.7778 * sa + dy * ca) + k.liftY * wR;
+      x = px + rx;
+      y = py + ry;
+    }
+
+    // 3. SUBTLE LIVING PENDULUM SWAY ON THE 4 DANGLING RUBY PENDANTS!
+    const pendants = [
+      { ax: 0.190, ay: 0.658, cx: 0.190, cy: 0.735, rx: 0.036, ry: 0.088, mul: 1.25 },
+      { ax: 0.356, ay: 0.822, cx: 0.356, cy: 0.896, rx: 0.032, ry: 0.082, mul: 0.95 },
+      { ax: 0.640, ay: 0.822, cx: 0.640, cy: 0.894, rx: 0.032, ry: 0.082, mul: 0.95 },
+      { ax: 0.815, ay: 0.648, cx: 0.815, cy: 0.724, rx: 0.036, ry: 0.088, mul: 1.25 }
+    ];
+    for (const pd of pendants) {
+      const nx = (u - pd.cx) / pd.rx;
+      const ny = (v - pd.cy) / pd.ry;
+      const d2 = nx * nx + ny * ny;
+      if (d2 < 1.0 && v > pd.ay) {
+        const pw = smoothstep(1.0, 0.25, Math.sqrt(d2)) * smoothstep(pd.ay, pd.ay + 0.035, v);
+        const drop = v - pd.ay;
+        x += Math.sin(swingAngle * pd.mul) * drop * 0.75 * pw;
+      }
+    }
+
+    return [x, y];
+  }
+
+  // =========================================================================
+  // WEBGL SKINNED MESH SETUP (96 x 54 GRID = 10,368 HARDWARE TRIANGLES)
+  // =========================================================================
+  const GRID_X = 96, GRID_Y = 54;
+  const numVerts = (GRID_X + 1) * (GRID_Y + 1);
+  const posArr = new Float32Array(numVerts * 2);
+  const uvArr = new Float32Array(numVerts * 2);
+  const indices = [];
+
+  for (let j = 0; j <= GRID_Y; j++) {
+    for (let i = 0; i <= GRID_X; i++) {
+      const idx = (j * (GRID_X + 1) + i) * 2;
+      uvArr[idx] = i / GRID_X;
+      uvArr[idx + 1] = j / GRID_Y;
+    }
+  }
+  for (let j = 0; j < GRID_Y; j++) {
+    for (let i = 0; i < GRID_X; i++) {
+      const a = j * (GRID_X + 1) + i;
+      const b = a + 1;
+      const c = a + (GRID_X + 1);
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  const indexArr = new Uint16Array(indices);
+
+  let glProg, posBuf, uvBuf, idxBuf, glTex, aPosLoc, aUvLoc, uTexLoc, uGlowLoc;
+
+  function initWebGL(img) {
+    const vsSrc = `
+      attribute vec2 a_pos;
+      attribute vec2 a_uv;
+      varying vec2 v_uv;
+      void main() {
+        v_uv = a_uv;
+        gl_Position = vec4(a_pos, 0.0, 1.0);
+      }
+    `;
+    const fsSrc = `
+      precision mediump float;
+      uniform sampler2D u_tex;
+      uniform float u_firePulse;
+      varying vec2 v_uv;
+      void main() {
+        vec4 col = texture2D(u_tex, v_uv);
+        // Subtle living fire-ember luminance pulse on golden wingtips & purple wisps!
+        float wingZone = smoothstep(0.28, 0.08, v_uv.x) + smoothstep(0.72, 0.92, v_uv.x);
+        float fireBoost = 1.0 + wingZone * u_firePulse * 0.16;
+        vec3 rgb = min(vec3(1.0), col.rgb * fireBoost);
+        // Output premultiplied RGBA to match WebGL premultipliedAlpha: true cleanly
+        gl_FragColor = vec4(rgb * col.a, col.a);
+      }
+    `;
+
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(sh));
+      }
+      return sh;
+    };
+
+    glProg = gl.createProgram();
+    gl.attachShader(glProg, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(glProg, compile(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(glProg);
+    gl.useProgram(glProg);
+
+    aPosLoc = gl.getAttribLocation(glProg, 'a_pos');
+    aUvLoc = gl.getAttribLocation(glProg, 'a_uv');
+    uTexLoc = gl.getUniformLocation(glProg, 'u_tex');
+    uGlowLoc = gl.getUniformLocation(glProg, 'u_firePulse');
+
+    posBuf = gl.createBuffer();
+    uvBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, uvArr, gl.STATIC_DRAW);
+
+    idxBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexArr, gl.STATIC_DRAW);
+
+    glTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  }
+
+  function renderWebGLBanner(t, swingAngle) {
+    const leftPx = CX - BW / 2;
+    const topPx = CY - BH / 2;
+
+    for (let j = 0; j <= GRID_Y; j++) {
+      const v = j / GRID_Y;
+      for (let i = 0; i <= GRID_X; i++) {
+        const u = i / GRID_X;
+        const [du, dv] = deformVertex(u, v, t, swingAngle);
+        const px = leftPx + du * BW;
+        const py = topPx + dv * BH;
+        // Convert canvas pixels -> WebGL NDC [-1..+1]
+        const idx = (j * (GRID_X + 1) + i) * 2;
+        posArr[idx] = (px / W) * 2.0 - 1.0;
+        posArr[idx + 1] = 1.0 - (py / H) * 2.0;
+      }
+    }
+
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    gl.useProgram(glProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(aPosLoc);
+    gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.enableVertexAttribArray(aUvLoc);
+    gl.vertexAttribPointer(aUvLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.uniform1i(uTexLoc, 0);
+    gl.uniform1f(uGlowLoc, 0.5 + 0.5 * Math.sin(t * 4.5));
+
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.drawElements(gl.TRIANGLES, indexArr.length, gl.UNSIGNED_SHORT, 0);
+  }
+
+  // Helper: map normalized image (u,v) -> live animated canvas (x,y)
+  function bannerUVToCanvas(u, v, t, swingAngle) {
+    const [du, dv] = deformVertex(u, v, t, swingAngle);
+    return [CX - BW / 2 + du * BW, CY - BH / 2 + dv * BH];
+  }
+
+  // =========================================================================
+  // CINEMA VFX HELPERS (ANAMORPHIC FLARE, RAZOR STAR GLINT, HALO, SLASH, SWEEP)
+  // =========================================================================
+  function drawAnamorphicFlare(c, x, y, width, height, alpha, tint = 'gold') {
+    if (alpha <= 0.01) return;
+    c.save();
+    c.translate(x, y);
+    c.globalAlpha = clamp(alpha, 0, 1);
+    c.globalCompositeOperation = 'lighter';
+
+    c.save();
+    c.scale(1, height / width);
+    const hg = c.createRadialGradient(0, 0, 0, 0, 0, width);
+    if (tint === 'gold') {
+      hg.addColorStop(0.00, 'rgba(255, 255, 245, 0.98)');
+      hg.addColorStop(0.14, 'rgba(255, 232, 148, 0.72)');
+      hg.addColorStop(0.45, 'rgba(255, 175, 50, 0.24)');
+      hg.addColorStop(1.00, 'rgba(220, 80, 10, 0)');
+    } else if (tint === 'violet') {
+      hg.addColorStop(0.00, 'rgba(255, 242, 255, 0.95)');
+      hg.addColorStop(0.18, 'rgba(225, 105, 255, 0.58)');
+      hg.addColorStop(0.50, 'rgba(155, 30, 210, 0.20)');
+      hg.addColorStop(1.00, 'rgba(90, 0, 140, 0)');
+    } else {
+      hg.addColorStop(0.00, 'rgba(255, 245, 240, 0.95)');
+      hg.addColorStop(0.18, 'rgba(255, 110, 85, 0.62)');
+      hg.addColorStop(0.50, 'rgba(220, 25, 35, 0.22)');
+      hg.addColorStop(1.00, 'rgba(160, 0, 10, 0)');
+    }
+    c.fillStyle = hg;
+    c.beginPath(); c.arc(0, 0, width, 0, Math.PI * 2); c.fill();
+    c.restore();
+
+    const cg = c.createRadialGradient(0, 0, 0, 0, 0, height * 2.1);
+    cg.addColorStop(0.0, 'rgba(255, 255, 255, 0.94)');
+    cg.addColorStop(0.35, 'rgba(255, 235, 170, 0.42)');
+    cg.addColorStop(1.0, 'rgba(255, 180, 60, 0)');
+    c.fillStyle = cg;
+    c.beginPath(); c.arc(0, 0, height * 2.1, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+
+  function drawStarFlare(c, x, y, radius, alpha, rot = 0) {
+    if (alpha <= 0.01 || radius <= 0.5) return;
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.globalAlpha = clamp(alpha, 0, 1);
+    c.globalCompositeOperation = 'lighter';
+
+    const glowR = radius * 0.38;
+    const glow = c.createRadialGradient(0, 0, 0, 0, 0, glowR);
+    glow.addColorStop(0.00, 'rgba(255, 255, 248, 0.78)');
+    glow.addColorStop(0.30, 'rgba(255, 224, 130, 0.28)');
+    glow.addColorStop(1.00, 'rgba(255, 180, 50, 0)');
+    c.fillStyle = glow;
+    c.beginPath(); c.arc(0, 0, glowR, 0, Math.PI * 2); c.fill();
+
+    const drawRay = (len, aspect, rayAlpha) => {
+      c.save();
+      c.scale(1, aspect);
+      const rg = c.createRadialGradient(0, 0, 0, 0, 0, len);
+      rg.addColorStop(0.00, `rgba(255, 255, 252, ${rayAlpha})`);
+      rg.addColorStop(0.24, `rgba(255, 245, 200, ${rayAlpha * 0.72})`);
+      rg.addColorStop(0.62, `rgba(255, 215, 105, ${rayAlpha * 0.24})`);
+      rg.addColorStop(1.00, 'rgba(255, 190, 60, 0)');
+      c.fillStyle = rg;
+      c.beginPath(); c.arc(0, 0, len, 0, Math.PI * 2); c.fill();
+      c.restore();
+    };
+    drawRay(radius * 1.18, 0.044, 0.94);
+    c.rotate(Math.PI / 2);
+    drawRay(radius * 0.96, 0.044, 0.88);
+    c.rotate(Math.PI / 4);
+    drawRay(radius * 0.45, 0.052, 0.44);
+    c.rotate(Math.PI / 2);
+    drawRay(radius * 0.45, 0.052, 0.44);
+    c.restore();
+  }
+
+  function drawImperialHaloAndGodRays(c, cx, cy, t, power) {
+    if (power <= 0.005) return;
+    c.save();
+    c.translate(cx, cy);
+    c.globalAlpha = clamp(power, 0, 1);
+
+    // 1. Warm fiery-gold & royal crimson back radiance (zero circular edge)
+    const aura = c.createRadialGradient(0, 0, 30, 0, 0, 820);
+    aura.addColorStop(0.00, 'rgba(255, 205, 85, 0.40)');
+    aura.addColorStop(0.26, 'rgba(225, 55, 35, 0.22)');
+    aura.addColorStop(0.54, 'rgba(135, 18, 45, 0.09)');
+    aura.addColorStop(0.80, 'rgba(55, 6, 18, 0.01)');
+    aura.addColorStop(1.00, 'rgba(0, 0, 0, 0)');
+    c.save();
+    c.scale(1.16, 0.64);
+    c.fillStyle = aura;
+    c.beginPath(); c.arc(0, 0, 820, 0, Math.PI * 2); c.fill();
+    c.restore();
+
+    // 2. Volumetric Rotating Golden God-Rays
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const ray of godRays) {
+      const ang = ray.angle + t * ray.speed;
+      const pulse = 0.65 + 0.35 * Math.sin(t * 2.8 + ray.phase);
+      const rLen = ray.len * (0.92 + 0.14 * power);
+      c.save();
+      c.rotate(ang);
+      const rg = c.createLinearGradient(0, 0, rLen, 0);
+      rg.addColorStop(0.00, `rgba(255, 238, 160, ${ray.alpha * pulse * 1.12})`);
+      rg.addColorStop(0.35, `rgba(255, 190, 68, ${ray.alpha * pulse * 0.64})`);
+      rg.addColorStop(0.75, `rgba(215, 48, 30, ${ray.alpha * pulse * 0.18})`);
+      rg.addColorStop(1.00, 'rgba(180, 20, 10, 0)');
+      c.fillStyle = rg;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(rLen, -Math.tan(ray.width) * rLen);
+      c.lineTo(rLen, Math.tan(ray.width) * rLen);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+    c.restore();
+
+    // 3. Rotating Imperial Sacred Seal Ring
+    const ringScale = lerp(0.65, 1.0, easeOutQuart(power));
+    c.save();
+    c.scale(ringScale, ringScale);
+    c.globalCompositeOperation = 'lighter';
+
+    c.save();
+    c.rotate(t * 0.13);
+    const R1 = 415, R2 = 390;
+    c.strokeStyle = 'rgba(255, 212, 102, 0.34)';
+    c.lineWidth = 2.6;
+    c.beginPath(); c.arc(0, 0, R1, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = 'rgba(255, 185, 70, 0.22)';
+    c.lineWidth = 1.5;
+    c.beginPath(); c.arc(0, 0, R2, 0, Math.PI * 2); c.stroke();
+
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const major = i % 6 === 0;
+      const rIn = major ? R2 - 16 : R2;
+      const rOut = major ? R1 + 14 : R1;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn);
+      c.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut);
+      c.strokeStyle = major ? 'rgba(255, 232, 145, 0.54)' : 'rgba(255, 200, 90, 0.22)';
+      c.lineWidth = major ? 2.8 : 1.2;
+      c.stroke();
+
+      if (major) {
+        const dx = Math.cos(a) * (R1 + 24);
+        const dy = Math.sin(a) * (R1 + 24);
+        c.save();
+        c.translate(dx, dy);
+        c.rotate(a);
+        c.beginPath();
+        c.moveTo(10, 0); c.lineTo(0, 5.5); c.lineTo(-10, 0); c.lineTo(0, -5.5);
+        c.closePath();
+        c.fillStyle = 'rgba(255, 232, 145, 0.56)';
+        c.fill();
+        c.restore();
+      }
+    }
+    c.restore();
+
+    c.save();
+    c.rotate(-t * 0.19);
+    c.strokeStyle = 'rgba(255, 175, 70, 0.22)';
+    c.lineWidth = 1.8;
+    for (let k = 0; k < 2; k++) {
+      c.beginPath();
+      const rotOff = k * (Math.PI / 8);
+      for (let i = 0; i <= 8; i++) {
+        const a = rotOff + (i / 8) * Math.PI * 2;
+        const px = Math.cos(a) * 368;
+        const py = Math.sin(a) * 368;
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+    c.restore();
+
+    c.restore();
+    c.restore();
+  }
+
+  function drawOpeningSlash(c, cx, cy, t) {
+    if (t < 0.01 || t > 0.62) return;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    const p = clamp(t / 0.36, 0, 1);
+    const fade = t < 0.36 ? clamp(t / 0.08, 0, 1) : 1 - easeOutCubic((t - 0.36) / 0.26);
+    const headX = lerp(30, W - 30, easeOutExpo(p));
+    const tailX = lerp(0, headX - 560, clamp((p - 0.08) / 0.92, 0, 1));
+
+    const g1 = c.createLinearGradient(tailX, cy, headX, cy);
+    g1.addColorStop(0.00, 'rgba(180, 20, 120, 0)');
+    g1.addColorStop(0.40, `rgba(240, 65, 35, ${0.58 * fade})`);
+    g1.addColorStop(0.82, `rgba(255, 222, 110, ${0.96 * fade})`);
+    g1.addColorStop(1.00, `rgba(255, 255, 245, ${fade})`);
+    c.fillStyle = g1;
+    c.beginPath();
+    c.moveTo(tailX, cy);
+    c.quadraticCurveTo((tailX + headX) * 0.55, cy - 26 * fade, headX, cy);
+    c.quadraticCurveTo((tailX + headX) * 0.55, cy + 26 * fade, tailX, cy);
+    c.closePath();
+    c.fill();
+
+    const g2 = c.createLinearGradient(tailX + 110, cy, headX, cy);
+    g2.addColorStop(0, 'rgba(255, 240, 180, 0)');
+    g2.addColorStop(0.75, `rgba(255, 252, 232, ${0.96 * fade})`);
+    g2.addColorStop(1, `rgba(255, 255, 255, ${fade})`);
+    c.fillStyle = g2;
+    c.beginPath();
+    c.moveTo(tailX + 100, cy);
+    c.quadraticCurveTo((tailX + headX) * 0.6, cy - 7 * fade, headX, cy);
+    c.quadraticCurveTo((tailX + headX) * 0.6, cy + 7 * fade, tailX + 100, cy);
+    c.closePath();
+    c.fill();
+
+    drawAnamorphicFlare(c, headX, cy, 260 * fade, 26 * fade, fade, 'gold');
+    c.restore();
+  }
+
+  function drawShockwaveRing(c, cx, cy, t, triggerT, dur, maxR, aspectY, color) {
+    if (t < triggerT || t > triggerT + dur) return;
+    const p = (t - triggerT) / dur;
+    const r = lerp(55, maxR, easeOutQuart(p));
+    const alpha = Math.pow(1 - p, 1.8);
+    const thick = lerp(28, 2, easeOutCubic(p));
+
+    c.save();
+    c.translate(cx, cy);
+    c.scale(1, aspectY);
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = alpha;
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.lineWidth = thick;
+    c.strokeStyle = color;
+    c.shadowColor = color;
+    c.shadowBlur = 26;
+    c.stroke();
+
+    c.beginPath();
+    c.arc(0, 0, r * 0.985, 0, Math.PI * 2);
+    c.lineWidth = Math.max(1.5, thick * 0.25);
+    c.strokeStyle = 'rgba(255, 255, 242, 0.95)';
+    c.stroke();
+    c.restore();
+  }
+
+  function applySpecularSweep(sourceCanvas, sweepX, intensity, widthScale = 1.0) {
+    if (intensity <= 0.001) return;
+    sCtx.clearRect(0, 0, W, H);
+    sCtx.globalCompositeOperation = 'source-over';
+    sCtx.drawImage(sourceCanvas, 0, 0);
+    // Mask STRICTLY to live animated wing & banner pixels (zero bleed onto transparent BG!)
+    sCtx.globalCompositeOperation = 'source-in';
+
+    sCtx.save();
+    sCtx.translate(sweepX, CY);
+    sCtx.rotate(0.35);
+
+    const bw = 240 * widthScale;
+    const g = sCtx.createLinearGradient(-bw, 0, bw, 0);
+    g.addColorStop(0.00, 'rgba(255, 220, 110, 0)');
+    g.addColorStop(0.28, `rgba(255, 215, 110, ${0.24 * intensity})`);
+    g.addColorStop(0.45, `rgba(255, 252, 224, ${0.78 * intensity})`);
+    g.addColorStop(0.50, `rgba(255, 255, 255, ${0.95 * intensity})`);
+    g.addColorStop(0.55, `rgba(255, 246, 200, ${0.72 * intensity})`);
+    g.addColorStop(0.68, `rgba(255, 200, 80, ${0.20 * intensity})`);
+    g.addColorStop(0.76, `rgba(255, 252, 232, ${0.38 * intensity})`);
+    g.addColorStop(0.84, `rgba(255, 210, 95, ${0.10 * intensity})`);
+    g.addColorStop(1.00, 'rgba(255, 200, 80, 0)');
+    sCtx.fillStyle = g;
+    sCtx.fillRect(-bw, -760, bw * 2, 1520);
+    sCtx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sweepBuf, 0, 0);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // MASTER FRAME RENDERER (6.2s @ 60fps = 372 FRAMES)
+  // =========================================================================
+  function renderFrame(t) {
+    ctx.clearRect(0, 0, W, H);
+
+    // 1. CINEMA CAMERA SHAKE ON SLAM (t = 0.44s) & POWERFUL DOWNSTROKE ACCENT
+    let shakeX = 0, shakeY = 0;
+    if (t >= 0.44 && t < 0.92) {
+      const dt = t - 0.44;
+      const amp = 17 * Math.exp(-dt * 8.8);
+      shakeX += Math.sin(dt * 95) * amp;
+      shakeY += Math.cos(dt * 120) * amp * 0.85;
+    }
+
+    // 2. ENTRANCE RUSH + ZOOM-SLAM + WING-SYNCHRONIZED ROYAL HOVER + EXIT
+    let posX = 0;
+    let posY = 0;
+    let scale = 1;
+    let masterAlpha = 0;
+
+    if (t >= 0.24 && t < 0.44) {
+      const p = (t - 0.24) / 0.20;
+      posX = lerp(-1360, 0, easeOutCubic(p));
+      scale = lerp(1.66, 0.94, easeInExpo(p));
+      masterAlpha = clamp(p * 3.2, 0, 1);
+    } else if (t >= 0.44 && t <= 5.35) {
+      const dt = t - 0.44;
+      const recoil = dt < 0.48 ? Math.exp(-dt * 8.5) * Math.cos(dt * 21) * -0.068 : 0;
+      scale = 1 + recoil;
+      masterAlpha = 1;
+      // Subtle aerodynamic lift reacting opposite to each phoenix wing downstroke!
+      const wingWave = Math.sin(((Math.max(0, t - 0.96) / 1.48) * Math.PI * 2) - 1.2);
+      posY = wingWave * 7.5 * clamp((t - 0.85) / 0.4, 0, 1);
+    } else if (t > 5.35) {
+      const p = clamp((t - 5.35) / 0.85, 0, 1);
+      posX = lerp(0, 1680, easeInCubic(p));
+      posY = lerp(0, -140, easeInCubic(p));
+      scale = lerp(1, 0.90, easeInCubic(p));
+      masterAlpha = 1 - easeInCubic(clamp((p - 0.12) / 0.88, 0, 1));
+    }
+
+    // Damped pendulum swing on the 4 dangling ruby crystals (excited by impact + wingbeats!)
+    let swingAngle = Math.sin(t * 4.25) * 0.11;
+    if (t >= 0.42 && t < 3.6) {
+      const dt = t - 0.42;
+      swingAngle += Math.exp(-dt * 1.85) * Math.sin(dt * 9.0) * 0.58;
+    }
+
+    // Imperial halo power envelope
+    let haloPower = 0;
+    if (t >= 0.20 && t < 0.44) haloPower = lerp(0, 0.38, (t - 0.20) / 0.24);
+    else if (t >= 0.44 && t <= 5.35) {
+      const burst = Math.exp(-(t - 0.44) * 4.0) * 0.42;
+      haloPower = clamp(0.86 + burst + Math.sin(t * 3.1) * 0.06, 0, 1);
+    } else if (t > 5.35) {
+      haloPower = 0.86 * (1 - easeInCubic(clamp((t - 5.35) / 0.55, 0, 1)));
+    }
+
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+
+    const drawCX = CX + posX;
+    const drawCY = CY + posY;
+
+    // 3. BACK IMPERIAL GOD-RAYS & SACRED SEAL RING
+    drawImperialHaloAndGodRays(ctx, CX + posX * 0.22, drawCY, t, haloPower);
+
+    // 4. OPENING MOLTEN-GOLD ENERGY SLASH (0.00s - 0.60s)
+    drawOpeningSlash(ctx, CX, CY, t);
+
+    // 5. DOUBLE SHOCKWAVE RINGS ON IMPACT (0.44s Gold + 0.48s Crimson + 0.58s Violet-Gold!)
+    drawShockwaveRing(ctx, CX, CY, t, 0.44, 0.78, 960, 0.58, 'rgba(255, 224, 115, 0.96)');
+    drawShockwaveRing(ctx, CX, CY, t, 0.47, 0.88, 900, 0.54, 'rgba(235, 45, 45, 0.86)');
+    drawShockwaveRing(ctx, CX, CY, t, 0.54, 0.76, 820, 0.52, 'rgba(210, 95, 255, 0.72)');
+
+    // 6. HIGH-SPEED GOLDEN STREAK TRAILS DURING RUSH-IN & LAUNCH-OUT
+    if ((t > 0.22 && t < 0.52) || (t > 5.38 && t < 6.12)) {
+      const sp = t < 1 ? (1 - Math.abs((t - 0.36) / 0.16)) : Math.sin(clamp((t - 5.38) / 0.72, 0, 1) * Math.PI);
+      if (sp > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = clamp(sp, 0, 1) * 0.78;
+        for (const dy of [-210, -100, 0, 105, 215]) {
+          const g = ctx.createLinearGradient(drawCX - 1020, drawCY + dy, drawCX - 140, drawCY + dy);
+          g.addColorStop(0, 'rgba(220, 45, 25, 0)');
+          g.addColorStop(0.55, 'rgba(255, 205, 85, 0.65)');
+          g.addColorStop(1, 'rgba(255, 252, 225, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(drawCX - 1020, drawCY + dy - 3.5, 880, 7);
+        }
+        ctx.restore();
+      }
+    }
+
+    // 7. COMPOSITE LIVE WEBGL WING-FLAPPING BANNER + ALPHA-LOCKED SPECULAR SWEEPS
+    if (masterAlpha > 0.005) {
+      renderWebGLBanner(t, swingAngle);
+
+      ctx.save();
+      ctx.globalAlpha = masterAlpha;
+      ctx.translate(drawCX, drawCY);
+      ctx.scale(scale, scale);
+      ctx.translate(-CX, -CY);
+
+      // Draw the live animated Phoenix-Winged Banner
+      ctx.drawImage(glCanvas, 0, 0);
+
+      // Draw dynamic 3D molten-gold hero name inside the center shield
+      const nameIn = clamp((t - 0.40) / 0.22, 0, 1);
+      if (nameIn > 0.01) {
+        const nScale = lerp(1.18, 1.0, easeOutCubic(nameIn));
+        ctx.save();
+        ctx.globalAlpha = masterAlpha * easeOutCubic(nameIn);
+        ctx.translate(CX, CY + 6);
+        ctx.scale(nScale, nScale * 1.18);
+        ctx.translate(-CX, -(CY + 6));
+        ctx.drawImage(nameBuf, 0, 0);
+        ctx.restore();
+      }
+
+      // Impact molten gold sheen burst (0.44s -> 0.80s)
+      if (t >= 0.44 && t < 0.82) {
+        const fp = Math.pow(1 - (t - 0.44) / 0.38, 2.2);
+        applySpecularSweep(glCanvas, CX, fp * 0.90, 4.2);
+      }
+
+      // Specular metallic light sweeps (Sweep #1: 1.35s, Sweep #2: 3.25s, Exit Sweep: 5.08s)
+      const sweeps = [
+        { start: 1.35, dur: 1.22, intensity: 0.86 },
+        { start: 3.25, dur: 1.20, intensity: 0.82 },
+        { start: 5.05, dur: 0.68, intensity: 0.72 }
+      ];
+
+      for (const sw of sweeps) {
+        if (t >= sw.start && t <= sw.start + sw.dur) {
+          const p = easeInOutSine((t - sw.start) / sw.dur);
+          const sx = lerp(CX - 940, CX + 940, p);
+          const env = Math.sin(p * Math.PI);
+          applySpecularSweep(glCanvas, sx, sw.intensity * env, 1.15);
+          applySpecularSweep(nameBuf, sx, sw.intensity * env * 0.95, 1.0);
+        }
+      }
+
+      // 8. LIVE WINGTIP FIRE EMBER TRAILS (EMITTED FROM MOVING WING FEATHERS!)
+      if (t >= 0.45 && t <= 5.85) {
+        const wEnv = clamp((t - 0.45) / 0.25, 0, 1) * clamp((6.05 - t) / 0.55, 0, 1);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const we of wingEmbers) {
+          const age = ((t + we.cycleOffset) % we.life);
+          const p = age / we.life;
+          // Sample live wing position along outer feather rim at spawn time
+          const spawnT = Math.max(0.45, t - age);
+          const uTip = we.side === -1 ? lerp(0.06, 0.16, we.slot) : lerp(0.94, 0.84, we.slot);
+          const vTip = lerp(0.11, 0.44, we.slot);
+          const [sx, sy] = bannerUVToCanvas(uTip, vTip, spawnT, swingAngle);
+          const px = sx + (we.side * 90 + we.driftX) * p;
+          const py = sy + we.driftY * p + 45 * p * p;
+          const a = Math.sin(p * Math.PI) * wEnv * 0.92;
+          if (a <= 0.02) continue;
+
+          if (we.streak) {
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(px - we.side * 16 * (1 - p), py + 12 * (1 - p));
+            ctx.lineWidth = we.r * 0.72;
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = `rgba(255, 224, 110, ${a})`;
+            ctx.stroke();
+          } else {
+            const g = ctx.createRadialGradient(px, py, 0, px, py, we.r * 2.5);
+            g.addColorStop(0.0, `rgba(255, 254, 225, ${a})`);
+            g.addColorStop(0.45, `rgba(255, 195, 65, ${a * 0.65})`);
+            g.addColorStop(1.0, 'rgba(240, 80, 15, 0)');
+            ctx.fillStyle = g;
+            ctx.beginPath(); ctx.arc(px, py, we.r * 2.5, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      // 9. REACTIVE JEWEL & LETTER PEAK DIAMOND STAR FLARES (PINPOINTED TO EXACT UV GEMS!)
+      const uvGlints = [
+        { u: 0.500, v: 0.125, r: 62, phase: 0.2 },  // Top Crown Ruby
+        { u: 0.500, v: 0.342, r: 46, phase: 1.0 },  // Center Gold Diamond below "CHÀO MỪNG"
+        { u: 0.338, v: 0.515, r: 44, phase: 1.8 },  // 'T' Inset Ruby
+        { u: 0.440, v: 0.410, r: 48, phase: 2.4 },  // 'Ứ' Diacritic Peak
+        { u: 0.538, v: 0.495, r: 44, phase: 3.1 },  // 'K' Inset Ruby
+        { u: 0.680, v: 0.460, r: 42, phase: 0.7 },  // 'A' Peak
+        { u: 0.500, v: 0.855, r: 46, phase: 1.5 },  // Bottom Crest Ruby
+        { u: 0.190, v: 0.742, r: 34, phase: 2.1 },  // Far-Left Pendant Ruby
+        { u: 0.356, v: 0.900, r: 34, phase: 2.9 },  // Inner-Left Pendant Ruby
+        { u: 0.640, v: 0.896, r: 34, phase: 0.5 },  // Inner-Right Pendant Ruby
+        { u: 0.815, v: 0.728, r: 34, phase: 1.3 },  // Far-Right Pendant Ruby
+        { u: 0.080, v: 0.120, r: 46, phase: 2.7 },  // Left Wingtip Peak (moves with wing!)
+        { u: 0.920, v: 0.120, r: 46, phase: 3.4 }   // Right Wingtip Peak (moves with wing!)
+      ];
+
+      for (const ga of uvGlints) {
+        const [gx, gy] = bannerUVToCanvas(ga.u, ga.v, t, swingAngle);
+        let flareAlpha = Math.max(0, Math.sin(t * 3.4 + ga.phase) - 0.54) * 0.82;
+        let flareScale = 0.52;
+
+        for (const sw of sweeps) {
+          if (t >= sw.start && t <= sw.start + sw.dur) {
+            const p = easeInOutSine((t - sw.start) / sw.dur);
+            const sx = lerp(CX - 940, CX + 940, p);
+            const dist = Math.abs(sx - gx);
+            if (dist < 145) {
+              const hit = Math.pow(1 - dist / 145, 2);
+              flareAlpha = Math.max(flareAlpha, hit * 0.98);
+              flareScale = Math.max(flareScale, 0.76 + hit * 0.52);
+            }
+          }
+        }
+        if (flareAlpha > 0.02) {
+          drawStarFlare(ctx, gx, gy, ga.r * flareScale, flareAlpha, t * 0.4 + ga.phase);
+        }
+      }
+
+      // EPIC ANAMORPHIC HORIZONTAL CINEMA FLARES ON IMPACT!
+      if (t >= 0.43 && t < 1.15) {
+        const fp = Math.pow(1 - clamp((t - 0.43) / 0.72, 0, 1), 2.0);
+        const [crX, crY] = bannerUVToCanvas(0.500, 0.125, t, swingAngle);
+        drawAnamorphicFlare(ctx, crX, crY, 680 * (0.6 + 0.5 * fp), 26 * fp, fp * 1.0, 'gold');
+        drawAnamorphicFlare(ctx, CX, CY - 10, 960 * (0.5 + 0.6 * fp), 36 * fp, fp * 0.92, 'gold');
+        drawAnamorphicFlare(ctx, CX + 180, CY + 60, 560 * fp, 20 * fp, fp * 0.55, 'violet');
+      }
+
+      ctx.restore();
+    }
+
+    // 10. EXPLOSIVE RADIAL SUPERNOVA SPARKS (150 TAPERED EMBERS @ t=0.44s)
+    if (t >= 0.43 && t <= 1.95) {
+      const dt = t - 0.43;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (const sp of impactSparks) {
+        if (dt > sp.life) continue;
+        const p = dt / sp.life;
+        const dist = (sp.speed / sp.drag) * (1 - Math.exp(-sp.drag * dt));
+        const vel = sp.speed * Math.exp(-sp.drag * dt);
+        const px = sp.x0 + Math.cos(sp.angle) * dist;
+        const py = sp.y0 + Math.sin(sp.angle) * dist * 0.65 + 0.5 * sp.gravity * dt * dt * 0.35;
+        const dx = Math.cos(sp.angle) * Math.max(5, (vel / 420) * sp.len);
+        const dy = (Math.sin(sp.angle) * 0.65 * vel + sp.gravity * dt * 0.35) / 420 * sp.len;
+        const a = Math.pow(1 - p, 1.45) * 0.96;
+
+        const sg = ctx.createLinearGradient(px, py, px - dx, py - dy);
+        sg.addColorStop(0.0, `rgba(255, 255, 248, ${a})`);
+        if (sp.palette === 'gold') {
+          sg.addColorStop(0.35, `rgba(255, 224, 110, ${a * 0.86})`);
+        } else if (sp.palette === 'crimson') {
+          sg.addColorStop(0.35, `rgba(255, 95, 60, ${a * 0.86})`);
+        } else {
+          sg.addColorStop(0.35, `rgba(225, 110, 255, ${a * 0.84})`);
+        }
+        sg.addColorStop(1.0, 'rgba(255, 140, 20, 0)');
+
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - dx, py - dy);
+        ctx.lineWidth = sp.thick * (1 - p * 0.4);
+        ctx.strokeStyle = sg;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(px, py, sp.thick * 0.72, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 245, ${a})`;
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 11. RISING IMPERIAL FIRE EMBERS & MAGIC SPARKS (3D DEPTH PARALLAX)
+    const emberEnv = clamp((t - 0.30) / 0.35, 0, 1) * clamp((DURATION - 0.12 - t) / 0.65, 0, 1);
+    if (emberEnv > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const e of risingEmbers) {
+        const px = ((e.x + e.vx * t + Math.sin(t * e.swayFreq + e.phase) * e.swayAmp - (CX - 900)) % 1800 + 1800) % 1800 + (CX - 900);
+        const py = ((e.y + e.vy * t - (CY - 490)) % 980 + 980) % 980 + (CY - 490);
+        const edgeFade = clamp(1 - Math.abs(px - CX) / 900, 0, 1) * clamp(1 - Math.abs(py - CY) / 490, 0, 1);
+        const tw = 0.4 + 0.6 * Math.pow(0.5 + 0.5 * Math.sin(t * 4.2 + e.phase), 2);
+        const a = emberEnv * edgeFade * tw * 0.90;
+        if (a <= 0.02) continue;
+
+        if (e.isStreak) {
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px - e.vx * 0.08, py - e.vy * 0.09);
+          ctx.lineWidth = e.r * 0.72;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = e.palette === 'gold'
+            ? `rgba(255, 226, 120, ${a})`
+            : (e.palette === 'crimson' ? `rgba(255, 110, 75, ${a})` : `rgba(225, 120, 255, ${a})`);
+          ctx.stroke();
+        } else {
+          const g = ctx.createRadialGradient(px, py, 0, px, py, e.r * 2.6);
+          if (e.palette === 'gold') {
+            g.addColorStop(0.0, `rgba(255, 254, 225, ${a})`);
+            g.addColorStop(0.45, `rgba(255, 205, 80, ${a * 0.68})`);
+            g.addColorStop(1.0, 'rgba(255, 150, 20, 0)');
+          } else if (e.palette === 'crimson') {
+            g.addColorStop(0.0, `rgba(255, 200, 170, ${a})`);
+            g.addColorStop(0.45, `rgba(245, 65, 45, ${a * 0.62})`);
+            g.addColorStop(1.0, 'rgba(180, 10, 10, 0)');
+          } else {
+            g.addColorStop(0.0, `rgba(255, 230, 255, ${a})`);
+            g.addColorStop(0.45, `rgba(210, 80, 255, ${a * 0.58})`);
+            g.addColorStop(1.0, 'rgba(120, 10, 180, 0)');
+          }
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(px, py, e.r * 2.6, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    ctx.restore(); // end camera shake
+  }
+
+  // =========================================================================
+  // STARTUP & IMAGE LOAD
+  // =========================================================================
+  async function start() {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    await new Promise((res, rej) => {
+      img.onload = res;
+      img.onerror = rej;
+      img.src = IMG_URL;
+    });
+    try {
+      await Promise.all([
+        document.fonts.load('900 148px "Playfair Display"'),
+        document.fonts.ready
+      ]);
+    } catch {}
+    initWebGL(img);
+    renderPhoenixHeroName(nCtx);
+
+    if (MODE === 'samples') {
+      // Capture key moments across wing cycle:
+      // 0.45s = Impact slam + wing burst, 1.38s = wings RAISED UP, 1.82s = wings THRUST DOWN + sweep #1, 2.86s = wings RAISED UP #2, 3.30s = wings THRUST DOWN + sweep #2
+      const times = (params.get('times') || '0.45,1.42,1.86,2.92,3.45').split(',').map(parseFloat);
+      for (let i = 0; i < times.length; i++) {
+        renderFrame(times[i]);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        const idx = String(i).padStart(4, '0');
+        await fetch(`/frame?i=${idx}`, { method: 'POST', body: blob });
+      }
+      await fetch('/done', { method: 'POST', body: 'ok' });
+      return;
+    }
+
+    if (MODE === 'render') {
+      const totalFrames = Math.round(FPS * DURATION);
+      for (let i = 0; i < totalFrames; i++) {
+        renderFrame(i / FPS);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        const idx = String(i).padStart(4, '0');
+        await fetch(`/frame?i=${idx}`, { method: 'POST', body: blob });
+      }
+      await fetch('/done', { method: 'POST', body: 'ok' });
+      return;
+    }
+
+    const PLAY_ID = params.get('playId') || '';
+    let t0 = performance.now();
+    let stopped = false;
+    function tick(now) {
+      if (stopped) return;
+      const elapsed = (now - t0) / 1000;
+      if (MODE === 'play') {
+        if (elapsed >= DURATION) {
+          ctx.clearRect(0, 0, W, H);
+          stopped = true;
+          try { window.parent && window.parent.postMessage({ type: 'welcome-ended', playId: PLAY_ID }, '*'); } catch {}
+          return;
+        }
+        renderFrame(elapsed);
+      } else {
+        renderFrame(elapsed % DURATION);
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>

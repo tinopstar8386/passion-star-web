@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Vào Phòng — Tứ Ka (VIP Avatar &amp; Lightning Halo)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@700;800;900&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: transparent;
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  body.preview-bg {
+    background: radial-gradient(ellipse at 35% 50%, #24070c 0%, #0b0204 58%, #020001 100%);
+  }
+  canvas { display: block; max-width: 100vw; max-height: 100vh; object-fit: contain; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="680"></canvas>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const LABEL_TEXT = params.get('label') || 'Vào phòng';
+  const NAME_TEXT = params.get('name') || 'Tứ Ka';
+  const MODE = params.get('mode') || 'play';
+  const FPS = parseFloat(params.get('fps') || '60');
+  const DURATION = parseFloat(params.get('duration') || '5.2');
+  const AVATAR_URL = params.get('avatar') || '../img/default_avatar.jpg';
+
+  if (MODE === 'preview') document.body.classList.add('preview-bg');
+
+  const W = 1920, H = 680;
+  // Layout anchors (balanced wide VIP entry bar centered horizontally!)
+  const AV_X = 485;   // Avatar medallion center X
+  const AV_Y = 345;   // Avatar medallion center Y
+  const AV_R = 148;   // Inner circular avatar radius
+
+  const BAR_X = AV_X + 95;  // Main crimson bar starts tucked behind right edge of avatar
+  const BAR_W = 940;        // Sleek wide VIP entry bar
+  const BAR_H = 186;        // Bar height
+  const BAR_Y = AV_Y + 24;  // Bar center Y (matches Image 1: slightly below avatar center so "Vào phòng" sits above!)
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: true });
+
+  // Offscreen buffers for clean alpha-masked specular sweeps & bar reveal clipping
+  const barBuf = document.createElement('canvas');
+  barBuf.width = W; barBuf.height = H;
+  const bCtx = barBuf.getContext('2d', { alpha: true });
+
+  const avBuf = document.createElement('canvas');
+  avBuf.width = W; avBuf.height = H;
+  const aCtx = avBuf.getContext('2d', { alpha: true });
+
+  const sweepBuf = document.createElement('canvas');
+  sweepBuf.width = W; sweepBuf.height = H;
+  const sCtx = sweepBuf.getContext('2d', { alpha: true });
+
+  let avatarImg = null;
+
+  // Deterministic PRNG
+  function mulberry32(seed) {
+    return function() {
+      let a = seed += 0x6D2B79F5;
+      a = Math.imul(a ^ (a >>> 15), a | 1);
+      a ^= a + Math.imul(a ^ (a >>> 7), a | 61);
+      return ((a ^ (a >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const rng = mulberry32(20261209);
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const easeOutQuart = t => 1 - Math.pow(1 - clamp(t, 0, 1), 4);
+  const easeOutExpo = t => { const x = clamp(t, 0, 1); return x === 1 ? 1 : 1 - Math.pow(2, -10 * x); };
+  const easeInCubic = t => { const x = clamp(t, 0, 1); return x * x * x; };
+  const easeInExpo = t => { const x = clamp(t, 0, 1); return x === 0 ? 0 : Math.pow(2, 10 * x - 10); };
+  const easeInOutSine = t => -(Math.cos(Math.PI * clamp(t, 0, 1)) - 1) / 2;
+
+  // =========================================================================
+  // PARTICLE & GOD-RAY POOLS
+  // =========================================================================
+  // 1. Electric Impact Sparks bursting from Avatar Teleport Slam (t = 0.28s)
+  const slamSparks = Array.from({ length: 110 }, () => {
+    const angle = rng() * Math.PI * 2;
+    const speed = 320 + rng() * 980;
+    const startR = 60 + rng() * 115;
+    return {
+      angle, speed,
+      x0: AV_X + Math.cos(angle) * startR,
+      y0: AV_Y + Math.sin(angle) * startR,
+      len: 14 + rng() * 34,
+      thick: 1.5 + rng() * 2.6,
+      life: 0.48 + rng() * 0.95,
+      drag: 2.2 + rng() * 2.4,
+      gold: rng() < 0.74
+    };
+  });
+
+  // 2. Right-Endcap Lock-In Sparks (t = 0.60s when bar finishes shooting out!)
+  const barSparks = Array.from({ length: 55 }, () => {
+    const angle = (rng() - 0.5) * Math.PI * 1.4;
+    const speed = 220 + rng() * 680;
+    return {
+      angle, speed,
+      x0: BAR_X + BAR_W - 25 + (rng() - 0.5) * 40,
+      y0: BAR_Y + (rng() - 0.5) * 120,
+      len: 10 + rng() * 26,
+      thick: 1.3 + rng() * 2.2,
+      life: 0.42 + rng() * 0.75,
+      drag: 2.4 + rng() * 2.0,
+      gold: rng() < 0.72
+    };
+  });
+
+  // 3. Ambient Rising Gold & Ruby Energy Sparks around the Entry Bar
+  const ambientSparks = Array.from({ length: 85 }, () => ({
+    x: 240 + rng() * 1440,
+    y: 80 + rng() * 520,
+    vx: 16 + (rng() - 0.5) * 34,
+    vy: -(24 + rng() * 62),
+    r: 1.4 + rng() * 3.4,
+    phase: rng() * Math.PI * 2,
+    sway: 10 + rng() * 22,
+    ruby: rng() < 0.28,
+    streak: rng() < 0.34
+  }));
+
+  // 4. Volumetric Rotating Halo God-Rays behind Avatar
+  const haloRays = Array.from({ length: 22 }, (_, i) => ({
+    angle: (i / 22) * Math.PI * 2 + (rng() - 0.5) * 0.08,
+    width: 0.044 + rng() * 0.070,
+    len: 290 + rng() * 170,
+    alpha: 0.28 + rng() * 0.34,
+    speed: (i % 2 === 0 ? 1 : -1) * (0.14 + rng() * 0.10),
+    phase: rng() * Math.PI * 2
+  }));
+
+  // =========================================================================
+  // LUXURY GOLD & RUBY PALETTE HELPERS
+  // =========================================================================
+  function makeGoldGrad(c, x0, y0, x1, y1, bright = false) {
+    const g = c.createLinearGradient(x0, y0, x1, y1);
+    if (bright) {
+      g.addColorStop(0.00, '#FFFFF4');
+      g.addColorStop(0.16, '#FFEC9E');
+      g.addColorStop(0.36, '#EEB438');
+      g.addColorStop(0.54, '#8C4C06');
+      g.addColorStop(0.72, '#F5C24C');
+      g.addColorStop(0.88, '#FFF3BC');
+      g.addColorStop(1.00, '#9E5B0C');
+    } else {
+      g.addColorStop(0.00, '#FFF6C8');
+      g.addColorStop(0.20, '#ECC052');
+      g.addColorStop(0.46, '#BD7C18');
+      g.addColorStop(0.62, '#6E3B04');
+      g.addColorStop(0.82, '#DC9C28');
+      g.addColorStop(1.00, '#FFE48C');
+    }
+    return g;
+  }
+
+  function drawFacetedRuby(c, x, y, rx, ry, rot = 0) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+
+    // Sculpted gold bezel
+    c.beginPath();
+    c.moveTo(0, -ry - 6); c.lineTo(rx + 6, 0); c.lineTo(0, ry + 6); c.lineTo(-rx - 6, 0);
+    c.closePath();
+    c.fillStyle = makeGoldGrad(c, -rx, -ry, rx, ry, true);
+    c.shadowColor = 'rgba(0,0,0,0.72)';
+    c.shadowBlur = 9;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 1.5;
+    c.strokeStyle = '#4F2602';
+    c.stroke();
+
+    // Rich faceted crimson ruby body
+    c.beginPath();
+    c.moveTo(0, -ry); c.lineTo(rx, 0); c.lineTo(0, ry); c.lineTo(-rx, 0);
+    c.closePath();
+    const rg = c.createRadialGradient(-rx * 0.24, -ry * 0.24, 1, 0, 0, Math.max(rx, ry) * 1.15);
+    rg.addColorStop(0.0, '#FF909A');
+    rg.addColorStop(0.26, '#EB102C');
+    rg.addColorStop(0.68, '#8E0014');
+    rg.addColorStop(1.0, '#3D0007');
+    c.fillStyle = rg;
+    c.fill();
+
+    const ix = rx * 0.48, iy = ry * 0.48;
+    // Top-left bright specular facet
+    c.beginPath();
+    c.moveTo(0, -ry); c.lineTo(0, -iy); c.lineTo(-ix, 0); c.lineTo(-rx, 0);
+    c.closePath();
+    c.fillStyle = 'rgba(255, 196, 204, 0.50)';
+    c.fill();
+
+    // Bottom-right deep ruby bounce facet
+    c.beginPath();
+    c.moveTo(rx, 0); c.lineTo(ix, 0); c.lineTo(0, iy); c.lineTo(0, ry);
+    c.closePath();
+    c.fillStyle = 'rgba(255, 65, 85, 0.34)';
+    c.fill();
+
+    // Inner crown table
+    c.beginPath();
+    c.moveTo(0, -iy); c.lineTo(ix, 0); c.lineTo(0, iy); c.lineTo(-ix, 0);
+    c.closePath();
+    const tg = c.createLinearGradient(-ix, -iy, ix, iy);
+    tg.addColorStop(0, 'rgba(255, 228, 232, 0.65)');
+    tg.addColorStop(0.5, 'rgba(220, 18, 42, 0.22)');
+    tg.addColorStop(1, 'rgba(75, 0, 10, 0.55)');
+    c.fillStyle = tg;
+    c.fill();
+    c.lineWidth = 1;
+    c.strokeStyle = 'rgba(255, 230, 205, 0.72)';
+    c.stroke();
+
+    // Crisp pinpoint specular reflection
+    c.beginPath();
+    c.ellipse(-rx * 0.22, -ry * 0.26, rx * 0.17, ry * 0.10, -0.45, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(255, 254, 248, 0.92)';
+    c.fill();
+
+    // 4 gold prongs
+    for (const [px, py] of [[0, -ry - 2], [rx + 2, 0], [0, ry + 2], [-rx - 2, 0]]) {
+      c.beginPath(); c.arc(px, py, 3.0, 0, Math.PI * 2);
+      c.fillStyle = '#FFF2AE'; c.fill();
+      c.strokeStyle = '#5E3003'; c.lineWidth = 0.9; c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawWhiteDiamond(c, x, y, r) {
+    c.save();
+    c.translate(x, y);
+    c.beginPath();
+    c.moveTo(0, -r); c.lineTo(r * 0.85, 0); c.lineTo(0, r); c.lineTo(-r * 0.85, 0);
+    c.closePath();
+    const dg = c.createRadialGradient(-r * 0.2, -r * 0.2, 0.5, 0, 0, r);
+    dg.addColorStop(0, '#FFFFFF');
+    dg.addColorStop(0.5, '#FFF5D6');
+    dg.addColorStop(1, '#D8B46C');
+    c.fillStyle = dg;
+    c.fill();
+    c.lineWidth = 1;
+    c.strokeStyle = '#7A4B08';
+    c.stroke();
+    c.restore();
+  }
+
+  // =========================================================================
+  // CHỚP NHOÁNG LIGHTNING BOLT GENERATOR (RECURSIVE MIDPOINT DISPLACEMENT)
+  // =========================================================================
+  function buildLightningPath(x0, y0, x1, y1, displace, seedVal, depth = 4) {
+    let s = seedVal;
+    const lrand = () => {
+      s = Math.imul(s ^ (s >>> 15), 0x85EBCA6B);
+      s = Math.imul(s ^ (s >>> 13), 0xC2B2AE35);
+      return ((s ^ (s >>> 16)) >>> 0) / 4294967296 - 0.5;
+    };
+    let pts = [[x0, y0], [x1, y1]];
+    let disp = displace;
+    for (let d = 0; d < depth; d++) {
+      const next = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+        const mx = (ax + bx) * 0.5;
+        const my = (ay + by) * 0.5;
+        const dx = bx - ax, dy = by - ay;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const off = lrand() * disp;
+        next.push([mx + nx * off, my + ny * off]);
+        next.push(pts[i + 1]);
+      }
+      pts = next;
+      disp *= 0.52;
+    }
+    return pts;
+  }
+
+  function drawLightningBolt(c, pts, alpha, coreWidth = 2.8, tint = 'gold') {
+    if (alpha <= 0.01 || pts.length < 2) return;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+
+    const trace = () => {
+      c.beginPath();
+      c.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+    };
+
+    // Outer plasma glow
+    trace();
+    c.lineWidth = coreWidth * 5.2;
+    c.strokeStyle = tint === 'gold'
+      ? `rgba(255, 195, 65, ${alpha * 0.24})`
+      : `rgba(255, 60, 75, ${alpha * 0.28})`;
+    c.stroke();
+
+    // Mid electric sheath
+    trace();
+    c.lineWidth = coreWidth * 2.2;
+    c.strokeStyle = tint === 'gold'
+      ? `rgba(255, 238, 155, ${alpha * 0.65})`
+      : `rgba(255, 150, 140, ${alpha * 0.68})`;
+    c.stroke();
+
+    // Incandescent razor white core
+    trace();
+    c.lineWidth = coreWidth;
+    c.strokeStyle = `rgba(255, 255, 250, ${alpha})`;
+    c.stroke();
+    c.restore();
+  }
+
+  function drawArcLightning(c, cx, cy, r, aStart, aEnd, alpha, seed, tint = 'gold') {
+    if (alpha <= 0.01) return;
+    const steps = 14;
+    let s = seed;
+    const lrand = () => {
+      s = Math.imul(s ^ (s >>> 15), 0x85EBCA6B);
+      return ((s ^ (s >>> 16)) >>> 0) / 4294967296 - 0.5;
+    };
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const a = lerp(aStart, aEnd, u);
+      const env = Math.sin(u * Math.PI);
+      const jitter = lrand() * 28 * env;
+      const rr = r + jitter;
+      pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
+    }
+    drawLightningBolt(c, pts, alpha, 2.3, tint);
+  }
+
+  // =========================================================================
+  // ANAMORPHIC OPTICAL FLARE & RAZOR STAR GLINT
+  // =========================================================================
+  function drawAnamorphicFlare(c, x, y, width, height, alpha, tint = 'gold') {
+    if (alpha <= 0.01) return;
+    c.save();
+    c.translate(x, y);
+    c.globalAlpha = clamp(alpha, 0, 1);
+    c.globalCompositeOperation = 'lighter';
+
+    c.save();
+    c.scale(1, height / width);
+    const hg = c.createRadialGradient(0, 0, 0, 0, 0, width);
+    if (tint === 'gold') {
+      hg.addColorStop(0.00, 'rgba(255, 255, 248, 0.98)');
+      hg.addColorStop(0.15, 'rgba(255, 234, 152, 0.74)');
+      hg.addColorStop(0.45, 'rgba(255, 175, 50, 0.24)');
+      hg.addColorStop(1.00, 'rgba(220, 80, 10, 0)');
+    } else {
+      hg.addColorStop(0.00, 'rgba(255, 245, 245, 0.96)');
+      hg.addColorStop(0.18, 'rgba(255, 110, 95, 0.65)');
+      hg.addColorStop(0.50, 'rgba(220, 25, 35, 0.22)');
+      hg.addColorStop(1.00, 'rgba(160, 0, 10, 0)');
+    }
+    c.fillStyle = hg;
+    c.beginPath(); c.arc(0, 0, width, 0, Math.PI * 2); c.fill();
+    c.restore();
+
+    const cg = c.createRadialGradient(0, 0, 0, 0, 0, height * 2.1);
+    cg.addColorStop(0.0, 'rgba(255, 255, 255, 0.95)');
+    cg.addColorStop(0.35, 'rgba(255, 236, 170, 0.44)');
+    cg.addColorStop(1.0, 'rgba(255, 180, 60, 0)');
+    c.fillStyle = cg;
+    c.beginPath(); c.arc(0, 0, height * 2.1, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+
+  function drawStarFlare(c, x, y, radius, alpha, rot = 0) {
+    if (alpha <= 0.01 || radius <= 0.5) return;
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.globalAlpha = clamp(alpha, 0, 1);
+    c.globalCompositeOperation = 'lighter';
+
+    const glowR = radius * 0.40;
+    const glow = c.createRadialGradient(0, 0, 0, 0, 0, glowR);
+    glow.addColorStop(0.00, 'rgba(255, 255, 248, 0.78)');
+    glow.addColorStop(0.30, 'rgba(255, 224, 130, 0.30)');
+    glow.addColorStop(1.00, 'rgba(255, 180, 50, 0)');
+    c.fillStyle = glow;
+    c.beginPath(); c.arc(0, 0, glowR, 0, Math.PI * 2); c.fill();
+
+    const drawRay = (len, aspect, rayAlpha) => {
+      c.save();
+      c.scale(1, aspect);
+      const rg = c.createRadialGradient(0, 0, 0, 0, 0, len);
+      rg.addColorStop(0.00, `rgba(255, 255, 252, ${rayAlpha})`);
+      rg.addColorStop(0.24, `rgba(255, 245, 200, ${rayAlpha * 0.72})`);
+      rg.addColorStop(0.62, `rgba(255, 215, 105, ${rayAlpha * 0.24})`);
+      rg.addColorStop(1.00, 'rgba(255, 190, 60, 0)');
+      c.fillStyle = rg;
+      c.beginPath(); c.arc(0, 0, len, 0, Math.PI * 2); c.fill();
+      c.restore();
+    };
+    drawRay(radius * 1.18, 0.044, 0.94);
+    c.rotate(Math.PI / 2);
+    drawRay(radius * 0.96, 0.044, 0.88);
+    c.rotate(Math.PI / 4);
+    drawRay(radius * 0.46, 0.052, 0.44);
+    c.rotate(Math.PI / 2);
+    drawRay(radius * 0.46, 0.052, 0.44);
+    c.restore();
+  }
+
+  // =========================================================================
+  // DIVINE SPINNING HALO & GOD-RAYS BEHIND AVATAR
+  // =========================================================================
+  function drawAvatarHalo(c, cx, cy, t, power) {
+    if (power <= 0.005) return;
+    c.save();
+    c.translate(cx, cy);
+    c.globalAlpha = clamp(power, 0, 1);
+
+    // Smooth warm radial radiance (zero hard border)
+    const aura = c.createRadialGradient(0, 0, 40, 0, 0, 410);
+    aura.addColorStop(0.00, 'rgba(255, 224, 120, 0.56)');
+    aura.addColorStop(0.32, 'rgba(235, 65, 40, 0.28)');
+    aura.addColorStop(0.62, 'rgba(140, 12, 20, 0.08)');
+    aura.addColorStop(0.88, 'rgba(60, 4, 8, 0.01)');
+    aura.addColorStop(1.00, 'rgba(0, 0, 0, 0)');
+    c.fillStyle = aura;
+    c.beginPath(); c.arc(0, 0, 410, 0, Math.PI * 2); c.fill();
+
+    // Volumetric spinning golden god-rays
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const ray of haloRays) {
+      const ang = ray.angle + t * ray.speed;
+      const pulse = 0.65 + 0.35 * Math.sin(t * 3.8 + ray.phase);
+      const rLen = ray.len * (0.90 + 0.14 * power);
+      c.save();
+      c.rotate(ang);
+      const rg = c.createLinearGradient(0, 0, rLen, 0);
+      rg.addColorStop(0.00, `rgba(255, 244, 180, ${ray.alpha * pulse * 1.15})`);
+      rg.addColorStop(0.38, `rgba(255, 198, 75, ${ray.alpha * pulse * 0.65})`);
+      rg.addColorStop(0.76, `rgba(220, 45, 30, ${ray.alpha * pulse * 0.18})`);
+      rg.addColorStop(1.00, 'rgba(180, 15, 10, 0)');
+      c.fillStyle = rg;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(rLen, -Math.tan(ray.width) * rLen);
+      c.lineTo(rLen, Math.tan(ray.width) * rLen);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+    c.restore();
+
+    // Spinning antique sacred geometry ring behind medallion
+    const sc = lerp(0.72, 1.0, easeOutQuart(power));
+    c.save();
+    c.scale(sc, sc);
+    c.globalCompositeOperation = 'lighter';
+    c.rotate(t * 0.28);
+    const R1 = 238, R2 = 220;
+    c.strokeStyle = 'rgba(255, 224, 120, 0.48)';
+    c.lineWidth = 2.4;
+    c.beginPath(); c.arc(0, 0, R1, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = 'rgba(255, 190, 75, 0.28)';
+    c.lineWidth = 1.3;
+    c.beginPath(); c.arc(0, 0, R2, 0, Math.PI * 2); c.stroke();
+
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const major = i % 3 === 0;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * (major ? R2 - 12 : R2), Math.sin(a) * (major ? R2 - 12 : R2));
+      c.lineTo(Math.cos(a) * (major ? R1 + 11 : R1), Math.sin(a) * (major ? R1 + 11 : R1));
+      c.strokeStyle = major ? 'rgba(255, 240, 165, 0.65)' : 'rgba(255, 200, 90, 0.26)';
+      c.lineWidth = major ? 2.4 : 1.1;
+      c.stroke();
+    }
+    c.restore();
+    c.restore();
+  }
+
+  // =========================================================================
+  // RIGHT EXTENDING VIP ENTRY BAR ("Vào phòng" + "Tứ Ka") -> barBuf
+  // =========================================================================
+  function renderEntryBarBuffer(c, t) {
+    c.clearRect(0, 0, W, H);
+    const bx = BAR_X, by = BAR_Y, bw = BAR_W, bh = BAR_H;
+    const top = by - bh / 2, bot = by + bh / 2;
+
+    // -----------------------------------------------------------------------
+    // 1. UPPER SUB-BANNER: "[Ruby]  Vào phòng" (like Image 1!)
+    // -----------------------------------------------------------------------
+    const subX = bx + 92, subY = top - 34, subW = 345, subH = 62;
+    c.save();
+    c.beginPath();
+    c.moveTo(subX, subY - subH / 2);
+    c.lineTo(subX + subW - 22, subY - subH / 2);
+    c.lineTo(subX + subW + 10, subY + subH / 2);
+    c.lineTo(subX - 10, subY + subH / 2);
+    c.closePath();
+
+    // Rich crimson enamel fill
+    const subBg = c.createLinearGradient(subX, subY - subH / 2, subX, subY + subH / 2);
+    subBg.addColorStop(0.0, '#9E0B14');
+    subBg.addColorStop(0.5, '#66040A');
+    subBg.addColorStop(1.0, '#360104');
+    c.fillStyle = subBg;
+    c.shadowColor = 'rgba(0,0,0,0.72)';
+    c.shadowBlur = 14;
+    c.shadowOffsetY = 5;
+    c.fill();
+    c.shadowColor = 'transparent';
+
+    // Thick 24K beveled gold frame on upper sub-banner
+    c.lineWidth = 6.5;
+    c.strokeStyle = '#4A2202';
+    c.stroke();
+    c.lineWidth = 4.2;
+    c.strokeStyle = makeGoldGrad(c, subX, subY - 30, subX + subW, subY + 30, true);
+    c.stroke();
+
+    // Left ruby diamond clasp on "Vào phòng" sub-banner
+    drawFacetedRuby(c, subX + 10, subY - 2, 22, 30, 0);
+
+    // Crisp "Vào phòng" text
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '800 32px "Be Vietnam Pro", "Segoe UI", sans-serif';
+    c.fillStyle = 'rgba(18, 0, 2, 0.9)';
+    c.fillText(LABEL_TEXT, subX + subW * 0.56, subY + 2);
+    const lblG = c.createLinearGradient(0, subY - 16, 0, subY + 16);
+    lblG.addColorStop(0, '#FFFFFF');
+    lblG.addColorStop(0.55, '#FFF5DA');
+    lblG.addColorStop(1, '#F6CA6A');
+    c.fillStyle = lblG;
+    c.fillText(LABEL_TEXT, subX + subW * 0.56, subY);
+    c.restore();
+
+    // -----------------------------------------------------------------------
+    // 2. MAIN ELONGATED IMPERIAL CRIMSON & GOLD NAMEPLATE BAR
+    // -----------------------------------------------------------------------
+    const traceBarBody = (inset = 0) => {
+      const L = bx + inset;
+      const R = bx + bw - inset;
+      const T = top + inset;
+      const B = bot - inset;
+      c.beginPath();
+      c.moveTo(L, T + 4);
+      c.lineTo(R - 115, T + 4);
+      // Sweeping royal upward-right ornate crest flare (inspired by Image 1!)
+      c.quadraticCurveTo(R - 46, T - 14, R + 8, T - 8);
+      c.quadraticCurveTo(R - 18, by - 10, R - 4, by + 16);
+      c.quadraticCurveTo(R - 22, B + 12, R - 92, B);
+      c.lineTo(L, B);
+      c.closePath();
+    };
+
+    // Outer heavy drop-shadowed 24K gold frame
+    c.save();
+    traceBarBody(-10);
+    c.shadowColor = 'rgba(0,0,0,0.84)';
+    c.shadowBlur = 28;
+    c.shadowOffsetY = 12;
+    c.fillStyle = makeGoldGrad(c, bx, top - 16, bx + bw, bot + 16, true);
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 3;
+    c.strokeStyle = '#472102';
+    c.stroke();
+    c.restore();
+
+    // Inner bevel shadow groove
+    c.save();
+    traceBarBody(5);
+    c.fillStyle = '#380205';
+    c.fill();
+    c.restore();
+
+    // Main deep crimson velvet silk interior
+    c.save();
+    traceBarBody(10);
+    const barG = c.createRadialGradient(bx + bw * 0.44, by - 8, 30, bx + bw * 0.46, by, bw * 0.62);
+    barG.addColorStop(0.00, '#A80E1A');
+    barG.addColorStop(0.42, '#73060E');
+    barG.addColorStop(0.82, '#420206');
+    barG.addColorStop(1.00, '#260103');
+    c.fillStyle = barG;
+    c.fill();
+
+    // Animated living crimson-gold silk smoke waves flowing inside the velvet bar!
+    c.save();
+    c.clip();
+    for (let k = 0; k < 4; k++) {
+      const waveOff = (t * (95 + k * 35) + k * 240) % (bw + 400);
+      const wx = bx - 200 + waveOff;
+      const wy = by + Math.sin(t * 2.1 + k * 1.7) * 42;
+      const wg = c.createRadialGradient(wx, wy, 10, wx, wy, 230);
+      wg.addColorStop(0.0, k % 2 === 0 ? 'rgba(255, 70, 60, 0.24)' : 'rgba(255, 195, 75, 0.16)');
+      wg.addColorStop(0.55, 'rgba(180, 18, 25, 0.08)');
+      wg.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      c.fillStyle = wg;
+      c.save();
+      c.translate(wx, wy);
+      c.scale(1.6, 0.55);
+      c.beginPath(); c.arc(0, 0, 230, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
+
+    // Subtle top lacquer gloss highlight
+    const topGloss = c.createLinearGradient(0, top + 8, 0, top + 68);
+    topGloss.addColorStop(0, 'rgba(255, 170, 155, 0.26)');
+    topGloss.addColorStop(1, 'rgba(255, 120, 100, 0)');
+    c.fillStyle = topGloss;
+    c.fillRect(bx, top, bw, 75);
+    c.restore();
+
+    // Re-trace bar path before stroking crisp inner gold pinstripe outline!
+    traceBarBody(10);
+    c.lineWidth = 2.6;
+    c.strokeStyle = makeGoldGrad(c, bx, top, bx + bw, bot, false);
+    c.stroke();
+    c.restore();
+
+    // -----------------------------------------------------------------------
+    // 3. ORNATE SCULPTED RIGHT-SIDE GOLD SCROLLWORK & RUBY ENDCAP GEMS
+    // -----------------------------------------------------------------------
+    const rx = bx + bw;
+    c.save();
+    // Sleek sculpted golden wing-clasp hugging the right end of the crimson bar (matching Image 1!)
+    c.beginPath();
+    c.moveTo(rx - 155, top - 2);
+    c.bezierCurveTo(rx - 82, top - 22, rx - 16, top - 34, rx + 26, top - 20);
+    c.bezierCurveTo(rx + 42, top + 16, rx + 28, by - 4, rx + 24, by + 20);
+    c.bezierCurveTo(rx + 12, bot + 20, rx - 58, bot + 24, rx - 148, bot + 2);
+    c.bezierCurveTo(rx - 86, bot - 8, rx - 26, bot - 28, rx - 14, by + 6);
+    c.bezierCurveTo(rx - 22, top + 28, rx - 78, top + 14, rx - 155, top - 2);
+    c.closePath();
+    c.fillStyle = makeGoldGrad(c, rx - 155, top - 32, rx + 38, bot + 24, true);
+    c.shadowColor = 'rgba(0,0,0,0.78)';
+    c.shadowBlur = 14;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 2.2;
+    c.strokeStyle = '#4A2202';
+    c.stroke();
+
+    // Right endcap large upper & lower crimson rubies
+    drawFacetedRuby(c, rx - 14, top + 26, 22, 32, -0.38);
+    drawFacetedRuby(c, rx - 24, bot - 30, 17, 24, 0.35);
+    drawWhiteDiamond(c, rx - 66, top + 8, 8.5);
+    drawWhiteDiamond(c, rx + 8, by + 4, 8);
+    drawWhiteDiamond(c, rx - 76, bot - 6, 8);
+
+    // Bottom center ruby jewel on lower bar frame
+    drawFacetedRuby(c, bx + bw * 0.56, bot + 2, 16, 20, 0);
+    drawWhiteDiamond(c, bx + bw * 0.56 - 32, bot + 2, 6);
+    drawWhiteDiamond(c, bx + bw * 0.56 + 32, bot + 2, 6);
+    c.restore();
+
+    // -----------------------------------------------------------------------
+    // 4. HERO VIP NAME: "Tứ Ka" (BOLD, RAZOR-SHARP LUMINOUS IVORY-GOLD 3D!)
+    // -----------------------------------------------------------------------
+    const nameX = bx + bw * 0.49;
+    const nameY = by + 4;
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    let fontSize = 96;
+    if (NAME_TEXT.length > 9) fontSize = Math.max(58, Math.round(96 * (9 / NAME_TEXT.length)));
+    c.font = `900 ${fontSize}px "Be Vietnam Pro", "Segoe UI", sans-serif`;
+
+    // Warm golden ambient glow behind text
+    c.save();
+    c.shadowColor = 'rgba(255, 205, 85, 0.58)';
+    c.shadowBlur = 26;
+    c.fillStyle = 'rgba(255, 220, 120, 0.35)';
+    c.fillText(NAME_TEXT, nameX, nameY);
+    c.restore();
+
+    // Heavy drop shadow onto crimson velvet
+    c.save();
+    c.shadowColor = 'rgba(10, 0, 2, 0.94)';
+    c.shadowBlur = 18;
+    c.shadowOffsetY = 9;
+    c.fillStyle = '#1A0102';
+    c.fillText(NAME_TEXT, nameX, nameY + 4);
+    c.restore();
+
+    // Sculpted 3D warm-gold extrusion depth (6 crisp steps)
+    for (let d = 6; d >= 1; d--) {
+      c.fillStyle = d > 3 ? '#5E2B04' : '#B87212';
+      c.fillText(NAME_TEXT, nameX, nameY + d);
+    }
+
+    // Crisp dark crimson hairline contour
+    c.lineWidth = 4.5;
+    c.lineJoin = 'round';
+    c.strokeStyle = '#3B0305';
+    c.strokeText(NAME_TEXT, nameX, nameY);
+
+    // Brilliant ivory-to-champagne-gold luxury face (super readable like Image 1, extra luxury sheen!)
+    const nameG = c.createLinearGradient(0, nameY - fontSize * 0.52, 0, nameY + fontSize * 0.48);
+    nameG.addColorStop(0.00, '#FFFFFF');
+    nameG.addColorStop(0.42, '#FFFDF2');
+    nameG.addColorStop(0.68, '#FFE7A3');
+    nameG.addColorStop(1.00, '#F5C452');
+    c.fillStyle = nameG;
+    c.fillText(NAME_TEXT, nameX, nameY);
+    c.restore();
+  }
+
+  // =========================================================================
+  // LEFT ORNATE GOLDEN LAUREL & RUBY AVATAR MEDALLION -> avBuf
+  // =========================================================================
+  function drawGoldenLeaf(c, x, y, len, wid, angle) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.bezierCurveTo(len * 0.30, -wid, len * 0.78, -wid * 0.75, len, 0);
+    c.bezierCurveTo(len * 0.78, wid * 0.75, len * 0.30, wid, 0, 0);
+    c.closePath();
+
+    const lg = c.createLinearGradient(0, -wid, len, wid);
+    lg.addColorStop(0.00, '#7D4506');
+    lg.addColorStop(0.28, '#E4A830');
+    lg.addColorStop(0.55, '#FFF2AE');
+    lg.addColorStop(0.82, '#D4921E');
+    lg.addColorStop(1.00, '#FFFAD6');
+    c.fillStyle = lg;
+    c.shadowColor = 'rgba(0,0,0,0.65)';
+    c.shadowBlur = 7;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 1.6;
+    c.strokeStyle = '#4F2602';
+    c.stroke();
+
+    // Central raised golden vein
+    c.beginPath();
+    c.moveTo(4, 0); c.lineTo(len * 0.85, 0);
+    c.lineWidth = 1.3;
+    c.strokeStyle = 'rgba(255, 254, 232, 0.78)';
+    c.stroke();
+    c.restore();
+  }
+
+  function renderAvatarMedallionBuffer(c, t) {
+    c.clearRect(0, 0, W, H);
+    const cx = AV_X, cy = AV_Y, r = AV_R;
+
+    // 1. Back Crimson-Gold Shield Collar behind circle
+    c.save();
+    c.beginPath();
+    c.arc(cx, cy, r + 30, 0, Math.PI * 2);
+    c.shadowColor = 'rgba(0,0,0,0.85)';
+    c.shadowBlur = 32;
+    c.shadowOffsetY = 12;
+    const collarG = c.createRadialGradient(cx, cy, r, cx, cy, r + 32);
+    collarG.addColorStop(0.0, '#3D0205');
+    collarG.addColorStop(0.45, '#9E0B14');
+    collarG.addColorStop(0.85, '#590308');
+    collarG.addColorStop(1.0, '#290103');
+    c.fillStyle = collarG;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 5;
+    c.strokeStyle = makeGoldGrad(c, cx - r - 30, cy - r - 30, cx + r + 30, cy + r + 30, true);
+    c.stroke();
+    c.restore();
+
+    // 2. Sculpted Multi-Tiered Golden Laurel Wreaths wrapping Left & Right (like Image 1!)
+    for (const side of [-1, 1]) {
+      const leafCount = 9;
+      for (let i = 0; i < leafCount; i++) {
+        const u = i / (leafCount - 1); // 0 = bottom -> 1 = upper-side
+        // Angle along circle from bottom (1.28 rad from bottom) up to top-side
+        const baseA = side === -1
+          ? lerp(Math.PI * 0.60, Math.PI * 1.24, u)
+          : lerp(Math.PI * 0.40, -Math.PI * 0.24, u);
+        const lx = cx + Math.cos(baseA) * (r + 22);
+        const ly = cy + Math.sin(baseA) * (r + 22);
+        const tangent = baseA + (side === -1 ? Math.PI * 0.48 : -Math.PI * 0.48);
+
+        // Outer flaring golden plume leaf
+        const leafLen = lerp(64, 52, Math.abs(u - 0.45));
+        const leafWid = lerp(21, 16, Math.abs(u - 0.45));
+        drawGoldenLeaf(c, lx, ly, leafLen, leafWid, tangent + side * 0.28);
+        // Inner nested leaf
+        drawGoldenLeaf(c, lx, ly, leafLen * 0.78, leafWid * 0.78, tangent - side * 0.14);
+      }
+    }
+
+    // 3. Circular Portrait Clip — TỨ KA'S AVATAR (Cropped sharply onto face & upper robes!)
+    c.save();
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.closePath();
+    c.clip();
+
+    // Rich backing fill
+    c.fillStyle = '#1A080C';
+    c.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+    if (avatarImg) {
+      // Source image is 1024x1024; Tứ Ka's face & crown are centered around (558, 285)!
+      // Subtle living royal zoom breath: 1.00 -> 1.06
+      const breathe = 1.0 + 0.03 * (0.5 + 0.5 * Math.sin(t * 1.8));
+      const cropSize = 550 / breathe;
+      const sx = clamp(558 - cropSize / 2, 0, avatarImg.width - cropSize);
+      const sy = clamp(292 - cropSize / 2, 0, avatarImg.height - cropSize);
+      c.drawImage(avatarImg, sx, sy, cropSize, cropSize, cx - r, cy - r, r * 2, r * 2);
+    }
+
+    // Luxury warm vignette & subtle golden inner glass rim inside avatar circle
+    const vig = c.createRadialGradient(cx, cy - 12, r * 0.58, cx, cy, r);
+    vig.addColorStop(0.0, 'rgba(0,0,0,0)');
+    vig.addColorStop(0.72, 'rgba(30, 4, 8, 0.12)');
+    vig.addColorStop(1.0, 'rgba(20, 0, 4, 0.52)');
+    c.fillStyle = vig;
+    c.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+    // Subtle glass specular arc on upper-left of portrait
+    const glass = c.createLinearGradient(cx - r, cy - r, cx + r * 0.3, cy + r * 0.2);
+    glass.addColorStop(0.0, 'rgba(255, 250, 225, 0.22)');
+    glass.addColorStop(0.45, 'rgba(255, 240, 190, 0.04)');
+    glass.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+    c.fillStyle = glass;
+    c.fillRect(cx - r, cy - r, r * 2, r * 2);
+    c.restore();
+
+    // 4. Heavy Double-Beveled 24K Gold Inner Ring around Portrait
+    c.save();
+    c.beginPath(); c.arc(cx, cy, r + 4, 0, Math.PI * 2);
+    c.lineWidth = 14;
+    c.strokeStyle = '#3B1801';
+    c.stroke();
+    c.lineWidth = 10;
+    c.strokeStyle = makeGoldGrad(c, cx - r, cy - r, cx + r, cy + r, true);
+    c.stroke();
+
+    c.beginPath(); c.arc(cx, cy, r - 1, 0, Math.PI * 2);
+    c.lineWidth = 2.4;
+    c.strokeStyle = '#FFF7CC';
+    c.stroke();
+    c.restore();
+
+    // 5. TOP IMPERIAL CROWN CREST + LARGE FACETED CROWN RUBY
+    c.save();
+    c.translate(cx, cy - r - 18);
+    for (const s of [-1, 1]) {
+      c.save();
+      c.scale(s, 1);
+      // Sweeping golden crown wing blades
+      c.beginPath();
+      c.moveTo(18, 6);
+      c.bezierCurveTo(56, -42, 92, -52, 128, -22);
+      c.bezierCurveTo(96, -12, 76, -4, 62, 14);
+      c.closePath();
+      c.fillStyle = makeGoldGrad(c, 15, -52, 128, 16, true);
+      c.shadowColor = 'rgba(0,0,0,0.72)';
+      c.shadowBlur = 10;
+      c.fill();
+      c.shadowColor = 'transparent';
+      c.lineWidth = 2;
+      c.strokeStyle = '#4A2202';
+      c.stroke();
+
+      // Inner tall spire
+      c.beginPath();
+      c.moveTo(20, -10);
+      c.bezierCurveTo(40, -56, 66, -72, 82, -62);
+      c.bezierCurveTo(64, -44, 50, -24, 38, -2);
+      c.closePath();
+      c.fillStyle = makeGoldGrad(c, 20, -72, 82, -2, false);
+      c.fill();
+      c.lineWidth = 1.6;
+      c.strokeStyle = '#4A2202';
+      c.stroke();
+
+      drawFacetedRuby(c, 64, -22, 11, 16, 0.25);
+      drawWhiteDiamond(c, 92, -6, 6.5);
+      c.restore();
+    }
+
+    // Center tall gold bezel & Crown Ruby
+    c.beginPath();
+    c.moveTo(0, -84);
+    c.bezierCurveTo(36, -54, 48, -20, 38, 18);
+    c.lineTo(0, 30);
+    c.lineTo(-38, 18);
+    c.bezierCurveTo(-48, -20, -36, -54, 0, -84);
+    c.closePath();
+    c.fillStyle = makeGoldGrad(c, -40, -84, 40, 30, true);
+    c.shadowColor = 'rgba(0,0,0,0.8)';
+    c.shadowBlur = 14;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 2.4;
+    c.strokeStyle = '#4A2202';
+    c.stroke();
+
+    drawFacetedRuby(c, 0, -26, 24, 36, 0);
+    drawWhiteDiamond(c, 0, 22, 7.5);
+    c.restore();
+
+    // 6. BOTTOM FACETED RUBY MEDALLION & SIDE RUBY CLASPS
+    drawFacetedRuby(c, cx, cy + r + 24, 24, 30, 0);
+    drawWhiteDiamond(c, cx - 42, cy + r + 22, 7.5);
+    drawWhiteDiamond(c, cx + 42, cy + r + 22, 7.5);
+    drawFacetedRuby(c, cx + r + 22, cy - 10, 14, 19, 0.2);
+    drawFacetedRuby(c, cx - r - 22, cy - 10, 14, 19, -0.2);
+  }
+
+  // =========================================================================
+  // ALPHA-MASKED SPECULAR LIGHT SWEEP
+  // =========================================================================
+  function applySpecularSweep(targetCanvas, sweepX, intensity, widthScale = 1.0) {
+    if (intensity <= 0.001) return;
+    sCtx.clearRect(0, 0, W, H);
+    sCtx.globalCompositeOperation = 'source-over';
+    sCtx.drawImage(targetCanvas, 0, 0);
+    sCtx.globalCompositeOperation = 'source-in';
+
+    sCtx.save();
+    sCtx.translate(sweepX, AV_Y);
+    sCtx.rotate(0.36);
+    const bw = 215 * widthScale;
+    const g = sCtx.createLinearGradient(-bw, 0, bw, 0);
+    g.addColorStop(0.00, 'rgba(255, 220, 110, 0)');
+    g.addColorStop(0.28, `rgba(255, 215, 110, ${0.26 * intensity})`);
+    g.addColorStop(0.45, `rgba(255, 252, 224, ${0.84 * intensity})`);
+    g.addColorStop(0.50, `rgba(255, 255, 255, ${0.98 * intensity})`);
+    g.addColorStop(0.55, `rgba(255, 246, 200, ${0.76 * intensity})`);
+    g.addColorStop(0.72, `rgba(255, 205, 85, ${0.22 * intensity})`);
+    g.addColorStop(1.00, 'rgba(255, 200, 80, 0)');
+    sCtx.fillStyle = g;
+    sCtx.fillRect(-bw, -600, bw * 2, 1200);
+    sCtx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sweepBuf, 0, 0);
+    ctx.restore();
+  }
+
+  function drawShockwaveRing(c, cx, cy, t, triggerT, dur, maxR, color) {
+    if (t < triggerT || t > triggerT + dur) return;
+    const p = (t - triggerT) / dur;
+    const r = lerp(55, maxR, easeOutQuart(p));
+    const alpha = Math.pow(1 - p, 1.85);
+    const thick = lerp(24, 2, easeOutCubic(p));
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = alpha;
+    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.lineWidth = thick; c.strokeStyle = color;
+    c.shadowColor = color; c.shadowBlur = 22; c.stroke();
+    c.beginPath(); c.arc(cx, cy, r * 0.985, 0, Math.PI * 2);
+    c.lineWidth = Math.max(1.5, thick * 0.25);
+    c.strokeStyle = 'rgba(255, 255, 245, 0.95)'; c.stroke();
+    c.restore();
+  }
+
+  // =========================================================================
+  // MASTER FRAME RENDERER (5.2s @ 60fps = 312 FRAMES)
+  //   0.00 - 0.28s : CHỚP NHOÁNG — Lightning strike & blinding plasma flash @ Avatar!
+  //   0.18 - 0.28s : Avatar Medallion slams in (scale 1.75 -> 0.93 -> 1.00) + Camera Shake!
+  //   0.32 - 0.62s : "Vào phòng + Tứ Ka" Bar shoots rapidly out from behind Avatar!
+  //   0.62 - 4.45s : Spinning Halo + Orbiting Rim Light + Lightning Arcs + 2 Light Sweeps!
+  //   4.45 - 5.20s : High-speed lightning retract & vanish -> Alpha 0
+  // =========================================================================
+  function renderFrame(t) {
+    ctx.clearRect(0, 0, W, H);
+
+    // 1. CINEMA CAMERA SHAKE ON LIGHTNING SLAM (0.28s) & BAR LOCK (0.60s)
+    let shakeX = 0, shakeY = 0;
+    if (t >= 0.28 && t < 0.72) {
+      const dt = t - 0.28;
+      const amp = 14 * Math.exp(-dt * 10.5);
+      shakeX += Math.sin(dt * 105) * amp;
+      shakeY += Math.cos(dt * 130) * amp * 0.85;
+    }
+    if (t >= 0.58 && t < 0.85) {
+      const dt = t - 0.58;
+      const amp = 6 * Math.exp(-dt * 14);
+      shakeX += Math.cos(dt * 120) * amp;
+      shakeY += Math.sin(dt * 140) * amp * 0.6;
+    }
+
+    // 2. EXIT SLIDE TRANSFORM (4.45s -> 5.20s)
+    let exitX = 0, exitAlpha = 1;
+    if (t > 4.45) {
+      const p = clamp((t - 4.45) / 0.75, 0, 1);
+      exitX = lerp(0, 1520, easeInCubic(p));
+      exitAlpha = 1 - easeInCubic(clamp((p - 0.14) / 0.86, 0, 1));
+    }
+
+    // Gentle living hover
+    const floatY = Math.sin(t * 2.5) * 4.0 * clamp((t - 0.5) / 0.4, 0, 1) * exitAlpha;
+
+    // Avatar Slam scale & alpha
+    let avScale = 1, avAlpha = 0;
+    if (t >= 0.14 && t < 0.28) {
+      const p = (t - 0.14) / 0.14;
+      avScale = lerp(1.75, 0.92, easeInExpo(p));
+      avAlpha = clamp(p * 3.0, 0, 1);
+    } else if (t >= 0.28) {
+      const dt = t - 0.28;
+      const recoil = dt < 0.42 ? Math.exp(-dt * 9.5) * Math.cos(dt * 24) * -0.075 : 0;
+      avScale = 1 + recoil;
+      avAlpha = exitAlpha;
+    }
+
+    // Bar Shoot-Out from behind Avatar (0.30s -> 0.62s)
+    let barProg = 0;
+    if (t >= 0.30) {
+      barProg = easeOutExpo(clamp((t - 0.30) / 0.34, 0, 1));
+    }
+
+    // Halo power behind Avatar
+    let haloPower = 0;
+    if (t >= 0.08 && t < 0.28) haloPower = lerp(0, 0.55, (t - 0.08) / 0.20);
+    else if (t >= 0.28 && t <= 4.45) {
+      haloPower = clamp(0.88 + Math.exp(-(t - 0.28) * 4.5) * 0.42 + Math.sin(t * 3.4) * 0.07, 0, 1);
+    } else if (t > 4.45) {
+      haloPower = 0.88 * exitAlpha;
+    }
+
+    ctx.save();
+    ctx.translate(shakeX + exitX, shakeY + floatY);
+
+    // 3. OPENING LIGHTNING STRIKE TELEPORT BOLT FROM SKY (0.04s -> 0.42s)
+    if (t >= 0.04 && t <= 0.44) {
+      const strikeEnv = t < 0.28 ? clamp((t - 0.04) / 0.14, 0, 1) : Math.pow(1 - (t - 0.28) / 0.16, 1.8);
+      const seedStep = Math.floor(t * 30); // crisp electric flicker @ 30Hz!
+      const bolt1 = buildLightningPath(AV_X - 180, 10, AV_X, AV_Y, 95, 1001 + seedStep * 17, 5);
+      const bolt2 = buildLightningPath(AV_X + 160, 15, AV_X, AV_Y, 85, 2003 + seedStep * 29, 5);
+      const bolt3 = buildLightningPath(AV_X, AV_Y, AV_X + 260, AV_Y + 25, 55, 3007 + seedStep * 13, 4);
+      drawLightningBolt(ctx, bolt1, strikeEnv * 0.95, 3.2, 'gold');
+      drawLightningBolt(ctx, bolt2, strikeEnv * 0.72, 2.2, 'crimson');
+      if (t > 0.22) drawLightningBolt(ctx, bolt3, strikeEnv * 0.85, 2.4, 'gold');
+    }
+
+    // 4. BACK SPINNING DIVINE HALO & GOD-RAYS BEHIND AVATAR
+    drawAvatarHalo(ctx, AV_X, AV_Y, t, haloPower);
+
+    // 5. DOUBLE EXPANDING SHOCKWAVE RINGS ON AVATAR SLAM (0.28s)
+    drawShockwaveRing(ctx, AV_X, AV_Y, t, 0.28, 0.65, 390, 'rgba(255, 232, 130, 0.96)');
+    drawShockwaveRing(ctx, AV_X, AV_Y, t, 0.31, 0.75, 360, 'rgba(240, 45, 50, 0.85)');
+
+    // 6. COMPOSITE RIGHT ENTRY BAR (SLIDING OUT FROM BEHIND AVATAR!)
+    const sweeps = [
+      { start: 1.15, dur: 1.15, intensity: 0.88 },
+      { start: 2.95, dur: 1.15, intensity: 0.82 },
+      { start: 4.25, dur: 0.55, intensity: 0.72 }
+    ];
+
+    if (barProg > 0.005 && exitAlpha > 0.005) {
+      renderEntryBarBuffer(bCtx, t);
+
+      ctx.save();
+      ctx.globalAlpha = exitAlpha * clamp(barProg * 3.0, 0, 1);
+
+      // Clip bar smoothly to the right of AV_X so it emerges cleanly FROM BEHIND the avatar!
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(AV_X - 10, 0, W - (AV_X - 10), H);
+      ctx.clip();
+
+      const slideOffset = lerp(-BAR_W * 0.92, 0, barProg);
+      ctx.translate(slideOffset, 0);
+      ctx.drawImage(barBuf, 0, 0);
+
+      // Specular light sweeps across "Vào phòng + Tứ Ka" bar
+      for (const sw of sweeps) {
+        if (t >= sw.start && t <= sw.start + sw.dur) {
+          const p = easeInOutSine((t - sw.start) / sw.dur);
+          const sx = lerp(AV_X - 240, BAR_X + BAR_W + 220, p);
+          const env = Math.sin(p * Math.PI);
+          applySpecularSweep(barBuf, sx, sw.intensity * env, 1.1);
+        }
+      }
+
+      // Lock-in white-gold flash across bar at t = 0.58s
+      if (t >= 0.54 && t < 0.90) {
+        const fp = Math.pow(1 - Math.abs((t - 0.62) / 0.28), 2.0);
+        if (fp > 0) applySpecularSweep(barBuf, BAR_X + BAR_W * 0.55, fp * 0.75, 3.2);
+      }
+
+      ctx.restore();
+      ctx.restore();
+    }
+
+    // 7. COMPOSITE LEFT ORNATE AVATAR MEDALLION ON TOP OF BAR
+    if (avAlpha > 0.005) {
+      renderAvatarMedallionBuffer(aCtx, t);
+
+      ctx.save();
+      ctx.globalAlpha = avAlpha;
+      ctx.translate(AV_X, AV_Y);
+      ctx.scale(avScale, avScale);
+      ctx.translate(-AV_X, -AV_Y);
+
+      ctx.drawImage(avBuf, 0, 0);
+
+      // Impact full-medallion blinding flash (0.28s -> 0.58s)
+      if (t >= 0.28 && t < 0.62) {
+        const fp = Math.pow(1 - (t - 0.28) / 0.34, 2.2);
+        applySpecularSweep(avBuf, AV_X, fp * 0.95, 3.0);
+      }
+
+      // Specular sweeps hitting avatar medallion cleanly first before sweeping right!
+      for (const sw of sweeps) {
+        if (t >= sw.start && t <= sw.start + sw.dur) {
+          const p = easeInOutSine((t - sw.start) / sw.dur);
+          const sx = lerp(AV_X - 240, BAR_X + BAR_W + 220, p);
+          const env = Math.sin(p * Math.PI);
+          applySpecularSweep(avBuf, sx, sw.intensity * env * 0.92, 1.05);
+        }
+      }
+
+      // Continuous Orbiting Molten-Gold Light Trail racing around Avatar Ring!
+      if (t >= 0.35 && exitAlpha > 0.05) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const orbitA = t * 3.4;
+        for (const offset of [0, Math.PI]) {
+          const aHead = orbitA + offset;
+          for (let s = 0; s < 16; s++) {
+            const frac = s / 16;
+            const a0 = aHead - frac * 0.95;
+            const a1 = aHead - (frac + 1 / 16) * 0.95;
+            ctx.beginPath();
+            ctx.arc(AV_X, AV_Y, AV_R + 5, a1, a0);
+            ctx.lineWidth = lerp(6.5, 1.0, frac);
+            ctx.strokeStyle = `rgba(255, 242, 175, ${(1 - frac) * 0.72 * avAlpha})`;
+            ctx.stroke();
+          }
+          const hx = AV_X + Math.cos(aHead) * (AV_R + 5);
+          const hy = AV_Y + Math.sin(aHead) * (AV_R + 5);
+          drawStarFlare(ctx, hx, hy, 26, 0.85 * avAlpha, aHead);
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    // 8. CRACKLING "CHỚP NHOÁNG" LIGHTNING ARCS AROUND AVATAR & ALONG BAR RAILS!
+    const surgeWindows = [
+      { s: 0.26, d: 0.42, power: 1.0 },
+      { s: 1.22, d: 0.36, power: 0.82 },
+      { s: 2.52, d: 0.34, power: 0.78 },
+      { s: 3.68, d: 0.36, power: 0.82 }
+    ];
+    for (let wIdx = 0; wIdx < surgeWindows.length; wIdx++) {
+      const sw = surgeWindows[wIdx];
+      if (t >= sw.s && t <= sw.s + sw.d) {
+        const u = (t - sw.s) / sw.d;
+        const env = Math.sin(u * Math.PI) * sw.power * exitAlpha;
+        const tick = Math.floor(t * 24) + wIdx * 101;
+        // Curved lightning hugging avatar halo ring
+        drawArcLightning(ctx, AV_X, AV_Y, AV_R + 36, -2.5 + u, -0.5 + u, env, 501 + tick * 19, 'gold');
+        drawArcLightning(ctx, AV_X, AV_Y, AV_R + 38, 0.7 - u, 2.7 - u, env * 0.88, 709 + tick * 23, 'crimson');
+        // Horizontal electric arc darting along top/bottom gold rail of the bar!
+        if (barProg > 0.65) {
+          const bTop = buildLightningPath(AV_X + 120, BAR_Y - BAR_H / 2 + 4, BAR_X + BAR_W - 40, BAR_Y - BAR_H / 2 + 4, 34, 901 + tick * 31, 5);
+          drawLightningBolt(ctx, bTop, env * 0.78, 2.0, 'gold');
+          const bBot = buildLightningPath(AV_X + 140, BAR_Y + BAR_H / 2, BAR_X + BAR_W - 60, BAR_Y + BAR_H / 2, 28, 1103 + tick * 37, 4);
+          drawLightningBolt(ctx, bBot, env * 0.58, 1.6, 'crimson');
+        }
+      }
+    }
+
+    // 9. BLINDING ANAMORPHIC IMPACT FLARES (AVATAR SLAM @ 0.28s + BAR LOCK @ 0.58s)
+    if (t >= 0.25 && t < 0.92) {
+      const fp = Math.pow(1 - clamp((t - 0.25) / 0.67, 0, 1), 2.1);
+      drawAnamorphicFlare(ctx, AV_X, AV_Y, 820 * (0.55 + 0.55 * fp), 34 * fp, fp * 1.0, 'gold');
+      drawAnamorphicFlare(ctx, AV_X, AV_Y - AV_R - 44, 540 * fp, 22 * fp, fp * 0.95, 'gold');
+    }
+    if (t >= 0.55 && t < 1.05) {
+      const fp = Math.pow(1 - clamp((t - 0.55) / 0.50, 0, 1), 2.1);
+      drawAnamorphicFlare(ctx, BAR_X + BAR_W - 36, BAR_Y - BAR_H / 2 + 34, 520 * fp, 20 * fp, fp * 0.92, 'gold');
+      drawAnamorphicFlare(ctx, BAR_X + BAR_W * 0.49, BAR_Y + 4, 680 * fp, 24 * fp, fp * 0.75, 'crimson');
+    }
+
+    // 10. REACTIVE DIAMOND STAR GLINTS ON EVERY RUBY JEWEL
+    if (t >= 0.30 && exitAlpha > 0.02) {
+      const glints = [
+        { x: AV_X, y: AV_Y - AV_R - 44, r: 58, ph: 0.2 },                   // Top Crown Ruby
+        { x: AV_X, y: AV_Y + AV_R + 24, r: 42, ph: 1.4 },                   // Bottom Medallion Ruby
+        { x: AV_X + AV_R + 22, y: AV_Y - 10, r: 34, ph: 2.3 },              // Right Clasp Ruby
+        { x: AV_X - AV_R - 22, y: AV_Y - 10, r: 34, ph: 3.1 },              // Left Clasp Ruby
+        { x: BAR_X + 102, y: BAR_Y - BAR_H / 2 - 36, r: 42, ph: 0.8, bar: true }, // "Vào phòng" Ruby
+        { x: BAR_X + BAR_W - 36, y: BAR_Y - BAR_H / 2 + 34, r: 54, ph: 1.9, bar: true }, // Right Top Ruby
+        { x: BAR_X + BAR_W - 48, y: BAR_Y + BAR_H / 2 - 36, r: 38, ph: 2.7, bar: true }, // Right Bot Ruby
+        { x: BAR_X + BAR_W * 0.56, y: BAR_Y + BAR_H / 2 + 2, r: 34, ph: 0.4, bar: true } // Bottom Center Ruby
+      ];
+      for (const ga of glints) {
+        if (ga.bar && barProg < 0.85) continue;
+        let a = Math.max(0, Math.sin(t * 3.6 + ga.ph) - 0.55) * 0.82;
+        let sc = 0.52;
+        for (const sw of sweeps) {
+          if (t >= sw.start && t <= sw.start + sw.dur) {
+            const p = easeInOutSine((t - sw.start) / sw.dur);
+            const sx = lerp(AV_X - 240, BAR_X + BAR_W + 220, p);
+            const dist = Math.abs(sx - ga.x);
+            if (dist < 135) {
+              const hit = Math.pow(1 - dist / 135, 2);
+              a = Math.max(a, hit * 0.98);
+              sc = Math.max(sc, 0.74 + hit * 0.52);
+            }
+          }
+        }
+        if (a > 0.02) drawStarFlare(ctx, ga.x, ga.y, ga.r * sc, a * exitAlpha, t * 0.42 + ga.ph);
+      }
+    }
+
+    // 11. RADIAL ELECTRIC IMPACT SPARKS (AVATAR SLAM @ 0.28s + BAR LOCK @ 0.58s)
+    const drawSparkGroup = (arr, triggerT) => {
+      if (t < triggerT || t > triggerT + 1.55) return;
+      const dt = t - triggerT;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (const sp of arr) {
+        if (dt > sp.life) continue;
+        const p = dt / sp.life;
+        const dist = (sp.speed / sp.drag) * (1 - Math.exp(-sp.drag * dt));
+        const vel = sp.speed * Math.exp(-sp.drag * dt);
+        const px = sp.x0 + Math.cos(sp.angle) * dist;
+        const py = sp.y0 + Math.sin(sp.angle) * dist * 0.75 + 70 * dt * dt;
+        const dx = Math.cos(sp.angle) * Math.max(4, (vel / 420) * sp.len);
+        const dy = (Math.sin(sp.angle) * 0.75 * vel + 140 * dt) / 420 * sp.len;
+        const a = Math.pow(1 - p, 1.45) * 0.96 * exitAlpha;
+
+        const sg = ctx.createLinearGradient(px, py, px - dx, py - dy);
+        sg.addColorStop(0.0, `rgba(255, 255, 248, ${a})`);
+        sg.addColorStop(0.35, sp.gold ? `rgba(255, 224, 110, ${a * 0.86})` : `rgba(255, 95, 65, ${a * 0.86})`);
+        sg.addColorStop(1.0, 'rgba(255, 140, 20, 0)');
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - dx, py - dy);
+        ctx.lineWidth = sp.thick * (1 - p * 0.4);
+        ctx.strokeStyle = sg; ctx.stroke();
+
+        ctx.beginPath(); ctx.arc(px, py, sp.thick * 0.7, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 248, ${a})`; ctx.fill();
+      }
+      ctx.restore();
+    };
+    drawSparkGroup(slamSparks, 0.27);
+    drawSparkGroup(barSparks, 0.58);
+
+    // 12. AMBIENT RISING GOLD & RUBY STARDUST
+    const ambEnv = clamp((t - 0.25) / 0.35, 0, 1) * exitAlpha;
+    if (ambEnv > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const e of ambientSparks) {
+        const px = ((e.x + e.vx * t + Math.sin(t * 2.2 + e.phase) * e.sway - 220) % 1500 + 1500) % 1500 + 220;
+        const py = ((e.y + e.vy * t - 60) % 560 + 560) % 560 + 60;
+        const edgeFade = clamp(1 - Math.abs(px - 960) / 760, 0, 1) * clamp(1 - Math.abs(py - 340) / 280, 0, 1);
+        const tw = 0.38 + 0.62 * Math.pow(0.5 + 0.5 * Math.sin(t * 4.4 + e.phase), 2);
+        const a = ambEnv * edgeFade * tw * 0.90;
+        if (a <= 0.02) continue;
+
+        if (e.streak) {
+          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - e.vx * 0.08, py - e.vy * 0.10);
+          ctx.lineWidth = e.r * 0.7; ctx.lineCap = 'round';
+          ctx.strokeStyle = e.ruby ? `rgba(255, 110, 80, ${a})` : `rgba(255, 230, 130, ${a})`;
+          ctx.stroke();
+        } else {
+          const g = ctx.createRadialGradient(px, py, 0, px, py, e.r * 2.4);
+          if (e.ruby) {
+            g.addColorStop(0.0, `rgba(255, 205, 185, ${a})`);
+            g.addColorStop(0.48, `rgba(245, 65, 50, ${a * 0.62})`);
+            g.addColorStop(1.0, 'rgba(180, 10, 15, 0)');
+          } else {
+            g.addColorStop(0.0, `rgba(255, 254, 230, ${a})`);
+            g.addColorStop(0.48, `rgba(255, 210, 85, ${a * 0.66})`);
+            g.addColorStop(1.0, 'rgba(255, 150, 20, 0)');
+          }
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(px, py, e.r * 2.4, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // STARTUP
+  // =========================================================================
+  async function start() {
+    try {
+      await Promise.all([
+        document.fonts.load('800 32px "Be Vietnam Pro"'),
+        document.fonts.load('900 96px "Be Vietnam Pro"'),
+        document.fonts.ready
+      ]);
+    } catch (e) {}
+
+    avatarImg = new Image();
+    avatarImg.crossOrigin = 'anonymous';
+    await new Promise((res) => {
+      avatarImg.onload = res;
+      avatarImg.onerror = () => {
+        if (avatarImg.src.indexOf('default_avatar.jpg') === -1) {
+          avatarImg.onerror = res;
+          avatarImg.src = '../img/default_avatar.jpg';
+        } else { res(); }
+      };
+      avatarImg.src = AVATAR_URL;
+    });
+
+    if (MODE === 'samples') {
+      const times = (params.get('times') || '0.28,0.58,1.38,2.60').split(',').map(parseFloat);
+      for (let i = 0; i < times.length; i++) {
+        renderFrame(times[i]);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        const idx = String(i).padStart(4, '0');
+        await fetch(`/frame?i=${idx}`, { method: 'POST', body: blob });
+      }
+      await fetch('/done', { method: 'POST', body: 'ok' });
+      return;
+    }
+
+    if (MODE === 'render') {
+      const totalFrames = Math.round(FPS * DURATION);
+      for (let i = 0; i < totalFrames; i++) {
+        renderFrame(i / FPS);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        const idx = String(i).padStart(4, '0');
+        await fetch(`/frame?i=${idx}`, { method: 'POST', body: blob });
+      }
+      await fetch('/done', { method: 'POST', body: 'ok' });
+      return;
+    }
+
+    const PLAY_ID = params.get('playId') || '';
+    let t0 = performance.now();
+    let stopped = false;
+    function tick(now) {
+      if (stopped) return;
+      const elapsed = (now - t0) / 1000;
+      if (MODE === 'play') {
+        if (elapsed >= DURATION) {
+          ctx.clearRect(0, 0, W, H);
+          stopped = true;
+          try { window.parent && window.parent.postMessage({ type: 'welcome-ended', playId: PLAY_ID }, '*'); } catch {}
+          return;
+        }
+        renderFrame(elapsed);
+      } else {
+        renderFrame(elapsed % DURATION);
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>

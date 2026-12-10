@@ -1,0 +1,1814 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Chào Mừng Tứ Ka — EPIC Imperial Entrance</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,900;1,700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  body.preview-bg {
+    background: radial-gradient(ellipse at 50% 48%, #22060a 0%, #0b0204 58%, #020001 100%);
+  }
+  canvas {
+    display: block;
+    max-width: 100vw;
+    max-height: 100vh;
+    object-fit: contain;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="920"></canvas>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const PREFIX_TEXT = params.get('prefix') || 'CHÀO MỪNG';
+  const NAME_TEXT = (params.get('name') || 'TỨ KA').trim() || 'TỨ KA';
+  const MODE = params.get('mode') || 'play'; // 'play' | 'preview' | 'render' | 'samples'
+  const FPS = parseFloat(params.get('fps') || '60');
+  const DURATION = parseFloat(params.get('duration') || '6.2');
+
+  if (MODE === 'preview') document.body.classList.add('preview-bg');
+
+  const W = 1920, H = 920;
+  const CX = W / 2, CY = H / 2 + 16;
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: true });
+
+  // Offscreen buffers for alpha-locked specular sweeps & independent hero text slam
+  const plaqueBuf = document.createElement('canvas');
+  plaqueBuf.width = W; plaqueBuf.height = H;
+  const pCtx = plaqueBuf.getContext('2d', { alpha: true });
+
+  const prefixBuf = document.createElement('canvas');
+  prefixBuf.width = W; prefixBuf.height = H;
+  const preCtx = prefixBuf.getContext('2d', { alpha: true });
+
+  const nameBuf = document.createElement('canvas');
+  nameBuf.width = W; nameBuf.height = H;
+  const nCtx = nameBuf.getContext('2d', { alpha: true });
+
+  const sweepBuf = document.createElement('canvas');
+  sweepBuf.width = W; sweepBuf.height = H;
+  const sCtx = sweepBuf.getContext('2d', { alpha: true });
+
+  // Deterministic PRNG
+  function mulberry32(seed) {
+    return function() {
+      let a = seed += 0x6D2B79F5;
+      a = Math.imul(a ^ (a >>> 15), a | 1);
+      a ^= a + Math.imul(a ^ (a >>> 7), a | 61);
+      return ((a ^ (a >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const rng = mulberry32(20269999);
+
+  // 1) Explosive Radial Impact Embers (shooting strictly outward from core @ t = 0.44s)
+  const impactSparks = Array.from({ length: 135 }, () => {
+    const angle = rng() * Math.PI * 2;
+    const speed = 420 + rng() * 1180;
+    const startR = 30 + rng() * 110;
+    return {
+      angle,
+      speed,
+      x0: CX + Math.cos(angle) * startR * 1.6,
+      y0: CY + Math.sin(angle) * startR * 0.72,
+      len: 14 + rng() * 34,
+      thick: 1.5 + rng() * 2.8,
+      life: 0.52 + rng() * 1.15,
+      gravity: 130 + rng() * 220,
+      drag: 2.0 + rng() * 2.2,
+      hot: rng() < 0.72
+    };
+  });
+
+  // 2) Secondary Hero Name Slam Sparks (triggered when "TỨ KA" slams at t = 0.64s)
+  const nameSparks = Array.from({ length: 75 }, () => {
+    const angle = rng() * Math.PI * 2;
+    const speed = 180 + rng() * 720;
+    return {
+      angle,
+      speed,
+      x0: CX + (rng() - 0.5) * 440,
+      y0: CY + 18 + (rng() - 0.5) * 80,
+      r: 1.8 + rng() * 4.2,
+      life: 0.55 + rng() * 0.95,
+      star: rng() < 0.36
+    };
+  });
+
+  // 3) Rising Royal Fire Embers & Luxury Gold Dust (continuous depth parallax)
+  const risingEmbers = Array.from({ length: 95 }, () => ({
+    x: CX + (rng() - 0.5) * 1650,
+    y: CY + (rng() - 0.5) * 700,
+    vx: (rng() - 0.5) * 42 + 16,
+    vy: -(38 + rng() * 92),
+    swayAmp: 12 + rng() * 28,
+    swayFreq: 1.4 + rng() * 2.6,
+    r: 1.4 + rng() * 3.8,
+    phase: rng() * Math.PI * 2,
+    depth: 0.4 + rng() * 0.8,
+    isCrimson: rng() < 0.28,
+    isStreak: rng() < 0.35
+  }));
+
+  // 4) Volumetric God-Ray Beams (rotating behind nameplate)
+  const godRays = Array.from({ length: 24 }, (_, i) => ({
+    angle: (i / 24) * Math.PI * 2 + (rng() - 0.5) * 0.08,
+    width: 0.036 + rng() * 0.064,
+    len: 420 + rng() * 250,
+    alpha: 0.22 + rng() * 0.30,
+    speed: (i % 2 === 0 ? 1 : -1) * (0.08 + rng() * 0.06),
+    phase: rng() * Math.PI * 2
+  }));
+
+  // Math & easing helpers
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const easeOutQuart = t => 1 - Math.pow(1 - clamp(t, 0, 1), 4);
+  const easeOutExpo = t => { const x = clamp(t, 0, 1); return x === 1 ? 1 : 1 - Math.pow(2, -10 * x); };
+  const easeInCubic = t => { const x = clamp(t, 0, 1); return x * x * x; };
+  const easeInExpo = t => { const x = clamp(t, 0, 1); return x === 0 ? 0 : Math.pow(2, 10 * x - 10); };
+  const easeInOutSine = t => -(Math.cos(Math.PI * clamp(t, 0, 1)) - 1) / 2;
+
+  // =========================================================================
+  // LUXURY 24K IMPERIAL GOLD & ROYAL CRIMSON GRADIENTS
+  // =========================================================================
+  function makeGoldGrad(c, x0, y0, x1, y1, bright = false) {
+    const g = c.createLinearGradient(x0, y0, x1, y1);
+    if (bright) {
+      g.addColorStop(0.00, '#FFFFF2');
+      g.addColorStop(0.15, '#FFEB9C');
+      g.addColorStop(0.35, '#EDB43A');
+      g.addColorStop(0.52, '#8F4E06');
+      g.addColorStop(0.70, '#F5C14A');
+      g.addColorStop(0.88, '#FFF3B8');
+      g.addColorStop(1.00, '#9E5D0D');
+    } else {
+      g.addColorStop(0.00, '#FFF6C8');
+      g.addColorStop(0.18, '#EFC356');
+      g.addColorStop(0.42, '#C7851C');
+      g.addColorStop(0.58, '#703D05');
+      g.addColorStop(0.78, '#DE9E2A');
+      g.addColorStop(0.92, '#FFE790');
+      g.addColorStop(1.00, '#693805');
+    }
+    return g;
+  }
+
+  function makeCrimsonFrameGrad(c, x0, y0, x1, y1) {
+    const g = c.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0.00, '#E8252E');
+    g.addColorStop(0.14, '#B50E16');
+    g.addColorStop(0.44, '#80060C');
+    g.addColorStop(0.70, '#540206');
+    g.addColorStop(0.88, '#9E0B13');
+    g.addColorStop(1.00, '#420104');
+    return g;
+  }
+
+  // =========================================================================
+  // ANAMORPHIC OPTICAL LENS FLARE & RAZOR DIAMOND STAR GLINT
+  // =========================================================================
+  function drawAnamorphicFlare(c, x, y, width, height, alpha, tint = 'gold') {
+    if (alpha <= 0.01) return;
+    c.save();
+    c.translate(x, y);
+    c.globalAlpha = clamp(alpha, 0, 1);
+    c.globalCompositeOperation = 'lighter';
+
+    // Wide horizontal cinema streak
+    c.save();
+    c.scale(1, height / width);
+    const hg = c.createRadialGradient(0, 0, 0, 0, 0, width);
+    if (tint === 'gold') {
+      hg.addColorStop(0.00, 'rgba(255, 255, 245, 0.98)');
+      hg.addColorStop(0.14, 'rgba(255, 232, 148, 0.72)');
+      hg.addColorStop(0.45, 'rgba(255, 175, 50, 0.24)');
+      hg.addColorStop(1.00, 'rgba(220, 80, 10, 0)');
+    } else {
+      hg.addColorStop(0.00, 'rgba(255, 245, 240, 0.95)');
+      hg.addColorStop(0.18, 'rgba(255, 110, 90, 0.62)');
+      hg.addColorStop(0.50, 'rgba(220, 25, 35, 0.22)');
+      hg.addColorStop(1.00, 'rgba(160, 0, 10, 0)');
+    }
+    c.fillStyle = hg;
+    c.beginPath();
+    c.arc(0, 0, width, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // Hot white core
+    const cg = c.createRadialGradient(0, 0, 0, 0, 0, height * 2.2);
+    cg.addColorStop(0.0, 'rgba(255, 255, 255, 0.95)');
+    cg.addColorStop(0.35, 'rgba(255, 235, 170, 0.45)');
+    cg.addColorStop(1.0, 'rgba(255, 180, 60, 0)');
+    c.fillStyle = cg;
+    c.beginPath();
+    c.arc(0, 0, height * 2.2, 0, Math.PI * 2);
+    c.fill();
+
+    c.restore();
+  }
+
+  function drawStarFlare(c, x, y, radius, alpha, rot = 0) {
+    if (alpha <= 0.01 || radius <= 0.5) return;
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.globalAlpha = clamp(alpha, 0, 1);
+    c.globalCompositeOperation = 'lighter';
+
+    const glowR = radius * 0.40;
+    const glow = c.createRadialGradient(0, 0, 0, 0, 0, glowR);
+    glow.addColorStop(0.00, 'rgba(255, 255, 248, 0.78)');
+    glow.addColorStop(0.30, 'rgba(255, 224, 130, 0.30)');
+    glow.addColorStop(1.00, 'rgba(255, 180, 50, 0)');
+    c.fillStyle = glow;
+    c.beginPath();
+    c.arc(0, 0, glowR, 0, Math.PI * 2);
+    c.fill();
+
+    const drawRay = (len, aspect, rayAlpha) => {
+      c.save();
+      c.scale(1, aspect);
+      const rg = c.createRadialGradient(0, 0, 0, 0, 0, len);
+      rg.addColorStop(0.00, `rgba(255, 255, 252, ${rayAlpha})`);
+      rg.addColorStop(0.24, `rgba(255, 245, 200, ${rayAlpha * 0.72})`);
+      rg.addColorStop(0.62, `rgba(255, 215, 105, ${rayAlpha * 0.24})`);
+      rg.addColorStop(1.00, 'rgba(255, 190, 60, 0)');
+      c.fillStyle = rg;
+      c.beginPath();
+      c.arc(0, 0, len, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    };
+
+    drawRay(radius * 1.18, 0.044, 0.94);
+    c.rotate(Math.PI / 2);
+    drawRay(radius * 0.96, 0.044, 0.88);
+    c.rotate(Math.PI / 4);
+    drawRay(radius * 0.46, 0.052, 0.45);
+    c.rotate(Math.PI / 2);
+    drawRay(radius * 0.46, 0.052, 0.45);
+    c.restore();
+  }
+
+  // =========================================================================
+  // IMPERIAL ROYAL HALO RING & VOLUMETRIC GOD-RAYS (BEHIND NAMEPLATE)
+  // =========================================================================
+  function drawImperialHaloAndGodRays(c, cx, cy, t, power) {
+    if (power <= 0.005) return;
+    c.save();
+    c.translate(cx, cy);
+    c.globalAlpha = clamp(power, 0, 1);
+
+    // 1. Deep imperial molten crimson-gold back radiance (smooth zero edge)
+    const aura = c.createRadialGradient(0, 0, 20, 0, 0, 760);
+    aura.addColorStop(0.00, 'rgba(255, 210, 95, 0.42)');
+    aura.addColorStop(0.25, 'rgba(220, 45, 35, 0.24)');
+    aura.addColorStop(0.55, 'rgba(130, 12, 16, 0.09)');
+    aura.addColorStop(0.82, 'rgba(60, 4, 8, 0.01)');
+    aura.addColorStop(1.00, 'rgba(0, 0, 0, 0)');
+    c.save();
+    c.scale(1.18, 0.56);
+    c.fillStyle = aura;
+    c.beginPath();
+    c.arc(0, 0, 760, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // 2. Volumetric Rotating Golden God-Rays ("Hào Quang Đế Vương")
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const ray of godRays) {
+      const ang = ray.angle + t * ray.speed;
+      const pulse = 0.65 + 0.35 * Math.sin(t * 2.6 + ray.phase);
+      const rLen = ray.len * (0.9 + 0.14 * power);
+      c.save();
+      c.rotate(ang);
+      const rg = c.createLinearGradient(0, 0, rLen, 0);
+      rg.addColorStop(0.00, `rgba(255, 236, 155, ${ray.alpha * pulse * 1.15})`);
+      rg.addColorStop(0.35, `rgba(255, 195, 70, ${ray.alpha * pulse * 0.68})`);
+      rg.addColorStop(0.75, `rgba(215, 50, 30, ${ray.alpha * pulse * 0.20})`);
+      rg.addColorStop(1.00, 'rgba(180, 20, 10, 0)');
+      c.fillStyle = rg;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(rLen, -Math.tan(ray.width) * rLen);
+      c.lineTo(rLen, Math.tan(ray.width) * rLen);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+    c.restore();
+
+    // 3. Rotating Imperial Sacred Seal Ring ("Vòng Trận Pháp Hoàng Kim Cổ Điển")
+    const ringScale = lerp(0.65, 1.0, easeOutQuart(power));
+    c.save();
+    c.scale(ringScale, ringScale);
+    c.globalCompositeOperation = 'lighter';
+
+    // Outer engraved antique gold ring (slow clockwise rotation)
+    c.save();
+    c.rotate(t * 0.14);
+    const R1 = 335, R2 = 312;
+    c.strokeStyle = 'rgba(255, 212, 102, 0.34)';
+    c.lineWidth = 2.4;
+    c.beginPath(); c.arc(0, 0, R1, 0, Math.PI * 2); c.stroke();
+
+    c.strokeStyle = 'rgba(255, 190, 75, 0.22)';
+    c.lineWidth = 1.4;
+    c.beginPath(); c.arc(0, 0, R2, 0, Math.PI * 2); c.stroke();
+
+    // Classical imperial radial tick marks & diamond seal nodes
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const major = i % 6 === 0;
+      const rIn = major ? R2 - 14 : R2;
+      const rOut = major ? R1 + 12 : R1;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn);
+      c.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut);
+      c.strokeStyle = major ? 'rgba(255, 232, 145, 0.52)' : 'rgba(255, 200, 90, 0.22)';
+      c.lineWidth = major ? 2.6 : 1.2;
+      c.stroke();
+
+      if (major) {
+        const dx = Math.cos(a) * (R1 + 20);
+        const dy = Math.sin(a) * (R1 + 20);
+        c.save();
+        c.translate(dx, dy);
+        c.rotate(a);
+        c.beginPath();
+        c.moveTo(9, 0); c.lineTo(0, 5); c.lineTo(-9, 0); c.lineTo(0, -5);
+        c.closePath();
+        c.fillStyle = 'rgba(255, 232, 145, 0.55)';
+        c.fill();
+        c.restore();
+      }
+    }
+    c.restore();
+
+    // Inner counter-rotating octagon imperial frame ring
+    c.save();
+    c.rotate(-t * 0.20);
+    c.strokeStyle = 'rgba(255, 180, 70, 0.24)';
+    c.lineWidth = 1.8;
+    for (let k = 0; k < 2; k++) {
+      c.beginPath();
+      const rotOff = k * (Math.PI / 8);
+      for (let i = 0; i <= 8; i++) {
+        const a = rotOff + (i / 8) * Math.PI * 2;
+        const px = Math.cos(a) * 292;
+        const py = Math.sin(a) * 292;
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+    c.restore();
+
+    c.restore();
+    c.restore();
+  }
+
+  // =========================================================================
+  // OPENING GOLDEN BLADE ENERGY SLASH (0.00s -> 0.48s)
+  // =========================================================================
+  function drawOpeningSlash(c, cx, cy, t) {
+    if (t < 0.01 || t > 0.62) return;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+
+    const p = clamp(t / 0.36, 0, 1);
+    const fade = t < 0.36 ? clamp(t / 0.08, 0, 1) : 1 - easeOutCubic((t - 0.36) / 0.26);
+    const headX = lerp(40, W - 40, easeOutExpo(p));
+    const tailX = lerp(0, headX - 520, clamp((p - 0.08) / 0.92, 0, 1));
+
+    // Blazing crimson-gold outer ribbon beam
+    const g1 = c.createLinearGradient(tailX, cy, headX, cy);
+    g1.addColorStop(0.00, 'rgba(200, 20, 20, 0)');
+    g1.addColorStop(0.45, `rgba(240, 65, 30, ${0.55 * fade})`);
+    g1.addColorStop(0.82, `rgba(255, 220, 110, ${0.95 * fade})`);
+    g1.addColorStop(1.00, `rgba(255, 255, 245, ${fade})`);
+
+    c.fillStyle = g1;
+    c.beginPath();
+    c.moveTo(tailX, cy);
+    c.quadraticCurveTo((tailX + headX) * 0.55, cy - 22 * fade, headX, cy);
+    c.quadraticCurveTo((tailX + headX) * 0.55, cy + 22 * fade, tailX, cy);
+    c.closePath();
+    c.fill();
+
+    // Incandescent razor white-gold core
+    const g2 = c.createLinearGradient(tailX + 120, cy, headX, cy);
+    g2.addColorStop(0, 'rgba(255, 240, 180, 0)');
+    g2.addColorStop(0.75, `rgba(255, 252, 230, ${0.95 * fade})`);
+    g2.addColorStop(1, `rgba(255, 255, 255, ${fade})`);
+    c.fillStyle = g2;
+    c.beginPath();
+    c.moveTo(tailX + 100, cy);
+    c.quadraticCurveTo((tailX + headX) * 0.6, cy - 6 * fade, headX, cy);
+    c.quadraticCurveTo((tailX + headX) * 0.6, cy + 6 * fade, tailX + 100, cy);
+    c.closePath();
+    c.fill();
+
+    // Leading flare tip
+    drawAnamorphicFlare(c, headX, cy, 240 * fade, 24 * fade, fade, 'gold');
+    c.restore();
+  }
+
+  // =========================================================================
+  // IMPACT SHOCKWAVE RINGS (t = 0.44s & secondary t = 0.64s)
+  // =========================================================================
+  function drawShockwaveRing(c, cx, cy, t, triggerT, dur, maxR, aspectY, color) {
+    if (t < triggerT || t > triggerT + dur) return;
+    const p = (t - triggerT) / dur;
+    const r = lerp(45, maxR, easeOutQuart(p));
+    const alpha = Math.pow(1 - p, 1.85);
+    const thick = lerp(26, 2, easeOutCubic(p));
+
+    c.save();
+    c.translate(cx, cy);
+    c.scale(1, aspectY);
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = alpha;
+
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.lineWidth = thick;
+    c.strokeStyle = color;
+    c.shadowColor = color;
+    c.shadowBlur = 24;
+    c.stroke();
+
+    // Inner bright razor ring
+    c.beginPath();
+    c.arc(0, 0, r * 0.985, 0, Math.PI * 2);
+    c.lineWidth = Math.max(1.5, thick * 0.25);
+    c.strokeStyle = 'rgba(255, 255, 242, 0.95)';
+    c.stroke();
+    c.restore();
+  }
+
+  // =========================================================================
+  // IMPERIAL STEPPED-CORNER PLAQUE PATH
+  // =========================================================================
+  function traceImperialPlaquePath(c, cx, cy, halfW, halfH, notch = 28, step = 14) {
+    const L = cx - halfW, R = cx + halfW;
+    const T = cy - halfH, B = cy + halfH;
+    c.beginPath();
+    c.moveTo(L + notch, T);
+    c.lineTo(R - notch, T);
+    c.lineTo(R - notch, T + step);
+    c.lineTo(R - step, T + step);
+    c.lineTo(R - step, T + notch);
+    c.lineTo(R, T + notch);
+    c.lineTo(R, B - notch);
+    c.lineTo(R - step, B - notch);
+    c.lineTo(R - step, B - step);
+    c.lineTo(R - notch, B - step);
+    c.lineTo(R - notch, B);
+    c.lineTo(L + notch, B);
+    c.lineTo(L + notch, B - step);
+    c.lineTo(L + step, B - step);
+    c.lineTo(L + step, B - notch);
+    c.lineTo(L, B - notch);
+    c.lineTo(L, T + notch);
+    c.lineTo(L + step, T + notch);
+    c.lineTo(L + step, T + step);
+    c.lineTo(L + notch, T + step);
+    c.closePath();
+  }
+
+  // =========================================================================
+  // DUAL-TIER IMPERIAL CRIMSON SILK RIBBONS + CARVED GOLD SPEAR FINIAL
+  // =========================================================================
+  function drawSilkRibbon(c, side, cx, cy, t, unfurl, whipPulse) {
+    c.save();
+    c.translate(cx, cy);
+    if (side === -1) c.scale(-1, 1);
+
+    const anchorX = 505;
+    const ext = lerp(40, 385, easeOutExpo(unfurl));
+    const whip = whipPulse * Math.sin(t * 18) * 18;
+    const wave1 = Math.sin(t * 3.1 + (side === 1 ? 0 : 0.85)) * 12 + whip * 0.6;
+    const wave2 = Math.cos(t * 2.5 + (side === 1 ? 0.5 : 1.7)) * 16 + whip;
+
+    // 0) Sculpted Golden Imperial Halberd/Spear Wing extending behind ribbon
+    c.save();
+    const spLen = ext * 0.92;
+    c.beginPath();
+    c.moveTo(anchorX - 10, -24);
+    c.lineTo(anchorX + spLen * 0.82, -10);
+    c.lineTo(anchorX + spLen * 1.12, 0);
+    c.lineTo(anchorX + spLen * 0.82, 10);
+    c.lineTo(anchorX - 10, 24);
+    c.closePath();
+    c.fillStyle = makeGoldGrad(c, anchorX, -24, anchorX + spLen * 1.1, 24, true);
+    c.shadowColor = 'rgba(0,0,0,0.7)';
+    c.shadowBlur = 14;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 1.6;
+    c.strokeStyle = '#4A2202';
+    c.stroke();
+    c.restore();
+
+    // 1) Secondary lower trailing crimson streamer ribbon (depth layer!)
+    c.save();
+    c.beginPath();
+    c.moveTo(anchorX - 20, 20);
+    c.bezierCurveTo(
+      anchorX + ext * 0.34, 65 + wave1 * 0.5,
+      anchorX + ext * 0.68, 128 + wave2 * 0.7,
+      anchorX + ext * 0.92, 96 + wave2 * 0.95
+    );
+    c.lineTo(anchorX + ext * 0.78, 122 + wave2 * 0.85);
+    c.lineTo(anchorX + ext * 0.84, 148 + wave2 * 0.9);
+    c.bezierCurveTo(
+      anchorX + ext * 0.56, 152 + wave1 * 0.6,
+      anchorX + ext * 0.28, 92 + wave1 * 0.4,
+      anchorX - 20, 74
+    );
+    c.closePath();
+    const subSilk = c.createLinearGradient(anchorX, 20, anchorX + ext, 148);
+    subSilk.addColorStop(0.0, '#2B0104');
+    subSilk.addColorStop(0.4, '#7D070E');
+    subSilk.addColorStop(0.8, '#B8131B');
+    subSilk.addColorStop(1.0, '#590308');
+    c.fillStyle = subSilk;
+    c.fill();
+    c.lineWidth = 2.6;
+    c.strokeStyle = makeGoldGrad(c, anchorX, 20, anchorX + ext, 148, false);
+    c.stroke();
+    c.restore();
+
+    // 2) Main grand royal crimson silk ribbon with swallowtail fork
+    const x1 = anchorX + ext * 0.36;
+    const y1 = -68 + wave1 * 0.55;
+    const x2 = anchorX + ext * 0.74;
+    const y2 = -102 + wave2 * 0.65;
+    const tipTopX = anchorX + ext * 1.03;
+    const tipTopY = -74 + wave2;
+    const notchX = anchorX + ext * 0.81;
+    const notchY = -4 + wave2 * 0.85;
+    const tipBotX = anchorX + ext * 0.98;
+    const tipBotY = 66 + wave2 * 0.9;
+    const bx2 = anchorX + ext * 0.68;
+    const by2 = 44 + wave1 * 0.75;
+    const bx1 = anchorX + ext * 0.34;
+    const by1 = 72 + wave1 * 0.4;
+
+    c.save();
+    c.beginPath();
+    c.moveTo(anchorX - 18, -62);
+    c.bezierCurveTo(x1, y1, x2, y2, tipTopX, tipTopY);
+    c.lineTo(notchX, notchY);
+    c.lineTo(tipBotX, tipBotY);
+    c.bezierCurveTo(bx2, by2, bx1, by1, anchorX - 18, 52);
+    c.closePath();
+
+    const silkG = c.createLinearGradient(anchorX, -90, anchorX + ext, 78);
+    silkG.addColorStop(0.00, '#450205');
+    silkG.addColorStop(0.16, '#AB0D15');
+    silkG.addColorStop(0.36, '#E8242C');
+    silkG.addColorStop(0.54, '#8A070E');
+    silkG.addColorStop(0.75, '#D81D25');
+    silkG.addColorStop(0.92, '#9E0B13');
+    silkG.addColorStop(1.00, '#540307');
+    c.fillStyle = silkG;
+    c.shadowColor = 'rgba(0,0,0,0.72)';
+    c.shadowBlur = 22;
+    c.shadowOffsetY = 10;
+    c.fill();
+    c.shadowColor = 'transparent';
+
+    c.save();
+    c.clip();
+    const foldG = c.createLinearGradient(anchorX, -58, anchorX, 62);
+    foldG.addColorStop(0.00, 'rgba(255,150,120,0.0)');
+    foldG.addColorStop(0.30, 'rgba(255,195,155,0.26)');
+    foldG.addColorStop(0.50, 'rgba(255,220,160,0.05)');
+    foldG.addColorStop(0.76, 'rgba(35,0,0,0.36)');
+    foldG.addColorStop(1.00, 'rgba(255,165,120,0.14)');
+    c.fillStyle = foldG;
+    c.fillRect(anchorX - 30, -140, ext + 140, 280);
+    c.restore();
+
+    // Heavy 24K gold edge piping
+    c.lineWidth = 4.6;
+    c.strokeStyle = makeGoldGrad(c, anchorX, -88, anchorX + ext, 82, true);
+    c.stroke();
+
+    // Inner gold stitch line
+    c.lineWidth = 1.6;
+    c.strokeStyle = 'rgba(255, 228, 138, 0.82)';
+    c.beginPath();
+    c.moveTo(anchorX - 10, -48);
+    c.bezierCurveTo(x1, y1 + 13, x2, y2 + 13, tipTopX - 16, tipTopY + 13);
+    c.moveTo(anchorX - 10, 38);
+    c.bezierCurveTo(bx1, by1 - 13, bx2, by2 - 13, tipBotX - 16, tipBotY - 13);
+    c.stroke();
+
+    // Ornate carved antique gold scroll bracket under main ribbon
+    c.beginPath();
+    c.moveTo(anchorX + 14, 56);
+    c.bezierCurveTo(
+      anchorX + ext * 0.25, 114 + wave1 * 0.4,
+      anchorX + ext * 0.56, 110 + wave2 * 0.5,
+      anchorX + ext * 0.64, 78 + wave2 * 0.6
+    );
+    c.bezierCurveTo(
+      anchorX + ext * 0.67, 62 + wave2 * 0.5,
+      anchorX + ext * 0.52, 60 + wave1 * 0.4,
+      anchorX + ext * 0.48, 75 + wave1 * 0.4
+    );
+    c.lineWidth = 4.8;
+    c.lineCap = 'round';
+    c.strokeStyle = makeGoldGrad(c, anchorX, 45, anchorX + ext * 0.65, 118, true);
+    c.stroke();
+
+    c.restore();
+    c.restore();
+  }
+
+  // =========================================================================
+  // FACETED ROYAL RUBY GEMSTONE & PHYSICS-DRIVEN PENDANTS
+  // =========================================================================
+  function drawFacetedRuby(c, x, y, rx, ry, sparkle = 0) {
+    c.save();
+    c.translate(x, y);
+
+    c.beginPath();
+    c.moveTo(0, -ry - 6.5);
+    c.lineTo(rx + 6.5, 0);
+    c.lineTo(0, ry + 6.5);
+    c.lineTo(-rx - 6.5, 0);
+    c.closePath();
+    c.fillStyle = makeGoldGrad(c, -rx, -ry, rx, ry, true);
+    c.shadowColor = 'rgba(0,0,0,0.72)';
+    c.shadowBlur = 10;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 1.6;
+    c.strokeStyle = '#542B03';
+    c.stroke();
+
+    c.beginPath();
+    c.moveTo(0, -ry);
+    c.lineTo(rx, 0);
+    c.lineTo(0, ry);
+    c.lineTo(-rx, 0);
+    c.closePath();
+    const rg = c.createRadialGradient(-rx * 0.22, -ry * 0.25, 1, 0, 0, Math.max(rx, ry) * 1.15);
+    rg.addColorStop(0.0, '#FF8A94');
+    rg.addColorStop(0.26, '#E8102C');
+    rg.addColorStop(0.68, '#900014');
+    rg.addColorStop(1.0, '#3D0007');
+    c.fillStyle = rg;
+    c.fill();
+
+    const ix = rx * 0.48, iy = ry * 0.48;
+    c.beginPath();
+    c.moveTo(0, -ry); c.lineTo(0, -iy); c.lineTo(-ix, 0); c.lineTo(-rx, 0);
+    c.closePath();
+    c.fillStyle = 'rgba(255, 190, 198, 0.48)';
+    c.fill();
+
+    c.beginPath();
+    c.moveTo(rx, 0); c.lineTo(ix, 0); c.lineTo(0, iy); c.lineTo(0, ry);
+    c.closePath();
+    c.fillStyle = 'rgba(255, 70, 85, 0.32)';
+    c.fill();
+
+    c.beginPath();
+    c.moveTo(0, -iy); c.lineTo(ix, 0); c.lineTo(0, iy); c.lineTo(-ix, 0);
+    c.closePath();
+    const tg = c.createLinearGradient(-ix, -iy, ix, iy);
+    tg.addColorStop(0, 'rgba(255, 225, 228, 0.62)');
+    tg.addColorStop(0.5, 'rgba(225, 18, 42, 0.25)');
+    tg.addColorStop(1, 'rgba(80, 0, 10, 0.58)');
+    c.fillStyle = tg;
+    c.fill();
+    c.lineWidth = 1;
+    c.strokeStyle = 'rgba(255, 228, 200, 0.68)';
+    c.stroke();
+
+    c.beginPath();
+    c.ellipse(-rx * 0.22, -ry * 0.26, rx * 0.17, ry * 0.10, -0.45, 0, Math.PI * 2);
+    c.fillStyle = `rgba(255, 252, 245, ${0.78 + sparkle * 0.22})`;
+    c.fill();
+
+    for (const [px, py] of [[0, -ry - 2], [rx + 2, 0], [0, ry + 2], [-rx - 2, 0]]) {
+      c.beginPath();
+      c.arc(px, py, 3.4, 0, Math.PI * 2);
+      c.fillStyle = '#FFF2AE';
+      c.fill();
+      c.strokeStyle = '#633504';
+      c.lineWidth = 1;
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawDanglingPendant(c, anchorX, anchorY, chainLen, gemScale, swingAngle) {
+    c.save();
+    c.translate(anchorX, anchorY);
+    c.rotate(swingAngle);
+
+    c.beginPath();
+    c.arc(0, 0, 5.5, 0, Math.PI * 2);
+    c.strokeStyle = '#FFE48C';
+    c.lineWidth = 2.4;
+    c.stroke();
+
+    const beads = Math.max(4, Math.floor(chainLen / 8));
+    for (let i = 1; i <= beads; i++) {
+      const by = (i / (beads + 1)) * chainLen;
+      c.beginPath();
+      c.arc(0, by, i % 2 === 0 ? 2.5 : 1.7, 0, Math.PI * 2);
+      c.fillStyle = i % 2 === 0 ? '#FFEC9E' : '#CC8B20';
+      c.fill();
+    }
+
+    drawFacetedRuby(c, 0, chainLen + 14 * gemScale, 11.5 * gemScale, 17 * gemScale, 0.35);
+
+    c.beginPath();
+    c.arc(0, chainLen + 37 * gemScale, 3.8 * gemScale, 0, Math.PI * 2);
+    c.fillStyle = '#FFE996';
+    c.fill();
+    c.strokeStyle = '#6B3805';
+    c.lineWidth = 1;
+    c.stroke();
+
+    c.restore();
+  }
+
+  // =========================================================================
+  // GRAND IMPERIAL TOP CREST (MULTI-TIERED SCULPTED GOLD WINGS & RUBIES)
+  // =========================================================================
+  function drawTopCrest(c, cx, topY) {
+    c.save();
+    c.translate(cx, topY);
+
+    for (const s of [-1, 1]) {
+      c.save();
+      c.scale(s, 1);
+
+      // Grand sweeping imperial upper blade-wings ("Cánh Phượng / Vân Mây Hoàng Gia")
+      c.beginPath();
+      c.moveTo(24, -14);
+      c.bezierCurveTo(85, -82, 185, -102, 268, -50);
+      c.bezierCurveTo(222, -38, 178, -32, 152, -16);
+      c.bezierCurveTo(200, -28, 245, -18, 286, 12);
+      c.bezierCurveTo(212, 22, 134, 16, 62, 16);
+      c.closePath();
+      c.fillStyle = makeGoldGrad(c, 20, -96, 280, 22, true);
+      c.shadowColor = 'rgba(0,0,0,0.75)';
+      c.shadowBlur = 16;
+      c.shadowOffsetY = 6;
+      c.fill();
+      c.shadowColor = 'transparent';
+      c.lineWidth = 2.4;
+      c.strokeStyle = '#522803';
+      c.stroke();
+
+      // Deep crimson lacquer inlay sweeping inside the gold wing
+      c.beginPath();
+      c.moveTo(52, -10);
+      c.bezierCurveTo(96, -54, 162, -60, 212, -32);
+      c.bezierCurveTo(160, -22, 108, -12, 52, -10);
+      c.closePath();
+      c.fillStyle = '#A30B14';
+      c.fill();
+      c.lineWidth = 1.4;
+      c.strokeStyle = '#FFE792';
+      c.stroke();
+
+      // Elevated royal spire plume flanking the crown ruby
+      c.beginPath();
+      c.moveTo(26, -30);
+      c.bezierCurveTo(58, -98, 126, -106, 156, -74);
+      c.bezierCurveTo(126, -74, 88, -62, 58, -28);
+      c.closePath();
+      c.fillStyle = makeGoldGrad(c, 26, -106, 156, -28, true);
+      c.fill();
+      c.lineWidth = 1.8;
+      c.strokeStyle = '#4F2602';
+      c.stroke();
+
+      // Secondary inner upward gold flame spire
+      c.beginPath();
+      c.moveTo(18, -46);
+      c.bezierCurveTo(36, -98, 66, -118, 86, -106);
+      c.bezierCurveTo(70, -88, 52, -68, 36, -40);
+      c.closePath();
+      c.fillStyle = makeGoldGrad(c, 18, -118, 86, -40, false);
+      c.fill();
+      c.lineWidth = 1.5;
+      c.strokeStyle = '#4A2202';
+      c.stroke();
+
+      // Flanking royal ruby jewel
+      drawFacetedRuby(c, 104, -30, 11, 15, 0.35);
+
+      c.restore();
+    }
+
+    // Towering central carved gold imperial spear-crown pedestal
+    c.beginPath();
+    c.moveTo(0, -108);
+    c.bezierCurveTo(38, -74, 54, -36, 46, 8);
+    c.lineTo(0, 24);
+    c.lineTo(-46, 8);
+    c.bezierCurveTo(-54, -36, -38, -74, 0, -108);
+    c.closePath();
+    c.fillStyle = makeGoldGrad(c, -48, -108, 48, 24, true);
+    c.shadowColor = 'rgba(0,0,0,0.8)';
+    c.shadowBlur = 18;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 2.6;
+    c.strokeStyle = '#4A2202';
+    c.stroke();
+
+    // Inner crimson velvet recess behind central crown ruby
+    c.beginPath();
+    c.moveTo(0, -82);
+    c.lineTo(31, -32);
+    c.lineTo(0, 10);
+    c.lineTo(-31, -32);
+    c.closePath();
+    c.fillStyle = '#590308';
+    c.fill();
+
+    // Grand Central Imperial Crown Ruby
+    drawFacetedRuby(c, 0, -35, 24, 36, 0.72);
+    c.restore();
+  }
+
+  function drawBottomFinial(c, cx, botY) {
+    c.save();
+    c.translate(cx, botY);
+    for (const s of [-1, 1]) {
+      c.save();
+      c.scale(s, 1);
+      c.beginPath();
+      c.moveTo(16, -6);
+      c.bezierCurveTo(68, -4, 132, 30, 188, 4);
+      c.bezierCurveTo(144, 38, 82, 42, 24, 18);
+      c.closePath();
+      c.fillStyle = makeGoldGrad(c, 16, -6, 188, 42, true);
+      c.shadowColor = 'rgba(0,0,0,0.7)';
+      c.shadowBlur = 12;
+      c.fill();
+      c.shadowColor = 'transparent';
+      c.lineWidth = 2;
+      c.strokeStyle = '#4D2402';
+      c.stroke();
+      c.restore();
+    }
+
+    c.beginPath();
+    c.moveTo(0, -18);
+    c.lineTo(34, 8);
+    c.lineTo(0, 44);
+    c.lineTo(-34, 8);
+    c.closePath();
+    c.fillStyle = makeGoldGrad(c, -34, -18, 34, 44, true);
+    c.fill();
+    c.lineWidth = 2.2;
+    c.strokeStyle = '#4A2202';
+    c.stroke();
+
+    drawFacetedRuby(c, 0, 10, 13, 17, 0.45);
+    c.restore();
+  }
+
+  function drawCornerFret(c, cx, cy, halfW, halfH, sx, sy) {
+    c.save();
+    c.translate(cx + sx * halfW, cy + sy * halfH);
+    c.scale(sx, sy);
+
+    const goldG = makeGoldGrad(c, -90, -90, 12, 12, true);
+    c.beginPath();
+    c.moveTo(-106, -6);
+    c.lineTo(-28, -6);
+    c.lineTo(-28, -28);
+    c.lineTo(-6, -28);
+    c.lineTo(-6, -88);
+    c.lineWidth = 7.2;
+    c.lineCap = 'round';
+    c.strokeStyle = '#421E02';
+    c.stroke();
+    c.lineWidth = 4.2;
+    c.strokeStyle = goldG;
+    c.stroke();
+
+    c.beginPath();
+    c.moveTo(-84, -20);
+    c.lineTo(-42, -20);
+    c.lineTo(-42, -42);
+    c.lineTo(-20, -42);
+    c.lineTo(-20, -74);
+    c.lineTo(-33, -74);
+    c.lineTo(-33, -55);
+    c.lineTo(-55, -55);
+    c.lineTo(-55, -33);
+    c.lineTo(-74, -33);
+    c.lineWidth = 2.8;
+    c.strokeStyle = goldG;
+    c.stroke();
+
+    c.beginPath();
+    c.arc(-17, -17, 6.8, 0, Math.PI * 2);
+    const rg = c.createRadialGradient(-19, -19, 1, -17, -17, 7);
+    rg.addColorStop(0, '#FFFFF4');
+    rg.addColorStop(0.45, '#EDB43A');
+    rg.addColorStop(1, '#683604');
+    c.fillStyle = rg;
+    c.fill();
+    c.lineWidth = 1.3;
+    c.strokeStyle = '#3B1801';
+    c.stroke();
+
+    c.restore();
+  }
+
+  function drawSideClasp(c, side, cx, cy, halfW) {
+    c.save();
+    c.translate(cx + side * (halfW + 4), cy);
+    c.scale(side, 1);
+
+    c.beginPath();
+    c.moveTo(-18, -76);
+    c.bezierCurveTo(26, -70, 44, -36, 48, 0);
+    c.bezierCurveTo(44, 36, 26, 70, -18, 76);
+    c.lineTo(-28, 48);
+    c.lineTo(-28, -48);
+    c.closePath();
+    c.fillStyle = makeGoldGrad(c, -28, -76, 48, 76, true);
+    c.shadowColor = 'rgba(0,0,0,0.72)';
+    c.shadowBlur = 14;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 2.4;
+    c.strokeStyle = '#4A2202';
+    c.stroke();
+
+    c.beginPath();
+    c.moveTo(-10, -52);
+    c.bezierCurveTo(16, -45, 28, -20, 30, 0);
+    c.bezierCurveTo(28, 20, 16, 45, -10, 52);
+    c.closePath();
+    c.fillStyle = '#6E040A';
+    c.fill();
+    c.lineWidth = 1.6;
+    c.strokeStyle = '#FFE48E';
+    c.stroke();
+
+    drawFacetedRuby(c, 8, 0, 11.5, 17, 0.42);
+    c.restore();
+  }
+
+  function drawEngravedImperialPattern(c, cx, cy, halfW, halfH) {
+    c.save();
+    traceImperialPlaquePath(c, cx, cy, halfW, halfH, 18, 9);
+    c.clip();
+
+    c.strokeStyle = 'rgba(240, 188, 76, 0.10)';
+    c.lineWidth = 1.25;
+    const step = 34;
+    for (let x = cx - halfW - halfH; x < cx + halfW + halfH; x += step) {
+      c.beginPath(); c.moveTo(x, cy - halfH); c.lineTo(x + halfH * 2, cy + halfH); c.stroke();
+      c.beginPath(); c.moveTo(x + halfH * 2, cy - halfH); c.lineTo(x, cy + halfH); c.stroke();
+    }
+
+    c.strokeStyle = 'rgba(250, 204, 96, 0.13)';
+    c.lineWidth = 1.7;
+    for (const sx of [-1, 1]) {
+      const mx = cx + sx * (halfW - 120);
+      for (const r of [34, 54, 76]) {
+        c.beginPath(); c.arc(mx, cy, r, 0, Math.PI * 2); c.stroke();
+      }
+    }
+
+    const innerShadow = c.createRadialGradient(cx, cy, halfH * 0.2, cx, cy, halfW * 0.96);
+    innerShadow.addColorStop(0.0, 'rgba(225, 36, 36, 0.22)');
+    innerShadow.addColorStop(0.58, 'rgba(55, 4, 8, 0.14)');
+    innerShadow.addColorStop(1.0, 'rgba(14, 0, 2, 0.68)');
+    c.fillStyle = innerShadow;
+    c.fillRect(cx - halfW, cy - halfH, halfW * 2, halfH * 2);
+    c.restore();
+  }
+
+  function drawGoldBeadTrim(c, cx, cy, halfW, halfH) {
+    const drawDot = (x, y) => {
+      c.beginPath(); c.arc(x, y, 2.7, 0, Math.PI * 2); c.fillStyle = '#FFE996'; c.fill();
+      c.beginPath(); c.arc(x - 0.7, y - 0.7, 1.0, 0, Math.PI * 2); c.fillStyle = '#FFFFFF'; c.fill();
+    };
+    const spacing = 22;
+    for (let x = cx - halfW + 62; x <= cx + halfW - 62; x += spacing) {
+      if (Math.abs(x - cx) > 205) drawDot(x, cy - halfH);
+      if (Math.abs(x - cx) > 105) drawDot(x, cy + halfH);
+    }
+    for (let y = cy - halfH + 48; y <= cy + halfH - 48; y += spacing) {
+      drawDot(cx - halfW, y);
+      drawDot(cx + halfW, y);
+    }
+  }
+
+  // =========================================================================
+  // PLAQUE BUFFER RENDERER
+  // =========================================================================
+  function renderPlaqueBuffer(c, cx, cy, t, unfurl, swingAngle, whipPulse) {
+    c.clearRect(0, 0, W, H);
+    const halfW = 525;
+    const halfH = 160;
+
+    // 1. Dual-tier silk ribbons & gold halberd wings
+    drawSilkRibbon(c, -1, cx, cy, t, unfurl, whipPulse);
+    drawSilkRibbon(c, +1, cx, cy, t, unfurl, whipPulse);
+
+    // 2. Dangling physics-driven ruby pendants
+    const uf = easeOutExpo(unfurl);
+    drawDanglingPendant(c, cx - halfW - 166 * uf, cy + 84, 42, 0.92, swingAngle * 1.25);
+    drawDanglingPendant(c, cx + halfW + 166 * uf, cy + 84, 42, 0.92, swingAngle * 1.25);
+    drawDanglingPendant(c, cx - halfW + 68, cy + halfH + 10, 34, 0.76, swingAngle * 0.95);
+    drawDanglingPendant(c, cx + halfW - 68, cy + halfH + 10, 34, 0.76, swingAngle * 0.95);
+
+    // 3. Heavy outer 24K gold beveled chassis
+    c.save();
+    traceImperialPlaquePath(c, cx, cy, halfW + 13, halfH + 13, 36, 18);
+    c.shadowColor = 'rgba(0, 0, 0, 0.85)';
+    c.shadowBlur = 32;
+    c.shadowOffsetY = 14;
+    c.fillStyle = makeGoldGrad(c, cx - halfW, cy - halfH, cx + halfW, cy + halfH, true);
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 2.8;
+    c.strokeStyle = '#472102';
+    c.stroke();
+    c.restore();
+
+    // 4. Imperial Crimson Lacquer Outer Frame ("KHUNG VIỀN MÀU ĐỎ")
+    c.save();
+    traceImperialPlaquePath(c, cx, cy, halfW + 2, halfH + 2, 32, 16);
+    c.fillStyle = makeCrimsonFrameGrad(c, cx, cy - halfH, cx, cy + halfH);
+    c.fill();
+
+    c.save();
+    c.clip();
+    const glossG = c.createLinearGradient(cx, cy - halfH - 10, cx, cy - halfH + 62);
+    glossG.addColorStop(0, 'rgba(255, 190, 170, 0.42)');
+    glossG.addColorStop(1, 'rgba(255, 120, 110, 0.0)');
+    c.fillStyle = glossG;
+    c.fillRect(cx - halfW - 10, cy - halfH - 10, (halfW + 10) * 2, 76);
+    c.restore();
+
+    c.lineWidth = 2.8;
+    c.strokeStyle = '#FFE794';
+    c.stroke();
+    c.restore();
+
+    // 5. Inner carved gold molding
+    c.save();
+    traceImperialPlaquePath(c, cx, cy, halfW - 26, halfH - 26, 22, 11);
+    c.fillStyle = makeGoldGrad(c, cx - halfW, cy - halfH, cx + halfW, cy + halfH, false);
+    c.fill();
+    c.lineWidth = 2.2;
+    c.strokeStyle = '#381601';
+    c.stroke();
+    c.restore();
+
+    // 6. Recessed Dark Royal Crimson-Velvet Center Field
+    c.save();
+    traceImperialPlaquePath(c, cx, cy, halfW - 34, halfH - 34, 18, 9);
+    const panelG = c.createRadialGradient(cx, cy - 8, 35, cx, cy, halfW);
+    panelG.addColorStop(0.00, '#840B13');
+    panelG.addColorStop(0.40, '#58050B');
+    panelG.addColorStop(0.80, '#360205');
+    panelG.addColorStop(1.00, '#200103');
+    c.fillStyle = panelG;
+    c.fill();
+    c.restore();
+
+    drawEngravedImperialPattern(c, cx, cy, halfW - 34, halfH - 34);
+
+    // Fine antique gold inner border
+    c.save();
+    traceImperialPlaquePath(c, cx, cy, halfW - 44, halfH - 44, 14, 7);
+    c.lineWidth = 1.8;
+    c.strokeStyle = 'rgba(252, 212, 114, 0.72)';
+    c.stroke();
+    c.restore();
+
+    // 7. Classical corner fretwork + bead trim + side clasps
+    drawCornerFret(c, cx, cy, halfW + 2, halfH + 2, -1, -1);
+    drawCornerFret(c, cx, cy, halfW + 2, halfH + 2, +1, -1);
+    drawCornerFret(c, cx, cy, halfW + 2, halfH + 2, -1, +1);
+    drawCornerFret(c, cx, cy, halfW + 2, halfH + 2, +1, +1);
+    drawGoldBeadTrim(c, cx, cy, halfW - 12, halfH - 12);
+    drawSideClasp(c, -1, cx, cy, halfW);
+    drawSideClasp(c, +1, cx, cy, halfW);
+
+    // 8. Upper crimson-gold title ribbon for "CHÀO MỪNG"
+    c.save();
+    const pillW = 392, pillH = 48, pillY = cy - halfH + 36;
+    c.beginPath();
+    c.moveTo(cx - pillW / 2 + 20, pillY - pillH / 2);
+    c.lineTo(cx + pillW / 2 - 20, pillY - pillH / 2);
+    c.lineTo(cx + pillW / 2, pillY);
+    c.lineTo(cx + pillW / 2 - 20, pillY + pillH / 2);
+    c.lineTo(cx - pillW / 2 + 20, pillY + pillH / 2);
+    c.lineTo(cx - pillW / 2, pillY);
+    c.closePath();
+
+    const pillBg = c.createLinearGradient(cx, pillY - pillH / 2, cx, pillY + pillH / 2);
+    pillBg.addColorStop(0, '#A80E18');
+    pillBg.addColorStop(0.5, '#6B050B');
+    pillBg.addColorStop(1, '#3A0205');
+    c.fillStyle = pillBg;
+    c.shadowColor = 'rgba(0,0,0,0.72)';
+    c.shadowBlur = 12;
+    c.shadowOffsetY = 5;
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = 3.4;
+    c.strokeStyle = makeGoldGrad(c, cx - pillW / 2, pillY - 24, cx + pillW / 2, pillY + 24, true);
+    c.stroke();
+
+    for (const s of [-1, 1]) {
+      const fx = cx + s * (pillW / 2 + 20);
+      c.beginPath();
+      c.moveTo(fx, pillY - 7); c.lineTo(fx + 9, pillY); c.lineTo(fx, pillY + 7); c.lineTo(fx - 9, pillY);
+      c.closePath();
+      c.fillStyle = '#FFE790';
+      c.fill();
+    }
+    c.restore();
+
+    // 9. Towering Imperial Crown Crest & Bottom Lotus Finial
+    drawTopCrest(c, cx, cy - halfH - 22);
+    drawBottomFinial(c, cx, cy + halfH + 6);
+  }
+
+  // =========================================================================
+  // SEPARATE PREFIX & HERO 3D GOLD TYPOGRAPHY BUFFERS (FOR STAGED IMPACT!)
+  // =========================================================================
+  function drawTrackedText(c, str, x, y, tracking, mode) {
+    const chars = Array.from(str);
+    const widths = chars.map(ch => c.measureText(ch).width);
+    const totalW = widths.reduce((a, b) => a + b, 0) + tracking * Math.max(0, chars.length - 1);
+    let curX = x - totalW / 2;
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      if (mode === 'stroke') c.strokeText(ch, curX + widths[i] / 2, y);
+      else c.fillText(ch, curX + widths[i] / 2, y);
+      curX += widths[i] + tracking;
+    }
+  }
+
+  function drawMiniDiamond(c, x, y, r, color) {
+    c.save();
+    c.translate(x, y);
+    c.beginPath();
+    c.moveTo(0, -r); c.lineTo(r * 0.78, 0); c.lineTo(0, r); c.lineTo(-r * 0.78, 0);
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+    c.restore();
+  }
+
+  function renderPrefixBuffer(c, cx, cy) {
+    c.clearRect(0, 0, W, H);
+    const pillY = cy - 160 + 37;
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '700 31px "Playfair Display", "Georgia", "Times New Roman", serif';
+
+    c.fillStyle = 'rgba(20, 0, 2, 0.94)';
+    drawTrackedText(c, PREFIX_TEXT, cx, pillY + 2.8, 7, 'fill');
+
+    c.lineWidth = 3.4;
+    c.lineJoin = 'round';
+    c.strokeStyle = '#360204';
+    drawTrackedText(c, PREFIX_TEXT, cx, pillY, 7, 'stroke');
+
+    const subG = c.createLinearGradient(cx, pillY - 17, cx, pillY + 17);
+    subG.addColorStop(0.00, '#FFFFF4');
+    subG.addColorStop(0.32, '#FFE892');
+    subG.addColorStop(0.65, '#E6A62A');
+    subG.addColorStop(1.00, '#FFF3B8');
+    c.fillStyle = subG;
+    drawTrackedText(c, PREFIX_TEXT, cx, pillY, 7, 'fill');
+
+    for (const s of [-1, 1]) drawMiniDiamond(c, cx + s * 154, pillY, 6, '#FFEA9A');
+    c.restore();
+  }
+
+  function renderHeroNameBuffer(c, cx, cy) {
+    c.clearRect(0, 0, W, H);
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    let fontSize = 158;
+    if (NAME_TEXT.length > 8) fontSize = Math.max(86, Math.round(158 * (8 / NAME_TEXT.length)));
+    const heroY = cy + 28;
+    const tracking = NAME_TEXT.length <= 7 ? 12 : 4;
+    c.font = `900 ${fontSize}px "Playfair Display", "Georgia", "Times New Roman", serif`;
+
+    // Warm golden backlight glow immediately behind solid gold letters
+    c.save();
+    c.shadowColor = 'rgba(255, 185, 50, 0.55)';
+    c.shadowBlur = 32;
+    c.fillStyle = 'rgba(255, 195, 65, 0.25)';
+    drawTrackedText(c, NAME_TEXT, cx, heroY + 2, tracking, 'fill');
+    c.restore();
+
+    // Heavy cinematic drop shadow onto velvet crimson plaque
+    c.save();
+    c.shadowColor = 'rgba(8, 0, 0, 0.96)';
+    c.shadowBlur = 24;
+    c.shadowOffsetY = 16;
+    c.fillStyle = '#180102';
+    drawTrackedText(c, NAME_TEXT, cx, heroY + 5, tracking, 'fill');
+    c.restore();
+
+    // Thick dark crimson contour outline
+    c.lineJoin = 'round';
+    c.lineWidth = 17;
+    c.strokeStyle = '#340204';
+    drawTrackedText(c, NAME_TEXT, cx, heroY + 7, tracking, 'stroke');
+
+    // 13-layer deep sculpted 3D antique gold-bronze extrusion!
+    for (let d = 13; d >= 1; d--) {
+      const ratio = d / 13;
+      const r = Math.round(lerp(168, 46, ratio));
+      const g = Math.round(lerp(100, 18, ratio));
+      const b = Math.round(lerp(14, 2, ratio));
+      c.fillStyle = `rgb(${r},${g},${b})`;
+      c.lineWidth = 5.5;
+      c.strokeStyle = `rgb(${Math.max(18, r - 28)},${Math.max(7, g - 13)},2)`;
+      drawTrackedText(c, NAME_TEXT, cx, heroY + d, tracking, 'stroke');
+      drawTrackedText(c, NAME_TEXT, cx, heroY + d, tracking, 'fill');
+    }
+
+    // Gleaming outer gold chisel bevel
+    c.lineWidth = 6;
+    c.strokeStyle = makeGoldGrad(c, cx, heroY - fontSize * 0.56, cx, heroY + fontSize * 0.52, true);
+    drawTrackedText(c, NAME_TEXT, cx, heroY, tracking, 'stroke');
+
+    // Rich 7-stop liquid 24K imperial gold face
+    const goldFace = c.createLinearGradient(cx, heroY - fontSize * 0.58, cx, heroY + fontSize * 0.50);
+    goldFace.addColorStop(0.00, '#FFFFF6');
+    goldFace.addColorStop(0.16, '#FFF2AC');
+    goldFace.addColorStop(0.36, '#F7C64C');
+    goldFace.addColorStop(0.51, '#B36A0B');
+    goldFace.addColorStop(0.64, '#EEAC2C');
+    goldFace.addColorStop(0.84, '#FFEC98');
+    goldFace.addColorStop(1.00, '#B0670C');
+    c.fillStyle = goldFace;
+    drawTrackedText(c, NAME_TEXT, cx, heroY, tracking, 'fill');
+
+    // Crisp top ivory specular edge
+    c.save();
+    c.globalCompositeOperation = 'source-atop';
+    c.lineWidth = 2.2;
+    c.strokeStyle = 'rgba(255, 255, 245, 0.78)';
+    drawTrackedText(c, NAME_TEXT, cx, heroY - 1.8, tracking, 'stroke');
+    c.restore();
+
+    // Flanking royal gold spear flourishes
+    const textBoundsW = Math.min(410, Math.max(270, NAME_TEXT.length * fontSize * 0.36));
+    for (const s of [-1, 1]) {
+      const lx = cx + s * (textBoundsW + 26);
+      const rx = cx + s * 452;
+      if (Math.abs(rx - lx) > 26) {
+        c.beginPath(); c.moveTo(lx, heroY - 4); c.lineTo(rx, heroY - 4);
+        c.lineWidth = 2.2;
+        const flG = c.createLinearGradient(lx, 0, rx, 0);
+        flG.addColorStop(0, 'rgba(255, 236, 150, 0.90)');
+        flG.addColorStop(1, 'rgba(255, 210, 100, 0.06)');
+        c.strokeStyle = flG;
+        c.stroke();
+        drawMiniDiamond(c, lx, heroY - 4, 6.5, '#FFEA98');
+      }
+    }
+    c.restore();
+  }
+
+  // =========================================================================
+  // ALPHA-MASKED DIAGONAL SPECULAR LIGHT SWEEP
+  // =========================================================================
+  function applySpecularSweep(targetCanvas, sweepX, intensity, widthScale = 1.0, warmTint = true) {
+    if (intensity <= 0.001) return;
+    sCtx.clearRect(0, 0, W, H);
+    sCtx.globalCompositeOperation = 'source-over';
+    sCtx.drawImage(targetCanvas, 0, 0);
+    sCtx.globalCompositeOperation = 'source-in';
+
+    sCtx.save();
+    sCtx.translate(sweepX, CY);
+    sCtx.rotate(0.36);
+
+    const bw = 225 * widthScale;
+    const g = sCtx.createLinearGradient(-bw, 0, bw, 0);
+    if (warmTint) {
+      g.addColorStop(0.00, 'rgba(255, 220, 110, 0)');
+      g.addColorStop(0.28, `rgba(255, 215, 110, ${0.28 * intensity})`);
+      g.addColorStop(0.45, `rgba(255, 252, 224, ${0.84 * intensity})`);
+      g.addColorStop(0.50, `rgba(255, 255, 255, ${0.98 * intensity})`);
+      g.addColorStop(0.55, `rgba(255, 246, 200, ${0.78 * intensity})`);
+      g.addColorStop(0.68, `rgba(255, 200, 80, ${0.22 * intensity})`);
+      g.addColorStop(0.76, `rgba(255, 252, 232, ${0.44 * intensity})`);
+      g.addColorStop(0.84, `rgba(255, 210, 95, ${0.12 * intensity})`);
+      g.addColorStop(1.00, 'rgba(255, 200, 80, 0)');
+    } else {
+      g.addColorStop(0.00, 'rgba(255,255,255,0)');
+      g.addColorStop(0.44, `rgba(255,250,225,${0.86 * intensity})`);
+      g.addColorStop(0.50, `rgba(255,255,255,${1.0 * intensity})`);
+      g.addColorStop(0.58, `rgba(255,235,165,${0.44 * intensity})`);
+      g.addColorStop(1.00, 'rgba(255,220,110,0)');
+    }
+    sCtx.fillStyle = g;
+    sCtx.fillRect(-bw, -700, bw * 2, 1400);
+    sCtx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sweepBuf, 0, 0);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // MASTER EPIC FRAME RENDERER (6.2s @ 60fps = 372 frames)
+  //   0.00 - 0.40s : Blazing Molten-Gold Blade Slash + Halo Awakening
+  //   0.32 - 0.44s : VIOLENT IMPERIAL PLAQUE RUSH + ZOOM SLAM INTO CENTER
+  //   0.44s        : IMPACT #1 — Camera Shake + Double Shockwaves + 130 Embers + God-Rays!
+  //   0.52 - 0.64s : HERO "TỨ KA" 3D GOLD SLAM + SECONDARY SHOCKWAVE & ANAMORPHIC FLARE!
+  //   1.35 - 2.55s : Specular Light Sweep #1 + Jewel Glints
+  //   3.20 - 4.40s : Specular Light Sweep #2 + Jewel Glints
+  //   5.35 - 6.20s : Majestic Rocket Slide-Out + Final Spark Trail -> Alpha 0
+  // =========================================================================
+  function renderFrame(t) {
+    ctx.clearRect(0, 0, W, H);
+
+    // -----------------------------------------------------------------------
+    // 1. CINEMA CAMERA SHAKE (IMPACTS AT t = 0.44s AND t = 0.64s)
+    // -----------------------------------------------------------------------
+    let shakeX = 0, shakeY = 0;
+    if (t >= 0.44 && t < 0.88) {
+      const dt = t - 0.44;
+      const amp = 16 * Math.exp(-dt * 9.5);
+      shakeX += Math.sin(dt * 95) * amp;
+      shakeY += Math.cos(dt * 120) * amp * 0.85;
+    }
+    if (t >= 0.64 && t < 0.98) {
+      const dt = t - 0.64;
+      const amp = 10 * Math.exp(-dt * 11.5);
+      shakeX += Math.cos(dt * 110) * amp * 0.7;
+      shakeY += Math.sin(dt * 135) * amp;
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. PLAQUE ENTRANCE, HOLD & EXIT MOTION
+    // -----------------------------------------------------------------------
+    let plaqueX = 0;
+    let plaqueScale = 1;
+    let plaqueAlpha = 0;
+    let unfurl = 0;
+    let whipPulse = 0;
+
+    if (t >= 0.24 && t < 0.44) {
+      // High-velocity rush from left + dramatic zoom-punch slam down onto center!
+      const p = (t - 0.24) / 0.20;
+      const ep = easeInExpo(p);
+      plaqueX = lerp(-1480, 0, easeOutCubic(p));
+      plaqueScale = lerp(1.58, 0.94, ep);
+      plaqueAlpha = clamp(p * 3.2, 0, 1);
+      unfurl = clamp((p - 0.35) / 0.65, 0, 0.25);
+    } else if (t >= 0.44 && t <= 5.35) {
+      // Elastic heavy-metal recoil settle from 0.94 -> 1.03 -> 1.00
+      const dt = t - 0.44;
+      const settle = dt < 0.45 ? Math.exp(-dt * 9) * Math.cos(dt * 22) * -0.065 : 0;
+      plaqueScale = 1 + settle;
+      plaqueAlpha = 1;
+      // Silk ribbons whip violently outward right after impact!
+      unfurl = clamp(0.25 + (dt / 0.42) * 0.75, 0, 1);
+      whipPulse = Math.exp(-dt * 3.8);
+    } else if (t > 5.35) {
+      const p = clamp((t - 5.35) / 0.85, 0, 1);
+      plaqueX = lerp(0, 1650, easeInCubic(p));
+      plaqueScale = lerp(1, 0.92, easeInCubic(p));
+      plaqueAlpha = 1 - easeInCubic(clamp((p - 0.12) / 0.88, 0, 1));
+      unfurl = 1 - p * 0.4;
+    }
+
+    // Majestic breathing hover during hold
+    const holdFloatY = Math.sin(t * 2.2) * 4.5 * clamp((t - 0.7) / 0.5, 0, 1) * plaqueAlpha;
+
+    // Dramatic physics-driven pendulum swing on the 4 dangling ruby pendants!
+    let swingAngle = Math.sin(t * 2.6) * 0.04;
+    if (t >= 0.42 && t < 3.4) {
+      const dt = t - 0.42;
+      swingAngle += Math.exp(-dt * 1.9) * Math.sin(dt * 9.2) * 0.62;
+    }
+
+    // Power envelope for imperial god-rays & rotating seal ring
+    let haloPower = 0;
+    if (t >= 0.20 && t < 0.44) haloPower = lerp(0, 0.35, (t - 0.20) / 0.24);
+    else if (t >= 0.44 && t <= 5.35) {
+      const burstBoost = Math.exp(-(t - 0.44) * 4.2) * 0.45;
+      haloPower = clamp(0.88 + burstBoost + Math.sin(t * 3.0) * 0.06, 0, 1);
+    } else if (t > 5.35) {
+      haloPower = 0.88 * (1 - easeInCubic(clamp((t - 5.35) / 0.55, 0, 1)));
+    }
+
+    // Apply global camera shake
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+
+    const drawCX = CX + plaqueX;
+    const drawCY = CY + holdFloatY;
+
+    // -----------------------------------------------------------------------
+    // 3. BACK IMPERIAL GOD-RAYS & ROTATING SACRED SEAL RING
+    // -----------------------------------------------------------------------
+    drawImperialHaloAndGodRays(ctx, CX + plaqueX * 0.25, drawCY, t, haloPower);
+
+    // -----------------------------------------------------------------------
+    // 4. OPENING MOLTEN-GOLD ENERGY SLASH (0.00s - 0.60s)
+    // -----------------------------------------------------------------------
+    drawOpeningSlash(ctx, CX, CY, t);
+
+    // -----------------------------------------------------------------------
+    // 5. DOUBLE EXPANDING SHOCKWAVE RINGS ON IMPACT #1 (0.44s) & #2 (0.64s)
+    // -----------------------------------------------------------------------
+    drawShockwaveRing(ctx, CX, CY, t, 0.44, 0.72, 920, 0.48, 'rgba(255, 224, 115, 0.95)');
+    drawShockwaveRing(ctx, CX, CY, t, 0.47, 0.85, 860, 0.44, 'rgba(235, 40, 45, 0.85)');
+    drawShockwaveRing(ctx, CX, CY + 22, t, 0.64, 0.62, 680, 0.42, 'rgba(255, 244, 185, 0.92)');
+
+    // -----------------------------------------------------------------------
+    // 6. HIGH-SPEED GOLDEN STREAK TRAILS DURING RUSH-IN & ROCKET-OUT
+    // -----------------------------------------------------------------------
+    if ((t > 0.22 && t < 0.52) || (t > 5.38 && t < 6.10)) {
+      const sp = t < 1 ? (1 - Math.abs((t - 0.36) / 0.16)) : Math.sin(clamp((t - 5.38) / 0.70, 0, 1) * Math.PI);
+      if (sp > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = clamp(sp, 0, 1) * 0.78;
+        for (const dy of [-135, -62, 0, 68, 138]) {
+          const g = ctx.createLinearGradient(drawCX - 980, drawCY + dy, drawCX - 140, drawCY + dy);
+          g.addColorStop(0, 'rgba(220, 40, 20, 0)');
+          g.addColorStop(0.55, 'rgba(255, 205, 85, 0.65)');
+          g.addColorStop(1, 'rgba(255, 252, 225, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(drawCX - 980, drawCY + dy - 3.5, 840, 7);
+        }
+        ctx.restore();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. COMPOSITE MAIN PLAQUE + SPECULAR LIGHT SWEEPS + STAGED HERO TEXT SLAM
+    // -----------------------------------------------------------------------
+    if (plaqueAlpha > 0.005) {
+      renderPlaqueBuffer(pCtx, CX, CY, t, unfurl, swingAngle, whipPulse);
+      renderPrefixBuffer(preCtx, CX, CY);
+      renderHeroNameBuffer(nCtx, CX, CY);
+
+      ctx.save();
+      ctx.globalAlpha = plaqueAlpha;
+      ctx.translate(drawCX, drawCY);
+      ctx.scale(plaqueScale, plaqueScale);
+      ctx.translate(-CX, -CY);
+
+      // Draw ornate crimson-gold nameplate
+      ctx.drawImage(plaqueBuf, 0, 0);
+
+      // Impact #1 full-plaque molten gold flash (t = 0.44s -> 0.72s)
+      if (t >= 0.44 && t < 0.78) {
+        const fp = Math.pow(1 - (t - 0.44) / 0.34, 2.2);
+        applySpecularSweep(plaqueBuf, CX, fp * 0.95, 4.5, true);
+      }
+
+      // Active specular light sweeps (Sweep #1: 1.35s, Sweep #2: 3.20s, Exit Sweep: 5.15s)
+      const sweeps = [
+        { start: 1.35, dur: 1.15, intensity: 0.85 },
+        { start: 3.20, dur: 1.15, intensity: 0.80 },
+        { start: 5.05, dur: 0.65, intensity: 0.70 }
+      ];
+
+      for (const sw of sweeps) {
+        if (t >= sw.start && t <= sw.start + sw.dur) {
+          const p = easeInOutSine((t - sw.start) / sw.dur);
+          const sx = lerp(CX - 980, CX + 980, p);
+          const env = Math.sin(p * Math.PI);
+          applySpecularSweep(plaqueBuf, sx, sw.intensity * env * 0.85, 1.25, true);
+        }
+      }
+
+      // Staged Reveal A: "✦ CHÀO MỪNG ✦" fades/scales crisply onto top pill (0.48s -> 0.66s)
+      if (t >= 0.46) {
+        const pp = clamp((t - 0.46) / 0.22, 0, 1);
+        const pScale = lerp(1.32, 1.0, easeOutQuart(pp));
+        ctx.save();
+        ctx.globalAlpha = plaqueAlpha * easeOutCubic(pp);
+        ctx.translate(CX, CY - 123);
+        ctx.scale(pScale, pScale);
+        ctx.translate(-CX, -(CY - 123));
+        ctx.drawImage(prefixBuf, 0, 0);
+        ctx.restore();
+      }
+
+      // Staged Reveal B: HERO "TỨ KA" MASSIVE 3D GOLD SLAM (0.50s -> 0.64s)!
+      if (t >= 0.50) {
+        let nameScale = 1;
+        let nameAlpha = 1;
+        if (t < 0.64) {
+          const np = (t - 0.50) / 0.14;
+          nameScale = lerp(2.15, 0.96, easeInExpo(np));
+          nameAlpha = clamp(np * 2.8, 0, 1);
+        } else if (t < 0.92) {
+          const ndt = t - 0.64;
+          nameScale = 1 + Math.exp(-ndt * 11) * Math.cos(ndt * 26) * -0.055;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = plaqueAlpha * nameAlpha;
+        ctx.translate(CX, CY + 28);
+        ctx.scale(nameScale, nameScale);
+        ctx.translate(-CX, -(CY + 28));
+        ctx.drawImage(nameBuf, 0, 0);
+
+        // Molten white-gold flash on "TỨ KA" at exact slam moment (0.64s)
+        if (t >= 0.63 && t < 0.98) {
+          const nfp = Math.pow(1 - (t - 0.63) / 0.35, 2.0);
+          applySpecularSweep(nameBuf, CX, nfp * 1.15, 3.6, false);
+        }
+
+        // Dedicated specular light sweeps across 3D gold "TỨ KA"
+        for (const sw of sweeps) {
+          const ts = sw.start + 0.06;
+          if (t >= ts && t <= ts + sw.dur) {
+            const p = easeInOutSine((t - ts) / sw.dur);
+            const sx = lerp(CX - 780, CX + 780, p);
+            const env = Math.sin(p * Math.PI);
+            applySpecularSweep(nameBuf, sx, sw.intensity * env * 1.0, 0.90, false);
+          }
+        }
+        ctx.restore();
+      }
+
+      // ---------------------------------------------------------------------
+      // 8. REACTIVE JEWEL STAR GLINTS & CINEMA ANAMORPHIC IMPACT FLARES
+      // ---------------------------------------------------------------------
+      const glintAnchors = [
+        { x: CX, y: CY - 216, r: 62, basePhase: 0.2 },        // Grand Top Crown Ruby
+        { x: CX - 104, y: CY - 212, r: 34, basePhase: 1.4 },  // Left Crest Ruby
+        { x: CX + 104, y: CY - 212, r: 34, basePhase: 2.5 },  // Right Crest Ruby
+        { x: CX - 529, y: CY, r: 38, basePhase: 1.1 },        // Left Clasp Ruby
+        { x: CX + 529, y: CY, r: 38, basePhase: 2.3 },        // Right Clasp Ruby
+        { x: CX - 508, y: CY - 144, r: 32, basePhase: 0.7 },  // Top-Left Corner
+        { x: CX + 508, y: CY - 144, r: 32, basePhase: 1.8 },  // Top-Right Corner
+        { x: CX - 508, y: CY + 144, r: 28, basePhase: 2.8 },  // Bottom-Left Corner
+        { x: CX + 508, y: CY + 144, r: 28, basePhase: 3.5 },  // Bottom-Right Corner
+        { x: CX, y: CY + 176, r: 36, basePhase: 1.5 },        // Bottom Lotus Ruby
+        { x: CX - 208, y: CY - 18, r: 44, basePhase: 0.9 },   // Letter 'T'
+        { x: CX - 22, y: CY - 38, r: 46, basePhase: 2.1 },    // Letter 'Ứ'
+        { x: CX + 190, y: CY - 18, r: 44, basePhase: 3.0 }    // Letter 'K/A'
+      ];
+
+      for (const ga of glintAnchors) {
+        let flareAlpha = Math.max(0, Math.sin(t * 3.3 + ga.basePhase) - 0.56) * 0.78;
+        let flareScale = 0.52;
+
+        for (const sw of sweeps) {
+          if (t >= sw.start && t <= sw.start + sw.dur) {
+            const p = easeInOutSine((t - sw.start) / sw.dur);
+            const sx = lerp(CX - 880, CX + 880, p);
+            const dist = Math.abs(sx - ga.x);
+            if (dist < 135) {
+              const hit = Math.pow(1 - dist / 135, 2);
+              flareAlpha = Math.max(flareAlpha, hit * 0.96);
+              flareScale = Math.max(flareScale, 0.74 + hit * 0.50);
+            }
+          }
+        }
+        if (flareAlpha > 0.02) {
+          drawStarFlare(ctx, ga.x, ga.y, ga.r * flareScale, flareAlpha, t * 0.38 + ga.basePhase);
+        }
+      }
+
+      // EPIC ANAMORPHIC HORIZONTAL CINEMA FLARE on Impact #1 (top ruby + center) & Impact #2 ("TỨ KA")!
+      if (t >= 0.43 && t < 1.05) {
+        const fp = Math.pow(1 - clamp((t - 0.43) / 0.62, 0, 1), 2.1);
+        drawAnamorphicFlare(ctx, CX, CY - 216, 620 * (0.6 + 0.5 * fp), 24 * fp, fp * 1.0, 'gold');
+        drawAnamorphicFlare(ctx, CX, CY, 880 * (0.5 + 0.6 * fp), 34 * fp, fp * 0.85, 'crimson');
+      }
+      if (t >= 0.63 && t < 1.25) {
+        const fp = Math.pow(1 - clamp((t - 0.63) / 0.62, 0, 1), 2.0);
+        drawAnamorphicFlare(ctx, CX, CY + 26, 780 * (0.55 + 0.55 * fp), 32 * fp, fp * 1.0, 'gold');
+      }
+
+      ctx.restore();
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. EXPLOSIVE IMPACT SPARKS (130 DIRECTIONAL STREAKS @ t=0.44s)
+    // -----------------------------------------------------------------------
+    if (t >= 0.43 && t <= 1.85) {
+      const dt = t - 0.43;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (const sp of impactSparks) {
+        if (dt > sp.life) continue;
+        const p = dt / sp.life;
+        // Exponential air-drag motion
+        const dist = (sp.speed / sp.drag) * (1 - Math.exp(-sp.drag * dt));
+        const vel = sp.speed * Math.exp(-sp.drag * dt);
+        const px = sp.x0 + Math.cos(sp.angle) * dist;
+        const py = sp.y0 + Math.sin(sp.angle) * dist * 0.58 + 0.5 * sp.gravity * dt * dt * 0.35;
+        const dx = Math.cos(sp.angle) * Math.max(5, (vel / 420) * sp.len);
+        const dy = (Math.sin(sp.angle) * 0.58 * vel + sp.gravity * dt * 0.35) / 420 * sp.len;
+        const a = Math.pow(1 - p, 1.45) * 0.96;
+
+        // Tapered incandescent ember streak (white-hot head -> golden/crimson tail -> transparent)
+        const sg = ctx.createLinearGradient(px, py, px - dx, py - dy);
+        sg.addColorStop(0.0, `rgba(255, 255, 245, ${a})`);
+        sg.addColorStop(0.35, sp.hot ? `rgba(255, 224, 110, ${a * 0.85})` : `rgba(255, 95, 60, ${a * 0.85})`);
+        sg.addColorStop(1.0, 'rgba(255, 140, 20, 0)');
+
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - dx, py - dy);
+        ctx.lineWidth = sp.thick * (1 - p * 0.4);
+        ctx.strokeStyle = sg;
+        ctx.stroke();
+
+        // Bright pinpoint tip
+        ctx.beginPath();
+        ctx.arc(px, py, sp.thick * 0.72, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 245, ${a})`;
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Secondary Hero Name Slam Spark Burst (t = 0.64s)
+    if (t >= 0.63 && t <= 1.75) {
+      const dt = t - 0.63;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const bp of nameSparks) {
+        if (dt > bp.life) continue;
+        const p = dt / bp.life;
+        const dist = bp.speed * (1 - Math.pow(1 - p, 2.6)) * 0.55;
+        const px = bp.x0 + Math.cos(bp.angle) * dist;
+        const py = bp.y0 + Math.sin(bp.angle) * dist * 0.52 - dt * 28;
+        const a = Math.sin(p * Math.PI) * (1 - p * 0.35) * 0.95;
+        if (bp.star) {
+          drawStarFlare(ctx, px, py, bp.r * 5.2 * (1 - p * 0.35), a, dt * 2.2);
+        } else {
+          const g = ctx.createRadialGradient(px, py, 0, px, py, bp.r * 2.4);
+          g.addColorStop(0, `rgba(255, 254, 230, ${a})`);
+          g.addColorStop(0.48, `rgba(255, 205, 80, ${a * 0.65})`);
+          g.addColorStop(1, 'rgba(255, 140, 20, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, bp.r * 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. RISING IMPERIAL FIRE EMBERS & ROYAL GOLD DUST (CONTINUOUS DEPTH)
+    // -----------------------------------------------------------------------
+    const emberEnv = clamp((t - 0.32) / 0.35, 0, 1) * clamp((DURATION - 0.12 - t) / 0.65, 0, 1);
+    if (emberEnv > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const e of risingEmbers) {
+        const px = ((e.x + e.vx * t + Math.sin(t * e.swayFreq + e.phase) * e.swayAmp - (CX - 860)) % 1720 + 1720) % 1720 + (CX - 860);
+        const py = ((e.y + e.vy * t - (CY - 400)) % 800 + 800) % 800 + (CY - 400);
+        const edgeFade = clamp(1 - Math.abs(px - CX) / 860, 0, 1) * clamp(1 - Math.abs(py - CY) / 400, 0, 1);
+        const tw = 0.4 + 0.6 * Math.pow(0.5 + 0.5 * Math.sin(t * 4.2 + e.phase), 2);
+        const a = emberEnv * edgeFade * tw * 0.90;
+        if (a <= 0.02) continue;
+
+        if (e.isStreak) {
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px - e.vx * 0.08, py - e.vy * 0.09);
+          ctx.lineWidth = e.r * 0.72;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = e.isCrimson
+            ? `rgba(255, 110, 75, ${a})`
+            : `rgba(255, 226, 120, ${a})`;
+          ctx.stroke();
+        } else {
+          const g = ctx.createRadialGradient(px, py, 0, px, py, e.r * 2.6);
+          if (e.isCrimson) {
+            g.addColorStop(0.0, `rgba(255, 200, 170, ${a})`);
+            g.addColorStop(0.45, `rgba(245, 65, 45, ${a * 0.62})`);
+            g.addColorStop(1.0, 'rgba(180, 10, 10, 0)');
+          } else {
+            g.addColorStop(0.0, `rgba(255, 254, 225, ${a})`);
+            g.addColorStop(0.45, `rgba(255, 205, 80, ${a * 0.68})`);
+            g.addColorStop(1.0, 'rgba(255, 150, 20, 0)');
+          }
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, e.r * 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    ctx.restore(); // end camera shake
+  }
+
+  // =========================================================================
+  // STARTUP MODES
+  // =========================================================================
+  async function start() {
+    try {
+      await Promise.all([
+        document.fonts.load('700 31px "Playfair Display"'),
+        document.fonts.load('900 158px "Playfair Display"'),
+        document.fonts.ready
+      ]);
+    } catch (e) {}
+
+    if (MODE === 'samples') {
+      const times = (params.get('times') || '0.22,0.45,0.65,1.88,2.80').split(',').map(parseFloat);
+      for (let i = 0; i < times.length; i++) {
+        renderFrame(times[i]);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        const idx = String(i).padStart(4, '0');
+        await fetch(`/frame?i=${idx}`, { method: 'POST', body: blob });
+      }
+      await fetch('/done', { method: 'POST', body: 'ok' });
+      return;
+    }
+
+    if (MODE === 'render') {
+      const totalFrames = Math.round(FPS * DURATION);
+      for (let i = 0; i < totalFrames; i++) {
+        renderFrame(i / FPS);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        const idx = String(i).padStart(4, '0');
+        await fetch(`/frame?i=${idx}`, { method: 'POST', body: blob });
+      }
+      await fetch('/done', { method: 'POST', body: 'ok' });
+      return;
+    }
+
+    const PLAY_ID = params.get('playId') || '';
+    let t0 = performance.now();
+    let stopped = false;
+    function tick(now) {
+      if (stopped) return;
+      const elapsed = (now - t0) / 1000;
+      if (MODE === 'play') {
+        if (elapsed >= DURATION) {
+          ctx.clearRect(0, 0, W, H);
+          stopped = true;
+          try { window.parent && window.parent.postMessage({ type: 'welcome-ended', playId: PLAY_ID }, '*'); } catch {}
+          return;
+        }
+        renderFrame(elapsed);
+      } else {
+        renderFrame(elapsed % DURATION);
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>

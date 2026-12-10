@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Chào Mừng DRAGON Trở Về Nhà — Christmas Magic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@900&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: transparent;
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  body.preview-bg {
+    background: radial-gradient(ellipse at 50% 45%, #161a2e 0%, #090b16 58%, #030408 100%);
+  }
+  canvas { display: block; max-width: 100vw; max-height: 100vh; object-fit: contain; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080"></canvas>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const NAME_TEXT = (params.get('name') || 'DRAGON').trim() || 'DRAGON';
+  const MODE = params.get('mode') || 'play';
+  const FPS = parseFloat(params.get('fps') || '30');
+  const DURATION = parseFloat(params.get('duration') || '6.2');
+  const IMG_URL = params.get('img') || '../img/christmas_banner_blank.png';
+
+  if (MODE === 'preview') document.body.classList.add('preview-bg');
+
+  const W = 1920, H = 1080;
+  const CX = W / 2, CY = H / 2 + 6;
+  const BW = 1600;
+  const BH = Math.round(BW * (576 / 1024)); // 900px
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: true });
+
+  // WebGL canvas for swinging bells, lanterns, baubles, and floating sleighs!
+  const glCanvas = document.createElement('canvas');
+  glCanvas.width = W; glCanvas.height = H;
+  const gl = glCanvas.getContext('webgl', {
+    alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true
+  });
+
+  // Dedicated buffer for 3D Snow-Capped "DRAGON" typography & specular sweeps
+  const nameBuf = document.createElement('canvas');
+  nameBuf.width = W; nameBuf.height = H;
+  const nCtx = nameBuf.getContext('2d', { alpha: true });
+
+  const sweepBuf = document.createElement('canvas');
+  sweepBuf.width = W; sweepBuf.height = H;
+  const sCtx = sweepBuf.getContext('2d', { alpha: true });
+
+  function mulberry32(seed) {
+    return function() {
+      let a = seed += 0x6D2B79F5;
+      a = Math.imul(a ^ (a >>> 15), a | 1);
+      a ^= a + Math.imul(a ^ (a >>> 7), a | 61);
+      return ((a ^ (a >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const rng = mulberry32(20261225);
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const easeOutQuart = t => 1 - Math.pow(1 - clamp(t, 0, 1), 4);
+  const easeOutBack = (t, s = 1.35) => { const x = clamp(t, 0, 1) - 1; return 1 + (s + 1) * x * x * x + s * x * x; };
+  const easeInCubic = t => { const x = clamp(t, 0, 1); return x * x * x; };
+  const easeInOutSine = t => -(Math.cos(Math.PI * clamp(t, 0, 1)) - 1) / 2;
+
+  // =========================================================================
+  // CHRISTMAS PARTICLE & FIREWORK POOLS
+  // =========================================================================
+  // 1. Multi-depth swirling snowfall + 6-point ice crystal snowflakes
+  const snowflakes = Array.from({ length: 120 }, () => ({
+    x: CX + (rng() - 0.5) * 1840,
+    y: rng() * H,
+    vx: 22 + (rng() - 0.5) * 44,
+    vy: 38 + rng() * 88,
+    swayAmp: 16 + rng() * 34,
+    swayFreq: 1.2 + rng() * 2.2,
+    r: 1.8 + rng() * 5.2,
+    phase: rng() * Math.PI * 2,
+    crystal: rng() < 0.28,
+    rotSpeed: (rng() - 0.5) * 2.2,
+    gold: rng() < 0.24
+  }));
+
+  // 2. Hero "DRAGON" Snow Puff & Fairy-Dust Burst @ t = 0.58s
+  const dragonPuff = Array.from({ length: 95 }, () => {
+    const angle = rng() * Math.PI * 2;
+    const speed = 180 + rng() * 640;
+    return {
+      angle, speed,
+      x0: CX + (rng() - 0.5) * 560,
+      y0: CY + 16 + (rng() - 0.5) * 110,
+      r: 2.2 + rng() * 5.4,
+      life: 0.65 + rng() * 1.15,
+      gold: rng() < 0.45,
+      crystal: rng() < 0.30
+    };
+  });
+
+  // 3. Live Animated Festive Fireworks (bursting behind top pine garlands!)
+  const fireworkBursts = [
+    { u: 0.292, v: 0.145, t0: 0.48, dur: 1.55, color: 'gold', rays: 28, maxR: 155 },
+    { u: 0.708, v: 0.145, t0: 0.62, dur: 1.55, color: 'gold', rays: 28, maxR: 155 },
+    { u: 0.815, v: 0.435, t0: 1.65, dur: 1.45, color: 'crimson', rays: 22, maxR: 120 },
+    { u: 0.195, v: 0.410, t0: 2.35, dur: 1.45, color: 'gold', rays: 22, maxR: 120 },
+    { u: 0.292, v: 0.145, t0: 3.10, dur: 1.55, color: 'gold', rays: 28, maxR: 160 },
+    { u: 0.708, v: 0.145, t0: 3.35, dur: 1.55, color: 'crimson', rays: 26, maxR: 155 }
+  ];
+
+  // 4. Twinkling Warm Christmas Fairy-Light Bulbs mapped directly onto the pine garlands!
+  const fairyLights = [
+    { u: 0.145, v: 0.275, ph: 0.1, c: 'warm' }, { u: 0.185, v: 0.290, ph: 1.2, c: 'gold' },
+    { u: 0.228, v: 0.305, ph: 2.4, c: 'warm' }, { u: 0.275, v: 0.285, ph: 0.8, c: 'red' },
+    { u: 0.312, v: 0.220, ph: 1.9, c: 'warm' }, { u: 0.425, v: 0.285, ph: 3.1, c: 'gold' },
+    { u: 0.575, v: 0.285, ph: 0.5, c: 'gold' }, { u: 0.688, v: 0.220, ph: 2.2, c: 'warm' },
+    { u: 0.725, v: 0.285, ph: 1.4, c: 'red' },  { u: 0.772, v: 0.305, ph: 2.9, c: 'warm' },
+    { u: 0.815, v: 0.290, ph: 0.3, c: 'gold' }, { u: 0.855, v: 0.275, ph: 1.7, c: 'warm' },
+    { u: 0.068, v: 0.440, ph: 2.6, c: 'warm' }, { u: 0.932, v: 0.440, ph: 1.1, c: 'warm' },
+    { u: 0.405, v: 0.885, ph: 0.9, c: 'gold' }, { u: 0.595, v: 0.885, ph: 2.1, c: 'gold' }
+  ];
+
+  // =========================================================================
+  // WEBGL 2D MESH DEFORMATION: RINGING BELLS, SWAYING LANTERNS, FLYING SLEIGHS!
+  // =========================================================================
+  function deformChristmasVertex(u, v, t, bellImpulse) {
+    let x = u, y = v;
+
+    // 1. Swinging Christmas Bells (4 pairs — ring briskly on entrance & jingle gently during hold!)
+    const bells = [
+      { px: 0.095, py: 0.205, cx: 0.095, cy: 0.282, rx: 0.068, ry: 0.092, freq: 5.4, ph: 0.0, amp: 0.14 },
+      { px: 0.905, py: 0.205, cx: 0.905, cy: 0.282, rx: 0.068, ry: 0.092, freq: 5.4, ph: 1.1, amp: 0.14 },
+      { px: 0.500, py: 0.242, cx: 0.500, cy: 0.304, rx: 0.048, ry: 0.068, freq: 6.2, ph: 0.5, amp: 0.15 },
+      { px: 0.500, py: 0.848, cx: 0.500, cy: 0.905, rx: 0.052, ry: 0.072, freq: 5.8, ph: 2.0, amp: 0.14 }
+    ];
+    for (const b of bells) {
+      const nx = (u - b.cx) / b.rx, ny = (v - b.cy) / b.ry;
+      const d2 = nx * nx + ny * ny;
+      if (d2 < 1.0 && v > b.py) {
+        const w = smoothstep(1.0, 0.28, Math.sqrt(d2)) * smoothstep(b.py, b.py + 0.028, v);
+        const swing = (Math.sin(t * b.freq + b.ph) * b.amp + bellImpulse * Math.sin(t * 14.0 + b.ph) * 0.24) * w;
+        const dx = u - b.px, dy = v - b.py;
+        const ca = Math.cos(swing), sa = Math.sin(swing);
+        x = b.px + (dx * 1.7778 * ca - dy * sa) / 1.7778;
+        y = b.py + (dx * 1.7778 * sa + dy * ca);
+      }
+    }
+
+    // 2. Swaying Hanging Lanterns, Baubles & Nutcracker
+    const hangings = [
+      { px: 0.082, py: 0.485, cx: 0.082, cy: 0.560, rx: 0.038, ry: 0.085, freq: 2.8, ph: 0.3, amp: 0.12 },
+      { px: 0.918, py: 0.485, cx: 0.918, cy: 0.560, rx: 0.038, ry: 0.085, freq: 2.8, ph: 1.8, amp: 0.12 },
+      { px: 0.140, py: 0.315, cx: 0.140, cy: 0.372, rx: 0.030, ry: 0.062, freq: 3.4, ph: 0.9, amp: 0.11 },
+      { px: 0.812, py: 0.315, cx: 0.812, cy: 0.372, rx: 0.030, ry: 0.062, freq: 3.4, ph: 2.2, amp: 0.11 },
+      { px: 0.195, py: 0.335, cx: 0.195, cy: 0.418, rx: 0.026, ry: 0.075, freq: 3.1, ph: 1.5, amp: 0.09 }
+    ];
+    for (const h of hangings) {
+      const nx = (u - h.cx) / h.rx, ny = (v - h.cy) / h.ry;
+      const d2 = nx * nx + ny * ny;
+      if (d2 < 1.0 && v > h.py) {
+        const w = smoothstep(1.0, 0.25, Math.sqrt(d2)) * smoothstep(h.py, h.py + 0.022, v);
+        const ang = (Math.sin(t * h.freq + h.ph) * h.amp + bellImpulse * Math.sin(t * 9.5 + h.ph) * 0.18) * w;
+        const drop = v - h.py;
+        x += Math.sin(ang) * drop * 0.65;
+      }
+    }
+
+    // 3. Flying Santa Sleighs gently bobbing in magical flight!
+    const sleighs = [
+      { cx: 0.312, cy: 0.382, rx: 0.088, ry: 0.062, ph: 0.0 },
+      { cx: 0.688, cy: 0.382, rx: 0.088, ry: 0.062, ph: 1.6 }
+    ];
+    for (const sl of sleighs) {
+      const nx = (u - sl.cx) / sl.rx, ny = (v - sl.cy) / sl.ry;
+      const d2 = nx * nx + ny * ny;
+      if (d2 < 1.0) {
+        const w = smoothstep(1.0, 0.30, Math.sqrt(d2));
+        y += Math.sin(t * 3.4 + sl.ph) * 0.012 * w;
+        x += Math.cos(t * 2.2 + sl.ph) * 0.004 * w;
+      }
+    }
+
+    // 4. Gentle Winter Breeze on Left & Right Outer Ribbon Tails
+    const outerL = smoothstep(0.18, 0.04, u) * smoothstep(0.45, 0.62, v);
+    const outerR = smoothstep(0.82, 0.96, u) * smoothstep(0.45, 0.62, v);
+    if (outerL > 0.001) x += Math.sin(t * 3.2 + v * 6.0) * 0.008 * outerL;
+    if (outerR > 0.001) x += Math.cos(t * 3.2 + v * 6.0) * 0.008 * outerR;
+
+    return [x, y];
+  }
+
+  // WebGL 84 x 48 Triangle Mesh
+  const GRID_X = 84, GRID_Y = 48;
+  const numVerts = (GRID_X + 1) * (GRID_Y + 1);
+  const posArr = new Float32Array(numVerts * 2);
+  const uvArr = new Float32Array(numVerts * 2);
+  const indices = [];
+  for (let j = 0; j <= GRID_Y; j++) {
+    for (let i = 0; i <= GRID_X; i++) {
+      const idx = (j * (GRID_X + 1) + i) * 2;
+      uvArr[idx] = i / GRID_X;
+      uvArr[idx + 1] = j / GRID_Y;
+    }
+  }
+  for (let j = 0; j < GRID_Y; j++) {
+    for (let i = 0; i < GRID_X; i++) {
+      const a = j * (GRID_X + 1) + i, b = a + 1, c = a + (GRID_X + 1), d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  const indexArr = new Uint16Array(indices);
+  let glProg, posBuf, uvBuf, idxBuf, glTex, aPosLoc, aUvLoc, uTexLoc;
+
+  function initWebGL(img) {
+    const vsSrc = `
+      attribute vec2 a_pos;
+      attribute vec2 a_uv;
+      varying vec2 v_uv;
+      void main() { v_uv = a_uv; gl_Position = vec4(a_pos, 0.0, 1.0); }
+    `;
+    const fsSrc = `
+      precision mediump float;
+      uniform sampler2D u_tex;
+      varying vec2 v_uv;
+      void main() {
+        vec4 col = texture2D(u_tex, v_uv);
+        gl_FragColor = vec4(col.rgb * col.a, col.a);
+      }
+    `;
+    const compile = (type, src) => {
+      const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+      return sh;
+    };
+    glProg = gl.createProgram();
+    gl.attachShader(glProg, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(glProg, compile(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(glProg);
+    gl.useProgram(glProg);
+
+    aPosLoc = gl.getAttribLocation(glProg, 'a_pos');
+    aUvLoc = gl.getAttribLocation(glProg, 'a_uv');
+    uTexLoc = gl.getUniformLocation(glProg, 'u_tex');
+
+    posBuf = gl.createBuffer();
+    uvBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, uvArr, gl.STATIC_DRAW);
+
+    idxBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexArr, gl.STATIC_DRAW);
+
+    glTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  }
+
+  function renderWebGLWreath(t, bellImpulse) {
+    const leftPx = CX - BW / 2, topPx = CY - BH / 2;
+    for (let j = 0; j <= GRID_Y; j++) {
+      const v = j / GRID_Y;
+      for (let i = 0; i <= GRID_X; i++) {
+        const u = i / GRID_X;
+        const [du, dv] = deformChristmasVertex(u, v, t, bellImpulse);
+        const px = leftPx + du * BW, py = topPx + dv * BH;
+        const idx = (j * (GRID_X + 1) + i) * 2;
+        posArr[idx] = (px / W) * 2.0 - 1.0;
+        posArr[idx + 1] = 1.0 - (py / H) * 2.0;
+      }
+    }
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(glProg);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(aPosLoc);
+    gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.enableVertexAttribArray(aUvLoc);
+    gl.vertexAttribPointer(aUvLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.uniform1i(uTexLoc, 0);
+
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.drawElements(gl.TRIANGLES, indexArr.length, gl.UNSIGNED_SHORT, 0);
+  }
+
+  function uvToCanvas(u, v) {
+    return [CX - BW / 2 + u * BW, CY - BH / 2 + v * BH];
+  }
+
+  // =========================================================================
+  // BESPOKE SNOW-CAPPED 3D CHRISTMAS "DRAGON" TYPOGRAPHY (HALF CRIMSON, HALF GOLD!)
+  // =========================================================================
+  function drawSnowCap(c, x, y, width, height) {
+    // Organic fluffy sculpted cartoon-luxury Christmas snow mound draped over top of a letter!
+    c.save();
+    c.translate(x, y);
+    c.beginPath();
+    c.moveTo(-width * 0.52, height * 0.15);
+    c.bezierCurveTo(-width * 0.52, -height * 0.68, -width * 0.22, -height * 0.82, -width * 0.04, -height * 0.58);
+    c.bezierCurveTo(width * 0.14, -height * 0.88, width * 0.50, -height * 0.72, width * 0.52, height * 0.12);
+    // Soft wavy melting snow bottom edge with little rounded drips
+    c.bezierCurveTo(width * 0.44, height * 0.52, width * 0.24, height * 0.22, width * 0.12, height * 0.48);
+    c.bezierCurveTo(-width * 0.04, height * 0.68, -width * 0.18, height * 0.24, -width * 0.34, height * 0.45);
+    c.bezierCurveTo(-width * 0.46, height * 0.55, -width * 0.52, height * 0.35, -width * 0.52, height * 0.15);
+    c.closePath();
+
+    // Crisp winter white -> soft icy sky-blue bottom shading
+    const sg = c.createLinearGradient(0, -height * 0.8, 0, height * 0.65);
+    sg.addColorStop(0.00, '#FFFFFF');
+    sg.addColorStop(0.55, '#F2F9FF');
+    sg.addColorStop(0.82, '#C8E4FB');
+    sg.addColorStop(1.00, '#96C2EA');
+    c.fillStyle = sg;
+    c.shadowColor = 'rgba(20, 12, 22, 0.58)';
+    c.shadowBlur = 7;
+    c.shadowOffsetY = 4;
+    c.fill();
+    c.shadowColor = 'transparent';
+
+    c.lineWidth = 1.6;
+    c.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    c.stroke();
+    c.restore();
+  }
+
+  function renderDragonTextBuffer(c) {
+    c.clearRect(0, 0, W, H);
+    const chars = Array.from(NAME_TEXT.toUpperCase());
+    const heroY = CY + 22;
+
+    // Fit cleanly inside the open center space between left & right mid ribbons (~700px max width)
+    let fontSize = 162;
+    const tracking = chars.length <= 6 ? 10 : (chars.length <= 10 ? 5 : 2);
+
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    while (fontSize > 56) {
+      c.font = `900 ${fontSize}px "Playfair Display", "Georgia", serif`;
+      const est = chars.reduce((acc, ch) => acc + c.measureText(ch).width, 0) + tracking * Math.max(0, chars.length - 1);
+      if (est <= 670) break;
+      fontSize -= 4;
+    }
+    c.font = `900 ${fontSize}px "Playfair Display", "Georgia", serif`;
+
+    const widths = chars.map(ch => c.measureText(ch).width);
+    const totalW = widths.reduce((a, b) => a + b, 0) + tracking * Math.max(0, chars.length - 1);
+    const splitIdx = Math.ceil(chars.length / 2); // 'D','R','A' = Crimson-Gold; 'G','O','N' = Pure 24K Gold!
+
+    // Compute per-letter centers
+    let curX = CX - totalW / 2;
+    const centers = [];
+    for (let i = 0; i < chars.length; i++) {
+      centers.push({ ch: chars[i], x: curX + widths[i] / 2, w: widths[i], isCrimson: i < splitIdx });
+      curX += widths[i] + tracking;
+    }
+
+    // 1. Deep warm festive drop shadow & ambient glow behind DRAGON
+    c.save();
+    c.shadowColor = 'rgba(10, 2, 4, 0.94)';
+    c.shadowBlur = 26;
+    c.shadowOffsetY = 16;
+    c.fillStyle = '#140204';
+    for (const it of centers) c.fillText(it.ch, it.x, heroY + 6);
+    c.restore();
+
+    // 2. Thick dark bronze-crimson outer contour
+    c.lineJoin = 'round';
+    c.lineWidth = 18;
+    c.strokeStyle = '#380904';
+    for (const it of centers) c.strokeText(it.ch, it.x, heroY + 7);
+
+    // 3. 12-layer thick sculpted 3D solid antique gold-bronze extrusion!
+    for (let d = 12; d >= 1; d--) {
+      const ratio = d / 12;
+      const r = Math.round(lerp(182, 62, ratio));
+      const g = Math.round(lerp(116, 28, ratio));
+      const b = Math.round(lerp(18, 4, ratio));
+      c.fillStyle = `rgb(${r},${g},${b})`;
+      c.lineWidth = 7;
+      c.strokeStyle = `rgb(${Math.max(24, r - 30)},${Math.max(10, g - 14)},3)`;
+      for (const it of centers) {
+        c.strokeText(it.ch, it.x, heroY + d);
+        c.fillText(it.ch, it.x, heroY + d);
+      }
+    }
+
+    // 4. Outer gleaming 24K antique gold bevel rim on every letter
+    const goldRim = c.createLinearGradient(0, heroY - fontSize * 0.56, 0, heroY + fontSize * 0.52);
+    goldRim.addColorStop(0.00, '#FFFFF4');
+    goldRim.addColorStop(0.20, '#FFE994');
+    goldRim.addColorStop(0.48, '#D6911C');
+    goldRim.addColorStop(0.75, '#FFE892');
+    goldRim.addColorStop(1.00, '#9E5A0A');
+    c.lineWidth = 11.5;
+    c.strokeStyle = goldRim;
+    for (const it of centers) c.strokeText(it.ch, it.x, heroY);
+
+    // Dark recessed inner channel inside the gold bezel
+    c.lineWidth = 4.2;
+    c.strokeStyle = '#5C2204';
+    for (const it of centers) c.strokeText(it.ch, it.x, heroY);
+
+    // 5. Letter Face Fill — Left Half ("DRA"): Imperial Christmas Crimson | Right Half ("GON"): Liquid 24K Gold!
+    const crimsonFace = c.createLinearGradient(0, heroY - fontSize * 0.55, 0, heroY + fontSize * 0.48);
+    crimsonFace.addColorStop(0.00, '#FF474E');
+    crimsonFace.addColorStop(0.24, '#D91420');
+    crimsonFace.addColorStop(0.55, '#9E0812');
+    crimsonFace.addColorStop(0.84, '#CC141E');
+    crimsonFace.addColorStop(1.00, '#6E040A');
+
+    const goldFace = c.createLinearGradient(0, heroY - fontSize * 0.55, 0, heroY + fontSize * 0.48);
+    goldFace.addColorStop(0.00, '#FFFFF4');
+    goldFace.addColorStop(0.18, '#FFF1A8');
+    goldFace.addColorStop(0.40, '#F5C44C');
+    goldFace.addColorStop(0.54, '#B56E0C');
+    goldFace.addColorStop(0.70, '#EBAA2C');
+    goldFace.addColorStop(0.88, '#FFEB98');
+    goldFace.addColorStop(1.00, '#B0670C');
+
+    for (const it of centers) {
+      c.fillStyle = it.isCrimson ? crimsonFace : goldFace;
+      c.fillText(it.ch, it.x, heroY);
+
+      // Decorative inset diamond jewel stud on each letter (matching original TỨ KA jewels!)
+      const jx = it.x - it.w * 0.16;
+      const jy = heroY + 2;
+      c.save();
+      c.translate(jx, jy);
+      c.beginPath();
+      c.moveTo(0, -10); c.lineTo(7, 0); c.lineTo(0, 10); c.lineTo(-7, 0);
+      c.closePath();
+      c.fillStyle = it.isCrimson ? '#FFE994' : '#E01228';
+      c.fill();
+      c.lineWidth = 1.6;
+      c.strokeStyle = it.isCrimson ? '#7D3B04' : '#FFF1AA';
+      c.stroke();
+      c.restore();
+    }
+
+    // 6. Sculpted Fluffy White Christmas Snow Caps tailored per letter silhouette!
+    for (let i = 0; i < centers.length; i++) {
+      const it = centers[i];
+      const ch = it.ch;
+      let wFactor = 0.88;
+      let yOff = 0;
+      if (ch === 'A') { wFactor = 0.56; yOff = -4; }
+      else if (ch === 'O' || ch === 'G' || ch === 'C' || ch === 'Q') { wFactor = 0.76; yOff = 3; }
+      else if (ch === 'D' || ch === 'R' || ch === 'B') { wFactor = 0.84; yOff = 1; }
+      const capW = Math.min(it.w * wFactor, 102);
+      const capH = 24 + (i % 2) * 4;
+      const capY = heroY - fontSize * 0.36 + yOff;
+      drawSnowCap(c, it.x, capY, capW, capH);
+    }
+
+    c.restore();
+  }
+
+  // =========================================================================
+  // FESTIVE VFX HELPERS: 6-POINT SNOWFLAKE, FIREWORKS, FAIRY LIGHTS, STAR FLARE
+  // =========================================================================
+  function drawCrystalSnowflake(c, x, y, r, rot, alpha, gold = false) {
+    if (alpha <= 0.01) return;
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.globalAlpha = clamp(alpha, 0, 1);
+    c.globalCompositeOperation = 'lighter';
+    c.strokeStyle = gold ? 'rgba(255, 236, 155, 0.95)' : 'rgba(235, 248, 255, 0.95)';
+    c.lineWidth = Math.max(1.0, r * 0.16);
+    c.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      c.rotate(Math.PI / 3);
+      c.beginPath();
+      c.moveTo(0, 0); c.lineTo(0, -r);
+      c.moveTo(0, -r * 0.55); c.lineTo(r * 0.28, -r * 0.78);
+      c.moveTo(0, -r * 0.55); c.lineTo(-r * 0.28, -r * 0.78);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawStarFlare(c, x, y, radius, alpha, rot = 0) {
+    if (alpha <= 0.01 || radius <= 0.5) return;
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.globalAlpha = clamp(alpha, 0, 1);
+    c.globalCompositeOperation = 'lighter';
+
+    const glowR = radius * 0.42;
+    const glow = c.createRadialGradient(0, 0, 0, 0, 0, glowR);
+    glow.addColorStop(0.00, 'rgba(255, 255, 248, 0.80)');
+    glow.addColorStop(0.32, 'rgba(255, 224, 130, 0.30)');
+    glow.addColorStop(1.00, 'rgba(255, 180, 50, 0)');
+    c.fillStyle = glow;
+    c.beginPath(); c.arc(0, 0, glowR, 0, Math.PI * 2); c.fill();
+
+    const drawRay = (len, aspect, rayAlpha) => {
+      c.save();
+      c.scale(1, aspect);
+      const rg = c.createRadialGradient(0, 0, 0, 0, 0, len);
+      rg.addColorStop(0.00, `rgba(255, 255, 252, ${rayAlpha})`);
+      rg.addColorStop(0.25, `rgba(255, 245, 200, ${rayAlpha * 0.72})`);
+      rg.addColorStop(0.62, `rgba(255, 215, 105, ${rayAlpha * 0.24})`);
+      rg.addColorStop(1.00, 'rgba(255, 190, 60, 0)');
+      c.fillStyle = rg;
+      c.beginPath(); c.arc(0, 0, len, 0, Math.PI * 2); c.fill();
+      c.restore();
+    };
+    drawRay(radius * 1.18, 0.044, 0.94);
+    c.rotate(Math.PI / 2);
+    drawRay(radius * 0.96, 0.044, 0.88);
+    c.rotate(Math.PI / 4);
+    drawRay(radius * 0.45, 0.052, 0.44);
+    c.rotate(Math.PI / 2);
+    drawRay(radius * 0.45, 0.052, 0.44);
+    c.restore();
+  }
+
+  function drawFireworkBurst(c, cx, cy, t, fw, masterAlpha) {
+    if (t < fw.t0 || t >= fw.t0 + fw.dur) return;
+    const p = clamp((t - fw.t0) / fw.dur, 0, 1);
+    const rad = fw.maxR * easeOutQuart(p);
+    const fade = Math.pow(Math.max(0, 1 - p), 1.35) * masterAlpha;
+    if (!(fade > 0.01)) return;
+
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.lineCap = 'round';
+    for (let i = 0; i < fw.rays; i++) {
+      const a = (i / fw.rays) * Math.PI * 2 + (i % 2) * 0.08;
+      const rMul = (i % 3 === 0) ? 1.0 : ((i % 3 === 1) ? 0.78 : 0.56);
+      const rCur = rad * rMul;
+      const grav = 38 * p * p;
+      const hx = cx + Math.cos(a) * rCur;
+      const hy = cy + Math.sin(a) * rCur + grav;
+      const tx = cx + Math.cos(a) * Math.max(0, rCur - 38 * (1 - p * 0.6));
+      const ty = cy + Math.sin(a) * Math.max(0, rCur - 38 * (1 - p * 0.6)) + grav * 0.65;
+
+      const g = c.createLinearGradient(hx, hy, tx, ty);
+      g.addColorStop(0.0, `rgba(255, 255, 245, ${fade})`);
+      g.addColorStop(0.4, fw.color === 'gold'
+        ? `rgba(255, 220, 105, ${fade * 0.82})`
+        : `rgba(255, 95, 75, ${fade * 0.82})`);
+      g.addColorStop(1.0, 'rgba(255, 160, 30, 0)');
+      c.beginPath(); c.moveTo(hx, hy); c.lineTo(tx, ty);
+      c.lineWidth = 2.4 * (1 - p * 0.45);
+      c.strokeStyle = g; c.stroke();
+
+      c.beginPath(); c.arc(hx, hy, 2.0, 0, Math.PI * 2);
+      c.fillStyle = `rgba(255, 255, 245, ${fade})`; c.fill();
+    }
+    c.restore();
+  }
+
+  function applySpecularSweep(targetCanvas, sweepX, intensity, widthScale = 1.0) {
+    if (intensity <= 0.001) return;
+    sCtx.clearRect(0, 0, W, H);
+    sCtx.globalCompositeOperation = 'source-over';
+    sCtx.drawImage(targetCanvas, 0, 0);
+    sCtx.globalCompositeOperation = 'source-in';
+
+    sCtx.save();
+    sCtx.translate(sweepX, CY);
+    sCtx.rotate(0.36);
+    const bw = 230 * widthScale;
+    const g = sCtx.createLinearGradient(-bw, 0, bw, 0);
+    g.addColorStop(0.00, 'rgba(255, 230, 140, 0)');
+    g.addColorStop(0.30, `rgba(255, 224, 120, ${0.26 * intensity})`);
+    g.addColorStop(0.46, `rgba(255, 254, 235, ${0.84 * intensity})`);
+    g.addColorStop(0.50, `rgba(255, 255, 255, ${0.98 * intensity})`);
+    g.addColorStop(0.54, `rgba(255, 248, 210, ${0.76 * intensity})`);
+    g.addColorStop(0.72, `rgba(255, 210, 95, ${0.20 * intensity})`);
+    g.addColorStop(1.00, 'rgba(255, 200, 80, 0)');
+    sCtx.fillStyle = g;
+    sCtx.fillRect(-bw, -760, bw * 2, 1520);
+    sCtx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sweepBuf, 0, 0);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // MASTER CHRISTMAS FRAME RENDERER (6.2s @ 30fps = 186 FRAMES)
+  // =========================================================================
+  function renderFrame(t) {
+    ctx.clearRect(0, 0, W, H);
+
+    // 1. ENTRANCE, FESTIVE HOVER & EXIT TIMELINE
+    let wreathScale = 1, wreathAlpha = 0, exitX = 0;
+    if (t >= 0.22 && t < 0.56) {
+      const p = (t - 0.22) / 0.34;
+      wreathScale = lerp(0.58, 1.0, easeOutBack(p, 1.25));
+      wreathAlpha = clamp(p * 2.8, 0, 1);
+    } else if (t >= 0.56 && t <= 5.38) {
+      wreathScale = 1.0;
+      wreathAlpha = 1.0;
+    } else if (t > 5.38) {
+      const p = clamp((t - 5.38) / 0.82, 0, 1);
+      wreathScale = lerp(1.0, 0.84, easeInCubic(p));
+      exitX = lerp(0, 420, easeInCubic(p));
+      wreathAlpha = 1 - easeInCubic(p);
+    }
+
+    const floatY = Math.sin(t * 2.1) * 5.0 * clamp((t - 0.6) / 0.4, 0, 1) * wreathAlpha;
+    const bellImpulse = t >= 0.42 ? Math.exp(-(t - 0.42) * 2.4) : 0;
+
+    // 2. WARM FESTIVE GOLDEN-STAR BACK HALO (COMPLETELY SEAMLESS, ZERO EDGE)
+    if (wreathAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = wreathAlpha * (0.42 + Math.sin(t * 2.8) * 0.06);
+      const aura = ctx.createRadialGradient(CX + exitX, CY + floatY, 20, CX + exitX, CY + floatY, 760);
+      aura.addColorStop(0.00, 'rgba(255, 224, 120, 0.38)');
+      aura.addColorStop(0.28, 'rgba(215, 48, 42, 0.16)');
+      aura.addColorStop(0.55, 'rgba(30, 85, 50, 0.04)');
+      aura.addColorStop(0.76, 'rgba(0, 0, 0, 0)');
+      aura.addColorStop(1.00, 'rgba(0, 0, 0, 0)');
+      ctx.save();
+      ctx.translate(CX + exitX, CY + floatY);
+      ctx.scale(1.12, 0.62);
+      ctx.fillStyle = aura;
+      ctx.beginPath(); ctx.arc(0, 0, 760, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.restore();
+    }
+
+    // 3. OPENING MAGICAL CHRISTMAS STARDUST COMET TRAIL (0.00s -> 0.56s)
+    if (t > 0.01 && t < 0.62) {
+      const p = clamp(t / 0.44, 0, 1);
+      const fade = t < 0.42 ? clamp(t / 0.08, 0, 1) : 1 - easeOutCubic((t - 0.42) / 0.20);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 28; i++) {
+        const u = clamp(p - i * 0.018, 0, 1);
+        const cx = lerp(110, W - 110, easeOutCubic(u));
+        const cy = CY - Math.sin(u * Math.PI * 1.5) * 140;
+        const a = (1 - i / 28) * fade * 0.9;
+        const r = (1 - i / 28) * 14;
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2.2);
+        g.addColorStop(0, `rgba(255, 255, 245, ${a})`);
+        g.addColorStop(0.5, `rgba(255, 218, 105, ${a * 0.65})`);
+        g.addColorStop(1, 'rgba(255, 160, 40, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(cx, cy, r * 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+      const headX = lerp(110, W - 110, easeOutCubic(p));
+      const headY = CY - Math.sin(p * Math.PI * 1.5) * 140;
+      drawStarFlare(ctx, headX, headY, 72 * fade, fade, t * 2.5);
+      ctx.restore();
+    }
+
+    // 4. LIVE FESTIVE FIREWORKS BEHIND THE CHRISTMAS WREATH!
+    for (const fw of fireworkBursts) {
+      const [fx, fy] = uvToCanvas(fw.u, fw.v);
+      drawFireworkBurst(ctx, fx + exitX, fy + floatY, t, fw, wreathAlpha);
+    }
+
+    // 5. COMPOSITE WEBGL ANIMATED CHRISTMAS WREATH + SNOW-CAPPED "DRAGON"
+    if (wreathAlpha > 0.005) {
+      renderWebGLWreath(t, bellImpulse);
+
+      ctx.save();
+      ctx.globalAlpha = wreathAlpha;
+      ctx.translate(CX + exitX, CY + floatY);
+      ctx.scale(wreathScale, wreathScale);
+      ctx.translate(-CX, -CY);
+
+      // Draw animated Christmas wreath (ringing bells, swaying lanterns, bobbing sleighs!)
+      ctx.drawImage(glCanvas, 0, 0);
+
+      // Active festive golden specular light sweeps
+      const sweeps = [
+        { start: 1.38, dur: 1.25, intensity: 0.78 },
+        { start: 3.30, dur: 1.25, intensity: 0.74 }
+      ];
+      for (const sw of sweeps) {
+        if (t >= sw.start && t <= sw.start + sw.dur) {
+          const p = easeInOutSine((t - sw.start) / sw.dur);
+          const sx = lerp(CX - 940, CX + 940, p);
+          const env = Math.sin(p * Math.PI);
+          applySpecularSweep(glCanvas, sx, sw.intensity * env * 0.75, 1.15);
+        }
+      }
+
+      // 6. HERO SNOW-CAPPED "DRAGON" POP-SLAM ENTRANCE (t = 0.44s -> 0.72s)!
+      if (t >= 0.42) {
+        let dScale = 1, dAlpha = 1;
+        if (t < 0.74) {
+          const dp = (t - 0.42) / 0.32;
+          dScale = lerp(1.72, 1.0, easeOutBack(dp, 1.25));
+          dAlpha = clamp(dp * 3.0, 0, 1);
+        }
+        ctx.save();
+        ctx.globalAlpha = wreathAlpha * dAlpha;
+        ctx.translate(CX, CY + 22);
+        ctx.scale(dScale, dScale);
+        ctx.translate(-CX, -(CY + 22));
+        ctx.drawImage(nameBuf, 0, 0);
+
+        // Festive golden flash when DRAGON pops in!
+        if (t >= 0.54 && t < 0.92) {
+          const fp = Math.pow(1 - Math.abs((t - 0.62) / 0.30), 2.0);
+          if (fp > 0) applySpecularSweep(nameBuf, CX, fp * 0.90, 3.2);
+        }
+        // Dedicated specular light sweeps across snow-capped DRAGON
+        for (const sw of sweeps) {
+          const ts = sw.start + 0.05;
+          if (t >= ts && t <= ts + sw.dur) {
+            const p = easeInOutSine((t - ts) / sw.dur);
+            const sx = lerp(CX - 720, CX + 720, p);
+            const env = Math.sin(p * Math.PI);
+            applySpecularSweep(nameBuf, sx, sw.intensity * env * 0.95, 0.90);
+          }
+        }
+        ctx.restore();
+      }
+
+      // 7. WARM BREATHING LANTERN CANDLE GLOWS & TWINKLING FAIRY LIGHTS!
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const lxU of [0.082, 0.918]) {
+        const [lx, ly] = uvToCanvas(lxU, 0.562);
+        const flicker = 0.78 + 0.22 * Math.sin(t * 7.5 + lxU * 10);
+        const lg = ctx.createRadialGradient(lx, ly, 4, lx, ly, 86 * flicker);
+        lg.addColorStop(0.0, `rgba(255, 245, 195, ${0.72 * flicker})`);
+        lg.addColorStop(0.4, `rgba(255, 190, 70, ${0.34 * flicker})`);
+        lg.addColorStop(1.0, 'rgba(255, 140, 20, 0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath(); ctx.arc(lx, ly, 86 * flicker, 0, Math.PI * 2); ctx.fill();
+      }
+
+      for (const fl of fairyLights) {
+        const [fx, fy] = uvToCanvas(fl.u, fl.v);
+        const tw = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 4.6 + fl.ph), 2);
+        const r = 16 + tw * 14;
+        const fg = ctx.createRadialGradient(fx, fy, 1, fx, fy, r);
+        if (fl.c === 'red') {
+          fg.addColorStop(0, `rgba(255, 220, 210, ${tw * 0.9})`);
+          fg.addColorStop(0.45, `rgba(255, 70, 60, ${tw * 0.5})`);
+          fg.addColorStop(1, 'rgba(220, 20, 20, 0)');
+        } else {
+          fg.addColorStop(0, `rgba(255, 254, 225, ${tw * 0.95})`);
+          fg.addColorStop(0.45, `rgba(255, 212, 95, ${tw * 0.52})`);
+          fg.addColorStop(1, 'rgba(255, 165, 30, 0)');
+        }
+        ctx.fillStyle = fg;
+        ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Top Christmas Star blazing diamond flare!
+      const [starX, starY] = uvToCanvas(0.500, 0.088);
+      const starPulse = 0.75 + 0.25 * Math.sin(t * 3.8);
+      drawStarFlare(ctx, starX, starY, 72 * starPulse, 0.92, t * 0.35);
+
+      // Sparkling glints on sleigh magic trails & bells
+      for (const gU of [[0.095, 0.275, 0.4], [0.905, 0.275, 1.7], [0.500, 0.300, 2.5], [0.500, 0.895, 1.1]]) {
+        const [gx, gy] = uvToCanvas(gU[0], gU[1]);
+        const ga = Math.max(0, Math.sin(t * 3.4 + gU[2]) - 0.45) * 1.1;
+        if (ga > 0.02) drawStarFlare(ctx, gx, gy, 36, ga, t * 0.5 + gU[2]);
+      }
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    // 8. DRAGON ARRIVAL SNOW-PUFF & GOLDEN FAIRY-DUST BURST (t = 0.52s -> 1.85s)
+    if (t >= 0.52 && t <= 1.85) {
+      const dt = t - 0.52;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const sp of dragonPuff) {
+        if (dt > sp.life) continue;
+        const p = dt / sp.life;
+        const dist = sp.speed * (1 - Math.pow(1 - p, 2.5)) * 0.58;
+        const px = sp.x0 + Math.cos(sp.angle) * dist + exitX;
+        const py = sp.y0 + Math.sin(sp.angle) * dist * 0.62 + 32 * dt * dt + floatY;
+        const a = Math.sin(p * Math.PI) * (1 - p * 0.35) * 0.94 * wreathAlpha;
+        if (sp.crystal) {
+          drawCrystalSnowflake(ctx, px, py, sp.r * 2.4, dt * 2.5 + sp.angle, a, sp.gold);
+        } else {
+          const g = ctx.createRadialGradient(px, py, 0, px, py, sp.r * 2.2);
+          g.addColorStop(0, sp.gold ? `rgba(255, 254, 225, ${a})` : `rgba(255, 255, 255, ${a})`);
+          g.addColorStop(0.5, sp.gold ? `rgba(255, 210, 85, ${a * 0.65})` : `rgba(195, 232, 255, ${a * 0.62})`);
+          g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(px, py, sp.r * 2.2, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 9. CONTINUOUS MAGICAL SWIRLING CHRISTMAS SNOWFALL & SPARKLING SNOWFLAKES!
+    const snowEnv = clamp((t - 0.12) / 0.45, 0, 1) * clamp((DURATION - 0.12 - t) / 0.65, 0, 1);
+    if (snowEnv > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const sf of snowflakes) {
+        const px = ((sf.x + sf.vx * t + Math.sin(t * sf.swayFreq + sf.phase) * sf.swayAmp) % W + W) % W;
+        const py = ((sf.y + sf.vy * t) % H + H) % H;
+        const edgeFade = clamp(1 - Math.abs(px - CX) / (W * 0.49), 0, 1) * clamp(1 - Math.abs(py - CY) / (H * 0.49), 0, 1);
+        const tw = 0.5 + 0.5 * Math.sin(t * 3.2 + sf.phase);
+        const a = snowEnv * edgeFade * (0.45 + 0.55 * tw) * 0.92;
+        if (a <= 0.02) continue;
+
+        if (sf.crystal) {
+          drawCrystalSnowflake(ctx, px, py, sf.r * 2.5, t * sf.rotSpeed + sf.phase, a, sf.gold);
+        } else {
+          const g = ctx.createRadialGradient(px, py, 0, px, py, sf.r * 1.9);
+          if (sf.gold) {
+            g.addColorStop(0.0, `rgba(255, 254, 225, ${a})`);
+            g.addColorStop(0.5, `rgba(255, 212, 95, ${a * 0.58})`);
+            g.addColorStop(1.0, 'rgba(255, 180, 40, 0)');
+          } else {
+            g.addColorStop(0.0, `rgba(255, 255, 255, ${a})`);
+            g.addColorStop(0.55, `rgba(215, 240, 255, ${a * 0.55})`);
+            g.addColorStop(1.0, 'rgba(180, 220, 255, 0)');
+          }
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(px, py, sf.r * 1.9, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // STARTUP
+  // =========================================================================
+  async function start() {
+    try {
+      await Promise.all([
+        document.fonts.load('900 166px "Playfair Display"'),
+        document.fonts.ready
+      ]);
+    } catch (e) {}
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    await new Promise((res, rej) => {
+      img.onload = res; img.onerror = rej; img.src = IMG_URL;
+    });
+    initWebGL(img);
+    renderDragonTextBuffer(nCtx);
+
+    if (MODE === 'samples') {
+      const times = (params.get('times') || '0.62,1.88,3.25').split(',').map(parseFloat);
+      for (let i = 0; i < times.length; i++) {
+        renderFrame(times[i]);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        const idx = String(i).padStart(4, '0');
+        await fetch(`/frame?i=${idx}`, { method: 'POST', body: blob });
+      }
+      await fetch('/done', { method: 'POST', body: 'ok' });
+      return;
+    }
+
+    if (MODE === 'render') {
+      const totalFrames = Math.round(FPS * DURATION);
+      const startIdx = parseInt(params.get('startFrame') || '0', 10);
+      for (let i = startIdx; i < totalFrames; i++) {
+        renderFrame(i / FPS);
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        const idx = String(i).padStart(4, '0');
+        await fetch(`/frame?i=${idx}`, { method: 'POST', body: blob });
+        if (i % 15 === 0) await new Promise(r => setTimeout(r, 10));
+      }
+      await fetch('/done', { method: 'POST', body: 'ok' });
+      return;
+    }
+
+    const PLAY_ID = params.get('playId') || '';
+    let t0 = performance.now();
+    let stopped = false;
+    function tick(now) {
+      if (stopped) return;
+      const elapsed = (now - t0) / 1000;
+      if (MODE === 'play') {
+        if (elapsed >= DURATION) {
+          ctx.clearRect(0, 0, W, H);
+          stopped = true;
+          try { window.parent && window.parent.postMessage({ type: 'welcome-ended', playId: PLAY_ID }, '*'); } catch {}
+          return;
+        }
+        renderFrame(elapsed);
+      } else {
+        renderFrame(elapsed % DURATION);
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>
