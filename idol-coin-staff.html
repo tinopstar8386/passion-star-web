@@ -813,6 +813,34 @@ button.elim-btn.restore:hover { background: #99f6e4; color: #115e59; }
   transform: translateX(-50%) translateY(0);
 }
 
+/* ===== THANH TAB DI ĐỘNG (CHỈ HIỆN TRÊN ĐIỆN THOẠI <= 760PX) ===== */
+.mobile-tabs {
+  display: none;
+  flex-shrink: 0;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
+  gap: 6px;
+  box-shadow: 0 2px 8px rgba(46, 16, 101, 0.06);
+  z-index: 15;
+}
+.mobile-tab-btn {
+  flex: 1;
+  background: #f3eff8;
+  color: var(--mute);
+  border-radius: 9px;
+  padding: 8px 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  justify-content: center;
+  min-height: 38px;
+}
+.mobile-tab-btn.active {
+  background: linear-gradient(135deg, #6d28d9, #db2777);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(109, 40, 217, 0.24);
+}
+
 /* Responsive cho màn hình nhỏ / điện thoại */
 @media (max-width: 1180px) {
   html, body { height: auto; overflow-y: auto; }
@@ -824,10 +852,62 @@ button.elim-btn.restore:hover { background: #99f6e4; color: #115e59; }
   .card { max-height: 78vh; }
 }
 @media (max-width: 760px) {
-  main { grid-template-columns: 1fr; padding: 8px; }
-  .split-scroll { grid-template-columns: 1fr; }
+  html, body { height: 100dvh; overflow: hidden; }
+  header { padding: 7px 10px; gap: 6px; }
+  .brand { width: 100%; justify-content: space-between; gap: 6px; }
+  .brand h1 { font-size: 14.5px; }
+  .bar { width: 100%; justify-content: space-between; gap: 6px; }
+  .contest-badge { flex: 1; min-width: 0; max-width: none; font-size: 11.5px; padding: 5px 9px; }
+  .bar button.btn-img { flex-shrink: 0; height: 32px; padding: 4px 12px; font-size: 12.5px; }
+
+  .mobile-tabs { display: flex; }
+
+  main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 8px;
+    overflow: hidden;
+  }
+  .card {
+    display: none;
+    flex: 1;
+    max-height: none;
+    height: 100%;
+    min-height: 0;
+  }
+  main[data-mtab="c1"] .c1,
+  main[data-mtab="c2"] .c2,
+  main[data-mtab="c3"] .c3 {
+    display: flex;
+  }
+  .split-scroll { grid-template-columns: 1fr; -webkit-overflow-scrolling: touch; }
   .split-col + .split-col { border-left: 0; border-top: 1px solid var(--line); }
-  td input.num { font-size: 16px; height: 32px; }
+  .split-col + .split-col thead { display: none; }
+
+  td, .c2 td { height: 42px; padding: 3px 6px; font-size: 13.5px; }
+  th, .c2 th, .c1 th { padding: 7px 6px; font-size: 11px; }
+  td input.num { font-size: 16px; height: 34px; }
+  button.elim-btn { min-width: 32px; height: 32px; font-size: 15px; }
+  .badge { font-size: 11px; padding: 2px 7px; }
+  .tag { font-size: 10.5px; padding: 2px 7px; }
+
+  col.c1-stt { width: 28px; }
+  col.c1-name { width: auto; }
+  col.c1-coin { width: 112px; }
+  col.c1-grp { width: 86px; }
+
+  col.c2-rk { width: 64px; }
+  col.c2-name { width: auto; }
+  col.c2-grp { width: 88px; }
+  col.c2-coin { width: 74px; }
+  col.c2-act { width: 42px; }
+
+  .toolbar-staff { padding: 7px 10px; }
+  .toolbar-staff select { flex: 1; height: 34px; font-size: 14px; }
+  .toolbar-hint { display: none; }
+
   .modal-backdrop { padding: 8px; align-items: flex-end; }
   .modal-box { max-height: 94dvh; border-radius: 16px 16px 12px 12px; }
   .modal-box .modal-body { padding: 10px 12px; }
@@ -853,7 +933,13 @@ button.elim-btn.restore:hover { background: #99f6e4; color: #115e59; }
   </div>
 </header>
 
-<main>
+<nav class="mobile-tabs" id="mobileTabs" aria-label="Chuyển bảng trên điện thoại">
+  <button type="button" class="mobile-tab-btn active" data-tab="c1" onclick="setMobileTab('c1')">✏️ Nhập điểm</button>
+  <button type="button" class="mobile-tab-btn" data-tab="c2" onclick="setMobileTab('c2')">🏆 Xếp hạng</button>
+  <button type="button" class="mobile-tab-btn" data-tab="c3" onclick="setMobileTab('c3')">🏅 Tổng nhóm</button>
+</nav>
+
+<main id="mainBoard" data-mtab="c1">
   <!-- BẢNG 1: NHẬP ĐIỂM (CHỈ CHO ĐIỀN SỐ COIN) -->
   <section class="card c1">
     <h2>
@@ -2019,6 +2105,14 @@ window.shareExportImage = async function() {
     if (err && err.name === 'AbortError') return;
     toast('Không mở được chia sẻ, hãy dùng nút Tải ảnh hoặc nhấn giữ ảnh!');
   }
+};
+
+window.setMobileTab = function(tab) {
+  const m = $('mainBoard');
+  if (m) m.setAttribute('data-mtab', tab);
+  document.querySelectorAll('#mobileTabs .mobile-tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tab);
+  });
 };
 
 document.addEventListener('keydown', e => {
