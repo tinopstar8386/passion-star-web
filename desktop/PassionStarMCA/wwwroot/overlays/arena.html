@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>OBS Overlay — Đấu Lôi Đài</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 14px;
+    background: transparent;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: #fff;
+    overflow: hidden;
+  }
+  .stage {
+    width: 720px; max-width: 100%;
+    background: rgba(11, 15, 25, 0.88);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 18px;
+    padding: 14px 18px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.6);
+  }
+  .top {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px;
+  }
+  .title { font-size: 16px; font-weight: 900; letter-spacing: 0.04em; color: #fde68a; }
+  .timer {
+    background: #e11d48; padding: 3px 12px; border-radius: 99px;
+    font-weight: 900; font-size: 15px; font-variant-numeric: tabular-nums;
+  }
+  .duel {
+    display: grid; grid-template-columns: 1fr 70px 1fr; gap: 12px; align-items: center;
+  }
+  .card {
+    padding: 12px 14px; border-radius: 12px;
+    background: rgba(255,255,255,0.06);
+    border: 2px solid transparent;
+  }
+  .def { border-color: #f59e0b; background: rgba(245, 158, 11, 0.12); }
+  .chal { border-color: #3b82f6; background: rgba(59, 130, 246, 0.12); text-align: right; }
+  .role { font-size: 11px; font-weight: 900; letter-spacing: 0.04em; opacity: 0.9; }
+  .def .role { color: #fbbf24; }
+  .chal .role { color: #60a5fa; }
+  .name { font-size: 20px; font-weight: 900; margin: 3px 0; }
+  .score { font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .vs { text-align: center; font-size: 26px; font-weight: 900; color: #f43f5e; }
+  .banner {
+    margin-top: 10px;
+    background: #f59e0b; color: #111827;
+    font-weight: 900; font-size: 13.5px;
+    text-align: center; padding: 6px 10px; border-radius: 8px;
+    display: none;
+  }
+  .banner.on { display: block; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="top">
+    <div class="title" id="title">⚔️ ĐẤU LÔI ĐÀI</div>
+    <div class="timer" id="timer">03:00</div>
+  </div>
+  <div class="duel">
+    <div class="card def">
+      <div class="role">👑 CHỦ ĐÀI • CHUỖI <span id="streak">1</span></div>
+      <div class="name" id="defName">Idol 1</div>
+      <div class="score" id="defScore" style="color:#fbbf24">0</div>
+    </div>
+    <div class="vs">VS</div>
+    <div class="card chal">
+      <div class="role">⚔️ KHIÊU CHIẾN</div>
+      <div class="name" id="chalName">Idol 2</div>
+      <div class="score" id="chalScore" style="color:#60a5fa">0</div>
+    </div>
+  </div>
+  <div class="banner" id="banner"></div>
+</div>
+<script>
+  const fmt = n => Math.round(Number(n || 0)).toLocaleString('vi-VN');
+  const fmtT = s => `${String(Math.floor(Math.max(0,s)/60)).padStart(2,'0')}:${String(Math.floor(Math.max(0,s)%60)).padStart(2,'0')}`;
+
+  function render(st) {
+    const ar = st.arena;
+    if (!ar) return;
+    const idols = st.idols || [];
+    const def = idols.find(i => i.id === ar.defenderIdolId);
+    const chal = idols.find(i => i.id === ar.challengerIdolId);
+
+    document.getElementById('title').textContent = `⚔️ ${ar.roundTitle || 'ĐẤU LÔI ĐÀI'}`;
+    document.getElementById('timer').textContent = fmtT(ar.timerSeconds);
+    document.getElementById('streak').textContent = ar.defenderStreak;
+    document.getElementById('defName').textContent = def ? def.name : 'Chủ Đài';
+    document.getElementById('defScore').textContent = fmt(ar.defenderScore);
+    document.getElementById('chalName').textContent = chal ? chal.name : 'Khiêu Chiến';
+    document.getElementById('chalScore').textContent = fmt(ar.challengerScore);
+
+    const b = document.getElementById('banner');
+    if (ar.lastEventBanner) {
+      b.textContent = ar.lastEventBanner;
+      b.classList.add('on');
+    } else {
+      b.classList.remove('on');
+    }
+  }
+
+  function connect() {
+    const room = new URLSearchParams(location.search).get('room') || 'room-1';
+    const ws = new WebSocket(`ws://${location.host}/ws?room=${encodeURIComponent(room)}`);
+    ws.onmessage = e => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'state') render(msg.data);
+    };
+    ws.onclose = () => setTimeout(connect, 1500);
+  }
+  connect();
+</script>
+</body>
+</html>

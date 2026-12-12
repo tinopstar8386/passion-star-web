@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>OBS Overlay — PK Nhiều Idol / BXH</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 14px;
+    background: transparent;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: #fff;
+    overflow: hidden;
+  }
+  .board {
+    width: 390px;
+    background: rgba(11, 15, 25, 0.86);
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 16px;
+    padding: 14px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.55);
+  }
+  .header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px; padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+  }
+  .title { font-size: 17px; font-weight: 900; letter-spacing: 0.03em; text-transform: uppercase; }
+  .timer {
+    background: #e11d48; padding: 3px 10px; border-radius: 99px;
+    font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums;
+  }
+  .row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 10px; margin-bottom: 8px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 10px;
+    border-left: 4px solid #ff3b5c;
+    position: relative;
+    overflow: hidden;
+    transition: transform .25s ease;
+  }
+  .row:last-child { margin-bottom: 0; }
+  .row.rank-1 { background: rgba(251, 191, 36, 0.14); border-left-color: #fbbf24; }
+  .bar-bg {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    opacity: 0.18; pointer-events: none;
+    transition: width .35s cubic-bezier(.22,1,.36,1);
+  }
+  .rank {
+    width: 26px; height: 26px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-weight: 900; font-size: 13px;
+    background: rgba(255,255,255,0.14); z-index: 1;
+  }
+  .rank-1 .rank { background: #fbbf24; color: #111827; }
+  .info { flex: 1; z-index: 1; min-width: 0; }
+  .name { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 11px; color: #cbd5e1; }
+  .score { font-size: 20px; font-weight: 900; color: #fbbf24; font-variant-numeric: tabular-nums; z-index: 1; }
+  .gift-pop {
+    margin-top: 10px;
+    background: rgba(16, 185, 129, 0.92);
+    color: #052e16;
+    font-weight: 800; font-size: 13px;
+    padding: 7px 12px; border-radius: 10px;
+    opacity: 0; transform: translateY(8px);
+    transition: all .22s;
+  }
+  .gift-pop.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="header">
+    <div class="title" id="title">BXH IDOL LIVE</div>
+    <div class="timer" id="timer">05:00</div>
+  </div>
+  <div id="list"></div>
+  <div class="gift-pop" id="pop"></div>
+</div>
+<script>
+  const fmt = n => Math.round(Number(n || 0)).toLocaleString('vi-VN');
+  const fmtT = s => `${String(Math.floor(Math.max(0,s)/60)).padStart(2,'0')}:${String(Math.floor(Math.max(0,s)%60)).padStart(2,'0')}`;
+  const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+  function render(st) {
+    document.getElementById('title').textContent = st.settings?.multiPkTitle || 'BXH IDOL LIVE';
+    document.getElementById('timer').textContent = fmtT(st.settings?.multiPkTimerSeconds || 0);
+    const idols = [...(st.idols || [])].sort((a,b) => b.score - a.score);
+    const maxScore = Math.max(1, ...idols.map(i => i.score));
+    document.getElementById('list').innerHTML = idols.map((i, idx) => {
+      const pct = Math.min(100, (i.score / maxScore) * 100);
+      const gifts = (i.assignedGiftNames || []).join(', ');
+      return `<div class="row ${idx === 0 ? 'rank-1' : ''}" style="border-left-color:${esc(i.color)}">
+        <div class="bar-bg" style="width:${pct}%;background:${esc(i.color)}"></div>
+        <div class="rank">${idx + 1}</div>
+        <div class="info">
+          <div class="name">${esc(i.name)} ${i.isActiveCenter ? '★' : ''}</div>
+          <div class="sub">${gifts ? '🎁 ' + esc(gifts) : fmt(i.giftCount) + ' quà'}</div>
+        </div>
+        <div class="score">${fmt(i.score)}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function showPop(g) {
+    const el = document.getElementById('pop');
+    el.textContent = `🎁 ${g.nickname} → ${g.giftName} x${g.countDelta}${g.assignedIdolName ? ' (' + g.assignedIdolName + ')' : ''}`;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  function connect() {
+    const room = new URLSearchParams(location.search).get('room') || 'room-1';
+    const ws = new WebSocket(`ws://${location.host}/ws?room=${encodeURIComponent(room)}`);
+    ws.onmessage = e => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'state') render(msg.data);
+      else if (msg.type === 'gift') showPop(msg.data);
+    };
+    ws.onclose = () => setTimeout(connect, 1500);
+  }
+  connect();
+</script>
+</body>
+</html>

@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PassionStar MCA Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<div class="app-shell">
+  <!-- Telemetry Strip -->
+  <div class="telemetry-bar">
+    <div class="stat-strip">
+      <div class="stat-pill" id="pillConn">
+        <span class="label">Trạng thái bắt quà</span>
+        <span class="val" id="statMode">Chưa kết nối</span>
+      </div>
+      <div class="stat-pill">
+        <span class="label">Mắt xem / Gói WS</span>
+        <span class="val num" id="statViewers">0 / 0</span>
+      </div>
+      <div class="stat-pill highlight">
+        <span class="label">Tổng quà bắt được</span>
+        <span class="val num" id="statGifts">0</span>
+      </div>
+      <div class="stat-pill highlight">
+        <span class="label">Tổng Xu / Kim cương</span>
+        <span class="val num" id="statDiamonds">0</span>
+      </div>
+      <div class="stat-pill">
+        <span class="label">Nhịp tim / Siêu nhẹ</span>
+        <span class="val num" id="statHealth">—</span>
+      </div>
+      <div class="stat-pill">
+        <span class="label">Luồng dự phòng (WS)</span>
+        <span class="val" id="statBackup" style="font-size:12.5px">Tắt</span>
+      </div>
+    </div>
+
+    <div class="toolbar-actions">
+      <button class="btn btn-green btn-sm" onclick="exportCsv()">⬇ Xuất CSV (Excel)</button>
+      <button class="btn btn-sm" onclick="roomCmd({action:'open-data-folder'})">📁 Thư mục Data</button>
+      <button class="btn btn-danger btn-sm" onclick="resetScope('all')">↺ Reset toàn bộ điểm</button>
+    </div>
+  </div>
+
+  <!-- Watchdog Disconnect Alarm Banner -->
+  <div class="alarm-banner" id="alarmBanner">
+    <span id="alarmText">⚠ CẢNH BÁO: Mất tín hiệu phòng TikTok LIVE!</span>
+    <div class="row">
+      <button class="btn btn-primary btn-sm" onclick="roomCmd({action:'reload'})">🔄 Tải lại LIVE ngay</button>
+      <button class="btn btn-sm" onclick="switchTab('catalog')">⚙ Cấu hình luồng dự phòng</button>
+    </div>
+  </div>
+
+  <!-- Multi-Room Switcher Bar -->
+  <div class="room-switcher" id="roomSwitcherBar"></div>
+
+  <!-- Navigation Tabs -->
+  <div class="nav-tabs">
+    <button class="nav-tab active" data-tab="overview" onclick="switchTab('overview')">🌐 Tổng quan 6 Phòng</button>
+    <button class="nav-tab" data-tab="gifts" onclick="switchTab('gifts')">1. Thu thập Quà (Phòng này)</button>
+    <button class="nav-tab" data-tab="pk-multi" onclick="switchTab('pk-multi')">2. PK Nhiều Idol / BXH</button>
+    <button class="nav-tab" data-tab="pk-battle" onclick="switchTab('pk-battle')">3. PK 2 Phe Thanh Máu</button>
+    <button class="nav-tab" data-tab="sticker-dance" onclick="switchTab('sticker-dance')">4. Nhảy Sticker</button>
+    <button class="nav-tab" data-tab="arena" onclick="switchTab('arena')">5. Đấu Lôi Đài</button>
+    <button class="nav-tab" data-tab="catalog" onclick="switchTab('catalog')">6. Chống treo &amp; Danh mục Quà</button>
+  </div>
+
+  <!-- Main Workspace -->
+  <div class="main-content">
+
+    <!-- TAB 0: 6-ROOM MASTER OVERVIEW -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Quản lý Đa Phòng TikTok LIVE (Chạy song song 6+ phòng)</h3>
+            <span style="font-size:12px;color:var(--muted)" id="masterSummaryLine">0/6 phòng đang kết nối • Tổng: 0 quà (0 xu)</span>
+          </div>
+          <div class="row">
+            <button class="btn btn-primary btn-sm" onclick="connectAllRoomsWithChannel()">▶ Mở tất cả phòng đã nhập @ID</button>
+            <button class="btn btn-sm" onclick="setHideVideoAll(true)">⏸ Ẩn video cả 6 phòng</button>
+            <button class="btn btn-sm" onclick="setHideVideoAll(false)">🎬 Hiện video cả 6 phòng</button>
+            <button class="btn btn-green btn-sm" onclick="exportAllRoomsCsv()">⬇ Xuất CSV 6 phòng</button>
+            <button class="btn btn-blue btn-sm" onclick="addNewRoom()">+ Thêm phòng</button>
+          </div>
+        </div>
+        <div class="rooms-grid" id="roomsGrid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 1: REAL-TIME GIFT CAPTURE -->
+    <section id="tab-gifts" class="tab-panel">
+      <!-- Simulator / Quick Test Bar -->
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Bộ giả lập tặng quà (Test nhanh tính điểm &amp; OBS Overlay)</h3>
+          <span style="color:var(--muted);font-size:12px;">Nhập <strong>@username</strong> trên thanh trên cùng để bắt quà LIVE thật</span>
+        </div>
+        <div class="row">
+          <input id="simNick" class="input" style="width:150px" placeholder="Tên fan" value="Fan VIP 01" />
+          <select id="simGift" class="select" style="width:210px"></select>
+          <input id="simCount" class="input" type="number" min="1" value="1" style="width:75px" title="Số lượng combo" />
+          <select id="simIdol" class="select" style="width:170px"></select>
+          <button class="btn btn-primary" onclick="sendSimGift()">🎁 Gửi quà test</button>
+          <button class="btn btn-amber btn-sm" onclick="quickSimBurst()">⚡ Bắn 5 quà ngẫu nhiên</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- Live Gift Feed -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Nhật ký Quà thu thập trực tiếp</h3>
+            <div class="row">
+              <input id="giftFilter" class="input" style="width:190px" placeholder="Lọc theo fan / tên quà..." oninput="renderGiftTable()" />
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Giờ</th>
+                  <th>Nguồn</th>
+                  <th>Fan</th>
+                  <th>Quà</th>
+                  <th>SL</th>
+                  <th>Xu</th>
+                  <th>Tính cho Idol</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="giftTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Right Side: Top Fans & Live Chat -->
+        <div>
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Top Fan đóng góp phiên này</h3>
+            </div>
+            <div id="topFansList" style="display:flex;flex-direction:column;gap:7px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Chat phòng LIVE (xác nhận luồng sống)</h3>
+            </div>
+            <div class="chat-feed" id="chatFeed"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PK MULTI-IDOL / LEADERBOARD -->
+    <section id="tab-pk-multi" class="tab-panel">
+      <div class="overlay-bar">
+        <div class="row">
+          <strong>Link OBS Overlay (PK Nhiều Idol / BXH):</strong>
+          <span class="overlay-url" id="urlPkMulti">http://127.0.0.1:5888/overlay/pk-multi</span>
+        </div>
+        <div class="row">
+          <button class="btn btn-blue btn-sm" onclick="copyText(document.getElementById('urlPkMulti').textContent)">📋 Copy link OBS</button>
+          <button class="btn btn-sm" onclick="window.open(withRoom('/overlay/pk-multi'),'_blank')">👁 Xem trước</button>
+          <button class="btn btn-danger btn-sm" onclick="resetScope('pk-multi')">↺ Reset điểm BXH</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Điều khiển vòng BXH &amp; Thêm Idol</h3>
+          <div class="row">
+            <input id="multiTitle" class="input" style="width:200px" placeholder="Tiêu đề BXH" />
+            <input id="multiTimerMin" class="input" type="number" min="1" value="5" style="width:65px" />
+            <span style="color:var(--muted)">phút</span>
+            <button class="btn btn-sm" onclick="setMultiTimer()">Đặt giờ</button>
+            <button class="btn btn-green btn-sm" id="btnMultiTimerToggle" onclick="toggleMultiTimer()">▶ Chạy giờ</button>
+            <span class="num" id="lblMultiTimer" style="font-weight:800;font-size:16px;color:#fbbf24;margin-left:6px;">05:00</span>
+          </div>
+        </div>
+
+        <div class="row" style="margin-bottom:14px;padding-top:6px;border-top:1px solid #1e293b;">
+          <input id="newIdolName" class="input" style="width:150px" placeholder="Tên Idol mới" />
+          <input id="newIdolColor" type="color" value="#ec4899" style="width:40px;height:32px;border:none;background:none;cursor:pointer;" />
+          <select id="newIdolTeam" class="select">
+            <option value="red">Phe Đỏ</option>
+            <option value="blue">Phe Xanh</option>
+          </select>
+          <input id="newIdolGifts" class="input" style="width:230px" placeholder="Quà đại diện (VD: Rose, Doughnut)" />
+          <button class="btn btn-primary" onclick="addNewIdol()">+ Thêm Idol</button>
+        </div>
+
+        <div class="idol-grid" id="idolGrid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PK 2-TEAM HEALTH BAR -->
+    <section id="tab-pk-battle" class="tab-panel">
+      <div class="overlay-bar">
+        <div class="row">
+          <strong>Link OBS Overlay (PK 2 Phe Thanh Máu):</strong>
+          <span class="overlay-url" id="urlPkBattle">http://127.0.0.1:5888/overlay/pk-battle</span>
+        </div>
+        <div class="row">
+          <button class="btn btn-blue btn-sm" onclick="copyText(document.getElementById('urlPkBattle').textContent)">📋 Copy link OBS</button>
+          <button class="btn btn-sm" onclick="window.open(withRoom('/overlay/pk-battle'),'_blank')">👁 Xem trước</button>
+          <button class="btn btn-danger btn-sm" onclick="resetScope('pk-battle')">↺ Reset PK</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Thanh máu trực tiếp</h3>
+          <div class="row">
+            <span style="color:var(--muted)">Hệ số giờ vàng:</span>
+            <button class="btn btn-sm" id="mult1" onclick="setPkMult(1)">x1</button>
+            <button class="btn btn-sm" id="mult15" onclick="setPkMult(1.5)">x1.5</button>
+            <button class="btn btn-amber btn-sm" id="mult2" onclick="setPkMult(2)">⚡ x2</button>
+            <button class="btn btn-primary btn-sm" id="mult3" onclick="setPkMult(3)">🔥 x3</button>
+          </div>
+        </div>
+
+        <div class="pk-bar-shell">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+            <strong id="pkRedLabel" style="font-size:16px;color:#fb7185">PHE ĐỎ</strong>
+            <strong class="num" id="pkTimerDisplay" style="font-size:20px;color:#fbbf24">05:00</strong>
+            <strong id="pkBlueLabel" style="font-size:16px;color:#60a5fa">PHE XANH</strong>
+          </div>
+          <div class="pk-bar-track">
+            <div class="pk-bar-red num" id="pkBarRed" style="width:50%;background:#ff3b5c">0</div>
+            <div class="pk-bar-blue num" id="pkBarBlue" style="background:#2563eb">0</div>
+          </div>
+        </div>
+
+        <div class="grid-equal">
+          <div class="card" style="margin:0;background:#0d1424">
+            <div class="row" style="margin-bottom:10px;">
+              <input id="pkRedName" class="input" style="flex:1" placeholder="Tên Phe Đỏ" />
+              <input id="pkRedColor" type="color" value="#ff3b5c" style="width:38px;height:32px;border:none;background:none;" />
+              <button class="btn btn-sm" onclick="savePkMeta()">Lưu</button>
+            </div>
+            <div class="row">
+              <button class="btn btn-primary btn-sm" onclick="adjPk('red', 10)">+10</button>
+              <button class="btn btn-primary btn-sm" onclick="adjPk('red', 100)">+100</button>
+              <button class="btn btn-primary btn-sm" onclick="adjPk('red', 1000)">+1000</button>
+              <button class="btn btn-danger btn-sm" onclick="adjPk('red', -100)">-100</button>
+            </div>
+          </div>
+
+          <div class="card" style="margin:0;background:#0d1424">
+            <div class="row" style="margin-bottom:10px;">
+              <input id="pkBlueName" class="input" style="flex:1" placeholder="Tên Phe Xanh" />
+              <input id="pkBlueColor" type="color" value="#2563eb" style="width:38px;height:32px;border:none;background:none;" />
+              <button class="btn btn-sm" onclick="savePkMeta()">Lưu</button>
+            </div>
+            <div class="row">
+              <button class="btn btn-blue btn-sm" onclick="adjPk('blue', 10)">+10</button>
+              <button class="btn btn-blue btn-sm" onclick="adjPk('blue', 100)">+100</button>
+              <button class="btn btn-blue btn-sm" onclick="adjPk('blue', 1000)">+1000</button>
+              <button class="btn btn-danger btn-sm" onclick="adjPk('blue', -100)">-100</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:14px;">
+          <input id="pkRoundTitle" class="input" style="width:240px" placeholder="Tiêu đề trận PK" />
+          <button class="btn btn-sm" onclick="savePkMeta()">Cập nhật tiêu đề</button>
+          <input id="pkTimerInput" class="input" type="number" min="10" value="300" style="width:90px" />
+          <span style="color:var(--muted)">giây</span>
+          <button class="btn btn-sm" onclick="setPkTimer()">Đặt đồng hồ</button>
+          <button class="btn btn-green btn-sm" id="btnPkTimerToggle" onclick="togglePkTimer()">▶ Bắt đầu PK</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: STICKER DANCE QUEUE -->
+    <section id="tab-sticker-dance" class="tab-panel">
+      <div class="overlay-bar">
+        <div class="row">
+          <strong>Link OBS Overlay (Nhảy Sticker / Hàng chờ):</strong>
+          <span class="overlay-url" id="urlSticker">http://127.0.0.1:5888/overlay/sticker-dance</span>
+        </div>
+        <div class="row">
+          <button class="btn btn-blue btn-sm" onclick="copyText(document.getElementById('urlSticker').textContent)">📋 Copy link OBS</button>
+          <button class="btn btn-sm" onclick="window.open(withRoom('/overlay/sticker-dance'),'_blank')">👁 Xem trước</button>
+          <button class="btn btn-danger btn-sm" onclick="resetScope('sticker-dance')">↺ Xóa hàng chờ</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Hàng chờ Nhảy Sticker trực tiếp</h3>
+          </div>
+          <div class="row" style="margin-bottom:12px;">
+            <input id="manStkIcon" class="input" style="width:52px" value="💃" />
+            <input id="manStkLabel" class="input" style="flex:1" placeholder="Tên bài nhảy / Sticker" />
+            <input id="manStkFan" class="input" style="width:130px" placeholder="Tên fan" />
+            <input id="manStkCount" class="input" type="number" min="1" value="1" style="width:65px" />
+            <button class="btn btn-primary btn-sm" onclick="addManualSticker()">+ Thêm vào hàng chờ</button>
+          </div>
+          <div id="stickerQueueList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Luật tự động đẩy quà vào hàng chờ</h3>
+          </div>
+          <div class="row" style="margin-bottom:12px;">
+            <input id="ruleIcon" class="input" style="width:48px" value="🎵" />
+            <input id="ruleLabel" class="input" style="flex:1" placeholder="Tên bài nhảy (VD: Nhảy Rose)" />
+            <input id="ruleGiftName" class="input" style="width:140px" placeholder="Tên quà (VD: Rose)" />
+            <input id="ruleMinDiam" class="input" type="number" min="0" value="0" style="width:75px" title="Hoặc mốc xu tối thiểu" />
+            <button class="btn btn-primary btn-sm" onclick="addStickerRule()">+ Thêm luật</button>
+          </div>
+          <div id="stickerRulesList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: ARENA (ĐẤU LÔI ĐÀI) -->
+    <section id="tab-arena" class="tab-panel">
+      <div class="overlay-bar">
+        <div class="row">
+          <strong>Link OBS Overlay (Đấu Lôi Đài):</strong>
+          <span class="overlay-url" id="urlArena">http://127.0.0.1:5888/overlay/arena</span>
+        </div>
+        <div class="row">
+          <button class="btn btn-blue btn-sm" onclick="copyText(document.getElementById('urlArena').textContent)">📋 Copy link OBS</button>
+          <button class="btn btn-sm" onclick="window.open(withRoom('/overlay/arena'),'_blank')">👁 Xem trước</button>
+          <button class="btn btn-danger btn-sm" onclick="resetScope('arena')">↺ Reset Lôi Đài</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Sàn Đấu Lôi Đài (Chủ Đài vs Khiêu Chiến)</h3>
+          <div class="row">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="chkAutoTakeover" onchange="saveArenaConfig()" />
+              Tự động lật đài khi Khiêu Chiến vượt điểm
+            </label>
+          </div>
+        </div>
+
+        <div id="arenaBanner" style="display:none;background:rgba(245,158,11,0.18);border:1px solid #f59e0b;color:#fde68a;padding:8px 12px;border-radius:8px;margin-bottom:12px;font-weight:700;text-align:center;"></div>
+
+        <div class="arena-stage">
+          <div class="arena-box defender">
+            <div style="color:#fbbf24;font-weight:800;font-size:12px;">👑 CHỦ ĐÀI (THỦ ĐÀI) • CHUỖI <span id="arenaStreak">1</span></div>
+            <select id="arenaDefenderSelect" class="select" style="width:100%;margin:8px 0;" onchange="saveArenaConfig()"></select>
+            <div class="num" id="arenaDefenderScore" style="font-size:32px;font-weight:900;color:#fbbf24;">0</div>
+            <div class="row" style="justify-content:center;margin-top:8px;">
+              <button class="btn btn-amber btn-sm" onclick="adjArena('defender', 100)">+100</button>
+              <button class="btn btn-amber btn-sm" onclick="adjArena('defender', 500)">+500</button>
+              <button class="btn btn-danger btn-sm" onclick="adjArena('defender', -100)">-100</button>
+            </div>
+          </div>
+
+          <div style="text-align:center;">
+            <div class="arena-vs">VS</div>
+            <div class="num" id="arenaTimerDisplay" style="font-size:20px;font-weight:800;margin:6px 0;">03:00</div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <button class="btn btn-green btn-sm" id="btnArenaTimer" onclick="toggleArenaTimer()">▶ Chạy giờ</button>
+              <button class="btn btn-amber btn-sm" onclick="arenaAction({defendWin:true})">🛡️ Thủ đài (+1 chuỗi)</button>
+              <button class="btn btn-primary btn-sm" onclick="arenaAction({triggerTakeover:true})">🔥 Lật đài ngay</button>
+            </div>
+          </div>
+
+          <div class="arena-box challenger">
+            <div style="color:#60a5fa;font-weight:800;font-size:12px;">⚔️ NGƯỜI KHIÊU CHIẾN (CÔNG ĐÀI)</div>
+            <select id="arenaChallengerSelect" class="select" style="width:100%;margin:8px 0;" onchange="saveArenaConfig()"></select>
+            <div class="num" id="arenaChallengerScore" style="font-size:32px;font-weight:900;color:#60a5fa;">0</div>
+            <div class="row" style="justify-content:center;margin-top:8px;">
+              <button class="btn btn-blue btn-sm" onclick="adjArena('challenger', 100)">+100</button>
+              <button class="btn btn-blue btn-sm" onclick="adjArena('challenger', 500)">+500</button>
+              <button class="btn btn-danger btn-sm" onclick="adjArena('challenger', -100)">-100</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: RELIABILITY, BACKUP WS & GIFT CATALOG -->
+    <section id="tab-catalog" class="tab-panel">
+      <div class="grid-equal">
+        <!-- Anti-Freeze & Watchdog -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🛡️ Chống treo 8–12 tiếng &amp; Watchdog tự hồi phục</h3>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="cfgUltraLight" />
+              <span><strong>Chế độ Tạm ẩn Video an toàn (DOM Pause)</strong> — giảm tải GPU/CPU mà KHÔNG chặn mạng, KHÔNG gây TikTok giới hạn IP</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="cfgAutoReconnect" />
+              <span><strong>Tự động tải lại LIVE</strong> khi mất nhịp tim quá ngưỡng (giới hạn tối đa 3 lần, cách nhau 2 phút để tránh bị TikTok chặn)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="cfgAlarmSound" />
+              <span><strong>Phát âm thanh bíp cảnh báo</strong> khi mất kết nối phòng LIVE</span>
+            </label>
+            <div class="row">
+              <label>Proxy riêng cho phòng này (tùy chọn):</label>
+              <input id="cfgProxyUrl" class="input" style="flex:1" placeholder="VD: http://ip:port hoặc socks5://ip:port (để trống = dùng mạng máy)" />
+              <button class="btn btn-blue btn-sm" onclick="saveProxyForRoom()">Lưu &amp; Áp dụng Proxy</button>
+            </div>
+            <div class="row">
+              <label>Ngưỡng mất nhịp tim (giây):</label>
+              <input id="cfgWatchdogSec" class="input" type="number" min="45" max="300" value="60" style="width:80px" />
+              <button class="btn btn-primary btn-sm" onclick="saveSettings()">Lưu chống treo</button>
+              <button class="btn btn-sm" onclick="playAlarmBeep()">🔊 Thử tiếng báo động</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Direct Backup WebSocket -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🔌 Luồng dự phòng Direct WebSocket (Không cần mở web)</h3>
+            <span class="badge badge-backup" id="backupStatusBadge">Tắt</span>
+          </div>
+          <div style="color:var(--muted);font-size:12.5px;margin-bottom:10px;">
+            Kết nối trực tiếp tới <strong>TikFinity Desktop</strong> (<code>ws://localhost:21213/</code>) hoặc <strong>EulerStream / Relay WebSocket</strong>. Có thể chạy <strong>độc lập không cần mở trang web TikTok</strong> hoặc chạy <strong>song song với WebView2</strong> (tự chống đếm trùng 100%).
+          </div>
+          <div class="row" style="margin-bottom:10px;">
+            <input id="cfgBackupWsUrl" class="input" style="flex:1" placeholder="ws://localhost:21213/" value="ws://localhost:21213/" />
+            <button class="btn btn-green btn-sm" onclick="connectBackupWs()">Kết nối</button>
+            <button class="btn btn-danger btn-sm" onclick="disconnectBackupWs()">Ngắt</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;">
+            <input type="checkbox" id="cfgBackupAuto" onchange="saveSettings()" />
+            Tự động kết nối luồng dự phòng ngay khi mở PassionStarMCA.exe
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Cài đặt quy đổi điểm</h3>
+        </div>
+        <div class="row">
+          <label>Điểm cho mỗi 1 Xu (Kim cương):</label>
+          <input id="cfgPtsPerDiam" class="input" type="number" step="0.1" min="0.1" value="1" style="width:90px" />
+          <label style="display:flex;align-items:center;gap:6px;margin-left:12px;">
+            <input type="checkbox" id="cfgFallbackCenter" />
+            Quà chưa gán riêng sẽ tự động cộng cho Idol đang đứng sàn (Center)
+          </label>
+          <button class="btn btn-primary btn-sm" onclick="saveSettings()">Lưu cài đặt</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Danh mục Quà TikTok (Tự động nạp khi vào phòng LIVE — <span id="statCatalog">0</span> quà)</h3>
+          <input id="catSearch" class="input" style="width:220px" placeholder="Tìm tên quà hoặc ID..." oninput="renderCatalog()" />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Quà</th>
+                <th>Gift ID</th>
+                <th>Giá trị (Xu)</th>
+                <th>Gán nhanh cho Idol</th>
+              </tr>
+            </thead>
+            <tbody id="catalogBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

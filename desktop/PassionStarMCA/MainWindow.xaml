@@ -1,0 +1,109 @@
+<Window x:Class="PassionStarMCA.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="PassionStar MCA v2.0 — Đa Phòng TikTok LIVE (6+ Phòng)"
+        Height="880" Width="1480" MinHeight="660" MinWidth="1060"
+        WindowStartupLocation="CenterScreen"
+        Background="#0b0f19" Foreground="#f8fafc">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="54"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Native Top Control Bar -->
+        <Border Grid.Row="0" Background="#0f172a" BorderBrush="#1e293b" BorderThickness="0,0,0,1" Padding="12,0">
+            <DockPanel LastChildFill="False">
+                <!-- Brand -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" DockPanel.Dock="Left">
+                    <Border Background="#e11d48" CornerRadius="6" Padding="8,4" Margin="0,0,8,0">
+                        <TextBlock Text="★ MCA v2" FontWeight="Bold" FontSize="12.5" Foreground="White"/>
+                    </Border>
+                    <TextBlock Text="6-Room Live" FontSize="14" FontWeight="Bold" Foreground="#f8fafc" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- View Mode Tabs -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0" DockPanel.Dock="Left">
+                    <Button x:Name="BtnViewDashboard" Content="Bảng điều khiển" Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0" Click="OnViewDashboardClick"/>
+                    <Button x:Name="BtnViewSplit" Content="Chia đôi" Style="{StaticResource TopBtn}" Margin="0,0,6,0" Click="OnViewSplitClick"/>
+                    <Button x:Name="BtnViewLive" Content="Xem LIVE phòng này" Style="{StaticResource TopBtn}" Margin="0,0,6,0" Click="OnViewLiveClick"/>
+                    <Button x:Name="BtnViewBackstage" Content="🏢 LIVE Backstage" Style="{StaticResource TopBtn}" Click="OnViewBackstageClick"/>
+                </StackPanel>
+
+                <!-- Quick Multi-Room Connect -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" DockPanel.Dock="Right">
+                    <Border Background="#111827" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="#64748b" Margin="0,0,6,0"/>
+                            <TextBlock x:Name="TxtCaptureStatus" Text="0/6 phòng LIVE" FontSize="12" Foreground="#cbd5e1" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+
+                    <ComboBox x:Name="CmbActiveRoom" Width="118" Height="30" VerticalContentAlignment="Center"
+                              Margin="0,0,6,0" FontSize="12.5" SelectionChanged="OnActiveRoomSelectionChanged"/>
+
+                    <TextBox x:Name="TxtChannel" Width="180" Height="30" VerticalContentAlignment="Center"
+                             Background="#020617" Foreground="#f8fafc" BorderBrush="#334155" BorderThickness="1"
+                             Padding="8,0" FontSize="12.5" Margin="0,0,6,0"
+                             ToolTip="Nhập @id_kenh hoặc dán link phòng TikTok LIVE cho phòng đang chọn"
+                             KeyDown="OnChannelKeyDown"/>
+                    <Button Content="Mở LIVE" Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0" Click="OnConnectClick"/>
+                    <Button x:Name="BtnUltraLight" Content="🎬 Video: BẬT" Style="{StaticResource TopBtn}" Margin="0,0,6,0"
+                            ToolTip="Tạm ẩn video an toàn (DOM Pause) cho phòng đang chọn để tiết kiệm CPU" Click="OnToggleUltraLightClick"/>
+                    <Button x:Name="BtnMute" Content="🔇 Tắt tiếng" Style="{StaticResource TopBtn}" Margin="0,0,6,0" Click="OnToggleMuteClick"/>
+                    <Button Content="🔐 Đăng nhập phòng này" Style="{StaticResource TopBtn}" Margin="0,0,6,0"
+                            ToolTip="Mở trang chủ TikTok trong profile riêng của phòng đang chọn để đăng nhập nick phụ riêng" Click="OnTikTokLoginClick"/>
+                    <Button Content="↻" ToolTip="Tải lại phòng đang chọn" Style="{StaticResource TopBtn}" Click="OnReloadLiveClick"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Main Workspace: Dashboard WebView2 + Multi-Room Live WebView2 Host + LIVE Backstage Pane -->
+        <Grid Grid.Row="1" x:Name="ContentGrid">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="ColDashboard" Width="*"/>
+                <ColumnDefinition x:Name="ColSplitter" Width="0"/>
+                <ColumnDefinition x:Name="ColLiveRoom" Width="0"/>
+                <ColumnDefinition x:Name="ColBackstage" Width="0"/>
+            </Grid.ColumnDefinitions>
+
+            <wv2:WebView2 x:Name="DashboardWebView" Grid.Column="0" DefaultBackgroundColor="#0b0f19"/>
+
+            <GridSplitter x:Name="MainSplitter" Grid.Column="1" Width="5" HorizontalAlignment="Stretch"
+                          Background="#1e293b" Visibility="Collapsed"/>
+
+            <!-- Dynamic host holding all active rooms' WebView2 instances simultaneously -->
+            <Grid x:Name="LiveRoomsHost" Grid.Column="2" Background="#000000"/>
+
+            <!-- Dedicated TikTok LIVE Backstage Admin Portal + API Sniffer -->
+            <Grid x:Name="BackstagePane" Grid.Column="3" Background="#0b0f19" Visibility="Hidden">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="44"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Background="#111827" BorderBrush="#1e293b" BorderThickness="0,0,0,1" Padding="10,0">
+                    <DockPanel LastChildFill="False">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" DockPanel.Dock="Left">
+                            <TextBlock Text="🏢 TikTok LIVE Backstage" FontWeight="Bold" FontSize="13" Foreground="#fbbf24" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBox x:Name="TxtBackstageUrl" Width="340" Height="28" VerticalContentAlignment="Center"
+                                     Text="https://live-backstage.tiktok.com/"
+                                     Background="#020617" Foreground="#f8fafc" BorderBrush="#334155" BorderThickness="1"
+                                     Padding="8,0" FontSize="12" Margin="0,0,6,0" KeyDown="OnBackstageUrlKeyDown"/>
+                            <Button Content="Đi tới" Style="{StaticResource TopBtn}" Margin="0,0,6,0" Click="OnBackstageGoClick"/>
+                            <Button Content="↻" Style="{StaticResource TopBtn}" Click="OnBackstageReloadClick"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" DockPanel.Dock="Right">
+                            <Button x:Name="BtnBackstageSniff" Content="🔍 Ghi mẫu API Backstage: TẮT" Style="{StaticResource TopBtn}" Margin="0,0,6,0"
+                                    ToolTip="Bật khi phòng đang LIVE để tự ghi cấu trúc JSON/WebSocket của Backstage vào data\backstage_trace.json (không lưu mật khẩu/cookie)"
+                                    Click="OnToggleBackstageSniffClick"/>
+                            <Button Content="📁 Mở file mẫu API" Style="{StaticResource TopBtn}" Click="OnOpenBackstageTraceClick"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <wv2:WebView2 x:Name="BackstageWebView" Grid.Row="1" DefaultBackgroundColor="#0b0f19"/>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>
