@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Idol Score Board · Passion Star</title>
 <script src="./animate-kit/firebase-meter.js"></script>
+<link rel="stylesheet" href="./animate-kit/idol-board-pro.css">
+<script src="./animate-kit/idol-board-pro.js"></script>
 <link rel="icon" href="./icon/timeline.svg" type="image/svg+xml">
 <style>
 :root {
@@ -1646,6 +1648,10 @@ let spotlightDir = 'bottom'; // 'bottom' | 'top' | 'off'
 const spotlightDoneIds = new Set();
 const unlockedElimIds = new Set();
 let dirtyCoinRowId = null;
+let hasInitRankMap = false;
+let prevRankMap = new Map();
+const activeRankDeltas = new Map();
+let deltaClearTm = null;
 
 // ==================== KHỞI TẠO DỮ LIỆU BAN ĐẦU ====================
 function buildInitialBoardFromRoster(rGroups) {
@@ -2157,7 +2163,7 @@ function renderRowInputHTML(r, idx, spotInfo) {
     ? `<button type="button" class="lock-btn ${isUnlocked ? 'unlocked' : ''}" onclick="toggleUnlockElimCoin('${r.id}')" title="${isUnlocked ? 'Khóa lại ô nhập coin' : 'Mở khóa để sửa số coin'}">${isUnlocked ? '🔓' : '🔒'}</button>`
     : '';
   return `<tr class="${trCls}" data-row-id="${r.id}">
-    <td class="n">${isSpot ? '👉' : (idx + 1)}</td>
+    <td class="n">${isSpot ? '<span class="spot-dot" title="Đang nổi bật"></span>' : (idx + 1)}</td>
     <td><input class="inp-name" value="${esc(r.name)}" list="names" onchange="upd('${r.id}','name',this.value)" title="${esc(r.name)}${isElim ? ' (Đã bị loại)' : ''}${isSpot ? ' (Đang nổi bật theo BXH #' + spotInfo.rank + ')' : ''}"></td>
     <td><div class="coin-cell"><input class="num" data-rid="${r.id}" data-idx="${idx}" value="${r.coin ? fmt(r.coin) : '0'}" ${isUnlocked ? '' : 'disabled'} onfocus="this.select()" oninput="onCoinLiveInput(this,'${r.id}')" onblur="onCoinEditCommit('${r.id}')" onkeydown="onCoinKeyNav(event,${idx},'${r.id}')">${lockBtn}</div></td>
     <td><select class="sel-grp" style="color:${gcolor(r.group)}" onchange="upd('${r.id}','group',this.value)">${gopts(r.group)}</select></td>
@@ -2168,15 +2174,26 @@ function renderRowInputHTML(r, idx, spotInfo) {
 function renderRankRowHTML(r, rankIdx) {
   const isElim = !!r.eliminated;
   const col = gcolor(r.group);
+  const isTop1 = !isElim && rankIdx === 0 && Number(r.coin) > 0;
   const badgeHTML = isElim
     ? `<span class="badge b-elim">LOẠI</span>`
-    : `<span class="badge ${rankIdx < 3 ? 'b' + (rankIdx + 1) : ''}">${rankIdx < 3 ? 'TOP ' + (rankIdx + 1) : (rankIdx + 1)}</span>`;
+    : `<span class="badge ${rankIdx < 3 ? 'b' + (rankIdx + 1) : ''}">${rankIdx === 0 ? '👑 TOP 1' : (rankIdx < 3 ? 'TOP ' + (rankIdx + 1) : (rankIdx + 1))}</span>`;
   const actBtn = isElim
     ? `<button type="button" class="elim-btn restore" onclick="toggleEliminated('${r.id}')" title="Khôi phục ${esc(r.name)}">↺</button>`
     : `<button type="button" class="elim-btn" onclick="toggleEliminated('${r.id}')" title="Đánh dấu ${esc(r.name)} bị loại">🚫</button>`;
-  return `<tr class="${isElim ? 'is-elim' : ''}">
+
+  const fx = !isElim ? activeRankDeltas.get(r.id) : null;
+  let deltaHTML = '';
+  let extraCls = isTop1 ? 'is-top1' : '';
+  if (fx && fx.expiresAt > Date.now()) {
+    if (fx.isNewTop1) extraCls += ' fx-top1-new';
+    if (fx.delta > 0) deltaHTML = `<span class="delta-pill up">▲${fx.delta}</span>`;
+    else if (fx.delta < 0) deltaHTML = `<span class="delta-pill down">▼${Math.abs(fx.delta)}</span>`;
+  }
+
+  return `<tr class="${[isElim ? 'is-elim' : '', extraCls].filter(Boolean).join(' ')}" data-rk-id="${r.id}">
     <td>${badgeHTML}</td>
-    <td><b>${esc(r.name)}</b></td>
+    <td><b>${esc(r.name)}</b>${deltaHTML}</td>
     <td><span class="tag" style="background:${col}18;color:${col}">${esc(gname(r.group))}</span></td>
     <td class="num ${r.coin ? '' : 'zero'}">${fmt(r.coin)}</td>
     <td style="text-align:center;padding:0 2px">${actBtn}</td>
@@ -2219,8 +2236,8 @@ function render(full = true) {
 
     const spotInfo = getSpotlightInfo();
     if ($('spotlightTargetInfo')) {
-      $('spotlightTargetInfo').textContent = spotInfo
-        ? `👉 #${spotInfo.rank} ${spotInfo.name}`
+      $('spotlightTargetInfo').innerHTML = spotInfo
+        ? `<span class="spot-dot"></span> #${spotInfo.rank} ${esc(spotInfo.name)}`
         : '';
     }
     if ($('btnResetSpotlight')) {
@@ -2242,9 +2259,37 @@ function render(full = true) {
     }
   }
 
-  // Bảng 2: Xếp hạng cao -> thấp (người còn thi lên trên, người bị loại xuống dưới)
+  // Bảng 2: Xếp hạng cao -> thấp (người còn thi lên trên, người bị loại xuống dưới) + FLIP rút gỗ
+  const firstRkRects = window.IdolProUI ? window.IdolProUI.captureRowRects('#c2Split', 'data-rk-id') : null;
   const activeRows = c.rows.filter(r => !r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
   const elimRows = c.rows.filter(r => r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
+
+  const improvedIds = new Set();
+  const nextRankMap = new Map();
+  activeRows.forEach((r, i) => nextRankMap.set(r.id, i));
+  if (hasInitRankMap) {
+    const nowTs = Date.now();
+    activeRows.forEach((r, newIdx) => {
+      const oldIdx = prevRankMap.get(r.id);
+      if (oldIdx !== undefined && oldIdx !== newIdx) {
+        const delta = oldIdx - newIdx;
+        const isNewTop1 = (newIdx === 0 && oldIdx > 0 && Number(r.coin) > 0);
+        activeRankDeltas.set(r.id, { delta, isNewTop1, expiresAt: nowTs + 3200 });
+        if (delta > 0) improvedIds.add(r.id);
+      }
+    });
+    clearTimeout(deltaClearTm);
+    deltaClearTm = setTimeout(() => {
+      const ts = Date.now();
+      let changed = false;
+      activeRankDeltas.forEach((v, k) => { if (v.expiresAt <= ts) { activeRankDeltas.delete(k); changed = true; } });
+      if (changed) render(false);
+    }, 3400);
+  } else if (activeRows.length > 0) {
+    hasInitRankMap = true;
+  }
+  prevRankMap = nextRankMap;
+
   const rankedItems = [
     ...activeRows.map((r, i) => ({ r, rankIdx: i })),
     ...elimRows.map(r => ({ r, rankIdx: -1 }))
@@ -2273,6 +2318,9 @@ function render(full = true) {
     const halfRk = Math.ceil(rankedItems.length / 2);
     $('t2Left').innerHTML = rankedItems.slice(0, halfRk).map(x => renderRankRowHTML(x.r, x.rankIdx)).join('');
     $('t2Right').innerHTML = rankedItems.slice(halfRk).map(x => renderRankRowHTML(x.r, x.rankIdx)).join('');
+  }
+  if (window.IdolProUI && firstRkRects && firstRkRects.size > 0) {
+    window.IdolProUI.playRowFlip('#c2Split', 'data-rk-id', firstRkRects, improvedIds);
   }
 
   // Bảng 3: Tổng điểm theo nhóm (chỉ hiển thị các nhóm đang có thành viên tham gia kỳ thi)
@@ -2347,11 +2395,13 @@ window.toggleUnlockElimCoin = function(rowId) {
 window.syncOrderFromRank = function() {
   const c = cur();
   if (!c || !c.rows.length) return;
+  const firstC1 = window.IdolProUI ? window.IdolProUI.captureRowRects('#c1Split', 'data-row-id') : null;
   const active = c.rows.filter(r => !r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
   const elim = c.rows.filter(r => r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
   c.rows = [...active, ...elim];
   saveBoard(true);
   render(true);
+  if (window.IdolProUI && firstC1) window.IdolProUI.playRowFlip('#c1Split', 'data-row-id', firstC1);
   toast('⇅ Đã đồng bộ thứ tự Bảng 1 khớp với Bảng 2!');
 };
 
@@ -3388,7 +3438,7 @@ function buildExportCanvas() {
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
 
-  const FONT = '"Inter", "Segoe UI", system-ui, -apple-system, sans-serif';
+  const FONT = '"Be Vietnam Pro", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif';
 
   // 1. Nền tổng thể
   ctx.fillStyle = '#f3eff8';

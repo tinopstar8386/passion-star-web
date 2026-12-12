@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Bảng Xếp Hạng Idol · Passion Star</title>
 <script src="./animate-kit/firebase-meter.js"></script>
+<link rel="stylesheet" href="./animate-kit/idol-board-pro.css">
+<script src="./animate-kit/idol-board-pro.js"></script>
 <link rel="icon" href="./icon/timeline.svg" type="image/svg+xml">
 <style>
 :root {
@@ -858,24 +860,6 @@ tr.fx-top1-crown td {
 </head>
 <body>
 
-<canvas id="fxCanvas"></canvas>
-
-<!-- BANNER HOÀNG KIM KHI CÓ IDOL MỚI LÊN TOP 1 -->
-<div class="top1-banner-wrap" id="top1Banner">
-  <div class="top1-banner-card">
-    <div class="top1-banner-inner">
-      <div class="top1-crown-ico">👑</div>
-      <div class="top1-kicker" id="top1Kicker">TÂN VƯƠNG TOP 1</div>
-      <div class="top1-idol-name" id="top1Name">IDOL</div>
-      <div class="top1-meta">
-        <span id="top1Group">TEAM</span>
-        <span>·</span>
-        <span class="top1-coin" id="top1Coin">0</span>
-      </div>
-    </div>
-  </div>
-</div>
-
 <header>
   <div class="brand">
     <h1 id="hdrTitle">🏆 Bảng Xếp Hạng Idol</h1>
@@ -1253,140 +1237,30 @@ window.setLang = function(nextLang) {
   if ($('exportImgModal').classList.contains('open')) onExportFilterOptionChange();
 };
 
-// ==================== HIỆU ỨNG PHÁO HOA & TÂN VƯƠNG TOP 1 ====================
-const fxParticles = [];
-let fxRafId = null;
-
-function resizeFxCanvas() {
-  const cv = $('fxCanvas');
-  if (!cv) return;
-  cv.width = window.innerWidth;
-  cv.height = window.innerHeight;
-}
-window.addEventListener('resize', resizeFxCanvas);
-resizeFxCanvas();
-
-function spawnConfettiBurst(count, colors, originYRatio = 0.45, spread = 14) {
-  const cv = $('fxCanvas');
-  if (!cv) return;
-  if (!cv.width) resizeFxCanvas();
-  const cx = cv.width / 2;
-  const cy = cv.height * originYRatio;
-  for (let i = 0; i < count; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = (0.35 + Math.random() * 0.95) * spread;
-    fxParticles.push({
-      x: cx + (Math.random() - 0.5) * 140,
-      y: cy + (Math.random() - 0.5) * 40,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 4.5,
-      size: 5 + Math.random() * 7,
-      color: colors[Math.floor(Math.random() * colors.length)],
-      rot: Math.random() * Math.PI * 2,
-      vrot: (Math.random() - 0.5) * 0.28,
-      life: 1,
-      decay: 0.008 + Math.random() * 0.009,
-      shape: Math.random() > 0.4 ? 'rect' : 'star'
-    });
-  }
-  if (!fxRafId) fxLoop();
-}
-
-function fxLoop() {
-  const cv = $('fxCanvas');
-  if (!cv) return;
-  const ctx = cv.getContext('2d');
-  ctx.clearRect(0, 0, cv.width, cv.height);
-  for (let i = fxParticles.length - 1; i >= 0; i--) {
-    const p = fxParticles[i];
-    p.x += p.vx;
-    p.y += p.vy;
-    p.vy += 0.22;
-    p.vx *= 0.99;
-    p.rot += p.vrot;
-    p.life -= p.decay;
-    if (p.life <= 0 || p.y > cv.height + 40) {
-      fxParticles.splice(i, 1);
-      continue;
-    }
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
-    ctx.translate(p.x, p.y);
-    ctx.rotate(p.rot);
-    ctx.fillStyle = p.color;
-    if (p.shape === 'star') {
-      ctx.beginPath();
-      for (let s = 0; s < 5; s++) {
-        const a1 = (s * 2 * Math.PI) / 5 - Math.PI / 2;
-        const a2 = a1 + Math.PI / 5;
-        ctx.lineTo(Math.cos(a1) * p.size, Math.sin(a1) * p.size);
-        ctx.lineTo(Math.cos(a2) * (p.size * 0.45), Math.sin(a2) * (p.size * 0.45));
-      }
-      ctx.closePath();
-      ctx.fill();
-    } else {
-      ctx.fillRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6);
-    }
-    ctx.restore();
-  }
-  if (fxParticles.length > 0) fxRafId = requestAnimationFrame(fxLoop);
-  else fxRafId = null;
-}
-
-let top1BannerTimer = null;
-function triggerTop1Celebration(idolRow) {
-  const t = T();
-  $('top1Kicker').textContent = t.top1Kicker;
-  $('top1Name').textContent = idolRow.name;
-  $('top1Group').textContent = gname(idolRow.group);
-  $('top1Coin').textContent = fmt(idolRow.coin);
-  $('top1Banner').classList.add('show');
-
-  // 3 đợt pháo hoa vàng kim + hồng tím hoành tráng
-  const royalColors = ['#fde047', '#f59e0b', '#fbbf24', '#ffffff', '#db2777', '#a855f7', '#38bdf8'];
-  spawnConfettiBurst(110, royalColors, 0.45, 16);
-  setTimeout(() => spawnConfettiBurst(80, royalColors, 0.3, 14), 380);
-  setTimeout(() => spawnConfettiBurst(70, royalColors, 0.55, 13), 820);
-
-  clearTimeout(top1BannerTimer);
-  top1BannerTimer = setTimeout(() => {
-    $('top1Banner').classList.remove('show');
-  }, 3600);
-}
-
-function triggerRankUpEffect() {
-  spawnConfettiBurst(42, ['#34d399', '#fde047', '#a855f7', '#ec4899'], 0.35, 11);
-}
-
+// ==================== THEO DÕI THAY ĐỔI THỨ HẠNG (FLIP RÚT GỖ + VIỀN KHUNG TOP 1) ====================
 function detectRankChanges(activeRows) {
   const nextMap = new Map();
+  const improvedIds = new Set();
   activeRows.forEach((r, idx) => nextMap.set(r.id, idx));
 
   if (!hasInitializedRanks) {
     prevRankMap = nextMap;
     hasInitializedRanks = activeRows.length > 0;
-    return;
+    return improvedIds;
   }
 
-  let newTop1Row = null;
-  let bigJump = false;
   const now = Date.now();
-
   activeRows.forEach((r, newIdx) => {
     const oldIdx = prevRankMap.get(r.id);
     if (oldIdx !== undefined && oldIdx !== newIdx) {
-      const delta = oldIdx - newIdx; // > 0 là thăng hạng
+      const delta = oldIdx - newIdx;
       const isNewTop1 = (newIdx === 0 && oldIdx > 0 && Number(r.coin) > 0);
-      activeRankDeltas.set(r.id, { delta, isNewTop1, expiresAt: now + 3800 });
-      if (isNewTop1) newTop1Row = r;
-      else if (delta >= 2 || (delta > 0 && newIdx < 3)) bigJump = true;
+      activeRankDeltas.set(r.id, { delta, isNewTop1, expiresAt: now + 3400 });
+      if (delta > 0) improvedIds.add(r.id);
     }
   });
 
   prevRankMap = nextMap;
-
-  if (newTop1Row) triggerTop1Celebration(newTop1Row);
-  else if (bigJump) triggerRankUpEffect();
 
   clearTimeout(deltaCleanupTimer);
   deltaCleanupTimer = setTimeout(() => {
@@ -1396,7 +1270,9 @@ function detectRankChanges(activeRows) {
       if (v.expiresAt <= ts) { activeRankDeltas.delete(k); removed = true; }
     });
     if (removed) render(false);
-  }, 4000);
+  }, 3600);
+
+  return improvedIds;
 }
 
 // ==================== LOAD LOCAL & FIREBASE ====================
@@ -1457,27 +1333,21 @@ function renderRankRowHTML(r, rankIdx) {
   const t = T();
   const isElim = !!r.eliminated;
   const col = gcolor(r.group);
+  const isTop1 = !isElim && rankIdx === 0 && Number(r.coin) > 0;
   const badgeHTML = isElim
     ? `<span class="badge b-elim">${t.elimBadge}</span>`
-    : `<span class="badge ${rankIdx < 3 ? 'b' + (rankIdx + 1) : ''}">${rankIdx < 3 ? 'TOP ' + (rankIdx + 1) : (rankIdx + 1)}</span>`;
+    : `<span class="badge ${rankIdx < 3 ? 'b' + (rankIdx + 1) : ''}">${rankIdx === 0 ? '👑 TOP 1' : (rankIdx < 3 ? 'TOP ' + (rankIdx + 1) : (rankIdx + 1))}</span>`;
 
   const fx = !isElim ? activeRankDeltas.get(r.id) : null;
-  let rowCls = isElim ? 'is-elim' : '';
+  let rowCls = isElim ? 'is-elim' : (isTop1 ? 'is-top1' : '');
   let deltaHTML = '';
   if (fx && fx.expiresAt > Date.now()) {
-    if (fx.isNewTop1) {
-      rowCls += ' fx-top1-crown';
-      deltaHTML = `<span class="delta-pill up">👑 +${fx.delta}</span>`;
-    } else if (fx.delta > 0) {
-      rowCls += ' fx-rank-up';
-      deltaHTML = `<span class="delta-pill up">▲${fx.delta}</span>`;
-    } else if (fx.delta < 0) {
-      rowCls += ' fx-rank-down';
-      deltaHTML = `<span class="delta-pill down">▼${Math.abs(fx.delta)}</span>`;
-    }
+    if (fx.isNewTop1) rowCls += ' fx-top1-new';
+    if (fx.delta > 0) deltaHTML = `<span class="delta-pill up">▲${fx.delta}</span>`;
+    else if (fx.delta < 0) deltaHTML = `<span class="delta-pill down">▼${Math.abs(fx.delta)}</span>`;
   }
 
-  return `<tr class="${rowCls.trim()}">
+  return `<tr class="${rowCls.trim()}" data-rk-id="${r.id}">
     <td>${badgeHTML}</td>
     <td><b>${esc(r.name)}</b>${deltaHTML}</td>
     <td><span class="tag" style="background:${col}18;color:${col}">${esc(gname(r.group))}</span></td>
@@ -1497,10 +1367,11 @@ function render(checkFx = false) {
 
   $('contestNameBadge').textContent = c.name || t.hdrTitle;
 
+  const firstRkRects = checkFx && window.IdolProUI ? window.IdolProUI.captureRowRects('#c2Split', 'data-rk-id') : null;
   const activeRows = c.rows.filter(r => !r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
   const elimRows = c.rows.filter(r => r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
 
-  if (checkFx) detectRankChanges(activeRows);
+  const improvedIds = checkFx ? detectRankChanges(activeRows) : new Set();
 
   const rankedItems = [
     ...activeRows.map((r, i) => ({ r, rankIdx: i })),
@@ -1524,6 +1395,9 @@ function render(checkFx = false) {
     const halfRk = Math.ceil(rankedItems.length / 2);
     $('t2Left').innerHTML = rankedItems.slice(0, halfRk).map(x => renderRankRowHTML(x.r, x.rankIdx)).join('');
     $('t2Right').innerHTML = rankedItems.slice(halfRk).map(x => renderRankRowHTML(x.r, x.rankIdx)).join('');
+  }
+  if (checkFx && window.IdolProUI && firstRkRects && firstRkRects.size > 0) {
+    window.IdolProUI.playRowFlip('#c2Split', 'data-rk-id', firstRkRects, improvedIds);
   }
 
   // Bảng tổng nhóm
@@ -1845,7 +1719,7 @@ function buildExportCanvas() {
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
 
-  const FONT = '"Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  const FONT = '"Be Vietnam Pro", "Noto Sans SC", "Inter", "Segoe UI", system-ui, sans-serif';
 
   ctx.fillStyle = '#f3eff8';
   ctx.fillRect(0, 0, W, H);
