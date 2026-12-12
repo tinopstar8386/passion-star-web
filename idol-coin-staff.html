@@ -361,20 +361,6 @@ button.lock-btn.unlocked {
   background: #dcfce7;
   color: #15803d;
 }
-tr.is-spotlight td {
-  background: linear-gradient(90deg, #fef08a 0%, #fde68a 60%, #fef9c3 100%) !important;
-  border-top: 2px solid #f59e0b;
-  border-bottom: 2px solid #f59e0b;
-}
-tr.is-spotlight td.n {
-  color: #92400e;
-  font-weight: 900;
-}
-tr.is-spotlight input.num {
-  background: #ffffff !important;
-  border-color: #d97706 !important;
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
-}
 
 td.n {
   color: var(--mute);
@@ -407,12 +393,13 @@ td input.num:focus {
 }
 
 /* Cột Bảng 2 (Xếp hạng + nút Loại giống Host) */
-col.c2-rk { width: 16%; }
-col.c2-name { width: 27%; }
+col.c2-rk { width: 18%; }
+col.c2-name { width: 25%; }
 col.c2-grp { width: 22%; }
 col.c2-coin { width: 21%; }
 col.c2-act { width: 14%; }
 .c2 th, .c1 th { padding: 4px 3px; font-size: 10px; letter-spacing: 0.2px; }
+.c2 .badge { padding: 1.5px 4px; font-size: 9.5px; min-width: 22px; }
 
 .c2-subbar {
   flex-shrink: 0;
@@ -1025,10 +1012,13 @@ button.elim-btn.restore:hover { background: #99f6e4; color: #115e59; }
       <span>nhập số coin &amp; tự lưu</span>
     </h2>
     <div class="toolbar-staff">
-      <select id="filterGroup" onchange="render(true)" title="Lọc theo nhóm để nhập nhanh">
+      <select id="filterGroup" onchange="render(true, false)" title="Lọc theo nhóm để nhập nhanh">
         <option value="">🔍 Tất cả nhóm</option>
       </select>
-      <button type="button" class="light" onclick="syncOrderFromRank()" title="Sắp xếp thứ tự Bảng 1 khớp với Bảng 2 để nhập dễ hơn">⇅ Theo thứ tự BXH</button>
+      <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+        <button type="button" class="light" onclick="syncOrderFromRank()" title="Sắp xếp thứ tự Bảng 1 khớp với Bảng 2 (cao → thấp)">⇅ Theo BXH</button>
+        <button type="button" class="light" onclick="syncOrderFromTimeline()" title="Sắp xếp lại Bảng 1 theo thứ tự Lịch Thi Đấu ban đầu">📅 Theo Lịch</button>
+      </div>
     </div>
     <div class="c1-subbar">
       <div class="c1-subbar-left">
@@ -1238,8 +1228,10 @@ const normKey = s => String(s ?? '').trim().toUpperCase().replace(/[\s:_\-.\(\)]
 const CLIENT_ID = 'staff_' + uid();
 let roster = { groups: JSON.parse(JSON.stringify(DEFAULT_ROSTER_GROUPS)), updatedAt: 0 };
 let S = null;
+let latestTimelineEvent = null;
 let boardSaveTimer = null;
 let spotlightDir = 'bottom'; // 'bottom' | 'top' | 'off'
+let c1SortMode = 'timeline'; // 'timeline' | 'rank' (sắp xếp cục bộ Bảng 1, không bị ghi đè khi sync)
 const spotlightDoneIds = new Set();
 const unlockedElimIds = new Set();
 let dirtyCoinRowId = null;
@@ -1355,7 +1347,7 @@ window.__onFirebaseReady = function() {
             updatedBy: data.updatedBy
           };
           try { localStorage.setItem(STORAGE_BOARD_KEY, JSON.stringify(S)); } catch (e) {}
-          render(!isTypingCoin);
+          render(!isTypingCoin, !isTypingCoin);
           if ($('exportImgModal').classList.contains('open')) onExportFilterOptionChange();
         }
       }
@@ -1364,6 +1356,11 @@ window.__onFirebaseReady = function() {
   }, (err) => {
     console.error('Lỗi đọc idol_coin_board:', err);
     setCloudUI('err', 'Offline');
+  });
+
+  // Lắng nghe Lịch Thi Đấu (chỉ đọc) để hỗ trợ nút sắp xếp lại theo Lịch Thi Đấu
+  onSnapshot(doc(db, 'system_config', 'timeline_event'), (snap) => {
+    if (snap.exists()) latestTimelineEvent = snap.data();
   });
 };
 
@@ -1411,7 +1408,7 @@ function renderRankRowHTML(r, rankIdx) {
   const isTop1 = !isElim && rankIdx === 0 && Number(r.coin) > 0;
   const badgeHTML = isElim
     ? `<span class="badge b-elim">LOẠI</span>`
-    : `<span class="badge ${rankIdx < 3 ? 'b' + (rankIdx + 1) : ''}">${rankIdx === 0 ? '👑 TOP 1' : (rankIdx < 3 ? 'TOP ' + (rankIdx + 1) : (rankIdx + 1))}</span>`;
+    : `<span class="badge ${rankIdx < 3 ? 'b' + (rankIdx + 1) : ''}">${rankIdx < 3 ? 'TOP ' + (rankIdx + 1) : (rankIdx + 1)}</span>`;
   const actBtn = isElim
     ? `<button type="button" class="elim-btn restore" onclick="toggleEliminated('${r.id}')" title="Khôi phục ${esc(r.name)}">↺</button>`
     : `<button type="button" class="elim-btn" onclick="toggleEliminated('${r.id}')" title="Đánh dấu ${esc(r.name)} bị loại">🚫</button>`;
@@ -1434,7 +1431,7 @@ function renderRankRowHTML(r, rankIdx) {
   </tr>`;
 }
 
-function render(full = true) {
+function render(full = true, animateFlip = false) {
   const c = cur();
   if (!c) {
     $('contestNameBadge').textContent = 'Đang tải dữ liệu...';
@@ -1457,9 +1454,13 @@ function render(full = true) {
         return `<option value="${esc(g.id)}" ${g.id === curFilter ? 'selected' : ''}>${esc(g.name)} (${cnt})</option>`;
       }).join('');
 
-    const indexedRows = c.rows
-      .map((r, i) => ({ r, origIdx: i }))
-      .filter(x => !curFilter || x.r.group === curFilter);
+    let displayRows = c.rows.filter(r => !curFilter || r.group === curFilter);
+    if (c1SortMode === 'rank') {
+      const act = displayRows.filter(r => !r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
+      const elm = displayRows.filter(r => r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
+      displayRows = [...act, ...elm];
+    }
+    const indexedRows = displayRows.map((r, i) => ({ r, origIdx: i }));
 
     $('cnt1').textContent = `(${indexedRows.length} idol)`;
 
@@ -1487,15 +1488,15 @@ function render(full = true) {
     }
   }
 
-  // Bảng 2: Xếp hạng cá nhân (người còn lại ở trên, bị loại ở dưới) + FLIP rút gỗ
-  const firstRkRects = window.IdolProUI ? window.IdolProUI.captureRowRects('#c2Split', 'data-rk-id') : null;
+  // Bảng 2: Xếp hạng cá nhân (người còn lại ở trên, bị loại ở dưới) + FLIP rút gỗ khi đã sửa xong
+  const firstRkRects = (animateFlip && window.IdolProUI) ? window.IdolProUI.captureRowRects('#c2Split', 'data-rk-id') : null;
   const activeRows = c.rows.filter(r => !r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
   const elimRows = c.rows.filter(r => r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
 
   const improvedIds = new Set();
   const nextRankMap = new Map();
   activeRows.forEach((r, i) => nextRankMap.set(r.id, i));
-  if (hasInitRankMap) {
+  if (animateFlip && hasInitRankMap) {
     const nowTs = Date.now();
     activeRows.forEach((r, newIdx) => {
       const oldIdx = prevRankMap.get(r.id);
@@ -1511,12 +1512,13 @@ function render(full = true) {
       const ts = Date.now();
       let changed = false;
       activeRankDeltas.forEach((v, k) => { if (v.expiresAt <= ts) { activeRankDeltas.delete(k); changed = true; } });
-      if (changed) render(false);
+      if (changed) render(false, false);
     }, 3400);
-  } else if (activeRows.length > 0) {
+    prevRankMap = nextRankMap;
+  } else if (!hasInitRankMap && activeRows.length > 0) {
     hasInitRankMap = true;
+    prevRankMap = nextRankMap;
   }
-  prevRankMap = nextRankMap;
 
   const rankedItems = [
     ...activeRows.map((r, i) => ({ r, rankIdx: i })),
@@ -1544,7 +1546,7 @@ function render(full = true) {
     $('t2Left').innerHTML = rankedItems.slice(0, halfRk).map(x => renderRankRowHTML(x.r, x.rankIdx)).join('');
     $('t2Right').innerHTML = rankedItems.slice(halfRk).map(x => renderRankRowHTML(x.r, x.rankIdx)).join('');
   }
-  if (window.IdolProUI && firstRkRects && firstRkRects.size > 0) {
+  if (animateFlip && window.IdolProUI && firstRkRects && firstRkRects.size > 0) {
     window.IdolProUI.playRowFlip('#c2Split', 'data-rk-id', firstRkRects, improvedIds);
   }
 
@@ -1611,13 +1613,20 @@ window.syncOrderFromRank = function() {
   const c = cur();
   if (!c || !c.rows.length) return;
   const firstC1 = window.IdolProUI ? window.IdolProUI.captureRowRects('#c1Split', 'data-row-id') : null;
-  const active = c.rows.filter(r => !r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
-  const elim = c.rows.filter(r => r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
-  c.rows = [...active, ...elim];
-  saveBoard(true);
-  render(true);
+  c1SortMode = 'rank';
+  render(true, false);
   if (window.IdolProUI && firstC1) window.IdolProUI.playRowFlip('#c1Split', 'data-row-id', firstC1);
-  toast('⇅ Đã đồng bộ thứ tự Bảng 1 khớp với Bảng 2!');
+  toast('⇅ Đã sắp xếp Bảng 1 theo thứ tự Bảng Xếp Hạng!');
+};
+
+window.syncOrderFromTimeline = function() {
+  const c = cur();
+  if (!c || !c.rows.length) return;
+  const firstC1 = window.IdolProUI ? window.IdolProUI.captureRowRects('#c1Split', 'data-row-id') : null;
+  c1SortMode = 'timeline';
+  render(true, false);
+  if (window.IdolProUI && firstC1) window.IdolProUI.playRowFlip('#c1Split', 'data-row-id', firstC1);
+  toast('📅 Đã sắp xếp lại Bảng 1 theo thứ tự Lịch Thi Đấu!');
 };
 
 window.onCoinLiveInput = function(inp, rowId) {
@@ -1631,37 +1640,38 @@ window.onCoinLiveInput = function(inp, rowId) {
     dirtyCoinRowId = rowId;
     if (!c.coinMemory || typeof c.coinMemory !== 'object') c.coinMemory = {};
     c.coinMemory[normKey(r.name)] = val;
-    saveBoard(false);
-    render(false);
+    // Không chạy FLIP lúc đang gõ dở tay; chỉ chạy khi sửa xong (Enter hoặc rời ô)
   }
 };
 
 window.onCoinEditCommit = function(rowId) {
   if (dirtyCoinRowId === rowId) {
     dirtyCoinRowId = null;
-    if (spotlightDir !== 'off') {
-      spotlightDoneIds.add(rowId);
-      render(true);
-      setTimeout(scrollSpotlightIntoView, 40);
-    }
+    if (spotlightDir !== 'off') spotlightDoneIds.add(rowId);
+    saveBoard(true);
+    render(true, true);
+    if (spotlightDir !== 'off') setTimeout(scrollSpotlightIntoView, 40);
   }
 };
 
 window.onCoinKeyNav = function(e, idx, rowId) {
   if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
-    if (e.key === 'Enter' && dirtyCoinRowId === rowId && spotlightDir !== 'off') {
+    if (dirtyCoinRowId === rowId) {
       dirtyCoinRowId = null;
-      spotlightDoneIds.add(rowId);
-      render(true);
-      const nextSpot = getSpotlightInfo();
-      if (nextSpot) {
-        const spotInp = document.querySelector(`input.num[data-rid="${nextSpot.id}"]`);
-        if (spotInp && !spotInp.disabled) {
-          spotInp.focus();
-          spotInp.select();
-          scrollSpotlightIntoView();
-          return;
+      if (spotlightDir !== 'off') spotlightDoneIds.add(rowId);
+      saveBoard(true);
+      render(true, true);
+      if (e.key === 'Enter' && spotlightDir !== 'off') {
+        const nextSpot = getSpotlightInfo();
+        if (nextSpot) {
+          const spotInp = document.querySelector(`input.num[data-rid="${nextSpot.id}"]`);
+          if (spotInp && !spotInp.disabled) {
+            spotInp.focus();
+            spotInp.select();
+            scrollSpotlightIntoView();
+            return;
+          }
         }
       }
     }
@@ -1682,7 +1692,7 @@ window.toggleEliminated = function(id) {
   r.eliminated = !r.eliminated;
   if (!r.eliminated) unlockedElimIds.delete(id);
   saveBoard(true);
-  render(true);
+  render(true, true);
   if ($('exportImgModal').classList.contains('open')) onExportFilterOptionChange();
   toast(r.eliminated ? `🚫 Đã đánh dấu ${r.name} bị loại (đã khóa ô nhập điểm)` : `↺ Đã khôi phục ${r.name} vào bảng xếp hạng`);
 };
@@ -1694,7 +1704,7 @@ window.restoreAllEliminated = function() {
   c.rows.forEach(r => { if (r.eliminated) { r.eliminated = false; unlockedElimIds.delete(r.id); cnt++; } });
   if (!cnt) return;
   saveBoard(true);
-  render(true);
+  render(true, true);
   if ($('exportImgModal').classList.contains('open')) onExportFilterOptionChange();
   toast(`↺ Đã khôi phục toàn bộ ${cnt} idol bị loại`);
 };

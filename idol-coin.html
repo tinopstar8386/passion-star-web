@@ -410,38 +410,6 @@ button.lock-btn.unlocked {
   background: #dcfce7;
   color: #15803d;
 }
-tr.is-spotlight td {
-  background: linear-gradient(90deg, #fef08a 0%, #fde68a 60%, #fef9c3 100%) !important;
-  border-top: 2px solid #f59e0b;
-  border-bottom: 2px solid #f59e0b;
-}
-tr.is-spotlight td.n {
-  color: #92400e;
-  font-weight: 900;
-}
-tr.is-spotlight input.num {
-  background: #ffffff !important;
-  border-color: #d97706 !important;
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
-}
-.spot-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
-  border-radius: 99px;
-  background: #f59e0b;
-  color: #fff;
-  font-size: 9.5px;
-  font-weight: 900;
-  margin-left: 3px;
-  vertical-align: middle;
-  animation: spotPulse 1.3s ease-in-out infinite;
-}
-@keyframes spotPulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.07); }
-}
 
 td.n {
   color: var(--mute);
@@ -493,12 +461,13 @@ td input:focus, td select:focus {
 }
 
 /* Cột Bảng 2 (Xếp hạng) */
-col.c2-rk { width: 16%; }
-col.c2-name { width: 27%; }
+col.c2-rk { width: 18%; }
+col.c2-name { width: 25%; }
 col.c2-grp { width: 22%; }
 col.c2-coin { width: 21%; }
 col.c2-act { width: 14%; }
 .c2 th { padding: 4px 3px; font-size: 10px; letter-spacing: 0.2px; }
+.c2 .badge { padding: 1.5px 4px; font-size: 9.5px; min-width: 22px; }
 
 .c2-subbar {
   flex-shrink: 0;
@@ -1359,7 +1328,8 @@ tr.is-elim td b, tr.is-elim input.inp-name {
         <button type="button" class="light" id="btnResetSpotlight" style="display:none" onclick="resetSpotlightPass()" title="Bắt đầu lại lượt hiện nổi">↺ Lượt mới</button>
       </div>
       <div class="c1-subbar-right">
-        <button type="button" class="light" onclick="syncOrderFromRank()" title="Sắp xếp thứ tự Bảng 1 khớp với Bảng 2 để nhập dễ hơn">⇅ Theo thứ tự BXH</button>
+        <button type="button" class="light" onclick="syncOrderFromRank()" title="Sắp xếp thứ tự Bảng 1 khớp với Bảng 2 (cao → thấp)">⇅ Theo BXH</button>
+        <button type="button" class="light" onclick="syncOrderFromTimeline()" title="Sắp xếp lại Bảng 1 theo thứ tự Lịch Thi Đấu ban đầu">📅 Theo Lịch</button>
       </div>
     </div>
     <datalist id="names"></datalist>
@@ -1645,6 +1615,7 @@ let latestTimelineEvent = null;
 let boardSaveTimer = null;
 let rosterSaveTimer = null;
 let spotlightDir = 'bottom'; // 'bottom' | 'top' | 'off'
+let c1SortMode = 'timeline'; // 'timeline' | 'rank' (chỉ sắp xếp hiển thị cục bộ Bảng 1, không xung đột sync)
 const spotlightDoneIds = new Set();
 const unlockedElimIds = new Set();
 let dirtyCoinRowId = null;
@@ -2072,7 +2043,7 @@ window.__onFirebaseReady = async function() {
             updatedBy: data.updatedBy
           };
           try { localStorage.setItem(STORAGE_BOARD_KEY, JSON.stringify(S)); } catch (e) {}
-          render(!isTypingCoin);
+          render(!isTypingCoin, !isTypingCoin);
         }
       }
       setCloudUI('ok', 'Firebase Live');
@@ -2177,7 +2148,7 @@ function renderRankRowHTML(r, rankIdx) {
   const isTop1 = !isElim && rankIdx === 0 && Number(r.coin) > 0;
   const badgeHTML = isElim
     ? `<span class="badge b-elim">LOẠI</span>`
-    : `<span class="badge ${rankIdx < 3 ? 'b' + (rankIdx + 1) : ''}">${rankIdx === 0 ? '👑 TOP 1' : (rankIdx < 3 ? 'TOP ' + (rankIdx + 1) : (rankIdx + 1))}</span>`;
+    : `<span class="badge ${rankIdx < 3 ? 'b' + (rankIdx + 1) : ''}">${rankIdx < 3 ? 'TOP ' + (rankIdx + 1) : (rankIdx + 1)}</span>`;
   const actBtn = isElim
     ? `<button type="button" class="elim-btn restore" onclick="toggleEliminated('${r.id}')" title="Khôi phục ${esc(r.name)}">↺</button>`
     : `<button type="button" class="elim-btn" onclick="toggleEliminated('${r.id}')" title="Đánh dấu ${esc(r.name)} bị loại">🚫</button>`;
@@ -2200,7 +2171,7 @@ function renderRankRowHTML(r, rankIdx) {
   </tr>`;
 }
 
-function render(full = true) {
+function render(full = true, animateFlip = false) {
   const c = cur();
   if (!c) return;
 
@@ -2225,9 +2196,13 @@ function render(full = true) {
     const prevAg = $('ag').value || curFilter;
     $('ag').innerHTML = gopts(prevAg);
 
-    const indexedRows = c.rows
-      .map((r, i) => ({ r, origIdx: i }))
-      .filter(x => !curFilter || x.r.group === curFilter);
+    let displayRows = c.rows.filter(r => !curFilter || r.group === curFilter);
+    if (c1SortMode === 'rank') {
+      const act = displayRows.filter(r => !r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
+      const elm = displayRows.filter(r => r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
+      displayRows = [...act, ...elm];
+    }
+    const indexedRows = displayRows.map((r, i) => ({ r, origIdx: i }));
 
     $('cnt1').textContent = `(${indexedRows.length} idol)`;
 
@@ -2259,15 +2234,15 @@ function render(full = true) {
     }
   }
 
-  // Bảng 2: Xếp hạng cao -> thấp (người còn thi lên trên, người bị loại xuống dưới) + FLIP rút gỗ
-  const firstRkRects = window.IdolProUI ? window.IdolProUI.captureRowRects('#c2Split', 'data-rk-id') : null;
+  // Bảng 2: Xếp hạng cao -> thấp (người còn thi lên trên, người bị loại xuống dưới) + FLIP rút gỗ khi đã sửa xong
+  const firstRkRects = (animateFlip && window.IdolProUI) ? window.IdolProUI.captureRowRects('#c2Split', 'data-rk-id') : null;
   const activeRows = c.rows.filter(r => !r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
   const elimRows = c.rows.filter(r => r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
 
   const improvedIds = new Set();
   const nextRankMap = new Map();
   activeRows.forEach((r, i) => nextRankMap.set(r.id, i));
-  if (hasInitRankMap) {
+  if (animateFlip && hasInitRankMap) {
     const nowTs = Date.now();
     activeRows.forEach((r, newIdx) => {
       const oldIdx = prevRankMap.get(r.id);
@@ -2283,12 +2258,13 @@ function render(full = true) {
       const ts = Date.now();
       let changed = false;
       activeRankDeltas.forEach((v, k) => { if (v.expiresAt <= ts) { activeRankDeltas.delete(k); changed = true; } });
-      if (changed) render(false);
+      if (changed) render(false, false);
     }, 3400);
-  } else if (activeRows.length > 0) {
+    prevRankMap = nextRankMap;
+  } else if (!hasInitRankMap && activeRows.length > 0) {
     hasInitRankMap = true;
+    prevRankMap = nextRankMap;
   }
-  prevRankMap = nextRankMap;
 
   const rankedItems = [
     ...activeRows.map((r, i) => ({ r, rankIdx: i })),
@@ -2319,7 +2295,7 @@ function render(full = true) {
     $('t2Left').innerHTML = rankedItems.slice(0, halfRk).map(x => renderRankRowHTML(x.r, x.rankIdx)).join('');
     $('t2Right').innerHTML = rankedItems.slice(halfRk).map(x => renderRankRowHTML(x.r, x.rankIdx)).join('');
   }
-  if (window.IdolProUI && firstRkRects && firstRkRects.size > 0) {
+  if (animateFlip && window.IdolProUI && firstRkRects && firstRkRects.size > 0) {
     window.IdolProUI.playRowFlip('#c2Split', 'data-rk-id', firstRkRects, improvedIds);
   }
 
@@ -2396,13 +2372,20 @@ window.syncOrderFromRank = function() {
   const c = cur();
   if (!c || !c.rows.length) return;
   const firstC1 = window.IdolProUI ? window.IdolProUI.captureRowRects('#c1Split', 'data-row-id') : null;
-  const active = c.rows.filter(r => !r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
-  const elim = c.rows.filter(r => r.eliminated).sort((a, b) => (b.coin - a.coin) || a.name.localeCompare(b.name));
-  c.rows = [...active, ...elim];
-  saveBoard(true);
-  render(true);
+  c1SortMode = 'rank';
+  render(true, false);
   if (window.IdolProUI && firstC1) window.IdolProUI.playRowFlip('#c1Split', 'data-row-id', firstC1);
-  toast('⇅ Đã đồng bộ thứ tự Bảng 1 khớp với Bảng 2!');
+  toast('⇅ Đã sắp xếp Bảng 1 theo thứ tự Bảng Xếp Hạng!');
+};
+
+window.syncOrderFromTimeline = function() {
+  const c = cur();
+  if (!c || !c.rows.length) return;
+  const firstC1 = window.IdolProUI ? window.IdolProUI.captureRowRects('#c1Split', 'data-row-id') : null;
+  c1SortMode = 'timeline';
+  render(true, false);
+  if (window.IdolProUI && firstC1) window.IdolProUI.playRowFlip('#c1Split', 'data-row-id', firstC1);
+  toast('📅 Đã sắp xếp lại Bảng 1 theo thứ tự Lịch Thi Đấu!');
 };
 
 window.onCoinLiveInput = function(inp, rowId) {
@@ -2415,37 +2398,38 @@ window.onCoinLiveInput = function(inp, rowId) {
     dirtyCoinRowId = rowId;
     if (!c.coinMemory || typeof c.coinMemory !== 'object') c.coinMemory = {};
     c.coinMemory[normKey(r.name)] = val;
-    saveBoard(false);
-    render(false); // Cập nhật Bảng 2 & Bảng 3 tức thì mà không mất con trỏ ô đang gõ
+    // Không chạy FLIP lúc đang gõ dở tay; chỉ chạy khi sửa xong (Enter hoặc rời ô)
   }
 };
 
 window.onCoinEditCommit = function(rowId) {
   if (dirtyCoinRowId === rowId) {
     dirtyCoinRowId = null;
-    if (spotlightDir !== 'off') {
-      spotlightDoneIds.add(rowId);
-      render(true);
-      setTimeout(scrollSpotlightIntoView, 40);
-    }
+    if (spotlightDir !== 'off') spotlightDoneIds.add(rowId);
+    saveBoard(true);
+    render(true, true);
+    if (spotlightDir !== 'off') setTimeout(scrollSpotlightIntoView, 40);
   }
 };
 
 window.onCoinKeyNav = function(e, idx, rowId) {
   if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
-    if (e.key === 'Enter' && dirtyCoinRowId === rowId && spotlightDir !== 'off') {
+    if (dirtyCoinRowId === rowId) {
       dirtyCoinRowId = null;
-      spotlightDoneIds.add(rowId);
-      render(true);
-      const nextSpot = getSpotlightInfo();
-      if (nextSpot) {
-        const spotInp = document.querySelector(`input.num[data-rid="${nextSpot.id}"]`);
-        if (spotInp && !spotInp.disabled) {
-          spotInp.focus();
-          spotInp.select();
-          scrollSpotlightIntoView();
-          return;
+      if (spotlightDir !== 'off') spotlightDoneIds.add(rowId);
+      saveBoard(true);
+      render(true, true);
+      if (e.key === 'Enter' && spotlightDir !== 'off') {
+        const nextSpot = getSpotlightInfo();
+        if (nextSpot) {
+          const spotInp = document.querySelector(`input.num[data-rid="${nextSpot.id}"]`);
+          if (spotInp && !spotInp.disabled) {
+            spotInp.focus();
+            spotInp.select();
+            scrollSpotlightIntoView();
+            return;
+          }
         }
       }
     }
@@ -2546,7 +2530,7 @@ window.toggleEliminated = function(id) {
   r.eliminated = !r.eliminated;
   if (!r.eliminated) unlockedElimIds.delete(id);
   saveBoard(true);
-  render(true);
+  render(true, true);
   if ($('exportImgModal').classList.contains('open')) onExportFilterOptionChange();
   toast(r.eliminated ? `🚫 Đã đánh dấu ${r.name} bị loại (đã khóa ô nhập điểm)` : `↺ Đã khôi phục ${r.name} vào bảng xếp hạng`);
 };
@@ -2558,7 +2542,7 @@ window.restoreAllEliminated = function() {
   c.rows.forEach(r => { if (r.eliminated) { r.eliminated = false; unlockedElimIds.delete(r.id); cnt++; } });
   if (!cnt) return;
   saveBoard(true);
-  render(true);
+  render(true, true);
   if ($('exportImgModal').classList.contains('open')) onExportFilterOptionChange();
   toast(`↺ Đã khôi phục toàn bộ ${cnt} idol bị loại`);
 };
