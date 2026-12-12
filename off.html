@@ -25,7 +25,7 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
     import {
       initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
-      collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot
+      collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot, runTransaction
     } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -40,7 +40,7 @@
     window.db = window.PSOffCloudV2
       ? window.PSOffCloudV2.initFirestoreDb(app, { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager })
       : getFirestore(app);
-    window.fs = { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot };
+    window.fs = { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot, runTransaction };
     window.dispatchEvent(new CustomEvent("ps-firebase-ready"));
   </script>
 
@@ -1927,7 +1927,7 @@
               <div class="cm-sep"></div>
               <button type="button" class="cm-item" onclick="openAuditLogModal(); closeAllMenus();">
                 <span class="cm-icon">📜</span>
-                <span class="cm-body"><b>Nhật Ký Thay Đổi (Audit Log)</b><small>Tra cứu ai đã sửa, duyệt, xóa hoặc hoàn tác</small></span>
+                <span class="cm-body"><b>Nhật Ký Thay Đổi (Audit Log)</b><small>Tra cứu giờ đổi ngày (MCForm), duyệt, sửa, xóa &amp; hoàn tác</small></span>
               </button>
               <button type="button" class="cm-item" onclick="openRejectedArchiveModal(); closeAllMenus();">
                 <span class="cm-icon">🚫</span>
@@ -2728,14 +2728,15 @@
       <div class="c-modal-header">
         <div>
           <h3 class="c-modal-title">📜 Nhật Ký Lịch Sử Thay Đổi (Audit Log)</h3>
-          <p class="c-modal-sub">Ghi nhận tự động mọi thao tác lưu Cloud, duyệt/từ chối đơn, hoàn tác &amp; chỉnh sửa quy định</p>
+          <p class="c-modal-sub">Ghi nhận tự động lịch đăng ký đổi ngày từ MCForm (kèm giờ đăng ký), lưu Cloud, duyệt/từ chối đơn &amp; hoàn tác</p>
         </div>
         <button type="button" class="c-modal-close" onclick="closeModalById('auditLogModal')">✕</button>
       </div>
       <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center;">
-        <input type="text" id="auditLogSearchInput" class="c-input" style="flex:1;min-width:180px;font-size:0.76rem;" placeholder="🔍 Lọc theo tên nhân sự, thao tác..." oninput="renderAuditLogList()">
-        <select id="auditLogTypeSelect" class="c-select" style="width:160px;font-size:0.75rem;" onchange="renderAuditLogList()">
+        <input type="text" id="auditLogSearchInput" class="c-input" style="flex:1;min-width:180px;font-size:0.76rem;" placeholder="🔍 Lọc theo tên nhân sự, ngày đổi, thao tác..." oninput="renderAuditLogList()">
+        <select id="auditLogTypeSelect" class="c-select" style="width:175px;font-size:0.75rem;" onchange="renderAuditLogList()">
           <option value="ALL">Tất cả thao tác</option>
+          <option value="SWAP_REQUEST">🔄 Đổi ngày (MCForm)</option>
           <option value="SAVE">💾 Lưu Cloud</option>
           <option value="APPROVE">✅ Duyệt đơn</option>
           <option value="REJECT">🚫 Từ chối đơn</option>
@@ -3095,6 +3096,27 @@
       if (!ymd || !ymd.includes("-")) return ymd || "";
       const [y, m, d] = ymd.split("-");
       return `${d}/${m}/${y}`;
+    }
+
+    function formatExactDateTimeVi(isoStr, includeSeconds = true) {
+      if (!isoStr) return "";
+      const dt = new Date(isoStr);
+      if (Number.isNaN(dt.getTime())) return String(isoStr);
+      const hh = pad2(dt.getHours());
+      const mm = pad2(dt.getMinutes());
+      const ss = pad2(dt.getSeconds());
+      const dd = pad2(dt.getDate());
+      const mo = pad2(dt.getMonth() + 1);
+      const yy = dt.getFullYear();
+      return includeSeconds ? `${hh}:${mm}:${ss} • ${dd}/${mo}/${yy}` : `${hh}:${mm} ${dd}/${mo}/${yy}`;
+    }
+
+    function getSwapRegisteredIso(lv) {
+      if (!lv) return "";
+      if (lv.swapRequestedAt) return lv.swapRequestedAt;
+      if (lv.requestedAt) return lv.requestedAt;
+      if (lv.status === "Pending" && lv.updatedAt) return lv.updatedAt;
+      return "";
     }
 
     function candidateLeaveDocIds(empName, dateStr) {
@@ -4349,6 +4371,8 @@
           exportNote: hasExplicitExportFlag ? raw.exportNote : Boolean(rawAdminNote),
           reason: String(raw.reason || raw.note || "").trim(),
           note: String(raw.note || raw.reason || "").trim(),
+          requestedAt: String(raw.requestedAt || ""),
+          swapRequestedAt: String(raw.swapRequestedAt || ""),
           updatedAt: String(raw.updatedAt || "")
         };
         if (!existing) {
@@ -4389,6 +4413,8 @@
           exportNote: typeof d.exportNote === "boolean" ? d.exportNote : Boolean(admNote),
           reason: d.reason || d.note || "",
           note: d.note || d.reason || "",
+          requestedAt: d.requestedAt || "",
+          swapRequestedAt: d.swapRequestedAt || "",
           isDraft: true
         };
       }
@@ -4904,6 +4930,9 @@
         const selVal = document.getElementById("resignedTransitionSelect")?.value;
         if (selVal) renderResignedModalRows(selVal);
       }
+      if (document.getElementById("auditLogModal")?.classList.contains("open")) {
+        renderAuditLogList();
+      }
     }
 
     function updateMonthHeaderLabels() {
@@ -5310,7 +5339,11 @@
             </div>
             ${reasonStr ? `<div style="font-size:0.75rem;color:${hasAdminNote ? "#38bdf8" : "var(--text-secondary)"};margin-top:4px;font-weight:${hasAdminNote ? "700" : "600"};overflow-wrap:anywhere;word-break:break-word;">${hasAdminNote ? "📌 Ghi chú duyệt:" : "📝 Lý do:"} ${escHtml(reasonStr)}${lv.exportNote ? " <span style='font-size:0.66rem;color:#10b981;font-weight:800;'>(Hiện khi xuất ảnh)</span>" : ""}</div>` : ""}
             ${missingWknd ? `<div style="font-size:0.72rem;color:#ef4444;margin-top:4px;font-weight:700;">⚠️ Nghỉ ${getDowShortVi(dow)} nhưng chưa ghi lý do!</div>` : ""}
-            ${lv.swapFrom ? `<div style="font-size:0.71rem;color:#0284c7;margin-top:3px;font-weight:700;">⇄ Đổi ca từ ngày ${escHtml(formatHumanDate(lv.swapFrom))}</div>` : ""}
+            ${lv.swapFrom ? (() => {
+              const swIso = getSwapRegisteredIso(lv);
+              const swTime = swIso ? ` • 🕒 ĐK lúc ${escHtml(formatExactDateTimeVi(swIso, false))}` : "";
+              return `<div style="font-size:0.71rem;color:#0284c7;margin-top:3px;font-weight:700;">⇄ Đổi ca từ ngày ${escHtml(formatHumanDate(lv.swapFrom))}${swTime}</div>`;
+            })() : ""}
             ${underInfo ? renderTrafficRotationHintHtml(emp.name, dateStr) : ""}
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -5624,8 +5657,10 @@
       if (!lv) return `${emp.name} • ${formatHumanDate(dateStr)}`;
       const isApprovingPend = Boolean(isDraft && lv.status === "Approved" && cloudLv?.status === "Pending");
       const hasAdmNoteCell = Boolean(String(lv.adminNote || "").trim());
+      const swapRegIso = lv.swapFrom ? getSwapRegisteredIso(lv) : "";
+      const swapRegTip = swapRegIso ? ` (ĐK lúc ${formatExactDateTimeVi(swapRegIso, false)})` : "";
       const swapNoteTip = lv.swapFrom
-        ? ` • Đổi từ ${formatHumanDate(lv.swapFrom)} → ${formatHumanDate(dateStr)}`
+        ? ` • Đổi từ ${formatHumanDate(lv.swapFrom)} → ${formatHumanDate(dateStr)}${swapRegTip}`
         : (outSwap?.status === "Pending" ? ` • Đang chờ đổi sang ${formatHumanDate(outSwap.targetDate)}` : "");
       const visReason = getVisibleLeaveReasonOffPro(emp.name, dateStr, lv) || ((underPendInfo || underAppInfo) ? cleanSpecificReasonOffPro(lv.adminNote || lv.reason || lv.note) : "");
       const underAlertTip = underPendInfo
@@ -6170,7 +6205,9 @@
           exportNote: nextExportNote,
           reason: nextReasonVal,
           note: nextSpec.note ?? nextReasonVal,
-          swapFrom: nextSpec.swapFrom ?? (prevDraft?.swapFrom ?? cloudLv?.swapFrom ?? "")
+          swapFrom: nextSpec.swapFrom ?? (prevDraft?.swapFrom ?? cloudLv?.swapFrom ?? ""),
+          requestedAt: nextSpec.requestedAt ?? (prevDraft?.requestedAt ?? cloudLv?.requestedAt ?? ""),
+          swapRequestedAt: nextSpec.swapRequestedAt ?? (prevDraft?.swapRequestedAt ?? cloudLv?.swapRequestedAt ?? "")
         });
       }
 
@@ -6330,6 +6367,8 @@
               exportNote: itemExportNote,
               reason: item.reason || item.note || "",
               note: item.note || item.reason || "",
+              ...(item.requestedAt || existingMerged?.requestedAt ? { requestedAt: item.requestedAt || existingMerged?.requestedAt } : {}),
+              ...(item.swapRequestedAt || existingMerged?.swapRequestedAt ? { swapRequestedAt: item.swapRequestedAt || existingMerged?.swapRequestedAt } : {}),
               updatedAt: nowIso
             };
             mutations.push({
@@ -7371,10 +7410,19 @@
 
       const empOrigReason = cleanSpecificReasonOffPro(lv?.reason || lv?.note);
       const curAdminNote = String(lv?.adminNote || "").trim();
+      const swapRegIsoNote = lv?.swapFrom ? getSwapRegisteredIso(lv) : "";
       if (origBox) {
+        const origLines = [];
+        if (lv?.swapFrom) {
+          const timePart = swapRegIsoNote ? ` • 🕒 Đăng ký lúc <b>${escHtml(formatExactDateTimeVi(swapRegIsoNote, true))}</b>` : "";
+          origLines.push(`<div style="color:#38bdf8;font-weight:700;">🔄 Đổi ngày từ <b>${escHtml(formatHumanDate(lv.swapFrom))}</b> ➔ <b>${escHtml(formatHumanDate(dateStr))}</b>${timePart}</div>`);
+        }
         if (empOrigReason) {
+          origLines.push(`<div>💬 <b>Lý do nhân sự đã gửi:</b> ${escHtml(empOrigReason)}</div>`);
+        }
+        if (origLines.length > 0) {
           origBox.style.display = "block";
-          origBox.innerHTML = `💬 <b>Lý do nhân sự đã gửi:</b> ${escHtml(empOrigReason)}`;
+          origBox.innerHTML = origLines.join("");
         } else {
           origBox.style.display = "none";
         }
@@ -7545,7 +7593,11 @@
       let html = "";
       for (const lv of pendingList) {
         const typeTxt = lv.offType === "HALF" ? "Nghỉ Nửa Ngày (0.5)" : lv.offType === "SPECIAL" ? "Nghỉ Đặc Biệt" : lv.offType === "ANNUAL" ? "Phép Năm" : "Nghỉ Cả Ngày (1.0)";
-        const swapTxt = lv.swapFrom ? `<div style="font-size:0.73rem;color:#38bdf8;font-weight:700;margin-top:2px;">⇄ Xin đổi từ ngày ${escHtml(formatHumanDate(lv.swapFrom))} sang ${escHtml(formatHumanDate(lv.date))}</div>` : "";
+        const swapRegIso = lv.swapFrom ? getSwapRegisteredIso(lv) : "";
+        const swapTimeBadge = swapRegIso
+          ? ` <span style="display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;background:rgba(6,182,212,0.16);color:#06b6d4;font-size:0.68rem;font-weight:800;">🕒 ĐK lúc ${escHtml(formatExactDateTimeVi(swapRegIso, false))}</span>`
+          : "";
+        const swapTxt = lv.swapFrom ? `<div style="font-size:0.73rem;color:#38bdf8;font-weight:700;margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>⇄ Xin đổi từ ngày ${escHtml(formatHumanDate(lv.swapFrom))} sang ${escHtml(formatHumanDate(lv.date))}</span>${swapTimeBadge}</div>` : "";
         const underPend = getPendingUnderstaffedIdolInfoOffPro(lv.name, lv.date, lv);
         const visPendReason = getVisibleLeaveReasonOffPro(lv.name, lv.date, lv) || (underPend ? cleanSpecificReasonOffPro(lv.reason || lv.note) : "");
         const reasonTxt = visPendReason ? `<div style="font-size:0.73rem;color:var(--text-secondary);margin-top:2px;overflow-wrap:anywhere;word-break:break-word;">📝 Lý do: ${escHtml(visPendReason)}</div>` : "";
@@ -7622,6 +7674,8 @@
             exportNote: finalExportNote,
             reason: finalReason,
             note: finalAdminNote || lv.note || finalReason,
+            ...(lv.requestedAt ? { requestedAt: lv.requestedAt } : {}),
+            ...(lv.swapRequestedAt ? { swapRequestedAt: lv.swapRequestedAt } : {}),
             updatedAt: new Date().toISOString()
           };
           mutations.push({
@@ -7648,7 +7702,8 @@
         rebuildLeavesIndex();
         const afterSnapMap = captureLeafSnapshotsForPairs(affectedPairs);
         commitCloudHistoryStep(approve ? `Duyệt đơn ${empName} (${dateStr})` : `Từ chối đơn ${empName} (${dateStr})`, beforeSnapMap, afterSnapMap);
-        recordOffAuditLog(approve ? "APPROVE" : "REJECT", `${approve ? "Duyệt" : "Từ chối"} đơn của ${empName} (${formatHumanDate(dateStr)})`, { empName, date: dateStr });
+        const swapDetailTxt = lv.swapFrom ? ` [Đổi từ ${formatHumanDate(lv.swapFrom)} ➔ ${formatHumanDate(dateStr)}]` : "";
+        recordOffAuditLog(approve ? "APPROVE" : "REJECT", `${approve ? "Duyệt" : "Từ chối"} đơn của ${empName} (${formatHumanDate(dateStr)})${swapDetailTxt}`, { empName, date: dateStr, swapFrom: lv.swapFrom || "" });
         renderAllViews();
         showToast(approve ? `Đã duyệt đơn của ${empName}!` : `Đã từ chối đơn của ${empName}`, approve ? "success" : "info");
       } catch (err) {
@@ -7895,15 +7950,29 @@
         actor: isAdminUnlocked() ? "Admin" : "Hệ thống",
         meta
       };
-      const next = [entry, ...(Array.isArray(sysConfig.auditLogs) ? sysConfig.auditLogs : [])].slice(0, 150);
-      sysConfig.auditLogs = next;
-      try { localStorage.setItem("ps_off_pro_audit_logs", JSON.stringify(next)); } catch (_) {}
+      const prevLogs = Array.isArray(sysConfig.auditLogs) ? sysConfig.auditLogs : [];
+      const optimisticNext = window.PSOffCloudV2?.mergeAuditLogEntries
+        ? window.PSOffCloudV2.mergeAuditLogEntries([entry], prevLogs)
+        : [entry, ...prevLogs].slice(0, 150);
+      sysConfig.auditLogs = optimisticNext;
+      try { localStorage.setItem("ps_off_pro_audit_logs", JSON.stringify(optimisticNext)); } catch (_) {}
       if (window.db && window.fs) {
-        window.fs.setDoc(
-          window.fs.doc(window.db, "system_config", "general"),
-          { auditLogs: next },
-          { merge: true }
-        ).catch(err => console.warn("[recordOffAuditLog]", err));
+        const writePromise = window.PSOffCloudV2?.appendOffAuditLogs
+          ? window.PSOffCloudV2.appendOffAuditLogs(window.db, window.fs, [entry], prevLogs)
+          : window.fs.setDoc(
+              window.fs.doc(window.db, "system_config", "general"),
+              { auditLogs: optimisticNext },
+              { merge: true }
+            ).then(() => optimisticNext);
+        writePromise.then(syncedLogs => {
+          if (Array.isArray(syncedLogs)) {
+            sysConfig.auditLogs = syncedLogs;
+            try { localStorage.setItem("ps_off_pro_audit_logs", JSON.stringify(syncedLogs)); } catch (_) {}
+            if (document.getElementById("auditLogModal")?.classList.contains("open")) {
+              renderAuditLogList();
+            }
+          }
+        }).catch(err => console.warn("[recordOffAuditLog]", err));
       }
       if (document.getElementById("auditLogModal")?.classList.contains("open")) {
         renderAuditLogList();
@@ -7936,7 +8005,8 @@
           else if (filterType !== "APPROVE" && it.type !== filterType) return false;
         }
         if (q) {
-          const hay = `${it.summary || ""} ${it.type || ""} ${it.actor || ""}`.toLowerCase();
+          const m = (it.meta && typeof it.meta === "object") ? it.meta : {};
+          const hay = `${it.summary || ""} ${it.type || ""} ${it.actor || ""} ${m.empName || ""} ${m.group || ""} ${m.fromDate || ""} ${m.toDate || ""} ${m.reason || ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -7948,6 +8018,7 @@
       }
 
       const typeBadgeMap = {
+        SWAP_REQUEST: { label: "🔄 Đổi ngày (MCForm)", color: "#06b6d4", bg: "rgba(6,182,212,0.16)" },
         SAVE: { label: "Lưu Cloud", color: "#38bdf8", bg: "rgba(56,189,248,0.14)" },
         APPROVE: { label: "Duyệt đơn", color: "#10b981", bg: "rgba(16,185,129,0.14)" },
         APPROVE_ALL: { label: "Duyệt hàng loạt", color: "#10b981", bg: "rgba(16,185,129,0.14)" },
@@ -7958,12 +8029,21 @@
 
       wrap.innerHTML = filtered.map(it => {
         const badge = typeBadgeMap[it.type] || { label: it.type || "Khác", color: "#94a3b8", bg: "rgba(148,163,184,0.14)" };
-        const timeStr = it.ts ? new Date(it.ts).toLocaleString("vi-VN") : "";
-        return `<div style="padding:9px 12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-hairline);display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+        const isSwapReq = it.type === "SWAP_REQUEST";
+        const timeStr = it.ts ? formatExactDateTimeVi(it.ts, true) : "";
+        const timeHtml = isSwapReq && timeStr
+          ? `<span style="font-size:0.7rem;color:#06b6d4;font-weight:800;">🕒 Đăng ký lúc ${escHtml(timeStr)}</span>`
+          : `<span style="font-size:0.69rem;color:var(--text-muted);font-weight:600;">${escHtml(timeStr)}</span>`;
+        const borderAccent = isSwapReq ? "border-left:3px solid #06b6d4;" : "";
+        const groupSub = (isSwapReq && it.meta?.group)
+          ? `<span style="font-size:0.66rem;color:var(--text-muted);font-weight:700;padding:1px 6px;border-radius:99px;background:rgba(148,163,184,0.12);">${escHtml(it.meta.group)}</span>`
+          : "";
+        return `<div style="padding:9px 12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-hairline);${borderAccent}display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
           <div style="min-width:0;flex:1;">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
               <span style="font-size:0.67rem;font-weight:800;padding:2px 7px;border-radius:99px;color:${badge.color};background:${badge.bg};">${escHtml(badge.label)}</span>
-              <span style="font-size:0.69rem;color:var(--text-muted);font-weight:600;">${escHtml(timeStr)}</span>
+              ${groupSub}
+              ${timeHtml}
             </div>
             <div style="font-size:0.8rem;font-weight:700;color:var(--text-primary);overflow-wrap:anywhere;">${escHtml(it.summary)}</div>
           </div>
@@ -8008,6 +8088,8 @@
         date: lv.date,
         offType: lv.offType || "FULL",
         swapFrom: lv.swapFrom || "",
+        requestedAt: lv.requestedAt || "",
+        swapRequestedAt: lv.swapRequestedAt || "",
         originalReason: String(lv.reason || lv.note || "").trim(),
         rejectReason: rejectReason || "Không đủ điều kiện duyệt đơn",
         rejectedAt: new Date().toISOString()
@@ -8091,6 +8173,8 @@
           swapFrom: item.swapFrom || "",
           reason: item.originalReason || "",
           note: item.originalReason || "",
+          ...(item.requestedAt ? { requestedAt: item.requestedAt } : {}),
+          ...(item.swapRequestedAt ? { swapRequestedAt: item.swapRequestedAt } : {}),
           updatedAt: new Date().toISOString()
         };
         const mutations = [{
@@ -8176,10 +8260,12 @@
       if (!Array.isArray(newItems) || newItems.length === 0) return;
       const names = [...new Set(newItems.map(x => x.name))].slice(0, 3).join(", ");
       const more = newItems.length > 3 ? ` (+${newItems.length - 3})` : "";
-      showToast(`🔔 Có ${newItems.length} đơn Pending mới: ${names}${more}`, "info");
+      const swapItems = newItems.filter(x => x.swapFrom);
+      const swapTag = swapItems.length > 0 ? ` (${swapItems.length} đơn đổi ngày)` : "";
+      showToast(`🔔 Có ${newItems.length} đơn Pending mới${swapTag}: ${names}${more}`, "info");
       if (desktopNotifEnabled && typeof Notification !== "undefined" && Notification.permission === "granted") {
         try {
-          const n = new Notification(`🔔 ${newItems.length} đơn xin OFF mới!`, {
+          const n = new Notification(`🔔 ${newItems.length} đơn xin OFF mới${swapTag}!`, {
             body: `${names}${more} — Nhấn để mở Hộp đơn Chờ duyệt`
           });
           n.onclick = () => {

@@ -202,6 +202,8 @@
           exportNote: typeof raw.exportNote === "boolean" ? raw.exportNote : Boolean(rawAdmNote || raw.understaffedAlert),
           reason: String(raw.reason || raw.note || "").trim(),
           note: String(raw.note || raw.reason || "").trim(),
+          ...(raw.requestedAt ? { requestedAt: String(raw.requestedAt) } : {}),
+          ...(raw.swapRequestedAt ? { swapRequestedAt: String(raw.swapRequestedAt) } : {}),
           updatedAt: String(raw.updatedAt || nowIso)
         };
 
@@ -603,6 +605,60 @@
     await fs.setDoc(fs.doc(db, "off_meta", "roster_and_groups"), payload, { merge: true });
   }
 
+  function mergeAuditLogEntries(newEntries, existingLogs = []) {
+    const list = Array.isArray(newEntries) ? newEntries : (newEntries ? [newEntries] : []);
+    const merged = [];
+    const seenIds = new Set();
+
+    const pushNormalized = raw => {
+      if (!raw || typeof raw !== "object") return;
+      const id = String(raw.id || `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+      if (seenIds.has(id)) return;
+      seenIds.add(id);
+      merged.push({
+        id,
+        ts: String(raw.ts || new Date().toISOString()),
+        type: String(raw.type || "SAVE"),
+        summary: String(raw.summary || ""),
+        actor: String(raw.actor || "Hệ thống"),
+        meta: (raw.meta && typeof raw.meta === "object") ? raw.meta : {}
+      });
+    };
+
+    for (const item of list) pushNormalized(item);
+    for (const item of (Array.isArray(existingLogs) ? existingLogs : [])) pushNormalized(item);
+
+    merged.sort((a, b) => String(b.ts || "").localeCompare(String(a.ts || "")));
+    return merged.slice(0, MAX_AUDIT_LOGS);
+  }
+
+  async function appendOffAuditLogs(db, fs, newEntries, fallbackCurrentLogs = []) {
+    const list = Array.isArray(newEntries) ? newEntries.filter(Boolean) : (newEntries ? [newEntries] : []);
+    if (list.length === 0) return Array.isArray(fallbackCurrentLogs) ? fallbackCurrentLogs : [];
+    if (!db || !fs) return mergeAuditLogEntries(list, fallbackCurrentLogs);
+
+    const cfgRef = fs.doc(db, "system_config", "general");
+    if (typeof fs.runTransaction === "function") {
+      try {
+        return await fs.runTransaction(db, async tx => {
+          const snap = await tx.get(cfgRef);
+          const currentLogs = snap.exists() && Array.isArray(snap.data()?.auditLogs)
+            ? snap.data().auditLogs
+            : (Array.isArray(fallbackCurrentLogs) ? fallbackCurrentLogs : []);
+          const next = mergeAuditLogEntries(list, currentLogs);
+          tx.set(cfgRef, { auditLogs: next }, { merge: true });
+          return next;
+        });
+      } catch (err) {
+        console.warn("[PSOffCloudV2.appendOffAuditLogs] Transaction fallback:", err?.message || err);
+      }
+    }
+
+    const next = mergeAuditLogEntries(list, fallbackCurrentLogs);
+    await fs.setDoc(cfgRef, { auditLogs: next }, { merge: true });
+    return next;
+  }
+
   window.PSOffCloudV2 = {
     SCHEMA_VERSION,
     MAX_AUDIT_LOGS,
@@ -617,6 +673,8 @@
     createMonthLeavesWindow,
     commitLeaveMutations,
     subscribeRosterAndGroups,
-    saveRosterAndGroups
+    saveRosterAndGroups,
+    mergeAuditLogEntries,
+    appendOffAuditLogs
   };
 })();

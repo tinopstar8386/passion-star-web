@@ -25,7 +25,7 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
     import {
       initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
-      collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot
+      collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot, runTransaction
     } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -40,7 +40,7 @@
     window.db = window.PSOffCloudV2
       ? window.PSOffCloudV2.initFirestoreDb(app, { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager })
       : getFirestore(app);
-    window.fs = { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot };
+    window.fs = { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot, runTransaction };
     window.dispatchEvent(new CustomEvent("ps-firebase-ready"));
   </script>
 
@@ -2700,7 +2700,10 @@
           adminNote: rawAdmNote,
           exportNote: typeof raw.exportNote === "boolean" ? raw.exportNote : Boolean(rawAdmNote),
           reason: String(raw.reason || raw.note || "").trim(),
-          note: String(raw.note || raw.reason || "").trim()
+          note: String(raw.note || raw.reason || "").trim(),
+          requestedAt: String(raw.requestedAt || ""),
+          swapRequestedAt: String(raw.swapRequestedAt || ""),
+          updatedAt: String(raw.updatedAt || "")
         };
         if (!prev || docId === `${safeID(raw.name)}_${raw.date}` || (prev.status === "Pending" && entry.status === "Approved")) {
           map.set(k, entry);
@@ -2842,6 +2845,7 @@
         portalLinkSalt: String(cd.portalLinkSalt || ""),
         portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
         trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
+        auditLogs: Array.isArray(cd.auditLogs) ? cd.auditLogs.slice(0, 150) : [],
         rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive.slice(0, 120) : []
       };
     }
@@ -5476,15 +5480,20 @@
       try {
         const mutations = [];
         const nowIso = new Date().toISOString();
+        const activeSwapOrigin = swapOriginInfo ? { ...swapOriginInfo } : null;
+        const activePendingMove = pendingMoveOriginInfo ? { ...pendingMoveOriginInfo } : null;
+        const swapAuditEntries = [];
 
         for (const item of entries) {
           const emp = emps.find(e => normStr(e.name) === normStr(item.empName)) || { name: item.empName, role: "LIVESTEAM", group: "" };
           const k = selKey(emp.name, item.dateStr);
           const isUnderstaffedFlag = modalUnderstaffedKeySet.has(k);
           // Ưu tiên lý do đặc biệt (< 5 Idol) / chuỗi nghỉ liên tiếp / T7-CN / Đổi ngày
-          const finalReason = understaffedReasonByKey.get(k) || streakReasonByKey.get(k) || wkndReasonByKey.get(k) || (swapOriginInfo ? swapReasonVal : "") || inheritedReasonByKey.get(k) || "";
+          const finalReason = understaffedReasonByKey.get(k) || streakReasonByKey.get(k) || wkndReasonByKey.get(k) || (activeSwapOrigin ? swapReasonVal : "") || inheritedReasonByKey.get(k) || "";
 
           const canonicalId = `${safeID(emp.name)}_${item.dateStr}`;
+          const isSwapSubmission = Boolean(activeSwapOrigin && activeSwapOrigin.dateStr && activeSwapOrigin.dateStr !== item.dateStr);
+          const isPendingMoveSubmission = Boolean(activePendingMove && activePendingMove.dateStr && activePendingMove.dateStr !== item.dateStr);
           const payload = {
             name: emp.name,
             role: emp.role || "LIVESTEAM",
@@ -5492,10 +5501,12 @@
             date: item.dateStr,
             status: "Pending",
             offType: submitOffType,
-            swapFrom: swapOriginInfo ? swapOriginInfo.dateStr : "",
+            swapFrom: activeSwapOrigin ? activeSwapOrigin.dateStr : "",
             understaffedAlert: isUnderstaffedFlag,
             reason: finalReason,
             note: finalReason,
+            requestedAt: nowIso,
+            ...(isSwapSubmission || isPendingMoveSubmission ? { swapRequestedAt: nowIso } : {}),
             updatedAt: nowIso
           };
           mutations.push({
@@ -5504,10 +5515,56 @@
             canonicalId,
             payload
           });
+
+          if (isSwapSubmission) {
+            const fromD = activeSwapOrigin.dateStr;
+            const toD = item.dateStr;
+            const offTypeLbl = submitOffType === "HALF" ? " (Nửa ngày)" : "";
+            swapAuditEntries.push({
+              id: `swap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              ts: nowIso,
+              type: "SWAP_REQUEST",
+              summary: `${emp.name} đăng ký đổi ngày nghỉ${offTypeLbl}: ${humanDate(fromD)} ➔ ${humanDate(toD)}${finalReason ? ` • Lý do: ${finalReason}` : ""}`,
+              actor: `MCForm • ${emp.name}`,
+              meta: {
+                source: "MCFORM",
+                kind: "SWAP_APPROVED",
+                empName: emp.name,
+                group: emp.group || "",
+                role: emp.role || "LIVESTEAM",
+                fromDate: fromD,
+                toDate: toD,
+                offType: submitOffType,
+                reason: finalReason,
+                requestedAt: nowIso
+              }
+            });
+          } else if (isPendingMoveSubmission) {
+            const fromD = activePendingMove.dateStr;
+            const toD = item.dateStr;
+            swapAuditEntries.push({
+              id: `swap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              ts: nowIso,
+              type: "SWAP_REQUEST",
+              summary: `${emp.name} đổi ngày lịch chờ duyệt: ${humanDate(fromD)} ➔ ${humanDate(toD)}${finalReason ? ` • Lý do: ${finalReason}` : ""}`,
+              actor: `MCForm • ${emp.name}`,
+              meta: {
+                source: "MCFORM",
+                kind: "MOVE_PENDING",
+                empName: emp.name,
+                group: emp.group || "",
+                role: emp.role || "LIVESTEAM",
+                fromDate: fromD,
+                toDate: toD,
+                offType: submitOffType,
+                reason: finalReason,
+                requestedAt: nowIso
+              }
+            });
+          }
         }
 
         // Nếu đang chuyển lịch của 1 đơn Chờ Duyệt sang ngày mới -> xóa đơn chờ cũ trong cùng 1 batch!
-        const activePendingMove = pendingMoveOriginInfo;
         if (activePendingMove) {
           const oldLv = getLeaveAt(activePendingMove.empName, activePendingMove.dateStr);
           const oldIds = [...new Set([...candidateLeaveDocIds(activePendingMove.empName, activePendingMove.dateStr), ...(oldLv?.docIds || [])])];
@@ -5537,6 +5594,8 @@
             exportNote: Boolean(exLv.exportNote),
             reason: bf.reason,
             note: exLv.adminNote || bf.reason,
+            ...(exLv.requestedAt ? { requestedAt: exLv.requestedAt } : {}),
+            ...(exLv.swapRequestedAt ? { swapRequestedAt: exLv.swapRequestedAt } : {}),
             updatedAt: nowIso
           };
           mutations.push({
@@ -5548,6 +5607,14 @@
         }
 
         await window.PSOffCloudV2.commitLeaveMutations(window.db, window.fs, mutations);
+        if (swapAuditEntries.length > 0 && window.PSOffCloudV2?.appendOffAuditLogs) {
+          try {
+            const nextLogs = await window.PSOffCloudV2.appendOffAuditLogs(window.db, window.fs, swapAuditEntries, sysConfig.auditLogs);
+            if (Array.isArray(nextLogs)) sysConfig.auditLogs = nextLogs;
+          } catch (logErr) {
+            console.warn("[MCForm Swap AuditLog Error]", logErr);
+          }
+        }
         if (portalLeavesWindowMgr) {
           leavesRawMap = portalLeavesWindowMgr.applyLocalMutations(mutations);
         }
