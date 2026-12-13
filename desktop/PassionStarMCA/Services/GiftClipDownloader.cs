@@ -1,0 +1,700 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace PassionStarMCA.Services;
+
+public sealed class GiftClipManifestEntry
+{
+    public string FileName { get; set; } = "";
+    public string GiftName { get; set; } = "";
+    public long GiftId { get; set; }
+    public long EffectId { get; set; }
+    public int DiamondCount { get; set; }
+    public string Extension { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public string Sha256 { get; set; } = "";
+    public string Md5 { get; set; } = "";
+    public string CanonicalPath { get; set; } = "";
+    public string Source { get; set; } = "";
+    public DateTimeOffset DownloadedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class GiftClipManifestFile
+{
+    public List<GiftClipManifestEntry> Clips { get; set; } = [];
+    public Dictionary<string, string> PathAliases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> AssetIdAliases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed record GiftClipStatsDto(
+    bool Enabled,
+    int TotalFiles,
+    int DownloadedThisSession,
+    int SkippedDuplicates,
+    string ClipsDir,
+    string LastDownloadedFile,
+    List<GiftClipManifestEntry> RecentClips);
+
+/// <summary>
+/// Automatically downloads raw TikTok LIVE gift effect clips (.webm, .mp4, .zip, .svga, .pag)
+/// WITHOUT converting them, with 4-layer persistent deduplication so no clip is ever downloaded twice:
+/// 1) Canonical URL path (ignores rotating CDN host &amp; expiring query tokens)
+/// 2) Effect/Asset ID &amp; declared MD5
+/// 3) Existing file scan on disk (including manually placed clips)
+/// 4) Post-download SHA-256 &amp; MD5 verification on temp .part file before committing
+/// </summary>
+public sealed class GiftClipDownloader : IDisposable
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true
+    };
+
+    private static readonly Regex InvalidFileCharsRegex = new(@"[^a-zA-Z0-9_\-\.\u00C0-\u024F\u1E00-\u1EFF]+", RegexOptions.Compiled);
+    private static readonly string[] AllowedExtensions = [".webm", ".mp4", ".zip", ".svga", ".pag"];
+
+    private readonly string _clipsDir;
+    private readonly string _manifestPath;
+    private readonly HttpClient _http;
+    private readonly SemaphoreSlim _downloadGate = new(3, 3);
+    private readonly object _manifestLock = new();
+
+    private readonly ConcurrentDictionary<string, byte> _seenCanonicalPaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _seenAssetIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _seenSha256 = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _seenMd5 = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _inFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<long, (long GiftId, string Name, int Diamonds)> _effectMeta = new();
+
+    private GiftClipManifestFile _manifest = new();
+    private int _downloadedThisSession;
+    private int _skippedDuplicates;
+    private string _lastDownloadedFile = "";
+
+    public volatile bool Enabled = true;
+    public string ClipsDir => _clipsDir;
+    public event Action<GiftClipStatsDto>? StatsChanged;
+
+    public GiftClipDownloader(string dataDir)
+    {
+        _clipsDir = Path.Combine(dataDir, "gift-clips");
+        _manifestPath = Path.Combine(_clipsDir, "manifest.json");
+        Directory.CreateDirectory(_clipsDir);
+
+        _http = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(45)
+        };
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("Referer", "https://www.tiktok.com/");
+
+        LoadManifestAndIndexExistingFiles();
+    }
+
+    private void LoadManifestAndIndexExistingFiles()
+    {
+        lock (_manifestLock)
+        {
+            try
+            {
+                if (File.Exists(_manifestPath))
+                {
+                    var loaded = JsonSerializer.Deserialize<GiftClipManifestFile>(File.ReadAllText(_manifestPath, Encoding.UTF8), JsonOpts);
+                    if (loaded is not null) _manifest = loaded;
+                }
+            }
+            catch { _manifest = new GiftClipManifestFile(); }
+
+            // Drop manifest rows whose physical file was manually deleted by user so deleted clips can be re-downloaded if needed
+            _manifest.Clips = _manifest.Clips
+                .Where(c => !string.IsNullOrWhiteSpace(c.FileName) && File.Exists(Path.Combine(_clipsDir, c.FileName)))
+                .ToList();
+
+            var indexedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in _manifest.Clips)
+            {
+                indexedFiles.Add(c.FileName);
+                if (!string.IsNullOrWhiteSpace(c.CanonicalPath)) _seenCanonicalPaths[c.CanonicalPath] = 1;
+                if (!string.IsNullOrWhiteSpace(c.Sha256)) _seenSha256[c.Sha256] = 1;
+                if (!string.IsNullOrWhiteSpace(c.Md5)) _seenMd5[c.Md5] = 1;
+                if (c.EffectId > 0) _seenAssetIds[$"eff:{c.EffectId}{c.Extension}"] = 1;
+            }
+
+            foreach (var kv in _manifest.PathAliases)
+            {
+                if (File.Exists(Path.Combine(_clipsDir, kv.Value)))
+                    _seenCanonicalPaths[kv.Key] = 1;
+            }
+            foreach (var kv in _manifest.AssetIdAliases)
+            {
+                if (File.Exists(Path.Combine(_clipsDir, kv.Value)))
+                    _seenAssetIds[kv.Key] = 1;
+            }
+
+            // Index any pre-existing clip files already in data\gift-clips\ (even if copied manually)
+            bool changed = false;
+            try
+            {
+                foreach (var filePath in Directory.EnumerateFiles(_clipsDir))
+                {
+                    string name = Path.GetFileName(filePath);
+                    string ext = Path.GetExtension(filePath).ToLowerInvariant();
+                    if (name.Equals("manifest.json", StringComparison.OrdinalIgnoreCase) || ext == ".part") continue;
+                    if (!AllowedExtensions.Contains(ext)) continue;
+                    if (indexedFiles.Contains(name)) continue;
+
+                    var fi = new FileInfo(filePath);
+                    if (fi.Length < 1024) continue;
+
+                    var (sha256, md5) = ComputeHashes(filePath);
+                    var entry = new GiftClipManifestEntry
+                    {
+                        FileName = name,
+                        GiftName = Path.GetFileNameWithoutExtension(name),
+                        Extension = ext,
+                        SizeBytes = fi.Length,
+                        Sha256 = sha256,
+                        Md5 = md5,
+                        Source = "existing-disk",
+                        DownloadedAt = fi.LastWriteTimeUtc
+                    };
+                    _manifest.Clips.Add(entry);
+                    _seenSha256[sha256] = 1;
+                    _seenMd5[md5] = 1;
+                    changed = true;
+                }
+            }
+            catch { /* ignore scan errors */ }
+
+            if (changed) SaveManifestLocked();
+        }
+    }
+
+    private void SaveManifestLocked()
+    {
+        try
+        {
+            Directory.CreateDirectory(_clipsDir);
+            File.WriteAllText(_manifestPath, JsonSerializer.Serialize(_manifest, JsonOpts), Encoding.UTF8);
+        }
+        catch { /* ignore */ }
+    }
+
+    public GiftClipStatsDto GetSummary()
+    {
+        lock (_manifestLock)
+        {
+            var recent = _manifest.Clips
+                .OrderByDescending(c => c.DownloadedAt)
+                .Take(30)
+                .ToList();
+            return new GiftClipStatsDto(
+                Enabled: Enabled,
+                TotalFiles: _manifest.Clips.Count,
+                DownloadedThisSession: _downloadedThisSession,
+                SkippedDuplicates: _skippedDuplicates,
+                ClipsDir: _clipsDir,
+                LastDownloadedFile: _lastDownloadedFile,
+                RecentClips: recent);
+        }
+    }
+
+    /// <summary>
+    /// Parses /webcast/gift/list/ JSON to map primary_effect_id -> (giftId, name, diamonds)
+    /// and enqueue any direct gift effect video/asset URLs.
+    /// </summary>
+    public void IngestGiftListJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("data", out var data)) return;
+
+            if (data.TryGetProperty("gifts", out var giftsArr) && giftsArr.ValueKind == JsonValueKind.Array)
+                ProcessGiftArray(giftsArr);
+
+            if (data.TryGetProperty("pages", out var pagesArr) && pagesArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var page in pagesArr.EnumerateArray())
+                {
+                    if (page.TryGetProperty("gifts", out var pg) && pg.ValueKind == JsonValueKind.Array)
+                        ProcessGiftArray(pg);
+                }
+            }
+        }
+        catch { /* ignore */ }
+    }
+
+    private void ProcessGiftArray(JsonElement arr)
+    {
+        foreach (var g in arr.EnumerateArray())
+        {
+            long giftId = ReadLong(g, "id");
+            string name = ReadString(g, "name");
+            int diamonds = (int)ReadLong(g, "diamond_count");
+            long effId = ReadLong(g, "primary_effect_id");
+            if (effId <= 0) effId = ReadLong(g, "effect_id");
+
+            if (effId > 0 && !string.IsNullOrWhiteSpace(name))
+            {
+                _effectMeta[effId] = (giftId, name, diamonds);
+            }
+
+            if (!Enabled) continue;
+
+            // Check if the gift object itself embeds an effect/video resource URL
+            foreach (var propName in new[] { "video_resource", "effect_resource", "resource_url", "asset", "effect" })
+            {
+                if (g.TryGetProperty(propName, out var sub))
+                {
+                    string url = ExtractFirstMediaUrl(sub);
+                    if (!string.IsNullOrEmpty(url))
+                    {
+                        EnqueueDownload(url, giftName: name, giftId: giftId, effectId: effId, diamondCount: diamonds, expectedMd5: ReadString(sub, "md5"), source: "gift-list");
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Parses /webcast/assets/effects/ (or similar effect manifest JSON) and queues every unique clip asset
+    /// that does not exist yet on disk.
+    /// </summary>
+    public void IngestEffectsManifestJson(string json)
+    {
+        if (!Enabled || string.IsNullOrWhiteSpace(json)) return;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            WalkJsonForAssets(doc.RootElement, 0);
+        }
+        catch { /* ignore */ }
+    }
+
+    private void WalkJsonForAssets(JsonElement el, int depth)
+    {
+        if (depth > 6) return;
+
+        if (el.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in el.EnumerateArray())
+                WalkJsonForAssets(item, depth + 1);
+            return;
+        }
+
+        if (el.ValueKind != JsonValueKind.Object) return;
+
+        // Check for TikTok effect asset object: { id, name/describe, md5, resource_url: { url_list: [...] } }
+        string url = "";
+        if (el.TryGetProperty("resource_url", out var resUrl))
+            url = ExtractFirstMediaUrl(resUrl);
+        if (string.IsNullOrEmpty(url) && el.TryGetProperty("resource_h264_url", out var h264Url))
+            url = ExtractFirstMediaUrl(h264Url);
+        if (string.IsNullOrEmpty(url) && el.TryGetProperty("resource_bytevc1_url", out var vc1Url))
+            url = ExtractFirstMediaUrl(vc1Url);
+
+        if (!string.IsNullOrEmpty(url))
+        {
+            long effId = ReadLong(el, "id");
+            if (effId <= 0) effId = ReadLong(el, "effect_id");
+            string name = ReadString(el, "name");
+            if (string.IsNullOrWhiteSpace(name)) name = ReadString(el, "describe");
+            string md5 = ReadString(el, "md5");
+
+            long giftId = 0;
+            int diamonds = 0;
+            if (effId > 0 && _effectMeta.TryGetValue(effId, out var meta))
+            {
+                giftId = meta.GiftId;
+                if (!string.IsNullOrWhiteSpace(meta.Name)) name = meta.Name;
+                diamonds = meta.Diamonds;
+            }
+
+            EnqueueDownload(url, giftName: name, giftId: giftId, effectId: effId, diamondCount: diamonds, expectedMd5: md5, source: "effects-manifest");
+        }
+
+        foreach (var prop in el.EnumerateObject())
+        {
+            if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                WalkJsonForAssets(prop.Value, depth + 1);
+        }
+    }
+
+    /// <summary>
+    /// Inspects a live CDP network response URL &amp; MIME type and queues genuine TikTok gift effect clips
+    /// (.webm, .mp4, .zip, .svga, .pag) while strictly ignoring livestream video pulls and user avatars.
+    /// </summary>
+    public void TryEnqueueFromNetworkResponse(string url, string mimeType, string source = "cdn-network")
+    {
+        if (!Enabled || string.IsNullOrWhiteSpace(url)) return;
+        if (!IsLikelyGiftEffectClipUrl(url, mimeType, out string ext)) return;
+
+        EnqueueDownload(url, giftName: "", giftId: 0, effectId: 0, diamondCount: 0, expectedMd5: "", source: source, forcedExt: ext);
+    }
+
+    public static bool IsLikelyGiftEffectClipUrl(string url, string mimeType, out string ext)
+    {
+        ext = "";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme is not ("http" or "https")) return false;
+
+        string host = uri.Host.ToLowerInvariant();
+        string path = uri.AbsolutePath.ToLowerInvariant();
+
+        // Must come from TikTok / ByteDance CDN or webcast host
+        bool isTikTokCdn =
+            host.Contains("tiktokcdn") ||
+            host.Contains("tiktokv") ||
+            host.Contains("byteoversea") ||
+            host.Contains("ibyteimg") ||
+            host.Contains("ibytedtos") ||
+            host.Contains("muscdn") ||
+            host.Contains("tiktok.com");
+        if (!isTikTokCdn) return false;
+
+        // Strictly reject live video stream pulls, HLS/FLV segments, avatars, covers, icons, and analytics
+        if (host.Contains("pull-") || host.Contains("flv") || host.Contains("hls") ||
+            path.Contains("/live/") || path.Contains(".m3u8") || path.Contains(".ts") || path.Contains(".flv") ||
+            path.Contains("avt-") || path.Contains("avatar") || path.Contains("watermark") ||
+            path.Contains("cover") || path.Contains("emoji") || path.Contains("badge") ||
+            path.Contains("grade") || path.Contains("level_icon") || path.Contains("slardar"))
+        {
+            return false;
+        }
+
+        // Determine file extension from path or MIME
+        string pathExt = Path.GetExtension(path);
+        if (AllowedExtensions.Contains(pathExt))
+        {
+            ext = pathExt;
+        }
+        else if (mimeType.Contains("video/webm", StringComparison.OrdinalIgnoreCase))
+        {
+            ext = ".webm";
+        }
+        else if (mimeType.Contains("video/mp4", StringComparison.OrdinalIgnoreCase))
+        {
+            ext = ".mp4";
+        }
+        else
+        {
+            return false;
+        }
+
+        // For .webm, .svga, .pag on TikTok/webcast CDN -> always genuine effect/animation assets
+        if (ext is ".webm" or ".svga" or ".pag")
+            return true;
+
+        // For .mp4 / .zip -> require webcast/gift/effect/resource/alpha marker so we never grab normal feed videos
+        bool isWebcastGiftPath =
+            host.Contains("webcast") ||
+            path.Contains("webcast") ||
+            path.Contains("gift") ||
+            path.Contains("effect") ||
+            path.Contains("alpha") ||
+            path.Contains("magic") ||
+            path.Contains("resource");
+
+        return isWebcastGiftPath;
+    }
+
+    public void EnqueueDownload(
+        string url,
+        string giftName,
+        long giftId,
+        long effectId,
+        int diamondCount,
+        string expectedMd5,
+        string source,
+        string forcedExt = "")
+    {
+        if (!Enabled || string.IsNullOrWhiteSpace(url)) return;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
+
+        string ext = !string.IsNullOrWhiteSpace(forcedExt) ? forcedExt.ToLowerInvariant() : Path.GetExtension(uri.AbsolutePath).ToLowerInvariant();
+        if (!AllowedExtensions.Contains(ext))
+        {
+            // Fallback for signature-less CDN paths without extension
+            if (url.Contains("webm", StringComparison.OrdinalIgnoreCase)) ext = ".webm";
+            else if (url.Contains("svga", StringComparison.OrdinalIgnoreCase)) ext = ".svga";
+            else if (url.Contains("zip", StringComparison.OrdinalIgnoreCase)) ext = ".zip";
+            else ext = ".mp4";
+        }
+
+        string canonicalPath = uri.AbsolutePath.Trim('/').ToLowerInvariant();
+        string assetKey = effectId > 0 ? $"eff:{effectId}{ext}" : "";
+        string cleanMd5 = (expectedMd5 ?? "").Trim().ToLowerInvariant();
+
+        // Layer 1 & 2 pre-download dedupe: canonical path, asset ID, or known MD5 -> skip without touching network!
+        if (_seenCanonicalPaths.ContainsKey(canonicalPath) ||
+            (!string.IsNullOrEmpty(assetKey) && _seenAssetIds.ContainsKey(assetKey)) ||
+            (!string.IsNullOrEmpty(cleanMd5) && _seenMd5.ContainsKey(cleanMd5)))
+        {
+            Interlocked.Increment(ref _skippedDuplicates);
+            return;
+        }
+
+        string flightKey = !string.IsNullOrEmpty(assetKey) ? assetKey : canonicalPath;
+        if (!_inFlight.TryAdd(flightKey, 1))
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await DownloadOnceAsync(url, canonicalPath, assetKey, cleanMd5, ext, giftName, giftId, effectId, diamondCount, source);
+            }
+            catch { /* ignore transient network failure */ }
+            finally
+            {
+                _inFlight.TryRemove(flightKey, out _);
+            }
+        });
+    }
+
+    private async Task DownloadOnceAsync(
+        string url,
+        string canonicalPath,
+        string assetKey,
+        string expectedMd5,
+        string ext,
+        string giftName,
+        long giftId,
+        long effectId,
+        int diamondCount,
+        string source)
+    {
+        await _downloadGate.WaitAsync();
+        string partFile = Path.Combine(_clipsDir, $".dl_{Guid.NewGuid():N}.part");
+        try
+        {
+            // Re-check inside gate in case another task just finished it
+            if (_seenCanonicalPaths.ContainsKey(canonicalPath) ||
+                (!string.IsNullOrEmpty(assetKey) && _seenAssetIds.ContainsKey(assetKey)) ||
+                (!string.IsNullOrEmpty(expectedMd5) && _seenMd5.ContainsKey(expectedMd5)))
+            {
+                Interlocked.Increment(ref _skippedDuplicates);
+                return;
+            }
+
+            using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            if (!resp.IsSuccessStatusCode) return;
+
+            string ct = resp.Content.Headers.ContentType?.MediaType ?? "";
+            if (ct.Contains("text/html", StringComparison.OrdinalIgnoreCase) ||
+                ct.Contains("application/json", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            // Refine extension from Content-Type if needed
+            if (ct.Contains("video/webm", StringComparison.OrdinalIgnoreCase)) ext = ".webm";
+            else if (ct.Contains("video/mp4", StringComparison.OrdinalIgnoreCase)) ext = ".mp4";
+            else if (ct.Contains("application/zip", StringComparison.OrdinalIgnoreCase)) ext = ".zip";
+
+            long bytesWritten = 0;
+            await using (var src = await resp.Content.ReadAsStreamAsync())
+            await using (var dst = File.Create(partFile))
+            {
+                var buf = new byte[81920];
+                int read;
+                while ((read = await src.ReadAsync(buf)) > 0)
+                {
+                    await dst.WriteAsync(buf.AsMemory(0, read));
+                    bytesWritten += read;
+                    if (bytesWritten > 150L * 1024 * 1024) return; // safety cap 150 MB
+                }
+            }
+
+            // Reject tiny/corrupt error payloads (< 4 KB)
+            if (bytesWritten < 4096) return;
+
+            // Layer 4 content-hash dedupe: verify SHA-256 & MD5 before committing file!
+            var (sha256, md5) = ComputeHashes(partFile);
+            string? existingMatchName = null;
+
+            lock (_manifestLock)
+            {
+                var dup = _manifest.Clips.FirstOrDefault(c =>
+                    string.Equals(c.Sha256, sha256, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(c.Md5, md5, StringComparison.OrdinalIgnoreCase));
+
+                if (dup is not null && File.Exists(Path.Combine(_clipsDir, dup.FileName)))
+                {
+                    existingMatchName = dup.FileName;
+                    _manifest.PathAliases[canonicalPath] = dup.FileName;
+                    if (!string.IsNullOrEmpty(assetKey)) _manifest.AssetIdAliases[assetKey] = dup.FileName;
+                    _seenCanonicalPaths[canonicalPath] = 1;
+                    if (!string.IsNullOrEmpty(assetKey)) _seenAssetIds[assetKey] = 1;
+                    _seenSha256[sha256] = 1;
+                    _seenMd5[md5] = 1;
+                    SaveManifestLocked();
+                }
+            }
+
+            if (existingMatchName is not null)
+            {
+                Interlocked.Increment(ref _skippedDuplicates);
+                return; // .part file is deleted in finally -> ZERO duplicate file!
+            }
+
+            string finalFileName = BuildCleanFileName(giftName, giftId, effectId, diamondCount, canonicalPath, sha256, ext);
+            string finalPath = Path.Combine(_clipsDir, finalFileName);
+
+            // Layer 3 filename collision guard
+            if (File.Exists(finalPath))
+            {
+                // Different content but same base name -> append short hash suffix
+                string baseNoExt = Path.GetFileNameWithoutExtension(finalFileName);
+                finalFileName = $"{baseNoExt}_{sha256[..6]}{ext}";
+                finalPath = Path.Combine(_clipsDir, finalFileName);
+            }
+
+            File.Move(partFile, finalPath);
+            partFile = ""; // moved successfully
+
+            var entry = new GiftClipManifestEntry
+            {
+                FileName = finalFileName,
+                GiftName = string.IsNullOrWhiteSpace(giftName) ? Path.GetFileNameWithoutExtension(finalFileName) : giftName.Trim(),
+                GiftId = giftId,
+                EffectId = effectId,
+                DiamondCount = diamondCount,
+                Extension = ext,
+                SizeBytes = bytesWritten,
+                Sha256 = sha256,
+                Md5 = md5,
+                CanonicalPath = canonicalPath,
+                Source = source,
+                DownloadedAt = DateTimeOffset.UtcNow
+            };
+
+            lock (_manifestLock)
+            {
+                _manifest.Clips.Add(entry);
+                _seenCanonicalPaths[canonicalPath] = 1;
+                if (!string.IsNullOrEmpty(assetKey)) _seenAssetIds[assetKey] = 1;
+                _seenSha256[sha256] = 1;
+                _seenMd5[md5] = 1;
+                _lastDownloadedFile = finalFileName;
+                SaveManifestLocked();
+            }
+
+            Interlocked.Increment(ref _downloadedThisSession);
+            StatsChanged?.Invoke(GetSummary());
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(partFile) && File.Exists(partFile))
+            {
+                try { File.Delete(partFile); } catch { /* ignore */ }
+            }
+            _downloadGate.Release();
+        }
+    }
+
+    private static string BuildCleanFileName(
+        string giftName,
+        long giftId,
+        long effectId,
+        int diamondCount,
+        string canonicalPath,
+        string sha256,
+        string ext)
+    {
+        var parts = new List<string>();
+        string cleanName = SanitizeSlug(giftName);
+        if (!string.IsNullOrEmpty(cleanName)) parts.Add(cleanName);
+        if (diamondCount > 0) parts.Add($"{diamondCount}xu");
+        if (giftId > 0) parts.Add($"g{giftId}");
+        if (effectId > 0) parts.Add($"eff{effectId}");
+
+        if (parts.Count == 0)
+        {
+            string urlStem = SanitizeSlug(Path.GetFileNameWithoutExtension(canonicalPath));
+            if (urlStem.Length > 36) urlStem = urlStem[..36];
+            parts.Add(string.IsNullOrEmpty(urlStem) ? $"clip_{sha256[..10]}" : $"{urlStem}_{sha256[..6]}");
+        }
+
+        return string.Join("_", parts) + ext;
+    }
+
+    private static string SanitizeSlug(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return "";
+        string s = InvalidFileCharsRegex.Replace(input.Trim(), "_").Trim('_');
+        return s.Length > 48 ? s[..48].Trim('_') : s;
+    }
+
+    private static (string Sha256, string Md5) ComputeHashes(string filePath)
+    {
+        using var sha = SHA256.Create();
+        using var md5 = MD5.Create();
+        using var fs = File.OpenRead(filePath);
+        var buf = new byte[65536];
+        int read;
+        while ((read = fs.Read(buf, 0, buf.Length)) > 0)
+        {
+            sha.TransformBlock(buf, 0, read, null, 0);
+            md5.TransformBlock(buf, 0, read, null, 0);
+        }
+        sha.TransformFinalBlock([], 0, 0);
+        md5.TransformFinalBlock([], 0, 0);
+        return (Convert.ToHexString(sha.Hash!).ToLowerInvariant(), Convert.ToHexString(md5.Hash!).ToLowerInvariant());
+    }
+
+    private static string ExtractFirstMediaUrl(JsonElement el)
+    {
+        if (el.ValueKind == JsonValueKind.String)
+        {
+            var s = el.GetString() ?? "";
+            return s.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? s : "";
+        }
+        if (el.ValueKind != JsonValueKind.Object) return "";
+
+        if (el.TryGetProperty("url_list", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String)
+                {
+                    var u = item.GetString() ?? "";
+                    if (u.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return u;
+                }
+            }
+        }
+        if (el.TryGetProperty("url", out var single) && single.ValueKind == JsonValueKind.String)
+        {
+            var u = single.GetString() ?? "";
+            if (u.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return u;
+        }
+        return "";
+    }
+
+    private static string ReadString(JsonElement el, string prop) =>
+        el.ValueKind == JsonValueKind.Object && el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString() ?? ""
+            : "";
+
+    private static long ReadLong(JsonElement el, string prop)
+    {
+        if (el.ValueKind != JsonValueKind.Object || !el.TryGetProperty(prop, out var v)) return 0;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long n)) return n;
+        if (v.ValueKind == JsonValueKind.String && long.TryParse(v.GetString(), out long s)) return s;
+        return 0;
+    }
+
+    public void Dispose()
+    {
+        _http.Dispose();
+        _downloadGate.Dispose();
+    }
+}

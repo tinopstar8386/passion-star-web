@@ -15,6 +15,7 @@ public sealed class TikTokCaptureBridge
 {
     private readonly CoreWebView2 _webView;
     private readonly McaEngine _engine;
+    private readonly GiftClipDownloader? _clipDownloader;
     private readonly ConcurrentDictionary<string, string> _wsUrls = new();
     private readonly ConcurrentDictionary<string, string> _trackedHttpRequests = new();
     private bool _attached;
@@ -187,10 +188,11 @@ public sealed class TikTokCaptureBridge
         })();
         """;
 
-    public TikTokCaptureBridge(CoreWebView2 webView, McaEngine engine)
+    public TikTokCaptureBridge(CoreWebView2 webView, McaEngine engine, GiftClipDownloader? clipDownloader = null)
     {
         _webView = webView;
         _engine = engine;
+        _clipDownloader = clipDownloader;
     }
 
     public async Task AttachAsync()
@@ -299,9 +301,20 @@ public sealed class TikTokCaptureBridge
             if (string.IsNullOrEmpty(reqId) || !root.TryGetProperty("response", out var resp)) return;
 
             string url = resp.TryGetProperty("url", out var u) ? u.GetString() ?? "" : "";
+            string mime = resp.TryGetProperty("mimeType", out var m) ? m.GetString() ?? "" : "";
+
+            // Auto-catch raw gift effect clips (.webm, .mp4, .zip, .svga, .pag) without duplicates
+            _clipDownloader?.TryEnqueueFromNetworkResponse(url, mime, "live-cdn");
+
             if (url.Contains("/webcast/gift/list", StringComparison.OrdinalIgnoreCase))
             {
                 _trackedHttpRequests[reqId] = "gift-list";
+            }
+            else if (url.Contains("/webcast/assets/effects", StringComparison.OrdinalIgnoreCase) ||
+                     url.Contains("/assets/effects", StringComparison.OrdinalIgnoreCase) ||
+                     url.Contains("/gift/effect", StringComparison.OrdinalIgnoreCase))
+            {
+                _trackedHttpRequests[reqId] = "effects-manifest";
             }
             else if (url.Contains("/webcast/im/fetch", StringComparison.OrdinalIgnoreCase))
             {
@@ -339,9 +352,17 @@ public sealed class TikTokCaptureBridge
                 string jsonText = isBase64
                     ? System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(body))
                     : body;
+                _clipDownloader?.IngestGiftListJson(jsonText);
                 var items = TikTokWebcastDecoder.ParseGiftCatalogJson(jsonText);
                 if (items.Count > 0)
                     _engine.IngestGiftCatalog(items);
+            }
+            else if (kind == "effects-manifest")
+            {
+                string jsonText = isBase64
+                    ? System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(body))
+                    : body;
+                _clipDownloader?.IngestEffectsManifestJson(jsonText);
             }
             else if (kind == "im-fetch")
             {

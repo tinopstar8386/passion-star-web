@@ -53,6 +53,7 @@ public sealed class BackstageCaptureBridge
 
     private readonly CoreWebView2 _webView;
     private readonly RoomManager _rooms;
+    private readonly GiftClipDownloader? _clipDownloader;
     private readonly string _tracePath;
     private readonly ConcurrentDictionary<string, string> _wsUrls = new();
     private readonly ConcurrentDictionary<string, string> _trackedHttp = new();
@@ -80,10 +81,11 @@ public sealed class BackstageCaptureBridge
 
     public string TraceFilePath => _tracePath;
 
-    public BackstageCaptureBridge(CoreWebView2 webView, RoomManager rooms, string dataDir)
+    public BackstageCaptureBridge(CoreWebView2 webView, RoomManager rooms, string dataDir, GiftClipDownloader? clipDownloader = null)
     {
         _webView = webView;
         _rooms = rooms;
+        _clipDownloader = clipDownloader;
         _tracePath = Path.Combine(dataDir, "backstage_trace.json");
     }
 
@@ -408,9 +410,19 @@ public sealed class BackstageCaptureBridge
             string url = resp.TryGetProperty("url", out var u) ? u.GetString() ?? "" : "";
             string mime = resp.TryGetProperty("mimeType", out var m) ? m.GetString() ?? "" : "";
 
+            // Auto-catch raw gift effect clips (.webm, .mp4, .zip, .svga, .pag) without duplicates
+            _clipDownloader?.TryEnqueueFromNetworkResponse(url, mime, "backstage-cdn");
+
             if (url.Contains("/webcast/gift/list", StringComparison.OrdinalIgnoreCase))
             {
                 _trackedHttp[reqId] = "gift-list|" + url;
+                return;
+            }
+            if (url.Contains("/webcast/assets/effects", StringComparison.OrdinalIgnoreCase) ||
+                url.Contains("/assets/effects", StringComparison.OrdinalIgnoreCase) ||
+                url.Contains("/gift/effect", StringComparison.OrdinalIgnoreCase))
+            {
+                _trackedHttp[reqId] = "effects-manifest|" + url;
                 return;
             }
             if (url.Contains("/webcast/im/fetch", StringComparison.OrdinalIgnoreCase))
@@ -470,6 +482,7 @@ public sealed class BackstageCaptureBridge
             if (kind == "gift-list")
             {
                 string jsonText = isBase64 ? Encoding.UTF8.GetString(Convert.FromBase64String(body)) : body;
+                _clipDownloader?.IngestGiftListJson(jsonText);
                 var items = TikTokWebcastDecoder.ParseGiftCatalogJson(jsonText);
                 if (items.Count > 0)
                 {
@@ -485,6 +498,11 @@ public sealed class BackstageCaptureBridge
                             _rooms.GetEngine(rItem.RoomId).IngestGiftCatalog(items);
                     }
                 }
+            }
+            else if (kind == "effects-manifest")
+            {
+                string jsonText = isBase64 ? Encoding.UTF8.GetString(Convert.FromBase64String(body)) : body;
+                _clipDownloader?.IngestEffectsManifestJson(jsonText);
             }
             else if (kind == "im-fetch")
             {
@@ -518,11 +536,16 @@ public sealed class BackstageCaptureBridge
                 char first = jsonText.TrimStart()[0];
                 if (first != '{' && first != '[') return;
 
-                // 1. Always run live-room auto-discovery from Backstage JSON responses
+                // 1. Always run live-room auto-discovery & effect manifest discovery from Backstage JSON responses
                 int added = TryDiscoverRoomsFromJson(jsonText);
                 if (added > 0)
                 {
                     DiscoveredRoomsChanged?.Invoke(GetDiscoveredRooms());
+                }
+                if (jsonText.Contains("resource_url", StringComparison.OrdinalIgnoreCase) ||
+                    jsonText.Contains("resource_bytevc1_url", StringComparison.OrdinalIgnoreCase))
+                {
+                    _clipDownloader?.IngestEffectsManifestJson(jsonText);
                 }
 
                 // 2. If API sniffer is enabled, record interesting Backstage endpoints safely

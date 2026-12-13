@@ -28,6 +28,7 @@ public sealed class LocalOverlayServer : IAsyncDisposable
     private sealed record WsClient(WebSocket Socket, string SubscribedRoom);
 
     private readonly RoomManager _rooms;
+    private readonly GiftClipDownloader? _clipDownloader;
     private readonly string _wwwrootPath;
     private readonly int _port;
     private readonly ConcurrentDictionary<string, WsClient> _wsClients = new();
@@ -35,9 +36,10 @@ public sealed class LocalOverlayServer : IAsyncDisposable
 
     public string BaseUrl => $"http://127.0.0.1:{_port}";
 
-    public LocalOverlayServer(RoomManager rooms, string wwwrootPath, int port = 5888)
+    public LocalOverlayServer(RoomManager rooms, string wwwrootPath, int port = 5888, GiftClipDownloader? clipDownloader = null)
     {
         _rooms = rooms;
+        _clipDownloader = clipDownloader;
         _wwwrootPath = wwwrootPath;
         _port = port;
 
@@ -121,6 +123,15 @@ public sealed class LocalOverlayServer : IAsyncDisposable
 
         api.MapGet("/state", (HttpContext ctx) => Results.Json(EngineOf(ctx).GetSnapshot(), JsonOpts));
         api.MapGet("/catalog", (HttpContext ctx) => Results.Json(EngineOf(ctx).GetCatalog(), JsonOpts));
+        api.MapGet("/clips", () => _clipDownloader is not null
+            ? Results.Json(_clipDownloader.GetSummary(), JsonOpts)
+            : Results.Json(new { enabled = false, totalFiles = 0 }, JsonOpts));
+        api.MapPost("/clips/toggle", () =>
+        {
+            if (_clipDownloader is null) return Results.Ok(new { enabled = false });
+            _clipDownloader.Enabled = !_clipDownloader.Enabled;
+            return Results.Json(_clipDownloader.GetSummary(), JsonOpts);
+        });
 
         api.MapPost("/room/connect", async (HttpContext ctx) =>
         {

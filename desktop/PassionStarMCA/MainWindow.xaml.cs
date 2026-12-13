@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly string _appDir;
     private readonly string _dataDir;
     private readonly RoomManager _rooms;
+    private readonly GiftClipDownloader _clipDownloader;
     private readonly LocalOverlayServer _server;
     private readonly Dictionary<string, RoomBrowserSlot> _browserSlots = new();
     private readonly SemaphoreSlim _slotInitLock = new(1, 1);
@@ -55,7 +56,13 @@ public partial class MainWindow : Window
         string wwwroot = Path.Combine(_appDir, "wwwroot");
 
         _rooms = new RoomManager(_dataDir, ServerPort);
-        _server = new LocalOverlayServer(_rooms, wwwroot, ServerPort);
+        _clipDownloader = new GiftClipDownloader(_dataDir);
+        _server = new LocalOverlayServer(_rooms, wwwroot, ServerPort, _clipDownloader);
+
+        _clipDownloader.StatsChanged += stats =>
+        {
+            Dispatcher.BeginInvoke(() => UpdateClipDownloadButton(stats));
+        };
 
         _rooms.OverviewChanged += overview =>
         {
@@ -76,6 +83,7 @@ public partial class MainWindow : Window
 
             RefreshRoomCombo(_rooms.GetOverview());
             SyncControlsForActiveRoom();
+            UpdateClipDownloadButton(_clipDownloader.GetSummary());
 
             // 1. Dashboard WebView2
             var dashEnv = await CoreWebView2Environment.CreateAsync(
@@ -168,7 +176,7 @@ public partial class MainWindow : Window
             wv.CoreWebView2.IsMuted = true;
             // IMPORTANT: Do NOT override UserAgent with a hardcoded Chrome version (keeps UA matching real Sec-CH-UA to avoid TikTok HTTP 403!)
 
-            var bridge = new TikTokCaptureBridge(wv.CoreWebView2, engine)
+            var bridge = new TikTokCaptureBridge(wv.CoreWebView2, engine, _clipDownloader)
             {
                 UltraLightMode = snap.Settings.UltraLightMode
             };
@@ -440,6 +448,10 @@ public partial class MainWindow : Window
                             UseShellExecute = true
                         });
                         break;
+
+                    case "open-clips-folder":
+                        OpenGiftClipsFolder();
+                        break;
                 }
             }
             catch { /* ignore */ }
@@ -595,7 +607,7 @@ public partial class MainWindow : Window
             BackstageWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             BackstageWebView.CoreWebView2.Settings.AreDevToolsEnabled = true;
 
-            _backstageBridge = new BackstageCaptureBridge(BackstageWebView.CoreWebView2, _rooms, _dataDir);
+            _backstageBridge = new BackstageCaptureBridge(BackstageWebView.CoreWebView2, _rooms, _dataDir, _clipDownloader);
             _backstageBridge.TraceCountChanged += cnt =>
             {
                 Dispatcher.BeginInvoke(() =>
@@ -765,6 +777,37 @@ public partial class MainWindow : Window
             : new SolidColorBrush(Color.FromRgb(30, 41, 59));
     }
 
+    private void UpdateClipDownloadButton(GiftClipStatsDto stats)
+    {
+        BtnClipAutoDownload.Content = stats.Enabled
+            ? $"📥 Tải clip quà: BẬT ({stats.TotalFiles})"
+            : $"📥 Tải clip quà: TẮT ({stats.TotalFiles})";
+        BtnClipAutoDownload.Background = stats.Enabled
+            ? new SolidColorBrush(Color.FromRgb(3, 105, 161))
+            : new SolidColorBrush(Color.FromRgb(30, 41, 59));
+    }
+
+    private void OnToggleClipDownloadClick(object sender, RoutedEventArgs e)
+    {
+        _clipDownloader.Enabled = !_clipDownloader.Enabled;
+        UpdateClipDownloadButton(_clipDownloader.GetSummary());
+    }
+
+    private void OpenGiftClipsFolder()
+    {
+        Directory.CreateDirectory(_clipDownloader.ClipsDir);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = _clipDownloader.ClipsDir,
+            UseShellExecute = true
+        });
+    }
+
+    private void OnOpenGiftClipsFolderClick(object sender, RoutedEventArgs e)
+    {
+        OpenGiftClipsFolder();
+    }
+
     private void UpdateBackstageSniffButton()
     {
         bool on = _backstageBridge?.SniffEnabled ?? false;
@@ -904,6 +947,7 @@ public partial class MainWindow : Window
     {
         foreach (var slot in _browserSlots.Values)
             await slot.BackupWs.DisposeAsync();
+        _clipDownloader.Dispose();
         _rooms.Dispose();
         await _server.DisposeAsync();
     }
