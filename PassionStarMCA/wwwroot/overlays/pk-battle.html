@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>OBS Overlay — PK 2 Phe Thanh Máu</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 14px;
+    background: transparent;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: #fff;
+    overflow: hidden;
+  }
+  .wrap { width: 860px; max-width: 100%; }
+  .top-meta {
+    display: flex; justify-content: space-between; align-items: flex-end;
+    margin-bottom: 6px; padding: 0 8px;
+  }
+  .team-name {
+    font-size: 20px; font-weight: 900;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.85);
+    letter-spacing: 0.03em;
+  }
+  .center-pill {
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(11,15,25,0.9);
+    border: 1px solid rgba(255,255,255,0.2);
+    padding: 4px 14px; border-radius: 99px;
+    font-weight: 900; font-size: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+  .mult-badge {
+    background: #f59e0b; color: #111827;
+    padding: 1px 7px; border-radius: 99px;
+    font-size: 13px; display: none;
+  }
+  .mult-badge.on { display: inline-block; }
+  .track {
+    height: 46px;
+    border-radius: 99px;
+    overflow: hidden;
+    display: flex;
+    background: rgba(15,23,42,0.85);
+    border: 2px solid rgba(255,255,255,0.25);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.6);
+    position: relative;
+  }
+  .side {
+    height: 100%;
+    display: flex; align-items: center;
+    font-size: 22px; font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.65);
+    transition: width .35s cubic-bezier(.22,1,.36,1);
+    white-space: nowrap;
+  }
+  .red { padding-left: 20px; min-width: 14%; }
+  .blue { flex: 1; justify-content: flex-end; padding-right: 20px; min-width: 14%; }
+  .divider {
+    width: 4px; background: #fff;
+    box-shadow: 0 0 12px #fff;
+    z-index: 2;
+  }
+  .diff {
+    text-align: center; margin-top: 6px;
+    font-size: 13px; font-weight: 800;
+    color: #fde68a;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.9);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-meta">
+    <div class="team-name" id="redName" style="color:#fb7185">PHE ĐỎ</div>
+    <div class="center-pill">
+      <span id="timer">05:00</span>
+      <span class="mult-badge" id="mult">x2</span>
+    </div>
+    <div class="team-name" id="blueName" style="color:#60a5fa">PHE XANH</div>
+  </div>
+  <div class="track">
+    <div class="side red" id="barRed" style="width:50%;background:#ff3b5c">0</div>
+    <div class="divider"></div>
+    <div class="side blue" id="barBlue" style="background:#2563eb">0</div>
+  </div>
+  <div class="diff" id="diff"></div>
+</div>
+<script>
+  const fmt = n => Math.round(Number(n || 0)).toLocaleString('vi-VN');
+  const fmtT = s => `${String(Math.floor(Math.max(0,s)/60)).padStart(2,'0')}:${String(Math.floor(Math.max(0,s)%60)).padStart(2,'0')}`;
+
+  function render(st) {
+    const pk = st.pkBattle;
+    if (!pk) return;
+    const total = pk.redScore + pk.blueScore;
+    const redPct = total > 0 ? Math.min(86, Math.max(14, (pk.redScore / total) * 100)) : 50;
+
+    document.getElementById('redName').textContent = pk.redName;
+    document.getElementById('redName').style.color = pk.redColor;
+    document.getElementById('blueName').textContent = pk.blueName;
+    document.getElementById('blueName').style.color = pk.blueColor;
+    document.getElementById('timer').textContent = fmtT(pk.timerSeconds);
+
+    const mult = document.getElementById('mult');
+    if (pk.multiplier > 1) {
+      mult.textContent = `⚡ x${pk.multiplier}`;
+      mult.classList.add('on');
+    } else {
+      mult.classList.remove('on');
+    }
+
+    const r = document.getElementById('barRed');
+    const b = document.getElementById('barBlue');
+    r.style.width = `${redPct}%`;
+    r.style.background = pk.redColor;
+    r.textContent = fmt(pk.redScore);
+    b.style.background = pk.blueColor;
+    b.textContent = fmt(pk.blueScore);
+
+    const gap = Math.abs(pk.redScore - pk.blueScore);
+    const diff = document.getElementById('diff');
+    if (gap === 0) diff.textContent = pk.roundTitle || 'HÒA ĐIỂM';
+    else diff.textContent = `${pk.redScore > pk.blueScore ? pk.redName : pk.blueName} đang dẫn trước ${fmt(gap)} điểm`;
+  }
+
+  function connect() {
+    const room = new URLSearchParams(location.search).get('room') || 'room-1';
+    const ws = new WebSocket(`ws://${location.host}/ws?room=${encodeURIComponent(room)}`);
+    ws.onmessage = e => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'state') render(msg.data);
+    };
+    ws.onclose = () => setTimeout(connect, 1500);
+  }
+  connect();
+</script>
+</body>
+</html>
