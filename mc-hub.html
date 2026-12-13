@@ -940,6 +940,131 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .holder-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .holder-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .holder-label {
+      color: var(--text-muted);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .holder-val {
+      color: var(--text-primary);
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: right;
+    }
+    .holder-val.empty {
+      color: var(--text-muted);
+      font-weight: 500;
+      font-style: italic;
+    }
+    .pass-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #a5b4fc;
+      background: var(--accent-soft);
+      border: 1px solid rgba(99, 102, 241, 0.28);
+      padding: 2px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    html[data-theme="light"] .pass-mono { color: #4338ca; }
+    .holder-alert {
+      border-radius: 11px;
+      padding: 9px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--text-secondary);
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .holder-alert.changed {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.42);
+      color: #fbbf24;
+    }
+    html[data-theme="light"] .holder-alert.changed {
+      color: #b45309;
+    }
+    .history-item {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .mc-pass-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+      text-align: left;
+    }
+    .pass-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .pass-input-wrap input {
+      padding-right: 42px;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .pass-eye-btn {
+      position: absolute;
+      right: 8px;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 6px;
+      font-size: 14px;
+    }
+    .handover-box {
+      background: var(--bg-card);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
     .group-card-actions {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -1223,13 +1348,25 @@
   </div>
 
   <!-- ===================================================================
-       OVERLAY 2: MC PORTAL LOCK / VERIFYING GATE
+       OVERLAY 2: MC PORTAL LOCK / PASS AUTH / VERIFYING GATE
        =================================================================== -->
   <div class="gate-overlay hidden" id="mcLockGate">
-    <div class="gate-card">
+    <div class="gate-card" id="mcLockCard">
       <div class="gate-icon" id="mcLockIcon"><i class="fa-solid fa-circle-notch fa-spin"></i></div>
       <div class="gate-title" id="mcLockTitle">Đang xác thực Hub nhóm...</div>
       <div class="gate-desc" id="mcLockDesc">Hệ thống đang kiểm tra chữ ký bảo mật đường dẫn của nhóm bạn.</div>
+      <form id="mcPassForm" class="mc-pass-form hidden" onsubmit="submitMcHubPass(event)">
+        <div class="pass-input-wrap">
+          <input type="password" class="field-input" id="mcPassInput" autocomplete="off" placeholder="NHẬP PASS NHÓM">
+          <button type="button" class="pass-eye-btn" onclick="toggleMcPassVisibility()" title="Hiện / Ẩn mật khẩu">
+            <i class="fa-regular fa-eye" id="mcPassEyeIcon"></i>
+          </button>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">
+          <i class="fa-solid fa-unlock-keyhole"></i> Mở Hub Nhóm
+        </button>
+        <div class="pin-status" id="mcPassStatus" style="margin-top:2px;text-align:center;"></div>
+      </form>
       <div id="mcLockActions" class="hidden" style="margin-top:14px;">
         <button type="button" class="btn" onclick="location.reload()">
           <i class="fa-solid fa-rotate-right"></i> Thử lại
@@ -1260,6 +1397,9 @@
           </div>
           <button type="button" class="btn btn-icon" id="mcThemeBtn" onclick="toggleTheme()" title="Đổi giao diện Sáng / Tối">
             <i class="fa-solid fa-circle-half-stroke"></i>
+          </button>
+          <button type="button" class="btn btn-icon btn-danger hidden" id="mcLockSessionBtn" onclick="lockMcSession()" title="Khóa Hub nhóm trên máy này">
+            <i class="fa-solid fa-lock"></i>
           </button>
         </div>
       </header>
@@ -1427,6 +1567,50 @@
         <button type="button" class="btn btn-sm btn-icon" onclick="closeModal('groupConfigModal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
+        <!-- Người nắm link & Tự động đổi sig + pass -->
+        <div class="mod-config-box" style="border-color:rgba(99,102,241,0.34);">
+          <div style="font-size:13.5px;font-weight:800;display:flex;align-items:center;gap:7px;">
+            <i class="fa-solid fa-user-shield" style="color:#818cf8;"></i> Người Nắm Link (MC / Vận Hành) &amp; Mật Khẩu Hub
+          </div>
+          <div class="form-grid-2">
+            <div>
+              <label class="field-label">🎤 MC nắm link</label>
+              <input type="text" class="field-input" id="cfgMcHolder" placeholder="VD: Minh Anh, Bé Na..." oninput="onHolderInputChanged()">
+            </div>
+            <div>
+              <label class="field-label">🛠️ Vận hành nắm link</label>
+              <input type="text" class="field-input" id="cfgOpHolder" placeholder="VD: Anh Tino, Quỳnh..." oninput="onHolderInputChanged()">
+            </div>
+          </div>
+          <div class="holder-alert" id="cfgHolderChangeBanner">
+            <i class="fa-solid fa-circle-info" style="margin-top:2px;"></i>
+            <span>Giữ nguyên MC / Vận hành nắm link → sig và Pass hiện tại không thay đổi khi lưu.</span>
+          </div>
+          <div class="form-grid-2" style="align-items:end;">
+            <div>
+              <label class="field-label">🔑 Pass vào Hub nhóm (để trống nếu không yêu cầu pass)</label>
+              <div style="display:flex;gap:6px;">
+                <input type="text" class="field-input" id="cfgHubPass" placeholder="VD: ORION4821" style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:800;text-transform:uppercase;">
+                <button type="button" class="btn btn-sm btn-icon" onclick="randomizeCfgHubPass()" title="Sinh Pass ngẫu nhiên mới">
+                  <i class="fa-solid fa-dice"></i>
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="switch-label" style="font-size:12px;font-weight:600;color:var(--text-secondary);padding-bottom:8px;">
+                <input type="checkbox" id="cfgRotateSubOnHolderChange" checked>
+                <span>Khi đổi MC / Vận hành: đổi luôn khóa MCForm, mã Tracker &amp; mã KPI Live</span>
+              </label>
+            </div>
+          </div>
+          <details id="cfgHolderHistoryWrap" style="margin-top:2px;">
+            <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--text-secondary);">
+              <i class="fa-solid fa-clock-rotate-left"></i> Lịch sử bàn giao / thay đổi người nắm link (<span id="cfgHolderHistoryCount">0</span>)
+            </summary>
+            <div id="cfgHolderHistoryList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:160px;overflow-y:auto;"></div>
+          </details>
+        </div>
+
         <div class="form-grid-2">
           <div>
             <label class="field-label">Tên hiển thị trên Hub MC</label>
@@ -1520,10 +1704,10 @@
           <div class="mod-config-top" style="flex-wrap:wrap;">
             <div>
               <div style="font-size:13px;font-weight:800;color:#fb7185;"><i class="fa-solid fa-key"></i> Bảo Mật Đường Link Hub Nhóm</div>
-              <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Đổi khóa chữ ký riêng sẽ vô hiệu hóa ngay lập tức link Hub cũ của nhóm này (không ảnh hưởng nhóm khác).</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Đổi thủ công sẽ vô hiệu hóa ngay link Hub &amp; Pass cũ của nhóm này (không ảnh hưởng nhóm khác).</div>
             </div>
             <button type="button" class="btn btn-sm btn-danger" onclick="rotateGroupHubSalt()">
-              <i class="fa-solid fa-rotate"></i> Đổi khóa &amp; tạo link mới
+              <i class="fa-solid fa-rotate"></i> Đổi sig &amp; Pass ngay
             </button>
           </div>
           <div class="url-preview-box" id="cfgHubUrlPreview"></div>
@@ -1614,6 +1798,16 @@
         <div>
           <label class="field-label">Mô tả phụ / Team (Tùy chọn)</label>
           <input type="text" class="field-input" id="newGroupSubtitle" placeholder="VD: Team Thầy Dino">
+        </div>
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label">🎤 MC nắm link (Tùy chọn)</label>
+            <input type="text" class="field-input" id="newGroupMcHolder" placeholder="VD: Minh Anh">
+          </div>
+          <div>
+            <label class="field-label">🛠️ Vận hành nắm link (Tùy chọn)</label>
+            <input type="text" class="field-input" id="newGroupOpHolder" placeholder="VD: Anh Tino">
+          </div>
         </div>
       </div>
       <div class="modal-foot">
@@ -1724,12 +1918,44 @@
     </div>
   </div>
 
+  <!-- ===================================================================
+       MODAL 8: HANDOVER RESULT (SAU KHI ĐỔI MC / VẬN HÀNH -> ĐỔI SIG & PASS)
+       =================================================================== -->
+  <div class="modal-backdrop" id="handoverResultModal" onclick="if(event.target===this)closeModal('handoverResultModal')">
+    <div class="modal-box narrow">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-shield-halved" style="color:#10b981;"></i> Đã Đổi Sig &amp; Pass Thành Công</div>
+        <button type="button" class="btn btn-sm btn-icon" onclick="closeModal('handoverResultModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size:13px;color:var(--text-secondary);" id="handoverResultSummary"></div>
+        <div class="handover-box">
+          <div>
+            <div class="field-label" style="margin-bottom:4px;">🔗 Link Hub Mới (sig mới — link cũ đã khóa)</div>
+            <div class="url-preview-box" id="handoverNewUrl" style="white-space:normal;word-break:break-all;"></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span class="field-label" style="margin:0;">🔑 Pass Hub Mới:</span>
+            <span class="pass-mono" id="handoverNewPass" onclick="copyFromBtn(this)"></span>
+          </div>
+          <div id="handoverSubRotatedWrap" style="font-size:12px;color:var(--text-secondary);"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm" onclick="closeModal('handoverResultModal')">Đóng</button>
+        <button type="button" class="btn btn-sm btn-emerald" id="handoverCopyBundleBtn">
+          <i class="fa-solid fa-paper-plane"></i> Copy Tin Bàn Giao Gửi Zalo
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-wrap" id="toastWrap"></div>
 
   <!-- FIREBASE SDK -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-    import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     try {
       const firebaseConfig = {
@@ -1742,7 +1968,7 @@
       };
       const app = initializeApp(firebaseConfig);
       const db = getFirestore(app);
-      window.__mcHubFb = { db, doc, getDoc, setDoc };
+      window.__mcHubFb = { db, doc, getDoc, setDoc, updateDoc };
       if (typeof window.__bootMcHub === 'function') {
         window.__bootMcHub();
       }
@@ -1978,6 +2204,148 @@
       u.searchParams.set('group', k);
       u.searchParams.set('sig', computeMcHubSig(k));
       return u.toString();
+    }
+
+    function computeDefaultHubPass(groupKey) {
+      const k = canonicalGroupKey(groupKey);
+      const prefix = k.replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'STAR';
+      const num = (computeHash32(`PS_MCHUB_PASS_V1|${k}`) % 9000) + 1000;
+      return `${prefix}${num}`;
+    }
+
+    function generateRandomGroupPass(groupKey, prevPass = '') {
+      const k = canonicalGroupKey(groupKey);
+      const prefix = k.replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'STAR';
+      let next = '';
+      for (let i = 0; i < 10; i++) {
+        let num;
+        if (window.crypto && window.crypto.getRandomValues) {
+          const buf = new Uint32Array(1);
+          window.crypto.getRandomValues(buf);
+          num = (buf[0] % 9000) + 1000;
+        } else {
+          num = Math.floor(1000 + Math.random() * 9000);
+        }
+        next = `${prefix}${num}`;
+        if (next !== String(prevPass || '').trim().toUpperCase()) break;
+      }
+      return next;
+    }
+
+    function generateRandomSaltToken(prefix = 'S') {
+      const rand = (window.crypto && window.crypto.getRandomValues)
+        ? Array.from(window.crypto.getRandomValues(new Uint8Array(4))).map(b => b.toString(36)).join('').toUpperCase().slice(0, 6)
+        : Math.random().toString(36).slice(2, 8).toUpperCase();
+      return `${prefix}${Date.now().toString(36).toUpperCase()}${rand}`;
+    }
+
+    function generate6DigitToken(prevToken = '') {
+      let tok = '';
+      for (let i = 0; i < 10; i++) {
+        if (window.crypto && window.crypto.getRandomValues) {
+          const buf = new Uint32Array(1);
+          window.crypto.getRandomValues(buf);
+          tok = String((buf[0] % 900000) + 100000);
+        } else {
+          tok = String(Math.floor(100000 + Math.random() * 900000));
+        }
+        if (tok !== String(prevToken || '').trim()) break;
+      }
+      return tok;
+    }
+
+    function getEffectiveHubPass(groupObj) {
+      if (!groupObj) return '';
+      if (groupObj.hubPass !== undefined && groupObj.hubPass !== null) {
+        return String(groupObj.hubPass).trim().toUpperCase();
+      }
+      return computeDefaultHubPass(groupObj.key);
+    }
+
+    function resolveTrackerCodeDocKey(trackerGroupName) {
+      if (!trackerGroupName) return '';
+      const codes = cloudSources.trackerCodes || DEFAULT_GROUP_CODES;
+      const norm = String(trackerGroupName).trim().toLowerCase();
+      const directKey = Object.keys(codes).find(k => k.trim().toLowerCase() === norm);
+      if (directKey) return directKey;
+      const candidates = ['Angelik', 'Fashion', 'Royen:One', 'Bnart', 'BEE', 'Orion', ...Object.keys(codes)];
+      for (const c of candidates) {
+        if (getTrackerDisplayName(c).toLowerCase() === norm || groupAliasesMatch(c, trackerGroupName)) {
+          const mk = Object.keys(codes).find(k => k.trim().toLowerCase() === c.trim().toLowerCase());
+          if (mk) return mk;
+        }
+      }
+      return trackerGroupName;
+    }
+
+    async function rotateSubModuleCredentials(rec) {
+      const fb = window.__mcHubFb;
+      const rotated = [];
+      if (!fb || !fb.db || !rec) return rotated;
+
+      // 1. MCForm: xoay portalGroupSalts trong system_config/general
+      if (rec.modules?.mcform && rec.mapping?.mcformGroup) {
+        try {
+          const scopeKey = canonicalizePortalScopeKey(`GROUP:${rec.mapping.mcformGroup}`);
+          const nextSalts = { ...(cloudSources.offGeneral.portalGroupSalts || {}) };
+          nextSalts[scopeKey] = generateRandomSaltToken('GS');
+          await fb.setDoc(fb.doc(fb.db, 'system_config', 'general'), { portalGroupSalts: nextSalts }, { merge: true });
+          cloudSources.offGeneral.portalGroupSalts = nextSalts;
+          rotated.push('MCForm (sig mới)');
+        } catch (err) {
+          console.warn('[MC Hub] Rotate MCForm salt failed:', err);
+        }
+      }
+
+      // 2. Idol Media Tracker: xoay mã Code (và tự đổi luôn &k=6-digit) trong group_codes
+      if (rec.modules?.tracker && rec.mapping?.trackerGroup) {
+        try {
+          const prevCode = getTrackerCodeForGroup(rec.mapping.trackerGroup);
+          const newCode = generateRandomGroupPass(rec.mapping.trackerGroup, prevCode);
+          const docKey = resolveTrackerCodeDocKey(rec.mapping.trackerGroup);
+          const patch = { [docKey]: newCode };
+          if (docKey.toLowerCase() !== String(rec.mapping.trackerGroup).trim().toLowerCase()) {
+            patch[rec.mapping.trackerGroup] = newCode;
+          }
+          await fb.setDoc(
+            fb.doc(fb.db, 'artifacts', TRACKER_APP_ID, 'public', 'data', 'settings', 'group_codes'),
+            patch,
+            { merge: true }
+          );
+          cloudSources.trackerCodes = { ...(cloudSources.trackerCodes || {}), ...patch };
+          rotated.push(`Media Tracker (Code mới: ${newCode})`);
+        } catch (err) {
+          console.warn('[MC Hub] Rotate Tracker code failed:', err);
+        }
+      }
+
+      // 3. TikTok Live KPI: xoay mã 6 số groupAccessTokens trong system_config/tiktok_live_kpi_v1
+      if (rec.modules?.liveKpi && rec.mapping?.liveAccId) {
+        try {
+          const accId = rec.mapping.liveAccId;
+          const prevTok = String((cloudSources.liveTokens && cloudSources.liveTokens[accId]) || '');
+          const newTok = generate6DigitToken(prevTok);
+          if (typeof fb.updateDoc === 'function') {
+            await fb.updateDoc(fb.doc(fb.db, 'system_config', 'tiktok_live_kpi_v1'), {
+              ['groupAccessTokens.' + accId]: newTok,
+              updatedAt: Date.now()
+            });
+          } else {
+            const nextTokens = { ...(cloudSources.liveTokens || {}), [accId]: newTok };
+            await fb.setDoc(fb.doc(fb.db, 'system_config', 'tiktok_live_kpi_v1'), {
+              groupAccessTokens: nextTokens,
+              updatedAt: Date.now()
+            }, { merge: true });
+          }
+          cloudSources.liveTokens = { ...(cloudSources.liveTokens || {}), [accId]: newTok };
+          rotated.push(`KPI Live TikTok (Mã mới: ${newTok})`);
+        } catch (err) {
+          console.warn('[MC Hub] Rotate Live KPI token failed:', err);
+        }
+      }
+
+      saveCachedSnapshot();
+      return rotated;
     }
 
     // --- 2. Chữ ký MCForm (khớp 100% với mcform.html & off.html) ---
@@ -2327,6 +2695,10 @@
             grad: saved.grad || vis.grad || GRADIENT_PRESETS[idxColor],
             isCustom: Boolean(saved.isCustom),
             hidden: Boolean(saved.hidden),
+            mcHolder: String(saved.mcHolder || ''),
+            opHolder: String(saved.opHolder || ''),
+            hubPass: saved.hubPass !== undefined ? String(saved.hubPass).trim().toUpperCase() : computeDefaultHubPass(key),
+            holderHistory: Array.isArray(saved.holderHistory) ? saved.holderHistory : [],
             pinnedNote: String(saved.pinnedNote || ''),
             extraLinks: Array.isArray(saved.extraLinks) ? saved.extraLinks : [],
             modules: {
@@ -2431,12 +2803,14 @@
     /* =========================================================================
        MODE A: MC PORTAL SECURITY & RENDERING
        ========================================================================= */
-    function setMcLockState(state, title, desc) {
+    function setMcLockState(state, title, desc, extraGroup = null) {
       const gate = document.getElementById('mcLockGate');
       const icon = document.getElementById('mcLockIcon');
       const titleEl = document.getElementById('mcLockTitle');
       const descEl = document.getElementById('mcLockDesc');
       const acts = document.getElementById('mcLockActions');
+      const passForm = document.getElementById('mcPassForm');
+      const passStatus = document.getElementById('mcPassStatus');
 
       gate.classList.remove('hidden');
       document.getElementById('mcPortalView').classList.add('hidden');
@@ -2444,15 +2818,90 @@
 
       if (state === 'loading') {
         icon.className = 'gate-icon';
+        icon.style.background = '';
         icon.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
         acts.classList.add('hidden');
+        passForm.classList.add('hidden');
+      } else if (state === 'pass') {
+        icon.className = 'gate-icon';
+        icon.style.background = extraGroup ? extraGroup.grad : '';
+        icon.textContent = extraGroup ? computeMonogram(extraGroup.name) : '🔑';
+        acts.classList.add('hidden');
+        passForm.classList.remove('hidden');
+        if (passStatus) {
+          passStatus.textContent = 'Nhập Pass do Quản lý cấp cho nhóm bạn';
+          passStatus.style.color = '';
+        }
+        setTimeout(() => document.getElementById('mcPassInput')?.focus(), 60);
       } else {
         icon.className = 'gate-icon denied';
+        icon.style.background = '';
         icon.innerHTML = '<i class="fa-solid fa-ban"></i>';
         acts.classList.remove('hidden');
+        passForm.classList.add('hidden');
       }
       titleEl.textContent = title;
       descEl.textContent = desc;
+    }
+
+    function getMcPassSessionKey(groupKey) {
+      return `ps_mchub_pass_${canonicalGroupKey(groupKey)}`;
+    }
+
+    function toggleMcPassVisibility() {
+      const inp = document.getElementById('mcPassInput');
+      const ic = document.getElementById('mcPassEyeIcon');
+      if (!inp || !ic) return;
+      const isPwd = inp.type === 'password';
+      inp.type = isPwd ? 'text' : 'password';
+      ic.className = isPwd ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
+    }
+
+    function submitMcHubPass(e) {
+      if (e) e.preventDefault();
+      if (!verifiedMcGroup) return;
+      const inp = document.getElementById('mcPassInput');
+      const status = document.getElementById('mcPassStatus');
+      const val = String(inp?.value || '').trim().toUpperCase();
+      const expected = getEffectiveHubPass(verifiedMcGroup);
+
+      if (val && val === expected) {
+        try { sessionStorage.setItem(getMcPassSessionKey(verifiedMcGroup.key), val); } catch (_) {}
+        if (inp) inp.value = '';
+        unlockVerifiedMcPortal();
+        showToast(`Chào mừng vào Hub nhóm ${verifiedMcGroup.name}!`, 'ok');
+      } else {
+        if (status) {
+          status.textContent = '❌ Mật khẩu chưa đúng (hoặc Quản lý vừa đổi Pass mới)!';
+          status.style.color = '#fb7185';
+        }
+        const card = document.getElementById('mcLockCard');
+        if (card) {
+          card.classList.remove('pin-shake');
+          void card.offsetWidth;
+          card.classList.add('pin-shake');
+        }
+      }
+    }
+
+    function lockMcSession() {
+      if (!verifiedMcGroup) return;
+      try { sessionStorage.removeItem(getMcPassSessionKey(verifiedMcGroup.key)); } catch (_) {}
+      evaluateMcPortalAccess();
+      showToast('Đã khóa Hub nhóm trên thiết bị này.', 'ok');
+    }
+
+    function unlockVerifiedMcPortal() {
+      const requiredPass = getEffectiveHubPass(verifiedMcGroup);
+      document.getElementById('mcLockGate').classList.add('hidden');
+      document.getElementById('adminPinGate').classList.add('hidden');
+      document.getElementById('adminManagerView').classList.add('hidden');
+      document.getElementById('mcPortalView').classList.remove('hidden');
+      document.getElementById('mcLockSessionBtn')?.classList.toggle('hidden', !requiredPass);
+      document.documentElement.classList.remove('gate-pending');
+
+      document.title = `${verifiedMcGroup.name} • MC Hub | Passion Star`;
+      renderMcPortalContent();
     }
 
     function evaluateMcPortalAccess() {
@@ -2475,7 +2924,7 @@
         setMcLockState(
           'denied',
           'Link Hub Đã Hết Hiệu Lực Hoặc Sai Nhóm',
-          'Chữ ký bảo mật không khớp (có thể đường dẫn bị chỉnh sửa hoặc Quản lý vừa cấp lại link mới). Vui lòng liên hệ Quản lý để nhận link mới nhất.'
+          'Chữ ký bảo mật không khớp (có thể đường dẫn bị chỉnh sửa hoặc Quản lý vừa đổi MC/Vận hành và cấp lại link mới). Vui lòng liên hệ Quản lý để nhận link mới nhất.'
         );
         return;
       }
@@ -2491,20 +2940,41 @@
         name: extractShortGroupName(RAW_GROUP_PARAM) || targetKey,
         subtitle: 'Nhóm MC Passion Star',
         grad: GRADIENT_PRESETS[0],
+        mcHolder: '',
+        opHolder: '',
+        hubPass: computeDefaultHubPass(targetKey),
         pinnedNote: '',
         extraLinks: [],
         modules: { mcform: true, tracker: true, showTrackerCode: true, liveKpi: true },
         mapping: { mcformGroup: '', trackerGroup: '', liveAccId: '' }
       };
 
-      document.getElementById('mcLockGate').classList.add('hidden');
-      document.getElementById('adminPinGate').classList.add('hidden');
-      document.getElementById('adminManagerView').classList.add('hidden');
-      document.getElementById('mcPortalView').classList.remove('hidden');
-      document.documentElement.classList.remove('gate-pending');
+      // Kiểm tra Pass Hub của nhóm (nếu có)
+      const requiredPass = getEffectiveHubPass(verifiedMcGroup);
+      if (requiredPass) {
+        let savedSessionPass = '';
+        try { savedSessionPass = String(sessionStorage.getItem(getMcPassSessionKey(verifiedMcGroup.key)) || '').trim().toUpperCase(); } catch (_) {}
+        if (savedSessionPass !== requiredPass) {
+          if (savedSessionPass && cloudSources.loaded) {
+            try { sessionStorage.removeItem(getMcPassSessionKey(verifiedMcGroup.key)); } catch (_) {}
+          }
+          const holderHint = [
+            verifiedMcGroup.mcHolder ? `MC: ${verifiedMcGroup.mcHolder}` : '',
+            verifiedMcGroup.opHolder ? `Vận hành: ${verifiedMcGroup.opHolder}` : ''
+          ].filter(Boolean).join(' • ');
+          setMcLockState(
+            'pass',
+            `Xác Thực Hub — ${verifiedMcGroup.name}`,
+            holderHint
+              ? `Đường link hợp lệ (${holderHint}). Vui lòng nhập Pass nhóm để mở trang tổng hợp link.`
+              : `Đường link nhóm ${verifiedMcGroup.name} hợp lệ. Vui lòng nhập Pass nhóm do Quản lý cấp để mở.`,
+            verifiedMcGroup
+          );
+          return;
+        }
+      }
 
-      document.title = `${verifiedMcGroup.name} • MC Hub | Passion Star`;
-      renderMcPortalContent();
+      unlockVerifiedMcPortal();
     }
 
     function getPersonalStorageKey() {
@@ -2542,7 +3012,12 @@
       av.textContent = computeMonogram(g.name);
       av.style.background = g.grad;
       document.getElementById('mcGroupName').textContent = g.name;
-      document.getElementById('mcGroupSubtitle').textContent = g.subtitle || 'Cổng tổng hợp liên kết chính thức';
+      const holderParts = [
+        g.mcHolder ? `MC: ${g.mcHolder}` : '',
+        g.opHolder ? `Vận hành: ${g.opHolder}` : ''
+      ].filter(Boolean);
+      const subParts = [g.subtitle || 'Cổng tổng hợp liên kết chính thức', holderParts.join(' • ')].filter(Boolean);
+      document.getElementById('mcGroupSubtitle').textContent = subParts.join(' • ');
       document.getElementById('mcFooterGroupName').textContent = g.name;
 
       // Notices
@@ -2917,7 +3392,7 @@
           if (adminGroupFilter === 'live' && liveGroups.length > 0 && !isLiveMcGroup(g)) return false;
         }
         if (!q) return true;
-        return stripAccents(`${g.name} ${g.subtitle} ${g.key}`.toLowerCase()).includes(q);
+        return stripAccents(`${g.name} ${g.subtitle} ${g.key} ${g.mcHolder || ''} ${g.opHolder || ''}`.toLowerCase()).includes(q);
       });
 
       if (!list.length) {
@@ -2928,6 +3403,7 @@
       grid.innerHTML = list.map(g => {
         const hubUrl = buildMcHubUrl(g.key, false);
         const previewUrl = buildMcHubUrl(g.key, true);
+        const hubPass = getEffectiveHubPass(g);
         const hasMcform = g.modules.mcform && Boolean(g.mapping.mcformGroup);
         const hasTracker = g.modules.tracker && Boolean(g.mapping.trackerGroup);
         const hasLive = g.modules.liveKpi && Boolean(g.mapping.liveAccId && buildLiveKpiGroupUrl(g.mapping.liveAccId).url);
@@ -2943,9 +3419,32 @@
                   <div class="group-team">${escapeHtml(g.subtitle || 'Nhóm MC')}</div>
                 </div>
               </div>
-              <button type="button" class="btn btn-sm" onclick="openGroupConfigModal('${escapeHtml(g.key)}')" title="Cấu hình chi tiết nhóm">
+              <button type="button" class="btn btn-sm" onclick="openGroupConfigModal('${escapeHtml(g.key)}')" title="Cấu hình &amp; đổi người nắm link">
                 <i class="fa-solid fa-sliders"></i> Cấu hình
               </button>
+            </div>
+
+            <div class="holder-box">
+              <div class="holder-row">
+                <span class="holder-label"><i class="fa-solid fa-microphone" style="color:#f59e0b;"></i> MC nắm link</span>
+                <span class="holder-val ${g.mcHolder ? '' : 'empty'}">${escapeHtml(g.mcHolder || 'Chưa điền')}</span>
+              </div>
+              <div class="holder-row">
+                <span class="holder-label"><i class="fa-solid fa-user-gear" style="color:#38bdf8;"></i> Vận hành</span>
+                <span class="holder-val ${g.opHolder ? '' : 'empty'}">${escapeHtml(g.opHolder || 'Chưa điền')}</span>
+              </div>
+              <div class="holder-row" style="padding-top:4px;border-top:1px dashed var(--border);">
+                <span class="holder-label"><i class="fa-solid fa-key" style="color:#a5b4fc;"></i> Pass Hub</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  ${hubPass
+                    ? `<button type="button" class="pass-mono" data-copy="${escapeHtml(hubPass)}" data-msg="${escapeHtml('Đã copy Pass nhóm ' + g.name + ': ' + hubPass)}" onclick="copyFromBtn(this)" title="Bấm để copy Pass"><i class="fa-regular fa-copy" style="font-size:10px;"></i> ${escapeHtml(hubPass)}</button>`
+                    : '<span class="holder-val empty">Không đặt pass</span>'
+                  }
+                  <button type="button" class="btn btn-sm" style="min-height:26px;padding:2px 8px;font-size:11px;" onclick="openGroupConfigModal('${escapeHtml(g.key)}', true)" title="Điền hoặc đổi MC / Vận hành nắm link">
+                    <i class="fa-solid fa-user-pen"></i> Đổi người
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div class="module-pills">
@@ -2969,7 +3468,7 @@
                 <i class="fa-regular fa-copy"></i> Copy Link Hub
               </button>
               <button type="button" class="btn btn-sm btn-emerald" onclick="copyGroupZaloMessage('${escapeHtml(g.key)}')">
-                <i class="fa-solid fa-paper-plane"></i> Copy Tin Gửi Nhóm
+                <i class="fa-solid fa-paper-plane"></i> Copy Link &amp; Pass
               </button>
               <a href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm full">
                 <i class="fa-solid fa-eye"></i> Xem thử Hub của ${escapeHtml(g.name)}
@@ -2986,32 +3485,51 @@
       copyText(url, `Đã copy Link Hub của nhóm ${g ? g.name : groupKey}!`);
     }
 
+    function buildGroupZaloMessageText(g) {
+      const url = buildMcHubUrl(g.key, false);
+      const pass = getEffectiveHubPass(g);
+      const lines = [
+        `🌟 CỔNG TỔNG HỢP LINK NHÓM ${g.name.toUpperCase()} (PASSION STAR)`
+      ];
+      if (g.mcHolder) lines.push(`🎤 MC nắm link: ${g.mcHolder}`);
+      if (g.opHolder) lines.push(`🛠️ Vận hành nắm link: ${g.opHolder}`);
+      lines.push(`🔗 Link Hub riêng của nhóm: ${url}`);
+      if (pass) lines.push(`🔑 Mật khẩu (Pass) vào Hub: ${pass}`);
+      lines.push(`📌 Ghim link này vào nhóm để mở nhanh: Đăng ký lịch nghỉ/đổi ca (MCForm), Nộp KPI Video TikTok, Theo dõi KPI Live & tài liệu chung.`);
+      lines.push(`🛡️ Lưu ý: Link & Pass được gắn riêng cho người phụ trách nhóm ${g.name}, vui lòng không chia sẻ ra ngoài.`);
+      return lines.join('\n');
+    }
+
     function copyGroupZaloMessage(groupKey) {
       const g = mergedGroups.find(x => x.key === groupKey);
       if (!g) return;
-      const url = buildMcHubUrl(g.key, false);
-      const lines = [
-        `🌟 CỔNG TỔNG HỢP LINK NHÓM ${g.name.toUpperCase()} (PASSION STAR)`,
-        `🔗 Link Hub riêng của nhóm: ${url}`,
-        `📌 Mọi người ghim link này vào nhóm để mở nhanh toàn bộ: Đăng ký lịch nghỉ/đổi ca (MCForm), Nộp KPI Video TikTok, Theo dõi KPI Live & các tài liệu chung.`,
-        `🛡️ Lưu ý: Đây là link bảo mật dành riêng cho nhóm ${g.name}, vui lòng không chia sẻ ra ngoài nhóm.`
-      ];
-      copyText(lines.join('\n'), `Đã copy tin nhắn gửi Zalo cho nhóm ${g.name}!`);
+      copyText(buildGroupZaloMessageText(g), `Đã copy trọn bộ Link & Pass gửi Zalo cho nhóm ${g.name}!`);
     }
 
     /* =========================================================================
        GROUP CONFIG MODAL (ADMIN)
        ========================================================================= */
-    function openGroupConfigModal(groupKey) {
+    let initialModalMcHolder = '';
+    let initialModalOpHolder = '';
+
+    function openGroupConfigModal(groupKey, focusHolder = false) {
       const g = mergedGroups.find(x => x.key === groupKey);
       if (!g) return;
       editingGroupKey = g.key;
+      initialModalMcHolder = String(g.mcHolder || '').trim();
+      initialModalOpHolder = String(g.opHolder || '').trim();
 
       document.getElementById('cfgModalTitle').textContent = `Cấu hình Hub — ${g.name}`;
+      document.getElementById('cfgMcHolder').value = initialModalMcHolder;
+      document.getElementById('cfgOpHolder').value = initialModalOpHolder;
+      document.getElementById('cfgHubPass').value = getEffectiveHubPass(g);
+      document.getElementById('cfgRotateSubOnHolderChange').checked = true;
       document.getElementById('cfgDisplayName').value = g.name;
       document.getElementById('cfgSubtitle').value = g.subtitle || '';
       document.getElementById('cfgPinnedNote').value = g.pinnedNote || '';
       document.getElementById('cfgHidden').checked = Boolean(g.hidden);
+      onHolderInputChanged();
+      renderCfgHolderHistory(g.holderHistory || []);
 
       // Swatches
       const swatchWrap = document.getElementById('cfgGradSwatches');
@@ -3062,6 +3580,54 @@
       renderCfgExtraLinks();
       updateCfgLinkPreviews();
       openModal('groupConfigModal');
+      if (focusHolder) {
+        setTimeout(() => document.getElementById('cfgMcHolder')?.focus(), 80);
+      }
+    }
+
+    function onHolderInputChanged() {
+      const curMc = String(document.getElementById('cfgMcHolder')?.value || '').trim();
+      const curOp = String(document.getElementById('cfgOpHolder')?.value || '').trim();
+      const changed = (curMc !== initialModalMcHolder) || (curOp !== initialModalOpHolder);
+      const banner = document.getElementById('cfgHolderChangeBanner');
+      if (!banner) return;
+      banner.classList.toggle('changed', changed);
+      if (changed) {
+        banner.innerHTML = `<i class="fa-solid fa-arrows-rotate" style="margin-top:2px;"></i><span><strong>Phát hiện thay đổi MC / Vận hành nắm link!</strong> Khi bấm Lưu, hệ thống sẽ <strong>TỰ ĐỘNG đổi mới sig + Pass Hub</strong> (khóa ngay link &amp; pass cũ).</span>`;
+      } else {
+        banner.innerHTML = `<i class="fa-solid fa-circle-info" style="margin-top:2px;"></i><span>Giữ nguyên MC / Vận hành nắm link → sig và Pass hiện tại không thay đổi khi lưu.</span>`;
+      }
+    }
+
+    function randomizeCfgHubPass() {
+      if (!editingGroupKey) return;
+      const cur = document.getElementById('cfgHubPass').value.trim();
+      document.getElementById('cfgHubPass').value = generateRandomGroupPass(editingGroupKey, cur);
+    }
+
+    function renderCfgHolderHistory(history) {
+      const list = Array.isArray(history) ? history : [];
+      document.getElementById('cfgHolderHistoryCount').textContent = list.length;
+      const wrap = document.getElementById('cfgHolderHistoryList');
+      if (!list.length) {
+        wrap.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);padding:4px 2px;">Chưa có lịch sử thay đổi người nắm link.</div>';
+        return;
+      }
+      wrap.innerHTML = list.map(h => {
+        const dt = h.ts ? new Date(h.ts).toLocaleString('vi-VN') : '';
+        const changes = [];
+        if (h.oldMc !== h.newMc) changes.push(`MC: ${h.oldMc || '(trống)'} → ${h.newMc || '(trống)'}`);
+        if (h.oldOp !== h.newOp) changes.push(`Vận hành: ${h.oldOp || '(trống)'} → ${h.newOp || '(trống)'}`);
+        return `
+          <div class="history-item">
+            <div style="display:flex;justify-content:space-between;gap:8px;font-weight:700;color:var(--text-primary);">
+              <span>${escapeHtml(changes.join(' | ') || 'Đổi khóa bảo mật')}</span>
+              <span style="font-size:10.5px;color:var(--text-muted);font-weight:500;">${escapeHtml(dt)}</span>
+            </div>
+            <div>Sig mới: <code>${escapeHtml(h.newSig || '')}</code> • Pass mới: <code>${escapeHtml(h.newPass || '')}</code>${h.rotatedSub && h.rotatedSub.length ? ` • Đã đổi: ${escapeHtml(h.rotatedSub.join(', '))}` : ''}</div>
+          </div>
+        `;
+      }).join('');
     }
 
     function selectConfigGrad(btn) {
@@ -3106,11 +3672,16 @@
           subtitle: g.subtitle,
           grad: g.grad,
           isCustom: g.isCustom,
+          hidden: g.hidden,
+          mcHolder: g.mcHolder || '',
+          opHolder: g.opHolder || '',
+          hubPass: getEffectiveHubPass(g),
+          holderHistory: Array.isArray(g.holderHistory) ? [...g.holderHistory] : [],
           pinnedNote: g.pinnedNote,
           extraLinks: [...(g.extraLinks || [])],
           modules: { ...g.modules },
           mapping: { ...g.mapping }
-        } : { name: key, subtitle: '', grad: GRADIENT_PRESETS[0], extraLinks: [], modules: {}, mapping: {} };
+        } : { name: key, subtitle: '', grad: GRADIENT_PRESETS[0], mcHolder: '', opHolder: '', hubPass: computeDefaultHubPass(key), holderHistory: [], extraLinks: [], modules: {}, mapping: {} };
       }
       return hubConfig.groups[key];
     }
@@ -3146,11 +3717,21 @@
       }
       const activeSwatch = document.querySelector('#cfgGradSwatches .grad-swatch.active');
       const rec = ensureGroupConfigRecord(editingGroupKey);
+
+      const newMc = document.getElementById('cfgMcHolder').value.trim();
+      const newOp = document.getElementById('cfgOpHolder').value.trim();
+      const holderChanged = (newMc !== initialModalMcHolder) || (newOp !== initialModalOpHolder);
+      const rotateSubModules = document.getElementById('cfgRotateSubOnHolderChange').checked;
+      const manualPass = document.getElementById('cfgHubPass').value.trim().toUpperCase();
+      const prevPass = getEffectiveHubPass(rec);
+
       rec.name = name;
       rec.subtitle = document.getElementById('cfgSubtitle').value.trim();
       rec.grad = activeSwatch ? activeSwatch.getAttribute('data-grad') : rec.grad;
       rec.pinnedNote = document.getElementById('cfgPinnedNote').value.trim();
       rec.hidden = document.getElementById('cfgHidden').checked;
+      rec.mcHolder = newMc;
+      rec.opHolder = newOp;
       rec.modules = {
         mcform: document.getElementById('cfgModMcform').checked,
         tracker: document.getElementById('cfgModTracker').checked,
@@ -3163,27 +3744,120 @@
         liveAccId: document.getElementById('cfgLiveKpiSource').value
       };
 
+      let rotatedSubList = [];
+      if (holderChanged) {
+        // Tự động đổi SIG mới + PASS mới khi thay đổi MC hoặc Vận hành nắm link
+        if (!hubConfig.groupSalts || typeof hubConfig.groupSalts !== 'object') hubConfig.groupSalts = {};
+        hubConfig.groupSalts[editingGroupKey] = generateRandomSaltToken('HS');
+        const nextPass = (manualPass && manualPass !== prevPass)
+          ? manualPass
+          : generateRandomGroupPass(editingGroupKey, prevPass);
+        rec.hubPass = nextPass;
+
+        if (rotateSubModules) {
+          rotatedSubList = await rotateSubModuleCredentials(rec);
+        }
+
+        const newSig = computeMcHubSig(editingGroupKey);
+        if (!Array.isArray(rec.holderHistory)) rec.holderHistory = [];
+        rec.holderHistory.unshift({
+          ts: Date.now(),
+          oldMc: initialModalMcHolder,
+          newMc,
+          oldOp: initialModalOpHolder,
+          newOp,
+          newSig,
+          newPass: nextPass,
+          rotatedSub: rotatedSubList
+        });
+        rec.holderHistory = rec.holderHistory.slice(0, 15);
+      } else {
+        rec.hubPass = manualPass;
+      }
+
+      const savedGroupKey = editingGroupKey;
       const ok = await saveHubConfigToCloud();
       closeModal('groupConfigModal');
       renderAdminWorkspace();
-      if (ok) showToast(`Đã lưu cấu hình Hub nhóm ${name}!`, 'ok');
+
+      if (holderChanged) {
+        const updatedGroup = mergedGroups.find(x => x.key === savedGroupKey);
+        if (updatedGroup) {
+          showHandoverResultModal(updatedGroup, initialModalMcHolder, initialModalOpHolder, rotatedSubList);
+        }
+        if (ok) showToast(`Đã đổi người nắm link & tự động tạo sig + Pass mới cho ${name}!`, 'ok');
+      } else if (ok) {
+        showToast(`Đã lưu cấu hình Hub nhóm ${name}!`, 'ok');
+      }
+    }
+
+    function showHandoverResultModal(g, oldMc, oldOp, rotatedSubList = []) {
+      const url = buildMcHubUrl(g.key, false);
+      const pass = getEffectiveHubPass(g);
+      const changes = [];
+      if (oldMc !== g.mcHolder) changes.push(`🎤 MC: <strong>${escapeHtml(oldMc || '(chưa có)')}</strong> → <strong>${escapeHtml(g.mcHolder || '(trống)')}</strong>`);
+      if (oldOp !== g.opHolder) changes.push(`🛠️ Vận hành: <strong>${escapeHtml(oldOp || '(chưa có)')}</strong> → <strong>${escapeHtml(g.opHolder || '(trống)')}</strong>`);
+
+      document.getElementById('handoverResultSummary').innerHTML =
+        `Nhóm <strong>${escapeHtml(g.name)}</strong> vừa cập nhật người nắm link:<br>${changes.join('<br>')}`;
+      document.getElementById('handoverNewUrl').textContent = url;
+
+      const passEl = document.getElementById('handoverNewPass');
+      passEl.innerHTML = `<i class="fa-regular fa-copy" style="font-size:11px;"></i> ${escapeHtml(pass)}`;
+      passEl.setAttribute('data-copy', pass);
+      passEl.setAttribute('data-msg', `Đã copy Pass mới: ${pass}`);
+
+      const subWrap = document.getElementById('handoverSubRotatedWrap');
+      subWrap.innerHTML = rotatedSubList.length
+        ? `<i class="fa-solid fa-circle-check" style="color:#34d399;"></i> Đã đồng bộ xoay khóa phân hệ con: <strong>${escapeHtml(rotatedSubList.join(' • '))}</strong>`
+        : `<i class="fa-solid fa-shield-halved" style="color:#38bdf8;"></i> Link Hub &amp; Pass cũ của nhóm ${escapeHtml(g.name)} đã bị vô hiệu hóa hoàn toàn.`;
+
+      const copyBtn = document.getElementById('handoverCopyBundleBtn');
+      copyBtn.onclick = () => copyGroupZaloMessage(g.key);
+
+      openModal('handoverResultModal');
     }
 
     function rotateGroupHubSalt() {
       if (!editingGroupKey) return;
       const g = mergedGroups.find(x => x.key === editingGroupKey);
+      const rotateSubModules = document.getElementById('cfgRotateSubOnHolderChange')?.checked;
       openConfirm(
-        'Đổi khóa chữ ký Link Hub',
-        `Đường link Hub cũ của nhóm "${g ? g.name : editingGroupKey}" sẽ bị vô hiệu hóa ngay lập tức và bạn cần gửi link mới cho nhóm. Tiếp tục?`,
+        'Đổi sig & Pass Hub nhóm',
+        `Đường link Hub & Pass cũ của nhóm "${g ? g.name : editingGroupKey}" sẽ bị vô hiệu hóa ngay lập tức và tạo mới hoàn toàn. Tiếp tục?`,
         async () => {
+          const rec = ensureGroupConfigRecord(editingGroupKey);
           if (!hubConfig.groupSalts || typeof hubConfig.groupSalts !== 'object') hubConfig.groupSalts = {};
-          hubConfig.groupSalts[editingGroupKey] = 'S' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+          hubConfig.groupSalts[editingGroupKey] = generateRandomSaltToken('HS');
+          const nextPass = generateRandomGroupPass(editingGroupKey, getEffectiveHubPass(rec));
+          rec.hubPass = nextPass;
+          document.getElementById('cfgHubPass').value = nextPass;
+
+          let rotatedSubList = [];
+          if (rotateSubModules) {
+            rotatedSubList = await rotateSubModuleCredentials(rec);
+          }
+
+          if (!Array.isArray(rec.holderHistory)) rec.holderHistory = [];
+          rec.holderHistory.unshift({
+            ts: Date.now(),
+            oldMc: rec.mcHolder || '',
+            newMc: rec.mcHolder || '',
+            oldOp: rec.opHolder || '',
+            newOp: rec.opHolder || '',
+            newSig: computeMcHubSig(editingGroupKey),
+            newPass: nextPass,
+            rotatedSub: rotatedSubList
+          });
+          rec.holderHistory = rec.holderHistory.slice(0, 15);
+
           const ok = await saveHubConfigToCloud();
+          renderCfgHolderHistory(rec.holderHistory);
           updateCfgLinkPreviews();
           renderAdminGroups();
           if (ok) {
-            const newUrl = buildMcHubUrl(editingGroupKey, false);
-            copyText(newUrl, 'Đã đổi khóa & copy Link Hub mới của nhóm!');
+            const refreshed = mergedGroups.find(x => x.key === editingGroupKey) || rec;
+            copyText(buildGroupZaloMessageText(refreshed), `Đã đổi sig & Pass mới (${nextPass}) và copy tin nhắn gửi nhóm!`);
           }
         }
       );
@@ -3337,12 +4011,16 @@
     function openCreateGroupModal() {
       document.getElementById('newGroupName').value = '';
       document.getElementById('newGroupSubtitle').value = '';
+      document.getElementById('newGroupMcHolder').value = '';
+      document.getElementById('newGroupOpHolder').value = '';
       openModal('createGroupModal');
     }
 
     async function createCustomGroup() {
       const name = document.getElementById('newGroupName').value.trim();
       const subtitle = document.getElementById('newGroupSubtitle').value.trim() || 'Nhóm MC Passion Star';
+      const mcHolder = document.getElementById('newGroupMcHolder').value.trim();
+      const opHolder = document.getElementById('newGroupOpHolder').value.trim();
       if (!name) {
         showToast('Vui lòng nhập tên nhóm!', 'warn');
         return;
@@ -3353,11 +4031,28 @@
         return;
       }
       if (!hubConfig.groups) hubConfig.groups = {};
+      if (!hubConfig.groupSalts || typeof hubConfig.groupSalts !== 'object') hubConfig.groupSalts = {};
+      hubConfig.groupSalts[key] = generateRandomSaltToken('HS');
+      const initPass = generateRandomGroupPass(key);
       hubConfig.groups[key] = {
         name,
         subtitle,
         grad: GRADIENT_PRESETS[mergedGroups.length % GRADIENT_PRESETS.length],
         isCustom: true,
+        hidden: false,
+        mcHolder,
+        opHolder,
+        hubPass: initPass,
+        holderHistory: (mcHolder || opHolder) ? [{
+          ts: Date.now(),
+          oldMc: '',
+          newMc: mcHolder,
+          oldOp: '',
+          newOp: opHolder,
+          newSig: computeMcHubSig(key),
+          newPass: initPass,
+          rotatedSub: []
+        }] : [],
         pinnedNote: '',
         extraLinks: [],
         modules: { mcform: true, tracker: true, showTrackerCode: true, liveKpi: true },
@@ -3372,7 +4067,14 @@
     function openBulkLinksModal() {
       const visible = mergedGroups.filter(g => !g.hidden && (adminGroupFilter !== 'live' || isLiveMcGroup(g)));
       const source = visible.length ? visible : mergedGroups.filter(g => !g.hidden);
-      const lines = source.map((g, i) => `${i + 1}. ${g.name}${g.subtitle ? ` (${g.subtitle})` : ''}\n   ${buildMcHubUrl(g.key, false)}`);
+      const lines = source.map((g, i) => {
+        const pass = getEffectiveHubPass(g);
+        const holders = [
+          g.mcHolder ? `MC: ${g.mcHolder}` : '',
+          g.opHolder ? `VH: ${g.opHolder}` : ''
+        ].filter(Boolean).join(' • ');
+        return `${i + 1}. ${g.name}${holders ? ` [${holders}]` : ''}\n   Link: ${buildMcHubUrl(g.key, false)}${pass ? `\n   Pass: ${pass}` : ''}`;
+      });
       document.getElementById('bulkLinksTextarea').value =
         `🌟 TỔNG HỢP LINK HUB RIÊNG CHO TỪNG NHÓM MC (PASSION STAR)\n` +
         `===================================================\n\n` +
