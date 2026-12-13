@@ -152,11 +152,12 @@ function renderRoomSwitcher() {
   bar.innerHTML = rooms.map(r => {
     const dotCls = (r.healthStatus === 'warning' || r.healthStatus === 'reconnecting') ? 'warn' : (r.isConnected ? 'ok' : '');
     const activeCls = r.roomId === currentRoomId ? 'active' : '';
+    const displayXu = Math.max(Number(r.actualRoomDiamonds || 0), Number(r.totalDiamondsCaptured || 0));
     return `<button class="room-pill ${activeCls}" onclick="selectRoom('${esc(r.roomId)}')">
       <span class="room-dot ${dotCls}"></span>
       <span>${esc(r.label)}</span>
       ${r.channel ? `<span style="color:#94a3b8;font-size:11px;">${esc(r.channel)}</span>` : ''}
-      <span class="room-pill-xu">${fmtNum(r.totalDiamondsCaptured)} xu</span>
+      <span class="room-pill-xu" title="Tổng xu thực tế phòng (vừa bắt: ${fmtNum(r.totalDiamondsCaptured)} xu)">${fmtNum(displayXu)} xu</span>
     </button>`;
   }).join('') + `<button class="room-pill" onclick="addNewRoom()" style="border-style:dashed">+ Thêm phòng</button>`;
 }
@@ -165,7 +166,8 @@ function renderOverviewGrid() {
   if (!overview) return;
   const sumEl = document.getElementById('masterSummaryLine');
   if (sumEl) {
-    sumEl.textContent = `${overview.connectedCount}/${overview.rooms.length} phòng đang LIVE • Tổng cộng: ${fmtNum(overview.grandTotalGifts)} quà (${fmtNum(overview.grandTotalDiamonds)} xu)`;
+    const grandActual = Math.max(Number(overview.grandActualRoomDiamonds || 0), Number(overview.grandTotalDiamonds || 0));
+    sumEl.textContent = `${overview.connectedCount}/${overview.rooms.length} phòng đang LIVE • Tổng xu thực tế: ${fmtNum(grandActual)} xu • Vừa bắt: ${fmtNum(overview.grandTotalGifts)} quà (+${fmtNum(overview.grandTotalDiamonds)} xu)`;
   }
 
   const grid = document.getElementById('roomsGrid');
@@ -207,8 +209,8 @@ function renderOverviewGrid() {
 
       <div class="room-card-stats">
         <div class="mini-stat"><div class="k">Mắt xem</div><div class="v">${fmtNum(r.viewerCount)}</div></div>
-        <div class="mini-stat"><div class="k">Tổng quà</div><div class="v" style="color:#38bdf8">${fmtNum(r.totalGiftsCaptured)}</div></div>
-        <div class="mini-stat"><div class="k">Tổng Xu</div><div class="v" style="color:#fbbf24">${fmtNum(r.totalDiamondsCaptured)}</div></div>
+        <div class="mini-stat"><div class="k">Xu thực tế phòng</div><div class="v" style="color:#fbbf24">${fmtNum(Math.max(Number(r.actualRoomDiamonds || 0), Number(r.totalDiamondsCaptured || 0)))}</div></div>
+        <div class="mini-stat"><div class="k">Vừa bắt (phiên)</div><div class="v" style="color:#38bdf8">${fmtNum(r.totalGiftsCaptured)} quà • +${fmtNum(r.totalDiamondsCaptured)}</div></div>
       </div>
 
       <div class="last-gift-box">
@@ -298,8 +300,11 @@ function renderAll() {
   document.getElementById('statMode').textContent = r.captureMode || 'Chưa kết nối';
   document.getElementById('pillConn').classList.toggle('live-ok', !!r.isConnected && r.healthStatus === 'healthy');
   document.getElementById('statViewers').textContent = `${fmtNum(r.viewerCount)} / ${fmtNum(r.wsFramesDecoded + r.httpFramesDecoded)}`;
+  const actualXu = Math.max(Number(r.actualRoomDiamonds || 0), Number(r.totalDiamondsCaptured || 0));
+  const actualEl = document.getElementById('statActualDiamonds');
+  if (actualEl) actualEl.textContent = `${fmtNum(actualXu)} xu`;
   document.getElementById('statGifts').textContent = fmtNum(r.totalGiftsCaptured);
-  document.getElementById('statDiamonds').textContent = fmtNum(r.totalDiamondsCaptured);
+  document.getElementById('statDiamonds').textContent = `${fmtNum(r.totalGiftsCaptured)} quà / +${fmtNum(r.totalDiamondsCaptured)} xu`;
   const catEl = document.getElementById('statCatalog');
   if (catEl) catEl.textContent = fmtNum(state.catalogCount);
 

@@ -11,6 +11,7 @@ public sealed class RoomSummaryDto
     public string RoomId { get; init; } = "";
     public string Label { get; init; } = "";
     public string Channel { get; init; } = "";
+    public string AnchorNickname { get; init; } = "";
     public string Url { get; init; } = "";
     public bool IsConnected { get; init; }
     public string CaptureMode { get; init; } = "";
@@ -18,6 +19,7 @@ public sealed class RoomSummaryDto
     public string ProxyUrl { get; init; } = "";
     public int SecondsSinceLastPacket { get; init; }
     public int ViewerCount { get; init; }
+    public long ActualRoomDiamonds { get; init; }
     public long TotalGiftsCaptured { get; init; }
     public long TotalDiamondsCaptured { get; init; }
     public long WsFramesDecoded { get; init; }
@@ -30,6 +32,7 @@ public sealed class MultiRoomOverviewDto
 {
     public string ActiveRoomId { get; init; } = "room-1";
     public int ConnectedCount { get; init; }
+    public long GrandActualRoomDiamonds { get; init; }
     public long GrandTotalGifts { get; init; }
     public long GrandTotalDiamonds { get; init; }
     public List<RoomSummaryDto> Rooms { get; init; } = [];
@@ -237,6 +240,7 @@ public sealed class RoomManager : IDisposable
 
         var rooms = new List<RoomSummaryDto>(list.Count);
         int connected = 0;
+        long grandActualDiamonds = 0;
         long totalGifts = 0;
         long totalDiamonds = 0;
 
@@ -246,6 +250,8 @@ public sealed class RoomManager : IDisposable
             var snap = eng.GetSnapshot();
             var r = snap.Room;
             if (r.IsConnected) connected++;
+            long effectiveActual = Math.Max(r.ActualRoomDiamonds, r.TotalDiamondsCaptured);
+            grandActualDiamonds += effectiveActual;
             totalGifts += r.TotalGiftsCaptured;
             totalDiamonds += r.TotalDiamondsCaptured;
 
@@ -259,6 +265,7 @@ public sealed class RoomManager : IDisposable
                 RoomId = item.RoomId,
                 Label = item.Label,
                 Channel = r.Channel,
+                AnchorNickname = r.AnchorNickname,
                 Url = r.Url,
                 IsConnected = r.IsConnected,
                 CaptureMode = r.CaptureMode,
@@ -266,6 +273,7 @@ public sealed class RoomManager : IDisposable
                 ProxyUrl = snap.Settings.ProxyUrl,
                 SecondsSinceLastPacket = r.SecondsSinceLastPacket,
                 ViewerCount = r.ViewerCount,
+                ActualRoomDiamonds = effectiveActual,
                 TotalGiftsCaptured = r.TotalGiftsCaptured,
                 TotalDiamondsCaptured = r.TotalDiamondsCaptured,
                 WsFramesDecoded = r.WsFramesDecoded,
@@ -279,6 +287,7 @@ public sealed class RoomManager : IDisposable
         {
             ActiveRoomId = ActiveRoomId,
             ConnectedCount = connected,
+            GrandActualRoomDiamonds = grandActualDiamonds,
             GrandTotalGifts = totalGifts,
             GrandTotalDiamonds = totalDiamonds,
             Rooms = rooms

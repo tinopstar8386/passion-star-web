@@ -137,11 +137,13 @@ public sealed class ScoringSettings
 public sealed class RoomStatus
 {
     public string Channel { get; set; } = "";
+    public string AnchorNickname { get; set; } = "";
     public string Url { get; set; } = "";
     public bool IsConnected { get; set; }
     public string CaptureMode { get; set; } = "Chưa kết nối";
     public int ViewerCount { get; set; }
     public long TotalLikes { get; set; }
+    public long ActualRoomDiamonds { get; set; }
     public long TotalGiftsCaptured { get; set; }
     public long TotalDiamondsCaptured { get; set; }
     public long WsFramesDecoded { get; set; }

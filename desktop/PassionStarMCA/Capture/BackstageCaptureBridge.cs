@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -55,11 +56,14 @@ public sealed class BackstageCaptureBridge
     private readonly RoomManager _rooms;
     private readonly GiftClipDownloader? _clipDownloader;
     private readonly string _tracePath;
+    private readonly HttpClient _metaHttp;
     private readonly ConcurrentDictionary<string, string> _wsUrls = new();
     private readonly ConcurrentDictionary<string, string> _trackedHttp = new();
     private readonly ConcurrentDictionary<string, BackstageLiveRoomInfo> _discovered = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _tiktokRoomToSlot = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _handleToSlot = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _roomInfoQueried = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> _recentApiSamples = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<BackstageTraceEntry> _traces = [];
     private readonly object _traceLock = new();
     private readonly object _bindLock = new();
@@ -78,6 +82,7 @@ public sealed class BackstageCaptureBridge
 
     public event Action<int>? TraceCountChanged;
     public event Action<IReadOnlyList<BackstageLiveRoomInfo>>? DiscoveredRoomsChanged;
+    public event Action<string, string, string, string>? RoomResolvedWithHandle; // (slotId, tiktokRoomId, cleanHandle, nickname)
 
     public string TraceFilePath => _tracePath;
 
@@ -87,6 +92,9 @@ public sealed class BackstageCaptureBridge
         _rooms = rooms;
         _clipDownloader = clipDownloader;
         _tracePath = Path.Combine(dataDir, "backstage_trace.json");
+        _metaHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        _metaHttp.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        _metaHttp.DefaultRequestHeaders.TryAddWithoutValidation("Referer", "https://www.tiktok.com/");
     }
 
     public async Task AttachAsync()
@@ -218,39 +226,104 @@ public sealed class BackstageCaptureBridge
         if (!string.IsNullOrEmpty(rid)) _tiktokRoomToSlot[rid] = slotId;
         if (!string.IsNullOrEmpty(handle)) _handleToSlot[handle] = slotId;
         SyncSlotMetadata(slotId, handle, nickname, rid);
+
+        // Immediately resolve real @handle, Idol nickname & 835-gift catalog from TikTok webcast room/info API
+        if (IsValidTiktokRoomId(rid) && _roomInfoQueried.TryAdd(rid, 1))
+        {
+            _ = FetchRoomInfoAndCatalogAsync(rid, slotId);
+        }
     }
 
-    private void SyncSlotMetadata(string slotId, string handle, string? nickname, string? rid = null)
+    private async Task FetchRoomInfoAndCatalogAsync(string rid, string slotId)
+    {
+        try
+        {
+            string infoJson = await _metaHttp.GetStringAsync($"https://webcast.tiktok.com/webcast/room/info/?aid=1988&room_id={rid}");
+            using (var doc = JsonDocument.Parse(infoJson))
+            {
+                if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+                {
+                    string handle = "";
+                    string nickname = "";
+                    if (data.TryGetProperty("owner", out var owner) && owner.ValueKind == JsonValueKind.Object)
+                    {
+                        handle = ReadHandle(owner);
+                        nickname = ReadNickname(owner);
+                    }
+                    int viewers = ReadIntAny(data, "user_count");
+                    long diamonds = 0;
+                    if (data.TryGetProperty("stats", out var stats) && stats.ValueKind == JsonValueKind.Object)
+                    {
+                        diamonds = ReadLongAny(stats, "fan_ticket", "diamond_count", "diamonds", "total_diamonds");
+                    }
+
+                    if (!string.IsNullOrEmpty(handle) || !string.IsNullOrEmpty(nickname))
+                    {
+                        if (!string.IsNullOrEmpty(handle)) _handleToSlot[handle] = slotId;
+                        UpsertDiscoveredRoom(rid, handle, nickname, viewers, diamonds);
+                        SyncSlotMetadata(slotId, handle, nickname, rid, diamonds > 0 ? diamonds : null, viewers > 0 ? viewers : null);
+                        DiscoveredRoomsChanged?.Invoke(GetDiscoveredRooms());
+                        if (!string.IsNullOrEmpty(handle))
+                            RoomResolvedWithHandle?.Invoke(slotId, rid, handle, nickname);
+                    }
+                }
+            }
+        }
+        catch { /* ignore network errors */ }
+
+        // Also preload the full TikTok gift catalog for this room so gift names/icons/coins & effect IDs are always ready
+        try
+        {
+            string giftJson = await _metaHttp.GetStringAsync($"https://webcast.tiktok.com/webcast/gift/list/?aid=1988&room_id={rid}");
+            _clipDownloader?.IngestGiftListJson(giftJson);
+            var items = TikTokWebcastDecoder.ParseGiftCatalogJson(giftJson);
+            if (items.Count > 0)
+            {
+                _rooms.GetEngine(slotId).IngestGiftCatalog(items);
+            }
+        }
+        catch { /* ignore */ }
+    }
+
+    private void SyncSlotMetadata(string slotId, string handle, string? nickname, string? rid = null, long? actualDiamonds = null, int? viewers = null)
     {
         try
         {
             var eng = _rooms.GetEngine(slotId);
             var snap = eng.GetSnapshot();
             string cleanHandle = handle.Trim().TrimStart('@');
+            string cleanNick = (nickname ?? "").Trim();
+
             if (!string.IsNullOrEmpty(cleanHandle))
             {
                 string desiredChannel = "@" + cleanHandle;
                 string desiredUrl = $"https://www.tiktok.com/@{cleanHandle}/live";
-                if (!string.Equals(snap.Room.Channel, desiredChannel, StringComparison.OrdinalIgnoreCase))
-                {
-                    eng.UpdateRoomConnection(desiredChannel, desiredUrl, snap.Room.IsConnected);
-                }
+                eng.UpdateAnchorIdentity(desiredChannel, cleanNick, desiredUrl, actualDiamonds, viewers);
             }
             else if (!string.IsNullOrEmpty(rid) && string.IsNullOrWhiteSpace(snap.Room.Channel))
             {
-                eng.UpdateRoomConnection($"room:{rid}", "", snap.Room.IsConnected);
+                eng.UpdateAnchorIdentity($"room:{rid}", cleanNick, null, actualDiamonds, viewers);
+            }
+            else if (actualDiamonds.HasValue && actualDiamonds.Value > 0)
+            {
+                eng.UpdateActualRoomDiamonds(actualDiamonds.Value);
             }
 
-            // Update generic "Phòng N" label to include the anchor handle/nickname for clarity
+            // Always keep "Phòng N · <Idol>" synchronized with the actual bound Idol (prevents stale labels across restarts!)
             var item = _rooms.GetRoomList().FirstOrDefault(r => r.RoomId == slotId);
-            if (item is not null && Regex.IsMatch(item.Label.Trim(), @"^Phòng\s+\d+$", RegexOptions.IgnoreCase))
+            if (item is not null && (!string.IsNullOrEmpty(cleanNick) || !string.IsNullOrEmpty(cleanHandle)))
             {
-                string suffix = !string.IsNullOrEmpty(cleanHandle)
-                    ? $"@{cleanHandle}"
-                    : (!string.IsNullOrWhiteSpace(nickname) ? nickname.Trim() : "");
-                if (!string.IsNullOrEmpty(suffix))
+                string cur = item.Label.Trim();
+                var m = Regex.Match(cur, @"^Phòng\s+(\d+)(?:\s*·.*)?$", RegexOptions.IgnoreCase);
+                if (m.Success)
                 {
-                    _rooms.RenameRoom(slotId, $"{item.Label.Trim()} · {suffix}");
+                    string prefix = $"Phòng {m.Groups[1].Value}";
+                    string display = !string.IsNullOrEmpty(cleanNick) ? cleanNick : $"@{cleanHandle}";
+                    string desiredLabel = $"{prefix} · {display}";
+                    if (!string.Equals(cur, desiredLabel, StringComparison.Ordinal))
+                    {
+                        _rooms.RenameRoom(slotId, desiredLabel);
+                    }
                 }
             }
         }
@@ -327,6 +400,143 @@ public sealed class BackstageCaptureBridge
         return GetDiscoveredRooms();
     }
 
+    /// <summary>
+    /// Scans the visible TikTok LIVE Backstage LIVE ngay cards/rows for each known host's real displayed
+    /// diamond/coin count (e.g., "1,250", "3.4K", "12.5K") so each room shows its actual live total immediately.
+    /// </summary>
+    public async Task ScanDomRoomDiamondsAsync()
+    {
+        try
+        {
+            var targets = new List<object>();
+            foreach (var kv in _tiktokRoomToSlot)
+            {
+                var snap = _rooms.GetEngine(kv.Value).GetSnapshot();
+                string handle = (snap.Room.Channel ?? "").Trim().TrimStart('@');
+                string nick = (snap.Room.AnchorNickname ?? "").Trim();
+                if (!string.IsNullOrEmpty(handle) && !handle.StartsWith("room:", StringComparison.OrdinalIgnoreCase))
+                {
+                    targets.Add(new { slotId = kv.Value, handle, nick });
+                }
+            }
+            if (targets.Count == 0) return;
+
+            string targetsJson = JsonSerializer.Serialize(targets);
+            string script = $$"""
+                (() => {
+                  const targets = {{targetsJson}};
+                  const parseNum = (s) => {
+                    if (!s) return 0;
+                    const t = String(s).trim().replace(/\s+/g, '');
+                    const m = t.match(/^(\d+(?:[.,]\d+)?)\s*([KkMm])?$/);
+                    if (!m) return 0;
+                    let raw = m[1];
+                    const suf = (m[2] || '').toUpperCase();
+                    if (suf) {
+                      raw = raw.replace(',', '.');
+                      const n = parseFloat(raw);
+                      if (isNaN(n)) return 0;
+                      return Math.round(n * (suf === 'M' ? 1000000 : 1000));
+                    }
+                    // Plain integer with thousand separators (1,234 or 1.234)
+                    const digits = raw.replace(/[.,]/g, '');
+                    const n = parseInt(digits, 10);
+                    return isNaN(n) ? 0 : n;
+                  };
+
+                  const results = [];
+                  const nodes = Array.from(document.querySelectorAll('div, li, tr, article, section'));
+                  for (const tgt of targets) {
+                    const hLow = (tgt.handle || '').toLowerCase();
+                    const nLow = (tgt.nick || '').toLowerCase();
+                    // Find the smallest card/container holding this anchor's handle or nickname
+                    let bestEl = null;
+                    let bestLen = 1e9;
+                    for (const el of nodes) {
+                      const txt = el.innerText;
+                      if (!txt || txt.length < 10 || txt.length > 900) continue;
+                      const low = txt.toLowerCase();
+                      if ((hLow && low.includes(hLow)) || (nLow && nLow.length >= 3 && low.includes(nLow))) {
+                        // Prefer a card-sized block that actually has numeric metrics
+                        if (/\d/.test(txt) && txt.length < bestLen && txt.length >= 25) {
+                          bestLen = txt.length;
+                          bestEl = el;
+                        }
+                      }
+                    }
+                    if (!bestEl) continue;
+
+                    // Look for explicit diamond/coin labelled metrics inside the card
+                    const txt = bestEl.innerText || '';
+                    let diamonds = 0;
+                    const labeled = txt.match(/(?:kim\s*cương|diamonds?|xu|coins?|doanh\s*thu)[^\d]{0,12}(\d+(?:[.,]\d+)?\s*[KkMm]?)/i);
+                    if (labeled) {
+                      diamonds = parseNum(labeled[1]);
+                    } else {
+                      // Or check elements whose class/aria/title mentions diamond/coin/revenue
+                      const metricEls = bestEl.querySelectorAll('[class*="diamond" i], [class*="coin" i], [class*="revenue" i], [data-e2e*="diamond" i]');
+                      for (const me of metricEls) {
+                        const v = parseNum((me.innerText || '').trim());
+                        if (v > diamonds) diamonds = v;
+                      }
+                    }
+                    if (diamonds > 0) {
+                      results.push({ slotId: tgt.slotId, diamonds });
+                    }
+                  }
+                  return results;
+                })();
+                """;
+
+            string raw = await _webView.ExecuteScriptAsync(script);
+            if (!string.IsNullOrWhiteSpace(raw) && raw != "null")
+            {
+                using var doc = JsonDocument.Parse(raw);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var el in doc.RootElement.EnumerateArray())
+                    {
+                        string sid = el.TryGetProperty("slotId", out var s) ? s.GetString() ?? "" : "";
+                        long dm = el.TryGetProperty("diamonds", out var d) && d.TryGetInt64(out long dv) ? dv : 0;
+                        if (!string.IsNullOrEmpty(sid) && dm > 0)
+                            _rooms.GetEngine(sid).UpdateActualRoomDiamonds(dm);
+                    }
+                }
+            }
+        }
+        catch { /* ignore */ }
+    }
+
+    public Dictionary<string, string> GetRecentApiSamples() => new(_recentApiSamples);
+
+    public async Task<string> InspectBackstageDomSampleAsync()
+    {
+        try
+        {
+            const string js = """
+                (() => {
+                  const cards = [];
+                  const seen = new Set();
+                  document.querySelectorAll('div, li, tr').forEach(el => {
+                    const t = (el.innerText || '').trim();
+                    if (t.length >= 20 && t.length <= 450 && /\d/.test(t) && !seen.has(t)) {
+                      if (el.querySelectorAll('div, li, tr').length <= 18) {
+                        seen.add(t);
+                        cards.push(t.replace(/\n+/g, ' | '));
+                      }
+                    }
+                  });
+                  return { url: location.href, title: document.title, cardSamples: cards.slice(0, 15) };
+                })();
+                """;
+            return await _webView.ExecuteScriptAsync(js);
+        }
+        catch (Exception ex)
+        {
+            return JsonSerializer.Serialize(new { error = ex.Message });
+        }
+    }
+
     public bool IsRoomStreamingInBackstage(string? tiktokRoomId, string? uniqueId = null)
     {
         string rid = (tiktokRoomId ?? "").Trim();
@@ -378,6 +588,9 @@ public sealed class BackstageCaptureBridge
                 }
                 else if (batch.HasLiveActivity)
                 {
+                    foreach (var g in batch.Gifts)
+                        if (g.GiftType == 2 || g.DiamondCount >= 5)
+                            _clipDownloader?.NotifyRecentGift(g.GiftName, g.GiftId, g.DiamondCount);
                     _rooms.GetEngine(targetSlot).IngestProtobufBatch(batch, "ws-protobuf");
                     if (SniffEnabled)
                     {
@@ -516,6 +729,9 @@ public sealed class BackstageCaptureBridge
                 }
                 else if (batch.HasLiveActivity)
                 {
+                    foreach (var g in batch.Gifts)
+                        if (g.GiftType == 2 || g.DiamondCount >= 5)
+                            _clipDownloader?.NotifyRecentGift(g.GiftName, g.GiftId, g.DiamondCount);
                     _rooms.GetEngine(slot).IngestProtobufBatch(batch, "http-protobuf");
                 }
                 else if (batch.MessagesDecoded > 0)
@@ -536,7 +752,22 @@ public sealed class BackstageCaptureBridge
                 char first = jsonText.TrimStart()[0];
                 if (first != '{' && first != '[') return;
 
-                // 1. Always run live-room auto-discovery & effect manifest discovery from Backstage JSON responses
+                // Record sanitized API sample (for Backstage schema diagnostics; no secrets/cookies)
+                string cleanApiUrl = SanitizeUrl(url);
+                if (cleanApiUrl.Contains("backstage", StringComparison.OrdinalIgnoreCase) ||
+                    cleanApiUrl.Contains("anchor", StringComparison.OrdinalIgnoreCase) ||
+                    cleanApiUrl.Contains("live", StringComparison.OrdinalIgnoreCase))
+                {
+                    _recentApiSamples[cleanApiUrl] = jsonText.Length > 2500 ? jsonText[..2500] : jsonText;
+                }
+
+                // 1. Parse Backstage init_room_animation_effects_data (contains exact real FanTicketCount per RoomID!)
+                if (url.Contains("init_room_animation_effects_data", StringComparison.OrdinalIgnoreCase) && IsValidTiktokRoomId(tiktokRoomId))
+                {
+                    TryParseAnimationEffectsRoomTotals(tiktokRoomId, jsonText);
+                }
+
+                // 2. Always run live-room auto-discovery & effect manifest discovery from Backstage JSON responses
                 int added = TryDiscoverRoomsFromJson(jsonText);
                 if (added > 0)
                 {
@@ -560,6 +791,45 @@ public sealed class BackstageCaptureBridge
                 {
                     AddTrace("http-json", SanitizeUrl(url), jsonText.Length > 6000 ? jsonText[..6000] : jsonText);
                 }
+            }
+        }
+        catch { /* ignore */ }
+    }
+
+    private void TryParseAnimationEffectsRoomTotals(string tiktokRoomId, string jsonText)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonText);
+            if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+                return;
+
+            long bestDiamonds = 0;
+            string hostNick = "";
+
+            if (data.TryGetProperty("MultiGuestInfo", out var mgi) && mgi.ValueKind == JsonValueKind.Object &&
+                mgi.TryGetProperty("PackedInfo", out var pi) && pi.ValueKind == JsonValueKind.Object &&
+                pi.TryGetProperty("LinkmicUsers", out var users) && users.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var u in users.EnumerateArray())
+                {
+                    long ftc = ReadLongAny(u, "FanTicketCount", "fan_ticket_count", "fanTicketCount");
+                    if (ftc > bestDiamonds)
+                    {
+                        bestDiamonds = ftc;
+                        string n = ReadNickname(u);
+                        if (!string.IsNullOrEmpty(n)) hostNick = n;
+                    }
+                }
+            }
+
+            if (bestDiamonds > 0)
+            {
+                string slotId = ResolveOrBindSlot(tiktokRoomId, null, hostNick);
+                UpsertDiscoveredRoom(tiktokRoomId, "", hostNick, 0, bestDiamonds);
+                _rooms.GetEngine(slotId).UpdateActualRoomDiamonds(bestDiamonds);
+                if (!string.IsNullOrEmpty(hostNick))
+                    SyncSlotMetadata(slotId, "", hostNick, tiktokRoomId, bestDiamonds, null);
             }
         }
         catch { /* ignore */ }
@@ -594,18 +864,18 @@ public sealed class BackstageCaptureBridge
 
         if (el.ValueKind != JsonValueKind.Object) return;
 
-        // Check if this object represents a LIVE room / anchor row (handles both flat AND sibling-nested schemas)
-        string rid = ReadIdString(el, "room_id", "roomId", "room_id_str", "roomIdStr", "live_room_id", "liveRoomId");
-        string[] nestedRoomContainers = ["live_info", "liveInfo", "room_info", "roomInfo", "live_room_info", "liveRoomInfo", "room", "live", "base_info", "baseInfo"];
-        string[] nestedAnchorContainers = ["anchor", "anchor_info", "anchorInfo", "anchor_base_info", "anchorBaseInfo", "creator", "creator_info", "creatorInfo", "host", "host_info", "hostInfo", "owner", "user", "user_info", "userInfo", "base_info", "baseInfo", "room", "room_info", "roomInfo", "live_info", "liveInfo"];
+        // Check if this object represents a LIVE room / anchor row (handles flat, sibling-nested, AND PascalCase Backstage schemas)
+        string rid = ReadIdString(el, "LiveRoomID", "RoomID", "room_id", "roomId", "room_id_str", "roomIdStr", "live_room_id", "liveRoomId");
+        string[] nestedRoomContainers = ["live_info", "liveInfo", "LiveInfo", "room_info", "roomInfo", "RoomInfo", "live_room_info", "liveRoomInfo", "room", "live", "base_info", "baseInfo"];
+        string[] nestedAnchorContainers = ["anchor", "anchor_info", "anchorInfo", "AnchorInfo", "anchor_base_info", "anchorBaseInfo", "creator", "creator_info", "creatorInfo", "host", "host_info", "hostInfo", "owner", "user", "user_info", "userInfo", "base_info", "baseInfo", "room", "room_info", "roomInfo", "live_info", "liveInfo"];
 
         if (!IsValidTiktokRoomId(rid))
         {
             foreach (var rc in nestedRoomContainers)
             {
-                if (el.TryGetProperty(rc, out var sub) && sub.ValueKind == JsonValueKind.Object)
+                if (TryGetPropCI(el, rc, out var sub) && sub.ValueKind == JsonValueKind.Object)
                 {
-                    rid = ReadIdString(sub, "room_id", "roomId", "room_id_str", "roomIdStr", "live_room_id", "liveRoomId", "id", "id_str");
+                    rid = ReadIdString(sub, "LiveRoomID", "RoomID", "room_id", "roomId", "room_id_str", "roomIdStr", "live_room_id", "liveRoomId", "id", "id_str");
                     if (IsValidTiktokRoomId(rid)) break;
                 }
             }
@@ -615,6 +885,7 @@ public sealed class BackstageCaptureBridge
         {
             // Skip explicitly offline rows if a clear offline flag is present
             bool explicitlyOffline =
+                (TryReadBool(el, "IsLive", out bool isLive0) && !isLive0) ||
                 (TryReadBool(el, "is_live", out bool isLive1) && !isLive1) ||
                 (TryReadBool(el, "isLive", out bool isLive2) && !isLive2) ||
                 (TryReadInt(el, "live_status", out int ls) && ls == 0) ||
@@ -625,16 +896,16 @@ public sealed class BackstageCaptureBridge
                 string uid = ReadHandle(el);
                 string nick = ReadNickname(el);
                 int viewers = ReadIntAny(el, "user_count", "viewer_count", "audience_count", "watching_count", "live_viewer_count", "current_viewer_count", "online_audience_count");
-                long diamonds = ReadLongAny(el, "diamond_count", "diamonds", "fan_ticket", "total_diamonds", "live_diamonds");
+                long diamonds = ReadLongAny(el, "FanTicketCount", "diamond_count", "diamonds", "diamond", "fan_ticket", "fan_ticket_count", "room_fan_ticket_count", "total_diamonds", "live_diamonds", "anchor_diamonds", "room_diamonds", "gift_diamonds", "current_diamonds", "revenue", "live_revenue", "coins", "coin_count");
 
                 foreach (var subName in nestedAnchorContainers)
                 {
-                    if (el.TryGetProperty(subName, out var sub) && sub.ValueKind == JsonValueKind.Object)
+                    if (TryGetPropCI(el, subName, out var sub) && sub.ValueKind == JsonValueKind.Object)
                     {
                         if (string.IsNullOrEmpty(uid)) uid = ReadHandle(sub);
                         if (string.IsNullOrEmpty(nick)) nick = ReadNickname(sub);
                         if (viewers == 0) viewers = ReadIntAny(sub, "user_count", "viewer_count", "audience_count", "watching_count", "online_audience_count");
-                        if (diamonds == 0) diamonds = ReadLongAny(sub, "diamond_count", "diamonds", "fan_ticket", "total_diamonds");
+                        if (diamonds == 0) diamonds = ReadLongAny(sub, "FanTicketCount", "diamond_count", "diamonds", "diamond", "fan_ticket", "fan_ticket_count", "room_fan_ticket_count", "total_diamonds", "live_diamonds", "anchor_diamonds", "room_diamonds", "gift_diamonds", "current_diamonds", "revenue", "live_revenue", "coins", "coin_count");
                     }
                 }
 
@@ -699,11 +970,11 @@ public sealed class BackstageCaptureBridge
                 return existing;
             });
 
-        // If already bound to a slot, enrich its metadata immediately
-        if (!string.IsNullOrEmpty(rid) && _tiktokRoomToSlot.TryGetValue(rid, out var slotId) && !string.IsNullOrEmpty(uid))
+        // If already bound to a slot, enrich its metadata & real diamonds immediately
+        if (!string.IsNullOrEmpty(rid) && _tiktokRoomToSlot.TryGetValue(rid, out var slotId))
         {
-            _handleToSlot[uid] = slotId;
-            SyncSlotMetadata(slotId, uid, nick, rid);
+            if (!string.IsNullOrEmpty(uid)) _handleToSlot[uid] = slotId;
+            SyncSlotMetadata(slotId, uid, nick, rid, diamonds > 0 ? diamonds : null, viewers > 0 ? viewers : null);
         }
 
         return isNewOrUpdated;
@@ -719,11 +990,26 @@ public sealed class BackstageCaptureBridge
         return m.Success ? m.Groups[1].Value : "";
     }
 
+    private static bool TryGetPropCI(JsonElement el, string name, out JsonElement val)
+    {
+        if (el.TryGetProperty(name, out val)) return true;
+        foreach (var p in el.EnumerateObject())
+        {
+            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                val = p.Value;
+                return true;
+            }
+        }
+        val = default;
+        return false;
+    }
+
     private static string ReadIdString(JsonElement el, params string[] names)
     {
         foreach (var n in names)
         {
-            if (!el.TryGetProperty(n, out var v)) continue;
+            if (!TryGetPropCI(el, n, out var v)) continue;
             if (v.ValueKind == JsonValueKind.String)
             {
                 var s = (v.GetString() ?? "").Trim();
@@ -739,9 +1025,9 @@ public sealed class BackstageCaptureBridge
 
     private static string ReadHandle(JsonElement el)
     {
-        foreach (var n in new[] { "unique_id", "uniqueId", "display_id", "displayId", "anchor_display_id", "anchorDisplayId", "anchor_unique_id", "anchorUniqueId", "host_display_id", "hostDisplayId", "creator_display_id", "creatorDisplayId", "tiktok_id", "tiktokId", "user_name", "userName", "username", "handle" })
+        foreach (var n in new[] { "unique_id", "uniqueId", "display_id", "displayId", "DisplayID", "anchor_display_id", "anchorDisplayId", "anchor_unique_id", "anchorUniqueId", "host_display_id", "hostDisplayId", "creator_display_id", "creatorDisplayId", "tiktok_id", "tiktokId", "user_name", "userName", "username", "handle" })
         {
-            if (el.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String)
+            if (TryGetPropCI(el, n, out var v) && v.ValueKind == JsonValueKind.String)
             {
                 var s = (v.GetString() ?? "").Trim().TrimStart('@');
                 if (s.Length is >= 2 and <= 40 && !s.Contains(' ')) return s;
@@ -752,9 +1038,9 @@ public sealed class BackstageCaptureBridge
 
     private static string ReadNickname(JsonElement el)
     {
-        foreach (var n in new[] { "nickname", "nick_name", "nickName", "anchor_name", "anchorName", "display_name", "displayName" })
+        foreach (var n in new[] { "nickname", "nick_name", "nickName", "NickName", "anchor_name", "anchorName", "display_name", "displayName" })
         {
-            if (el.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String)
+            if (TryGetPropCI(el, n, out var v) && v.ValueKind == JsonValueKind.String)
             {
                 var s = (v.GetString() ?? "").Trim();
                 if (!string.IsNullOrEmpty(s)) return s;
@@ -766,7 +1052,7 @@ public sealed class BackstageCaptureBridge
     private static bool TryReadBool(JsonElement el, string name, out bool val)
     {
         val = false;
-        if (!el.TryGetProperty(name, out var v)) return false;
+        if (!TryGetPropCI(el, name, out var v)) return false;
         if (v.ValueKind == JsonValueKind.True) { val = true; return true; }
         if (v.ValueKind == JsonValueKind.False) { val = false; return true; }
         return false;
@@ -775,7 +1061,7 @@ public sealed class BackstageCaptureBridge
     private static bool TryReadInt(JsonElement el, string name, out int val)
     {
         val = 0;
-        if (!el.TryGetProperty(name, out var v)) return false;
+        if (!TryGetPropCI(el, name, out var v)) return false;
         if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out val)) return true;
         if (v.ValueKind == JsonValueKind.String && int.TryParse(v.GetString(), out val)) return true;
         return false;
@@ -792,9 +1078,9 @@ public sealed class BackstageCaptureBridge
     {
         foreach (var n in names)
         {
-            if (!el.TryGetProperty(n, out var v)) continue;
+            if (!TryGetPropCI(el, n, out var v)) continue;
             if (v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long lv) && lv > 0) return lv;
-            if (v.ValueKind == JsonValueKind.String && long.TryParse(v.GetString(), out long sv) && sv > 0) return sv;
+            if (v.ValueKind == JsonValueKind.String && long.TryParse((v.GetString() ?? "").Replace(",", "").Trim(), out long sv) && sv > 0) return sv;
         }
         return 0;
     }

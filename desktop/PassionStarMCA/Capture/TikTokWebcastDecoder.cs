@@ -20,6 +20,7 @@ public sealed record DecodedGiftPacket
     public string UniqueId { get; init; } = "";
     public string Nickname { get; init; } = "";
     public string AvatarUrl { get; init; } = "";
+    public long RoomFanTicketCount { get; init; }
 }
 
 public sealed record DecodedChatPacket(string UserId, string UniqueId, string Nickname, string Comment);
@@ -29,6 +30,7 @@ public sealed record DecodedRoomBatch
     public List<DecodedGiftPacket> Gifts { get; } = [];
     public List<DecodedChatPacket> Chats { get; } = [];
     public int? ViewerCount { get; set; }
+    public long? RoomFanTicketCount { get; set; }
     public long LikeDelta { get; set; }
     public long? TotalLikes { get; set; }
     public int MemberEvents { get; set; }
@@ -162,7 +164,17 @@ public static class TikTokWebcastDecoder
             case "WebcastGiftMessage":
                 var gift = DecodeGiftMessage(payload);
                 if (gift is not null)
+                {
                     batch.Gifts.Add(gift);
+                    if (gift.RoomFanTicketCount > (batch.RoomFanTicketCount ?? 0))
+                        batch.RoomFanTicketCount = gift.RoomFanTicketCount;
+                }
+                break;
+
+            case "WebcastUpdateFanTicketMessage":
+                var fanTickets = DecodeUpdateFanTicketCount(payload);
+                if (fanTickets.HasValue && fanTickets.Value > (batch.RoomFanTicketCount ?? 0))
+                    batch.RoomFanTicketCount = fanTickets.Value;
                 break;
 
             case "WebcastRoomUserSeqMessage":
@@ -206,9 +218,25 @@ public static class TikTokWebcastDecoder
         return 0;
     }
 
+    private static long? DecodeUpdateFanTicketCount(ReadOnlySpan<byte> payload)
+    {
+        long best = 0;
+        var reader = new ProtobufWireReader(payload);
+        while (reader.TryReadTag(out int field, out int wireType))
+        {
+            // Field 2 is roomFanTicketCount in WebcastUpdateFanTicketMessage
+            if (field == 2 && wireType == 0 && reader.TryReadVarint(out ulong v) && (long)v > best)
+                best = (long)v;
+            else if (!reader.SkipField(wireType)) break;
+        }
+        return best > 0 ? best : null;
+    }
+
     private static DecodedGiftPacket? DecodeGiftMessage(ReadOnlySpan<byte> payload)
     {
         long giftId = 0;
+        long fanTicketCount = 0;
+        long roomFanTicketCount = 0;
         int repeatCount = 0;
         int comboCount = 0;
         bool repeatEnd = false;
@@ -225,6 +253,9 @@ public static class TikTokWebcastDecoder
             {
                 case 2 when wireType == 0:
                     if (reader.TryReadVarint(out ulong gid)) giftId = (long)gid;
+                    break;
+                case 3 when wireType == 0:
+                    if (reader.TryReadVarint(out ulong ftc)) fanTicketCount = (long)ftc;
                     break;
                 case 5 when wireType == 0:
                     if (reader.TryReadVarint(out ulong rc)) repeatCount = (int)rc;
@@ -246,6 +277,9 @@ public static class TikTokWebcastDecoder
                     if (reader.TryReadBytes(out var giftBytes))
                         (giftName, giftIconUrl, diamondCount, giftType) = DecodeGiftStruct(giftBytes);
                     break;
+                case 22 when wireType == 0:
+                    if (reader.TryReadVarint(out ulong rftc)) roomFanTicketCount = (long)rftc;
+                    break;
                 default:
                     if (!reader.SkipField(wireType)) goto Done;
                     break;
@@ -257,6 +291,7 @@ public static class TikTokWebcastDecoder
             return null;
 
         int effectiveCount = Math.Max(1, Math.Max(repeatCount, comboCount));
+        long bestRoomTotal = roomFanTicketCount > 0 ? roomFanTicketCount : fanTicketCount;
         return new DecodedGiftPacket
         {
             GiftId = giftId,
@@ -271,7 +306,8 @@ public static class TikTokWebcastDecoder
             UserId = userId,
             UniqueId = uniqueId,
             Nickname = string.IsNullOrWhiteSpace(nickname) ? uniqueId : nickname,
-            AvatarUrl = avatarUrl
+            AvatarUrl = avatarUrl,
+            RoomFanTicketCount = bestRoomTotal
         };
     }
 

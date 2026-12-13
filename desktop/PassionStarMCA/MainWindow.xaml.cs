@@ -34,7 +34,10 @@ public partial class MainWindow : Window
     private readonly SemaphoreSlim _slotInitLock = new(1, 1);
     private readonly SemaphoreSlim _backstageInitLock = new(1, 1);
     private readonly SemaphoreSlim _backstageConnectLock = new(1, 1);
+    private readonly SemaphoreSlim _clipViewerLaunchLock = new(1, 1);
     private readonly HashSet<string> _autoConnectedHandles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _clipViewerStartedSlots = new(StringComparer.OrdinalIgnoreCase);
+    private System.Windows.Threading.DispatcherTimer? _backstageDomMetricsTimer;
 
     private CoreWebView2Environment? _sharedBackstageEnv;
     private BackstageCaptureBridge? _backstageBridge;
@@ -57,7 +60,7 @@ public partial class MainWindow : Window
 
         _rooms = new RoomManager(_dataDir, ServerPort);
         _clipDownloader = new GiftClipDownloader(_dataDir);
-        _server = new LocalOverlayServer(_rooms, wwwroot, ServerPort, _clipDownloader);
+        _server = new LocalOverlayServer(_rooms, wwwroot, ServerPort, _clipDownloader, GetBackstageDebugAsync);
 
         _clipDownloader.StatsChanged += stats =>
         {
@@ -197,9 +200,10 @@ public partial class MainWindow : Window
                 string currentUrl = wv.Source?.ToString() ?? "";
                 if (currentUrl.Contains("tiktok.com", StringComparison.OrdinalIgnoreCase))
                 {
+                    bool liveViaBackstage = _backstageBridge?.IsRoomStreamingInBackstage(null, ExtractChannelName(currentUrl)) ?? false;
                     if (currentUrl.Contains("/login", StringComparison.OrdinalIgnoreCase))
                     {
-                        engine.MarkRoomLoginRequired();
+                        if (!liveViaBackstage) engine.MarkRoomLoginRequired();
                         return;
                     }
 
@@ -208,9 +212,9 @@ public partial class MainWindow : Window
                                      currentUrl.Contains("/@", StringComparison.OrdinalIgnoreCase);
                     if (!isLiveUrl)
                     {
-                        engine.MarkRoomOffline("Phòng chưa phát LIVE");
+                        if (!liveViaBackstage) engine.MarkRoomOffline("Phòng chưa phát LIVE");
                     }
-                    else
+                    else if (!liveViaBackstage)
                     {
                         engine.UpdateRoomConnection(
                             channel: ExtractChannelName(currentUrl),
@@ -249,7 +253,9 @@ public partial class MainWindow : Window
             StatusDot.Fill = new SolidColorBrush(Color.FromRgb(100, 116, 139));
         }
 
-        TxtCaptureStatus.Text = $"{overview.ConnectedCount}/{overview.Rooms.Count} phòng LIVE • {overview.GrandTotalGifts:N0} quà ({overview.GrandTotalDiamonds:N0} xu)";
+        TxtCaptureStatus.Text = overview.GrandActualRoomDiamonds > overview.GrandTotalDiamonds
+            ? $"{overview.ConnectedCount}/{overview.Rooms.Count} phòng LIVE • Thực tế: {overview.GrandActualRoomDiamonds:N0} xu (vừa bắt: {overview.GrandTotalGifts:N0} quà / +{overview.GrandTotalDiamonds:N0} xu)"
+            : $"{overview.ConnectedCount}/{overview.Rooms.Count} phòng LIVE • {overview.GrandTotalGifts:N0} quà ({overview.GrandTotalDiamonds:N0} xu)";
     }
 
     private void RefreshRoomCombo(MultiRoomOverviewDto overview)
@@ -458,7 +464,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private async Task NavigateRoomAsync(string roomId, string input, bool openSplitPane, bool? ultraLightOverride = null)
+    private async Task NavigateRoomAsync(string roomId, string input, bool openSplitPane, bool? ultraLightOverride = null, bool preserveConnectedState = false)
     {
         string trimmed = input.Trim();
         if (string.IsNullOrEmpty(trimmed)) return;
@@ -469,7 +475,8 @@ public partial class MainWindow : Window
             : $"https://www.tiktok.com/@{trimmed.TrimStart('@').Trim('/')}/live";
 
         var engine = _rooms.GetEngine(roomId);
-        engine.UpdateRoomConnection(ExtractChannelName(url), url, false, "Đang mở phòng LIVE...");
+        if (!preserveConnectedState)
+            engine.UpdateRoomConnection(ExtractChannelName(url), url, false, "Đang mở phòng LIVE...");
 
         var slot = await GetOrCreateSlotAsync(roomId);
         if (ultraLightOverride.HasValue)
@@ -487,6 +494,26 @@ public partial class MainWindow : Window
             _rooms.SetActiveRoom(roomId);
             SyncControlsForActiveRoom();
             SetViewMode("split");
+        }
+    }
+
+    private async Task EnsureBackgroundClipViewerAsync(string slotId, string cleanHandle)
+    {
+        if (!_clipDownloader.Enabled || string.IsNullOrWhiteSpace(cleanHandle)) return;
+        string key = $"{slotId}:{cleanHandle.ToLowerInvariant()}";
+        if (!_clipViewerStartedSlots.Add(key)) return;
+
+        await _clipViewerLaunchLock.WaitAsync();
+        try
+        {
+            string url = $"https://www.tiktok.com/@{cleanHandle.TrimStart('@')}/live";
+            await NavigateRoomAsync(slotId, url, openSplitPane: false, ultraLightOverride: true, preserveConnectedState: true);
+            await Task.Delay(400); // gentle stagger across rooms so all 6 open fast without spiking CPU
+        }
+        catch { /* ignore */ }
+        finally
+        {
+            _clipViewerLaunchLock.Release();
         }
     }
 
@@ -537,6 +564,21 @@ public partial class MainWindow : Window
         return url;
     }
 
+    private async Task<object> GetBackstageDebugAsync()
+    {
+        if (_backstageBridge is null) return new { ready = false };
+        var apis = _backstageBridge.GetRecentApiSamples();
+        string dom = await Dispatcher.InvokeAsync(() => _backstageBridge.InspectBackstageDomSampleAsync()).Task.Unwrap();
+        return new
+        {
+            ready = true,
+            discovered = _backstageBridge.GetDiscoveredRooms(),
+            apiUrls = apis.Keys.ToList(),
+            apiSamples = apis,
+            domSample = dom
+        };
+    }
+
     private void SetViewMode(string mode)
     {
         _viewMode = mode;
@@ -555,8 +597,18 @@ public partial class MainWindow : Window
             ColLiveRoom.Width = new GridLength(0);
             ColBackstage.Width = new GridLength(0);
             MainSplitter.Visibility = Visibility.Collapsed;
-            DashboardWebView.Visibility = Visibility.Visible;
+
+            // Keep hidden WebView2 hosts spanning full width (never 0x0!) so Chromium never throttles WebSockets or clip downloads!
+            Grid.SetColumn(LiveRoomsHost, 0);
+            Grid.SetColumnSpan(LiveRoomsHost, 4);
+            LiveRoomsHost.IsHitTestVisible = false;
+
+            Grid.SetColumn(BackstagePane, 0);
+            Grid.SetColumnSpan(BackstagePane, 4);
+            BackstagePane.IsHitTestVisible = false;
             BackstagePane.Visibility = Visibility.Hidden;
+
+            DashboardWebView.Visibility = Visibility.Visible;
         }
         else if (mode == "split")
         {
@@ -565,8 +617,17 @@ public partial class MainWindow : Window
             ColLiveRoom.Width = new GridLength(1, GridUnitType.Star);
             ColBackstage.Width = new GridLength(0);
             MainSplitter.Visibility = Visibility.Visible;
-            DashboardWebView.Visibility = Visibility.Visible;
+
+            Grid.SetColumn(LiveRoomsHost, 2);
+            Grid.SetColumnSpan(LiveRoomsHost, 1);
+            LiveRoomsHost.IsHitTestVisible = true;
+
+            Grid.SetColumn(BackstagePane, 0);
+            Grid.SetColumnSpan(BackstagePane, 4);
+            BackstagePane.IsHitTestVisible = false;
             BackstagePane.Visibility = Visibility.Hidden;
+
+            DashboardWebView.Visibility = Visibility.Visible;
         }
         else if (mode == "live")
         {
@@ -575,8 +636,17 @@ public partial class MainWindow : Window
             ColLiveRoom.Width = new GridLength(1, GridUnitType.Star);
             ColBackstage.Width = new GridLength(0);
             MainSplitter.Visibility = Visibility.Collapsed;
-            DashboardWebView.Visibility = Visibility.Hidden;
+
+            Grid.SetColumn(LiveRoomsHost, 2);
+            Grid.SetColumnSpan(LiveRoomsHost, 1);
+            LiveRoomsHost.IsHitTestVisible = true;
+
+            Grid.SetColumn(BackstagePane, 0);
+            Grid.SetColumnSpan(BackstagePane, 4);
+            BackstagePane.IsHitTestVisible = false;
             BackstagePane.Visibility = Visibility.Hidden;
+
+            DashboardWebView.Visibility = Visibility.Hidden;
         }
         else // backstage
         {
@@ -585,8 +655,18 @@ public partial class MainWindow : Window
             ColLiveRoom.Width = new GridLength(0);
             ColBackstage.Width = new GridLength(1, GridUnitType.Star);
             MainSplitter.Visibility = Visibility.Collapsed;
-            DashboardWebView.Visibility = Visibility.Hidden;
+
+            // Keep hidden LiveRoomsHost spanning full window bounds so background clip-catcher WebViews run at full speed!
+            Grid.SetColumn(LiveRoomsHost, 0);
+            Grid.SetColumnSpan(LiveRoomsHost, 4);
+            LiveRoomsHost.IsHitTestVisible = false;
+
+            Grid.SetColumn(BackstagePane, 3);
+            Grid.SetColumnSpan(BackstagePane, 1);
+            BackstagePane.IsHitTestVisible = true;
             BackstagePane.Visibility = Visibility.Visible;
+
+            DashboardWebView.Visibility = Visibility.Hidden;
         }
 
         UpdateVisibleLiveSlot();
@@ -626,7 +706,33 @@ public partial class MainWindow : Window
                         ScheduleBackstageAutoConnect();
                 });
             };
+            _backstageBridge.RoomResolvedWithHandle += (slotId, rid, handle, nick) =>
+            {
+                // Automatically launch a silent Ultra-Light background viewer for each resolved live room
+                // so gift animation clips (.mp4/.webm/.zip) are caught automatically even when only using Backstage!
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _ = EnsureBackgroundClipViewerAsync(slotId, handle);
+                });
+            };
             await _backstageBridge.AttachAsync();
+
+            // Periodic Backstage DOM diamond/coin sync (every 10s while on LIVE ngay)
+            _backstageDomMetricsTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(10)
+            };
+            _backstageDomMetricsTimer.Tick += async (_, _) =>
+            {
+                try
+                {
+                    string cur = BackstageWebView.Source?.ToString() ?? "";
+                    if (_backstageBridge is not null && cur.Contains("/portal/anchor/live", StringComparison.OrdinalIgnoreCase))
+                        await _backstageBridge.ScanDomRoomDiamondsAsync();
+                }
+                catch { /* ignore */ }
+            };
+            _backstageDomMetricsTimer.Start();
 
             BackstageWebView.CoreWebView2.SourceChanged += (_, _) =>
             {
@@ -655,11 +761,12 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                // When LIVE ngay page loads, scan DOM after React finishes rendering so handles are discovered even if API format shifts
+                // When LIVE ngay page loads, scan DOM after React finishes rendering so handles & real diamonds are synced
                 if (currentUrl.Contains("/portal/anchor/live", StringComparison.OrdinalIgnoreCase) && _backstageBridge is not null)
                 {
                     await Task.Delay(1800);
                     var found = await _backstageBridge.ScanDomLiveRoomsAsync();
+                    await _backstageBridge.ScanDomRoomDiamondsAsync();
                     _backstageDiscoveredCount = found.Count;
                     UpdateBackstageConnectAllButton();
                     if (_backstageAutoConnect && found.Count > 0)
@@ -945,6 +1052,7 @@ public partial class MainWindow : Window
 
     private async void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        _backstageDomMetricsTimer?.Stop();
         foreach (var slot in _browserSlots.Values)
             await slot.BackupWs.DisposeAsync();
         _clipDownloader.Dispose();

@@ -119,6 +119,15 @@ public sealed class TikTokCaptureBridge
           function applyUltraLight() {
             const on = !!window.__MCA_ULTRALIGHT_ON__;
             document.querySelectorAll('video').forEach(v => {
+              const src = String(v.currentSrc || v.src || '').toLowerCase();
+              // Never interrupt gift effect animation videos (let them finish loading so GiftClipDownloader catches them!)
+              const isGiftEffectVideo = (src.includes('webcast') || src.includes('gift') || src.includes('effect')) &&
+                                        (src.includes('.mp4') || src.includes('.webm')) &&
+                                        !src.startsWith('blob:');
+              if (isGiftEffectVideo) {
+                v.muted = true;
+                return;
+              }
               if (on) {
                 v.muted = true;
                 if (!v.paused) { try { v.pause(); } catch {} }
@@ -277,6 +286,9 @@ public sealed class TikTokCaptureBridge
             }
             if (batch.HasLiveActivity)
             {
+                foreach (var g in batch.Gifts)
+                    if (g.GiftType == 2 || g.DiamondCount >= 5)
+                        _clipDownloader?.NotifyRecentGift(g.GiftName, g.GiftId, g.DiamondCount);
                 _engine.IngestProtobufBatch(batch, "ws-protobuf");
             }
             else if (batch.MessagesDecoded > 0)
@@ -373,7 +385,12 @@ public sealed class TikTokCaptureBridge
                 if (batch.StreamEnded)
                     _engine.MarkRoomOffline("Phiên LIVE đã kết thúc");
                 else if (batch.HasLiveActivity)
+                {
+                    foreach (var g in batch.Gifts)
+                        if (g.GiftType == 2 || g.DiamondCount >= 5)
+                            _clipDownloader?.NotifyRecentGift(g.GiftName, g.GiftId, g.DiamondCount);
                     _engine.IngestProtobufBatch(batch, "http-protobuf");
+                }
             }
             else if (kind == "room-info")
             {

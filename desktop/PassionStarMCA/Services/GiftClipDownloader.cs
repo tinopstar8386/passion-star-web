@@ -76,10 +76,26 @@ public sealed class GiftClipDownloader : IDisposable
     private int _downloadedThisSession;
     private int _skippedDuplicates;
     private string _lastDownloadedFile = "";
+    private readonly object _recentGiftLock = new();
+    private (string Name, long GiftId, int Diamonds, DateTimeOffset At) _lastBigGift = ("", 0, 0, DateTimeOffset.MinValue);
 
     public volatile bool Enabled = true;
     public string ClipsDir => _clipsDir;
     public event Action<GiftClipStatsDto>? StatsChanged;
+
+    public void NotifyRecentGift(string giftName, long giftId, int diamondCount)
+    {
+        if (string.IsNullOrWhiteSpace(giftName)) return;
+        if (diamondCount < 5 && giftId <= 0) return;
+        lock (_recentGiftLock)
+        {
+            // Prefer larger gifts if multiple arrive within 4 seconds
+            var now = DateTimeOffset.UtcNow;
+            if ((now - _lastBigGift.At).TotalSeconds < 4 && _lastBigGift.Diamonds > diamondCount)
+                return;
+            _lastBigGift = (giftName.Trim(), giftId, diamondCount, now);
+        }
+    }
 
     public GiftClipDownloader(string dataDir)
     {
@@ -337,7 +353,20 @@ public sealed class GiftClipDownloader : IDisposable
         if (!Enabled || string.IsNullOrWhiteSpace(url)) return;
         if (!IsLikelyGiftEffectClipUrl(url, mimeType, out string ext)) return;
 
-        EnqueueDownload(url, giftName: "", giftId: 0, effectId: 0, diamondCount: 0, expectedMd5: "", source: source, forcedExt: ext);
+        string giftName = "";
+        long giftId = 0;
+        int diamonds = 0;
+        lock (_recentGiftLock)
+        {
+            if ((DateTimeOffset.UtcNow - _lastBigGift.At).TotalSeconds <= 10)
+            {
+                giftName = _lastBigGift.Name;
+                giftId = _lastBigGift.GiftId;
+                diamonds = _lastBigGift.Diamonds;
+            }
+        }
+
+        EnqueueDownload(url, giftName: giftName, giftId: giftId, effectId: 0, diamondCount: diamonds, expectedMd5: "", source: source, forcedExt: ext);
     }
 
     public static bool IsLikelyGiftEffectClipUrl(string url, string mimeType, out string ext)
@@ -384,6 +413,16 @@ public sealed class GiftClipDownloader : IDisposable
         {
             ext = ".mp4";
         }
+        else if (mimeType.Contains("application/zip", StringComparison.OrdinalIgnoreCase) ||
+                 mimeType.Contains("application/x-zip", StringComparison.OrdinalIgnoreCase))
+        {
+            ext = ".zip";
+        }
+        else if (mimeType.Contains("application/octet-stream", StringComparison.OrdinalIgnoreCase) &&
+                 (path.Contains("gift") || path.Contains("effect") || path.Contains("alpha") || path.Contains("webcast")))
+        {
+            ext = ".mp4";
+        }
         else
         {
             return false;
@@ -393,9 +432,12 @@ public sealed class GiftClipDownloader : IDisposable
         if (ext is ".webm" or ".svga" or ".pag")
             return true;
 
-        // For .mp4 / .zip -> require webcast/gift/effect/resource/alpha marker so we never grab normal feed videos
-        bool isWebcastGiftPath =
+        // For .mp4 / .zip on LIVE room / Backstage CDN (livestream pulls, avatars & icons were already rejected above)
+        bool isCdnAssetPath =
             host.Contains("webcast") ||
+            host.Contains("tiktokcdn") ||
+            host.Contains("byteoversea") ||
+            host.Contains("ibytedtos") ||
             path.Contains("webcast") ||
             path.Contains("gift") ||
             path.Contains("effect") ||
@@ -403,7 +445,7 @@ public sealed class GiftClipDownloader : IDisposable
             path.Contains("magic") ||
             path.Contains("resource");
 
-        return isWebcastGiftPath;
+        return isCdnAssetPath;
     }
 
     public void EnqueueDownload(

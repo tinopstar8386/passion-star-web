@@ -29,6 +29,7 @@ public sealed class LocalOverlayServer : IAsyncDisposable
 
     private readonly RoomManager _rooms;
     private readonly GiftClipDownloader? _clipDownloader;
+    private readonly Func<Task<object>>? _backstageDebugProvider;
     private readonly string _wwwrootPath;
     private readonly int _port;
     private readonly ConcurrentDictionary<string, WsClient> _wsClients = new();
@@ -36,10 +37,11 @@ public sealed class LocalOverlayServer : IAsyncDisposable
 
     public string BaseUrl => $"http://127.0.0.1:{_port}";
 
-    public LocalOverlayServer(RoomManager rooms, string wwwrootPath, int port = 5888, GiftClipDownloader? clipDownloader = null)
+    public LocalOverlayServer(RoomManager rooms, string wwwrootPath, int port = 5888, GiftClipDownloader? clipDownloader = null, Func<Task<object>>? backstageDebugProvider = null)
     {
         _rooms = rooms;
         _clipDownloader = clipDownloader;
+        _backstageDebugProvider = backstageDebugProvider;
         _wwwrootPath = wwwrootPath;
         _port = port;
 
@@ -131,6 +133,12 @@ public sealed class LocalOverlayServer : IAsyncDisposable
             if (_clipDownloader is null) return Results.Ok(new { enabled = false });
             _clipDownloader.Enabled = !_clipDownloader.Enabled;
             return Results.Json(_clipDownloader.GetSummary(), JsonOpts);
+        });
+        api.MapGet("/backstage/debug", async () =>
+        {
+            if (_backstageDebugProvider is null) return Results.Json(new { ready = false }, JsonOpts);
+            var info = await _backstageDebugProvider();
+            return Results.Json(info, JsonOpts);
         });
 
         api.MapPost("/room/connect", async (HttpContext ctx) =>

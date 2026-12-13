@@ -468,6 +468,56 @@ public sealed class McaEngine : IDisposable
         if (changed) BroadcastState();
     }
 
+    public void UpdateAnchorIdentity(string? channel, string? nickname, string? url = null, long? actualRoomDiamonds = null, int? viewerCount = null)
+    {
+        bool changed = false;
+        lock (_sync)
+        {
+            if (!string.IsNullOrWhiteSpace(channel) && !string.Equals(_room.Channel, channel, StringComparison.OrdinalIgnoreCase))
+            {
+                _room.Channel = channel.Trim();
+                changed = true;
+            }
+            if (!string.IsNullOrWhiteSpace(nickname) && !string.Equals(_room.AnchorNickname, nickname, StringComparison.Ordinal))
+            {
+                _room.AnchorNickname = nickname.Trim();
+                changed = true;
+            }
+            if (!string.IsNullOrWhiteSpace(url) && !string.Equals(_room.Url, url, StringComparison.OrdinalIgnoreCase))
+            {
+                _room.Url = url.Trim();
+                changed = true;
+            }
+            if (actualRoomDiamonds.HasValue && actualRoomDiamonds.Value > _room.ActualRoomDiamonds)
+            {
+                _room.ActualRoomDiamonds = actualRoomDiamonds.Value;
+                changed = true;
+            }
+            if (viewerCount.HasValue && viewerCount.Value > 0 && viewerCount.Value != _room.ViewerCount)
+            {
+                _room.ViewerCount = viewerCount.Value;
+                changed = true;
+            }
+            if (changed) SaveConfigInternal();
+        }
+        if (changed) BroadcastState();
+    }
+
+    public void UpdateActualRoomDiamonds(long diamonds)
+    {
+        if (diamonds <= 0) return;
+        bool changed = false;
+        lock (_sync)
+        {
+            if (diamonds > _room.ActualRoomDiamonds)
+            {
+                _room.ActualRoomDiamonds = diamonds;
+                changed = true;
+            }
+        }
+        if (changed) BroadcastState();
+    }
+
     public void SetRoomMuted(bool muted)
     {
         lock (_sync)
@@ -541,6 +591,12 @@ public sealed class McaEngine : IDisposable
             if (batch.ViewerCount.HasValue && batch.ViewerCount.Value != _room.ViewerCount)
             {
                 _room.ViewerCount = batch.ViewerCount.Value;
+                changed = true;
+            }
+
+            if (batch.RoomFanTicketCount.HasValue && batch.RoomFanTicketCount.Value > _room.ActualRoomDiamonds)
+            {
+                _room.ActualRoomDiamonds = batch.RoomFanTicketCount.Value;
                 changed = true;
             }
 
@@ -735,6 +791,10 @@ public sealed class McaEngine : IDisposable
 
         _room.TotalGiftsCaptured += countDelta;
         _room.TotalDiamondsCaptured += totalDiamonds;
+        if (_room.ActualRoomDiamonds > 0)
+            _room.ActualRoomDiamonds += totalDiamonds;
+        else
+            _room.ActualRoomDiamonds = _room.TotalDiamondsCaptured;
         _room.LastGiftAt = ev.Timestamp;
 
         // Track Top Fans
