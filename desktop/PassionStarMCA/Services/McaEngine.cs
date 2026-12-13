@@ -1248,11 +1248,13 @@ public sealed class McaEngine : IDisposable
                 Room = new RoomStatus
                 {
                     Channel = _room.Channel,
+                    AnchorNickname = _room.AnchorNickname,
                     Url = _room.Url,
                     IsConnected = _room.IsConnected,
                     CaptureMode = _room.CaptureMode,
                     ViewerCount = _room.ViewerCount,
                     TotalLikes = _room.TotalLikes,
+                    ActualRoomDiamonds = _room.ActualRoomDiamonds,
                     TotalGiftsCaptured = _room.TotalGiftsCaptured,
                     TotalDiamondsCaptured = _room.TotalDiamondsCaptured,
                     WsFramesDecoded = _room.WsFramesDecoded,
