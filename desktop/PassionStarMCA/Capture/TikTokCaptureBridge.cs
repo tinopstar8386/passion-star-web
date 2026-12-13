@@ -23,6 +23,59 @@ public sealed class TikTokCaptureBridge
 
     private const string DomFallbackScript = """
         (() => {
+          // Keep background TikTok LIVE WebViews reporting visible so TikTok's gift animation engine
+          // ALWAYS fetches gift effect clips (.mp4/.webm/.zip) even while running silently in background!
+          try {
+            Object.defineProperty(Document.prototype, 'hidden', { get: () => false, configurable: true });
+            Object.defineProperty(Document.prototype, 'visibilityState', { get: () => 'visible', configurable: true });
+            document.addEventListener('visibilitychange', e => e.stopImmediatePropagation(), true);
+          } catch {}
+
+          // Also capture gift clip Blobs (video/mp4, video/webm, zip) created via URL.createObjectURL!
+          if (!window.__MCA_BLOB_CLIP_HOOK__) {
+            window.__MCA_BLOB_CLIP_HOOK__ = true;
+            const seenSigs = new Set();
+            const origCreate = URL.createObjectURL;
+            URL.createObjectURL = function(obj) {
+              const url = origCreate.apply(this, arguments);
+              try {
+                if (obj instanceof Blob && obj.size >= 8192 && obj.size <= 60 * 1024 * 1024) {
+                  const mime = String(obj.type || '').toLowerCase();
+                  if ((mime.includes('video/') || mime.includes('mp4') || mime.includes('webm') || mime.includes('zip') || mime === '' || mime === 'application/octet-stream') && window.chrome && window.chrome.webview) {
+                    obj.slice(0, 32).arrayBuffer().then(headBuf => {
+                      const h = new Uint8Array(headBuf);
+                      if (h.length < 12) return;
+                      const isMp4 = h[4] === 0x66 && h[5] === 0x74 && h[6] === 0x79 && h[7] === 0x70;
+                      const isWebm = h[0] === 0x1A && h[1] === 0x45 && h[2] === 0xDF && h[3] === 0xA3;
+                      const isZip = h[0] === 0x50 && h[1] === 0x4B && h[2] === 0x03 && h[3] === 0x04;
+                      if (!isMp4 && !isWebm && !isZip) return;
+                      let hexHead = '';
+                      for (let i = 0; i < Math.min(16, h.length); i++) hexHead += h[i].toString(16).padStart(2, '0');
+                      const sig = obj.size + ':' + hexHead;
+                      if (seenSigs.has(sig)) return;
+                      seenSigs.add(sig);
+                      const reader = new FileReader();
+                      reader.onloadend = () => {
+                        const res = typeof reader.result === 'string' ? reader.result : '';
+                        const comma = res.indexOf(',');
+                        if (comma > 0) {
+                          window.chrome.webview.postMessage({
+                            type: 'gift-clip-blob',
+                            mime: mime || (isWebm ? 'video/webm' : (isZip ? 'application/zip' : 'video/mp4')),
+                            size: obj.size,
+                            base64: res.slice(comma + 1)
+                          });
+                        }
+                      };
+                      reader.readAsDataURL(obj);
+                    }).catch(() => {});
+                  }
+                }
+              } catch {}
+              return url;
+            };
+          }
+
           if (window.__MCA_DOM_WATCHER__) return;
           window.__MCA_DOM_WATCHER__ = true;
 
@@ -229,6 +282,22 @@ public sealed class TikTokCaptureBridge
         // Layer 3: DOM fallback & Safe Ultra-Light helper via AddScriptToExecuteOnDocumentCreatedAsync
         await _webView.AddScriptToExecuteOnDocumentCreatedAsync(DomFallbackScript);
         _webView.WebMessageReceived += OnWebMessageReceived;
+
+        // Layer 4: Native WebView2 WebResourceResponseReceived (captures ALL frames/iframes/workers & gift clip bytes directly!)
+        _webView.WebResourceResponseReceived += OnWebResourceResponseReceived;
+    }
+
+    private void OnWebResourceResponseReceived(object? sender, CoreWebView2WebResourceResponseReceivedEventArgs e)
+    {
+        try
+        {
+            if (_clipDownloader is null || !_clipDownloader.Enabled) return;
+            if (e.Response.StatusCode is < 200 or >= 300) return;
+            string url = e.Request.Uri ?? "";
+            string ct = e.Response.Headers.Contains("Content-Type") ? e.Response.Headers.GetHeader("Content-Type") : "";
+            _ = _clipDownloader.TryCaptureFromWebViewStreamAsync(url, ct, () => e.Response.GetContentAsync(), "live-wv2");
+        }
+        catch { /* ignore */ }
     }
 
     public async Task ApplySafeUltraLightAsync(bool enabled)
@@ -449,6 +518,24 @@ public sealed class TikTokCaptureBridge
             var root = doc.RootElement;
             string type = root.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
 
+            if (type == "gift-clip-blob" && _clipDownloader is not null && _clipDownloader.Enabled)
+            {
+                string mime = root.TryGetProperty("mime", out var m) ? m.GetString() ?? "" : "";
+                string b64 = root.TryGetProperty("base64", out var b) ? b.GetString() ?? "" : "";
+                if (!string.IsNullOrEmpty(b64))
+                {
+                    _ = Task.Run(() =>
+                    {
+                        try
+                        {
+                            byte[] bytes = Convert.FromBase64String(b64);
+                            _clipDownloader.SaveClipBytes(bytes, mime, "live-blob-hook");
+                        }
+                        catch { /* ignore */ }
+                    });
+                }
+                return;
+            }
             if (type == "room-login-required")
             {
                 _engine.MarkRoomLoginRequired();

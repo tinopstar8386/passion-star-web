@@ -40,6 +40,8 @@ public partial class MainWindow : Window
     private System.Windows.Threading.DispatcherTimer? _backstageDomMetricsTimer;
 
     private CoreWebView2Environment? _sharedBackstageEnv;
+    private Window? _bgViewersWindow;
+    private Grid? _bgViewersHost;
     private BackstageCaptureBridge? _backstageBridge;
     private bool _backstageInitialized;
     private bool _backstageAutoConnect = true;
@@ -130,6 +132,28 @@ public partial class MainWindow : Window
         return _sharedBackstageEnv;
     }
 
+    private Grid EnsureBackgroundViewersHost()
+    {
+        if (_bgViewersHost is not null) return _bgViewersHost;
+        _bgViewersHost = new Grid { Background = Brushes.Black };
+        _bgViewersWindow = new Window
+        {
+            Title = "PassionStarMCA Background Viewers",
+            Width = 1280,
+            Height = 720,
+            Left = -32000,
+            Top = -32000,
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Focusable = false,
+            Content = _bgViewersHost
+        };
+        _bgViewersWindow.Show();
+        return _bgViewersHost;
+    }
+
     private async Task<RoomBrowserSlot> GetOrCreateSlotAsync(string roomId, bool forceIsolatedProfile = false)
     {
         if (_browserSlots.TryGetValue(roomId, out var existing))
@@ -171,9 +195,11 @@ public partial class MainWindow : Window
             var wv = new WebView2
             {
                 DefaultBackgroundColor = System.Drawing.Color.Black,
-                Visibility = Visibility.Hidden
+                Visibility = Visibility.Visible
             };
-            LiveRoomsHost.Children.Add(wv);
+            // Mount in the visible off-screen 1280x720 helper window first so EnsureCoreWebView2Async ALWAYS completes
+            // immediately and TikTok's gift animation player stays active even when viewing Backstage/Dashboard!
+            EnsureBackgroundViewersHost().Children.Add(wv);
 
             await wv.EnsureCoreWebView2Async(roomEnv);
             wv.CoreWebView2.IsMuted = true;
@@ -337,13 +363,21 @@ public partial class MainWindow : Window
     {
         string activeId = _rooms.ActiveRoomId;
         bool showLivePane = _viewMode is "split" or "live";
+        var bgHost = EnsureBackgroundViewersHost();
 
         foreach (var kv in _browserSlots)
         {
-            // Keep inactive rooms Visibility.Hidden (NOT removed/disposed) so they keep capturing 100% of gifts!
-            kv.Value.View.Visibility = (showLivePane && kv.Key == activeId)
-                ? Visibility.Visible
-                : Visibility.Hidden;
+            var wv = kv.Value.View;
+            bool shouldShowInMain = showLivePane && kv.Key == activeId;
+            Grid targetParent = shouldShowInMain ? LiveRoomsHost : bgHost;
+
+            if (!ReferenceEquals(wv.Parent, targetParent))
+            {
+                if (wv.Parent is Panel oldParent)
+                    oldParent.Children.Remove(wv);
+                targetParent.Children.Add(wv);
+            }
+            wv.Visibility = Visibility.Visible;
         }
     }
 
@@ -521,7 +555,8 @@ public partial class MainWindow : Window
     {
         if (!_browserSlots.Remove(roomId, out var slot)) return;
         await slot.BackupWs.DisposeAsync();
-        LiveRoomsHost.Children.Remove(slot.View);
+        if (slot.View.Parent is Panel parent)
+            parent.Children.Remove(slot.View);
         slot.View.Dispose();
     }
 
@@ -708,12 +743,8 @@ public partial class MainWindow : Window
             };
             _backstageBridge.RoomResolvedWithHandle += (slotId, rid, handle, nick) =>
             {
-                // Automatically launch a silent Ultra-Light background viewer for each resolved live room
-                // so gift animation clips (.mp4/.webm/.zip) are caught automatically even when only using Backstage!
-                Dispatcher.BeginInvoke(() =>
-                {
-                    _ = EnsureBackgroundClipViewerAsync(slotId, handle);
-                });
+                // Backstage itself renders & emits the exact video/mp4 gift clip Blobs for all 6 rooms cleanly,
+                // so we do NOT spawn 6 extra heavy background TikTok tabs unless the user explicitly opens them!
             };
             await _backstageBridge.AttachAsync();
 
@@ -1053,6 +1084,7 @@ public partial class MainWindow : Window
     private async void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _backstageDomMetricsTimer?.Stop();
+        try { _bgViewersWindow?.Close(); } catch { }
         foreach (var slot in _browserSlots.Values)
             await slot.BackupWs.DisposeAsync();
         _clipDownloader.Dispose();

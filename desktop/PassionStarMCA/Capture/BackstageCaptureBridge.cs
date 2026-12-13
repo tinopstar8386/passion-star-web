@@ -97,17 +97,111 @@ public sealed class BackstageCaptureBridge
         _metaHttp.DefaultRequestHeaders.TryAddWithoutValidation("Referer", "https://www.tiktok.com/");
     }
 
+    private const string BlobClipCaptureScript = """
+        (() => {
+          if (window.__MCA_BLOB_CLIP_HOOK__) return;
+          window.__MCA_BLOB_CLIP_HOOK__ = true;
+          const seenSigs = new Set();
+          const origCreate = URL.createObjectURL;
+          URL.createObjectURL = function(obj) {
+            const url = origCreate.apply(this, arguments);
+            try {
+              if (obj instanceof Blob && obj.size >= 8192 && obj.size <= 60 * 1024 * 1024) {
+                const mime = String(obj.type || '').toLowerCase();
+                const maybeClip = mime.includes('video/') || mime.includes('mp4') || mime.includes('webm') || mime.includes('zip') || mime === '' || mime === 'application/octet-stream';
+                if (maybeClip && window.chrome && window.chrome.webview) {
+                  obj.slice(0, 32).arrayBuffer().then(headBuf => {
+                    const h = new Uint8Array(headBuf);
+                    if (h.length < 12) return;
+                    const isMp4 = h[4] === 0x66 && h[5] === 0x74 && h[6] === 0x79 && h[7] === 0x70;
+                    const isWebm = h[0] === 0x1A && h[1] === 0x45 && h[2] === 0xDF && h[3] === 0xA3;
+                    const isZip = h[0] === 0x50 && h[1] === 0x4B && h[2] === 0x03 && h[3] === 0x04;
+                    if (!isMp4 && !isWebm && !isZip) return;
+
+                    let hexHead = '';
+                    for (let i = 0; i < Math.min(16, h.length); i++) hexHead += h[i].toString(16).padStart(2, '0');
+                    const sig = obj.size + ':' + hexHead;
+                    if (seenSigs.has(sig)) return;
+                    seenSigs.add(sig);
+                    if (seenSigs.size > 400) seenSigs.clear();
+
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                      const res = typeof reader.result === 'string' ? reader.result : '';
+                      const comma = res.indexOf(',');
+                      if (comma > 0) {
+                        window.chrome.webview.postMessage({
+                          type: 'gift-clip-blob',
+                          mime: mime || (isWebm ? 'video/webm' : (isZip ? 'application/zip' : 'video/mp4')),
+                          size: obj.size,
+                          base64: res.slice(comma + 1)
+                        });
+                      }
+                    };
+                    reader.readAsDataURL(obj);
+                  }).catch(() => {});
+                }
+              }
+            } catch {}
+            return url;
+          };
+        })();
+        """;
+
     public async Task AttachAsync()
     {
         if (_attached) return;
         _attached = true;
 
         await _webView.CallDevToolsProtocolMethodAsync("Network.enable", """{"maxTotalBufferSize":25000000,"maxResourceBufferSize":6000000}""");
+        await _webView.AddScriptToExecuteOnDocumentCreatedAsync(BlobClipCaptureScript);
+        _webView.WebMessageReceived += OnBackstageWebMessageReceived;
 
         _webView.GetDevToolsProtocolEventReceiver("Network.webSocketCreated").DevToolsProtocolEventReceived += OnWsCreated;
         _webView.GetDevToolsProtocolEventReceiver("Network.webSocketFrameReceived").DevToolsProtocolEventReceived += OnWsFrame;
         _webView.GetDevToolsProtocolEventReceiver("Network.responseReceived").DevToolsProtocolEventReceived += OnRespReceived;
         _webView.GetDevToolsProtocolEventReceiver("Network.loadingFinished").DevToolsProtocolEventReceived += OnLoadingFinished;
+        _webView.WebResourceResponseReceived += OnWebResourceResponseReceived;
+    }
+
+    private void OnBackstageWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            if (_clipDownloader is null || !_clipDownloader.Enabled) return;
+            using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+            var root = doc.RootElement;
+            string type = root.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
+            if (type != "gift-clip-blob") return;
+
+            string mime = root.TryGetProperty("mime", out var m) ? m.GetString() ?? "" : "";
+            string b64 = root.TryGetProperty("base64", out var b) ? b.GetString() ?? "" : "";
+            if (string.IsNullOrEmpty(b64)) return;
+
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    byte[] bytes = Convert.FromBase64String(b64);
+                    _clipDownloader.SaveClipBytes(bytes, mime, "backstage-blob-hook");
+                }
+                catch { /* ignore */ }
+            });
+        }
+        catch { /* ignore */ }
+    }
+
+    private void OnWebResourceResponseReceived(object? sender, CoreWebView2WebResourceResponseReceivedEventArgs e)
+    {
+        try
+        {
+            if (_clipDownloader is null || !_clipDownloader.Enabled) return;
+            if (e.Response.StatusCode is < 200 or >= 300) return;
+            string url = e.Request.Uri ?? "";
+            string ct = e.Response.Headers.Contains("Content-Type") ? e.Response.Headers.GetHeader("Content-Type") : "";
+            _ = _clipDownloader.TryCaptureFromWebViewStreamAsync(url, ct, () => e.Response.GetContentAsync(), "backstage-wv2");
+        }
+        catch { /* ignore */ }
     }
 
     public IReadOnlyList<BackstageLiveRoomInfo> GetDiscoveredRooms()

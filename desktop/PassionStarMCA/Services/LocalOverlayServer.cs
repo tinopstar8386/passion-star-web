@@ -128,6 +128,9 @@ public sealed class LocalOverlayServer : IAsyncDisposable
         api.MapGet("/clips", () => _clipDownloader is not null
             ? Results.Json(_clipDownloader.GetSummary(), JsonOpts)
             : Results.Json(new { enabled = false, totalFiles = 0 }, JsonOpts));
+        api.MapGet("/clips/debug", () => _clipDownloader is not null
+            ? Results.Json(new { stats = _clipDownloader.GetSummary(), log = _clipDownloader.GetDebugLog() }, JsonOpts)
+            : Results.Json(new { log = Array.Empty<string>() }, JsonOpts));
         api.MapPost("/clips/toggle", () =>
         {
             if (_clipDownloader is null) return Results.Ok(new { enabled = false });
