@@ -24,16 +24,25 @@ public partial class MainWindow : Window
     }
 
     private const int ServerPort = 5888;
+    private const string BackstageLiveNowUrl = "https://live-backstage.tiktok.com/portal/anchor/live?sortBy=1&sortOrder=descend&tab=liveRoom";
     private readonly string _appDir;
     private readonly string _dataDir;
     private readonly RoomManager _rooms;
     private readonly LocalOverlayServer _server;
     private readonly Dictionary<string, RoomBrowserSlot> _browserSlots = new();
     private readonly SemaphoreSlim _slotInitLock = new(1, 1);
+    private readonly SemaphoreSlim _backstageInitLock = new(1, 1);
+    private readonly SemaphoreSlim _backstageConnectLock = new(1, 1);
+    private readonly HashSet<string> _autoConnectedHandles = new(StringComparer.OrdinalIgnoreCase);
 
+    private CoreWebView2Environment? _sharedBackstageEnv;
     private BackstageCaptureBridge? _backstageBridge;
     private bool _backstageInitialized;
+    private bool _backstageAutoConnect = true;
+    private bool _autoRedirectedAfterLogin;
     private int _backstageTraceCount;
+    private int _backstageDiscoveredCount;
+    private CancellationTokenSource? _autoConnectDebounceCts;
     private string _viewMode = "dashboard"; // dashboard | split | live | backstage
     private bool _suppressRoomComboEvent;
 
@@ -76,6 +85,10 @@ public partial class MainWindow : Window
             DashboardWebView.CoreWebView2.Settings.AreDevToolsEnabled = true;
             DashboardWebView.Source = new Uri($"{_server.BaseUrl}/index.html");
 
+            // Open straight to LIVE Backstage (LIVE ngay) on launch so all LIVE rooms auto-capture immediately with 0 clicks
+            SetViewMode("backstage");
+            await EnsureBackstageInitializedAsync();
+
             // Auto-start backup WS for any room configured with BackupWsAutoConnect
             foreach (var r in _rooms.GetRoomList())
             {
@@ -97,7 +110,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task<RoomBrowserSlot> GetOrCreateSlotAsync(string roomId)
+    private async Task<CoreWebView2Environment> GetOrCreateSharedBackstageEnvAsync()
+    {
+        if (_sharedBackstageEnv is not null) return _sharedBackstageEnv;
+        string bsProfile = Path.Combine(_dataDir, "profiles", "backstage");
+        Directory.CreateDirectory(bsProfile);
+        _sharedBackstageEnv = await CoreWebView2Environment.CreateAsync(userDataFolder: bsProfile);
+        return _sharedBackstageEnv;
+    }
+
+    private async Task<RoomBrowserSlot> GetOrCreateSlotAsync(string roomId, bool forceIsolatedProfile = false)
     {
         if (_browserSlots.TryGetValue(roomId, out var existing))
             return existing;
@@ -111,21 +133,29 @@ public partial class MainWindow : Window
             var engine = _rooms.GetEngine(roomId);
             var snap = engine.GetSnapshot();
 
-            // Each room gets its OWN isolated profile folder (separate cookies/nick TikTok) + optional Proxy!
-            string profileDir = Path.Combine(_dataDir, "profiles", roomId);
-            Directory.CreateDirectory(profileDir);
-
-            CoreWebView2EnvironmentOptions? envOpts = null;
             string proxy = (snap.Settings.ProxyUrl ?? "").Trim();
-            if (!string.IsNullOrEmpty(proxy))
-            {
-                envOpts = new CoreWebView2EnvironmentOptions($"--proxy-server={proxy}");
-            }
+            CoreWebView2Environment roomEnv;
 
-            var roomEnv = await CoreWebView2Environment.CreateAsync(
-                browserExecutableFolder: null,
-                userDataFolder: profileDir,
-                options: envOpts);
+            if (!forceIsolatedProfile && string.IsNullOrEmpty(proxy))
+            {
+                // Share the logged-in Backstage WebView2 environment to save ~70% RAM and inherit TikTok session cookies
+                roomEnv = await GetOrCreateSharedBackstageEnvAsync();
+            }
+            else
+            {
+                // Isolated profile folder (separate cookies/nick TikTok or custom Proxy)
+                string profileDir = Path.Combine(_dataDir, "profiles", roomId);
+                Directory.CreateDirectory(profileDir);
+
+                CoreWebView2EnvironmentOptions? envOpts = !string.IsNullOrEmpty(proxy)
+                    ? new CoreWebView2EnvironmentOptions($"--proxy-server={proxy}")
+                    : null;
+
+                roomEnv = await CoreWebView2Environment.CreateAsync(
+                    browserExecutableFolder: null,
+                    userDataFolder: profileDir,
+                    options: envOpts);
+            }
 
             var wv = new WebView2
             {
@@ -381,6 +411,20 @@ public partial class MainWindow : Window
                         await OpenTikTokLoginAsync(roomId);
                         break;
 
+                    case "open-backstage":
+                        SetViewMode("backstage");
+                        await EnsureBackstageInitializedAsync();
+                        break;
+
+                    case "open-dashboard":
+                        SetViewMode("dashboard");
+                        break;
+
+                    case "backstage-connect-all":
+                        await EnsureBackstageInitializedAsync();
+                        await ConnectAllDiscoveredBackstageRoomsAsync(isAuto: false);
+                        break;
+
                     case "apply-proxy":
                         await CloseRoomBrowserAsync(roomId);
                         break;
@@ -402,7 +446,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private async Task NavigateRoomAsync(string roomId, string input, bool openSplitPane)
+    private async Task NavigateRoomAsync(string roomId, string input, bool openSplitPane, bool? ultraLightOverride = null)
     {
         string trimmed = input.Trim();
         if (string.IsNullOrEmpty(trimmed)) return;
@@ -416,6 +460,11 @@ public partial class MainWindow : Window
         engine.UpdateRoomConnection(ExtractChannelName(url), url, false, "Đang mở phòng LIVE...");
 
         var slot = await GetOrCreateSlotAsync(roomId);
+        if (ultraLightOverride.HasValue)
+        {
+            slot.UltraLightMode = ultraLightOverride.Value;
+            engine.SetUltraLightMode(ultraLightOverride.Value);
+        }
         slot.View.CoreWebView2.Navigate(url);
 
         if (roomId == _rooms.ActiveRoomId)
@@ -534,44 +583,194 @@ public partial class MainWindow : Window
     private async Task EnsureBackstageInitializedAsync()
     {
         if (_backstageInitialized) return;
-        _backstageInitialized = true;
 
-        string bsProfile = Path.Combine(_dataDir, "profiles", "backstage");
-        Directory.CreateDirectory(bsProfile);
-        var env = await CoreWebView2Environment.CreateAsync(userDataFolder: bsProfile);
-        await BackstageWebView.EnsureCoreWebView2Async(env);
-        BackstageWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
-        BackstageWebView.CoreWebView2.Settings.AreDevToolsEnabled = true;
-
-        _backstageBridge = new BackstageCaptureBridge(BackstageWebView.CoreWebView2, _rooms, _dataDir);
-        _backstageBridge.TraceCountChanged += cnt =>
+        await _backstageInitLock.WaitAsync();
+        try
         {
-            Dispatcher.BeginInvoke(() =>
-            {
-                _backstageTraceCount = cnt;
-                UpdateBackstageSniffButton();
-            });
-        };
-        await _backstageBridge.AttachAsync();
+            if (_backstageInitialized) return;
+            _backstageInitialized = true;
 
-        BackstageWebView.CoreWebView2.SourceChanged += (_, _) =>
+            var env = await GetOrCreateSharedBackstageEnvAsync();
+            await BackstageWebView.EnsureCoreWebView2Async(env);
+            BackstageWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+            BackstageWebView.CoreWebView2.Settings.AreDevToolsEnabled = true;
+
+            _backstageBridge = new BackstageCaptureBridge(BackstageWebView.CoreWebView2, _rooms, _dataDir);
+            _backstageBridge.TraceCountChanged += cnt =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _backstageTraceCount = cnt;
+                    UpdateBackstageSniffButton();
+                });
+            };
+            _backstageBridge.DiscoveredRoomsChanged += rooms =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _backstageDiscoveredCount = rooms.Count;
+                    UpdateBackstageConnectAllButton();
+                    if (_backstageAutoConnect && rooms.Count > 0)
+                        ScheduleBackstageAutoConnect();
+                });
+            };
+            await _backstageBridge.AttachAsync();
+
+            BackstageWebView.CoreWebView2.SourceChanged += (_, _) =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (BackstageWebView.Source is not null)
+                        TxtBackstageUrl.Text = BackstageWebView.Source.ToString();
+                });
+            };
+
+            BackstageWebView.CoreWebView2.NavigationCompleted += async (_, args) =>
+            {
+                string currentUrl = BackstageWebView.Source?.ToString() ?? "";
+
+                // If TikTok Backstage redirects to root or /portal/overview right after login, jump straight to LIVE ngay!
+                if (!_autoRedirectedAfterLogin &&
+                    currentUrl.Contains("live-backstage.tiktok.com", StringComparison.OrdinalIgnoreCase) &&
+                    !currentUrl.Contains("login", StringComparison.OrdinalIgnoreCase) &&
+                    !currentUrl.Contains("/portal/anchor/live", StringComparison.OrdinalIgnoreCase) &&
+                    (currentUrl.TrimEnd('/').Equals("https://live-backstage.tiktok.com", StringComparison.OrdinalIgnoreCase) ||
+                     currentUrl.Contains("/portal/overview", StringComparison.OrdinalIgnoreCase) ||
+                     currentUrl.Contains("/portal/home", StringComparison.OrdinalIgnoreCase)))
+                {
+                    _autoRedirectedAfterLogin = true;
+                    BackstageWebView.CoreWebView2.Navigate(BackstageLiveNowUrl);
+                    return;
+                }
+
+                // When LIVE ngay page loads, scan DOM after React finishes rendering so handles are discovered even if API format shifts
+                if (currentUrl.Contains("/portal/anchor/live", StringComparison.OrdinalIgnoreCase) && _backstageBridge is not null)
+                {
+                    await Task.Delay(1800);
+                    var found = await _backstageBridge.ScanDomLiveRoomsAsync();
+                    _backstageDiscoveredCount = found.Count;
+                    UpdateBackstageConnectAllButton();
+                    if (_backstageAutoConnect && found.Count > 0)
+                        ScheduleBackstageAutoConnect();
+                }
+            };
+
+            TxtBackstageUrl.Text = BackstageLiveNowUrl;
+            BackstageWebView.CoreWebView2.Navigate(BackstageLiveNowUrl);
+        }
+        finally
         {
-            Dispatcher.BeginInvoke(() =>
-            {
-                if (BackstageWebView.Source is not null)
-                    TxtBackstageUrl.Text = BackstageWebView.Source.ToString();
-            });
-        };
+            _backstageInitLock.Release();
+        }
+    }
 
-        BackstageWebView.CoreWebView2.Navigate("https://live-backstage.tiktok.com/");
+    private void ScheduleBackstageAutoConnect()
+    {
+        _autoConnectDebounceCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _autoConnectDebounceCts = cts;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(1400, cts.Token);
+                await Dispatcher.InvokeAsync(async () =>
+                {
+                    if (_backstageAutoConnect)
+                        await ConnectAllDiscoveredBackstageRoomsAsync(isAuto: true);
+                });
+            }
+            catch (TaskCanceledException) { }
+            catch { /* ignore */ }
+        });
+    }
+
+    private async Task ConnectAllDiscoveredBackstageRoomsAsync(bool isAuto)
+    {
+        if (_backstageBridge is null) return;
+        if (!await _backstageConnectLock.WaitAsync(0)) return;
+
+        try
+        {
+            await _backstageBridge.ScanDomLiveRoomsAsync();
+            var discovered = _backstageBridge.GetDiscoveredRooms();
+            _backstageDiscoveredCount = discovered.Count;
+
+            var targets = discovered
+                .Where(r => !string.IsNullOrWhiteSpace(r.CleanHandle))
+                .ToList();
+
+            if (targets.Count == 0)
+            {
+                UpdateBackstageConnectAllButton();
+                if (!isAuto)
+                {
+                    BtnBackstageConnectAll.Content = "⏳ Chưa thấy phòng LIVE — hãy bấm 📡 LIVE ngay";
+                    _ = Task.Delay(2600).ContinueWith(_ => Dispatcher.BeginInvoke(UpdateBackstageConnectAllButton));
+                }
+                return;
+            }
+
+            int launched = 0;
+            int alreadyLiveInBackstage = 0;
+            foreach (var info in targets)
+            {
+                string handleKey = info.CleanHandle.ToLowerInvariant();
+                string slotId = _backstageBridge.ResolveOrBindSlot(info.TiktokRoomId, info.CleanHandle, info.Nickname);
+                var snap = _rooms.GetEngine(slotId).GetSnapshot();
+
+                if (_backstageBridge.IsRoomStreamingInBackstage(info.TiktokRoomId, info.CleanHandle))
+                {
+                    alreadyLiveInBackstage++;
+                    continue;
+                }
+
+                bool alreadyRunning = snap.Room.IsConnected || (isAuto && _autoConnectedHandles.Contains(handleKey));
+                if (alreadyRunning) continue;
+
+                _autoConnectedHandles.Add(handleKey);
+                await NavigateRoomAsync(slotId, info.LiveUrl, openSplitPane: false, ultraLightOverride: true);
+                launched++;
+
+                // Gentle stagger so WebView2 doesn't spike CPU when opening extra rooms
+                await Task.Delay(450);
+            }
+
+            UpdateBackstageConnectAllButton();
+            if (!isAuto)
+            {
+                if (launched > 0)
+                    BtnBackstageConnectAll.Content = $"✅ Đã bật thêm {launched} phòng LIVE!";
+                else if (alreadyLiveInBackstage > 0)
+                    BtnBackstageConnectAll.Content = $"✅ Đang tự bắt {alreadyLiveInBackstage} phòng trên Backstage!";
+                _ = Task.Delay(2600).ContinueWith(_ => Dispatcher.BeginInvoke(UpdateBackstageConnectAllButton));
+            }
+        }
+        finally
+        {
+            _backstageConnectLock.Release();
+        }
+    }
+
+    private void UpdateBackstageConnectAllButton()
+    {
+        BtnBackstageConnectAll.Content = $"⚡ Bắt tất cả phòng LIVE ({_backstageDiscoveredCount})";
+    }
+
+    private void UpdateBackstageAutoConnectButton()
+    {
+        BtnBackstageAutoConnect.Content = _backstageAutoConnect ? "🤖 Tự bắt: BẬT" : "🤖 Tự bắt: TẮT";
+        BtnBackstageAutoConnect.Background = _backstageAutoConnect
+            ? new SolidColorBrush(Color.FromRgb(5, 150, 105))
+            : new SolidColorBrush(Color.FromRgb(30, 41, 59));
     }
 
     private void UpdateBackstageSniffButton()
     {
         bool on = _backstageBridge?.SniffEnabled ?? false;
         BtnBackstageSniff.Content = on
-            ? $"🔴 ĐANG GHI API ({_backstageTraceCount} mẫu)"
-            : $"🔍 Ghi mẫu API Backstage ({_backstageTraceCount})";
+            ? $"🔴 ĐANG GHI API ({_backstageTraceCount})"
+            : $"🔍 Ghi API ({_backstageTraceCount})";
         BtnBackstageSniff.Background = on
             ? new SolidColorBrush(Color.FromRgb(220, 38, 38))
             : new SolidColorBrush(Color.FromRgb(30, 41, 59));
@@ -581,6 +780,27 @@ public partial class MainWindow : Window
     {
         SetViewMode("backstage");
         await EnsureBackstageInitializedAsync();
+    }
+
+    private async void OnBackstageLiveNowClick(object sender, RoutedEventArgs e)
+    {
+        await EnsureBackstageInitializedAsync();
+        TxtBackstageUrl.Text = BackstageLiveNowUrl;
+        BackstageWebView.CoreWebView2?.Navigate(BackstageLiveNowUrl);
+    }
+
+    private async void OnBackstageConnectAllClick(object sender, RoutedEventArgs e)
+    {
+        await EnsureBackstageInitializedAsync();
+        await ConnectAllDiscoveredBackstageRoomsAsync(isAuto: false);
+    }
+
+    private void OnToggleBackstageAutoConnectClick(object sender, RoutedEventArgs e)
+    {
+        _backstageAutoConnect = !_backstageAutoConnect;
+        UpdateBackstageAutoConnectButton();
+        if (_backstageAutoConnect && _backstageDiscoveredCount > 0)
+            ScheduleBackstageAutoConnect();
     }
 
     private async void OnBackstageGoClick(object sender, RoutedEventArgs e)
@@ -662,7 +882,8 @@ public partial class MainWindow : Window
     {
         _rooms.SetActiveRoom(roomId);
         SyncControlsForActiveRoom();
-        var slot = await GetOrCreateSlotAsync(roomId);
+        await CloseRoomBrowserAsync(roomId);
+        var slot = await GetOrCreateSlotAsync(roomId, forceIsolatedProfile: true);
         // Navigate to TikTok homepage (direct /login without cookies/referrer can return HTTP 403 from TikTok WAF)
         slot.View.CoreWebView2.Navigate("https://www.tiktok.com/");
         SetViewMode("split");
