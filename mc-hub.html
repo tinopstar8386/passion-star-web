@@ -1,0 +1,3537 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Passion Star | MC Hub</title>
+  <script src="./animate-kit/firebase-meter.js"></script>
+  <link rel="icon" href="./icon/mchub.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script>
+    // Khóa giao diện trước khi paint để tránh lộ nội dung khi chưa xác thực
+    (function () {
+      const savedTheme = localStorage.getItem('ps_mchub_theme');
+      if (savedTheme === 'light') {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+      const params = new URLSearchParams(window.location.search);
+      const grp = (params.get('group') || '').trim();
+      document.documentElement.setAttribute('data-hub-mode', grp ? 'mc' : 'admin');
+      document.documentElement.classList.add('gate-pending');
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-base: #07090e;
+      --bg-elevated: rgba(18, 21, 30, 0.78);
+      --bg-card: rgba(22, 26, 37, 0.72);
+      --bg-card-hover: rgba(31, 37, 52, 0.88);
+      --bg-input: rgba(10, 12, 18, 0.65);
+      --text-primary: #f3f5f9;
+      --text-secondary: #9aa3b2;
+      --text-muted: #6c7689;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --accent: #6366f1;
+      --accent-soft: rgba(99, 102, 241, 0.14);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --sky: #0ea5e9;
+      --sky-soft: rgba(14, 165, 233, 0.14);
+      --shadow-sm: 0 6px 24px -6px rgba(0, 0, 0, 0.45);
+      --shadow-md: 0 18px 40px -12px rgba(0, 0, 0, 0.6);
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+      --transition: all 0.22s cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    html[data-theme="light"] {
+      --bg-base: #f4f6fa;
+      --bg-elevated: rgba(255, 255, 255, 0.92);
+      --bg-card: #ffffff;
+      --bg-card-hover: #fbfcfe;
+      --bg-input: #f1f4f9;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --shadow-sm: 0 4px 18px -4px rgba(15, 23, 42, 0.07);
+      --shadow-md: 0 14px 32px -8px rgba(15, 23, 42, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      background: var(--bg-base);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.5;
+    }
+
+    .ambient-layer {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(640px circle at 12% 0%, rgba(99, 102, 241, 0.11), transparent 55%),
+        radial-gradient(560px circle at 88% 100%, rgba(14, 165, 233, 0.09), transparent 55%);
+    }
+
+    html[data-theme="light"] .ambient-layer {
+      background:
+        radial-gradient(640px circle at 12% 0%, rgba(99, 102, 241, 0.06), transparent 55%),
+        radial-gradient(560px circle at 88% 100%, rgba(14, 165, 233, 0.06), transparent 55%);
+    }
+
+    html.gate-pending #appRoot {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #appRoot {
+      transition: opacity 0.2s ease;
+    }
+
+    .hidden { display: none !important; }
+
+    /* =====================================================================
+       BUTTONS & INPUTS
+       ===================================================================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: var(--transition);
+      white-space: nowrap;
+      min-height: 38px;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      background: var(--bg-card-hover);
+      transform: translateY(-1px);
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-sm { padding: 6px 11px; font-size: 12px; min-height: 32px; border-radius: 9px; }
+    .btn-icon { width: 38px; padding: 0; }
+    .btn-icon.btn-sm { width: 32px; }
+    .btn-primary {
+      background: linear-gradient(135deg, #4f46e5, #6366f1);
+      border-color: transparent;
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #4338ca, #4f46e5);
+      box-shadow: 0 6px 18px -4px rgba(79, 70, 229, 0.45);
+    }
+    .btn-emerald {
+      background: linear-gradient(135deg, #059669, #10b981);
+      border-color: transparent;
+      color: #fff;
+    }
+    .btn-emerald:hover:not(:disabled) {
+      background: linear-gradient(135deg, #047857, #059669);
+    }
+    .btn-sky {
+      background: var(--sky-soft);
+      border-color: rgba(14, 165, 233, 0.3);
+      color: #38bdf8;
+    }
+    html[data-theme="light"] .btn-sky { color: #0284c7; }
+    .btn-amber {
+      background: var(--amber-soft);
+      border-color: rgba(245, 158, 11, 0.3);
+      color: #fbbf24;
+    }
+    html[data-theme="light"] .btn-amber { color: #b45309; }
+    .btn-danger {
+      background: var(--rose-soft);
+      border-color: rgba(244, 63, 94, 0.3);
+      color: #fb7185;
+    }
+    html[data-theme="light"] .btn-danger { color: #e11d48; }
+
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .field-input, .field-select, .field-textarea {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 13px;
+      color: var(--text-primary);
+      font-size: 13.5px;
+      outline: none;
+      transition: var(--transition);
+    }
+    .field-input:focus, .field-select:focus, .field-textarea:focus {
+      border-color: rgba(99, 102, 241, 0.55);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+    }
+    .field-textarea { min-height: 76px; resize: vertical; }
+    .field-hint { font-size: 11.5px; color: var(--text-muted); margin-top: 5px; }
+
+    /* =====================================================================
+       GATE OVERLAYS (ADMIN PIN & MC PORTAL LOCK)
+       ===================================================================== */
+    .gate-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      background: rgba(7, 9, 14, 0.94);
+      backdrop-filter: blur(18px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    html[data-theme="light"] .gate-overlay {
+      background: rgba(244, 246, 250, 0.95);
+    }
+    .gate-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 24px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: var(--shadow-md);
+    }
+    .gate-icon {
+      width: 60px;
+      height: 60px;
+      border-radius: 18px;
+      margin: 0 auto 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      color: #fff;
+      background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+    }
+    .gate-icon.denied {
+      background: linear-gradient(135deg, #e11d48, #f43f5e);
+    }
+    .gate-title {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+    .gate-desc {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 18px;
+    }
+    .pin-dots {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin: 14px 0 18px;
+    }
+    .pin-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid var(--border-strong);
+      background: transparent;
+      transition: all 0.16s ease;
+    }
+    .pin-dot.filled {
+      background: #6366f1;
+      border-color: #6366f1;
+      transform: scale(1.1);
+    }
+    .pin-dot.error {
+      background: #f43f5e;
+      border-color: #f43f5e;
+    }
+    .pin-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      max-width: 260px;
+      margin: 0 auto;
+    }
+    .pin-key {
+      height: 52px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+    .pin-key:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+    .pin-key:active { transform: scale(0.95); }
+    .pin-key.muted { font-size: 14px; color: var(--text-secondary); }
+    .pin-status {
+      min-height: 20px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-top: 12px;
+    }
+    @keyframes pinShake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-7px); }
+      40%, 80% { transform: translateX(7px); }
+    }
+    .pin-shake { animation: pinShake 0.34s ease; }
+
+    /* =====================================================================
+       MC PORTAL VIEW (FOCUSED, MOBILE-FIRST, ZERO ADMIN LEAKAGE)
+       ===================================================================== */
+    .mc-shell {
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 28px 18px 80px;
+    }
+    .mc-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 22px;
+      flex-wrap: wrap;
+    }
+    .mc-brand {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      min-width: 0;
+    }
+    .mc-avatar {
+      width: 58px;
+      height: 58px;
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      font-weight: 800;
+      color: #fff;
+      flex-shrink: 0;
+      box-shadow: var(--shadow-sm);
+    }
+    .mc-title-wrap { min-width: 0; }
+    .mc-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin-bottom: 3px;
+    }
+    .mc-eyebrow .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      display: inline-block;
+    }
+    .mc-title {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      word-break: break-word;
+    }
+    .mc-subtitle {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+    .mc-header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .clock-pill {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 14px;
+      text-align: right;
+    }
+    .clock-time {
+      font-size: 17px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    .clock-date {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .search-box {
+      position: relative;
+      margin-bottom: 22px;
+    }
+    .search-box i {
+      position: absolute;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+    .search-box input {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 13px 16px 13px 44px;
+      color: var(--text-primary);
+      font-size: 14px;
+      outline: none;
+      transition: var(--transition);
+    }
+    .search-box input:focus {
+      border-color: rgba(99, 102, 241, 0.5);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+    }
+
+    .notice-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    .notice-card {
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.28);
+      border-radius: 15px;
+      padding: 13px 16px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .notice-card.global {
+      background: rgba(14, 165, 233, 0.1);
+      border-color: rgba(14, 165, 233, 0.26);
+    }
+    .notice-card-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 13px;
+    }
+    .notice-card.global .notice-card-icon {
+      background: rgba(14, 165, 233, 0.18);
+      color: #38bdf8;
+    }
+    html[data-theme="light"] .notice-card-icon { color: #b45309; }
+    html[data-theme="light"] .notice-card.global .notice-card-icon { color: #0284c7; }
+    .notice-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 3px;
+    }
+    .notice-text {
+      font-size: 13.5px;
+      color: var(--text-primary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 26px 0 13px;
+    }
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 12.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+    }
+    .section-line {
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .sys-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    .sys-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      transition: var(--transition);
+      position: relative;
+      text-decoration: none;
+      color: inherit;
+    }
+    .sys-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-card-hover);
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-sm);
+    }
+    .sys-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .sys-icon {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 19px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .sys-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.28);
+    }
+    html[data-theme="light"] .sys-badge { color: #059669; }
+    .sys-badge.warn {
+      background: var(--amber-soft);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.3);
+    }
+    .sys-name {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.015em;
+      color: var(--text-primary);
+    }
+    .sys-desc {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      margin-top: 3px;
+    }
+    .sys-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .code-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 9px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(99, 102, 241, 0.28);
+      color: #a5b4fc;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+    html[data-theme="light"] .code-chip { color: #4338ca; }
+    .code-chip:hover { filter: brightness(1.12); }
+
+    .link-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .link-row {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 13px 16px;
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      text-decoration: none;
+      color: inherit;
+      transition: var(--transition);
+    }
+    .link-row:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-card-hover);
+      transform: translateX(2px);
+    }
+    .link-row-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+    .link-row-info {
+      flex: 1;
+      min-width: 0;
+    }
+    .link-row-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .link-row-desc {
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+    .link-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+    }
+    .link-row-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .personal-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: var(--transition);
+    }
+    .personal-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-card-hover);
+    }
+    .personal-main {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 1;
+      min-width: 0;
+      text-decoration: none;
+      color: inherit;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 22px 16px;
+      border-radius: 15px;
+      border: 1px dashed var(--border-strong);
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    /* =====================================================================
+       ADMIN MANAGER VIEW
+       ===================================================================== */
+    .admin-shell {
+      width: 100%;
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 24px 20px 80px;
+    }
+    .admin-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 16px 20px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      margin-bottom: 22px;
+      flex-wrap: wrap;
+      box-shadow: var(--shadow-sm);
+    }
+    .admin-brand {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+    }
+    .admin-logo {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      flex-shrink: 0;
+    }
+    .admin-title {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .admin-sub {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.25);
+    }
+    html[data-theme="light"] .status-pill { color: #059669; }
+    .status-pill.warn {
+      background: var(--amber-soft);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.3);
+    }
+    .admin-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .admin-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .tab-group {
+      display: inline-flex;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 4px;
+      border-radius: 13px;
+      gap: 4px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 8px 15px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: var(--transition);
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .admin-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 15px 17px;
+    }
+    .stat-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .stat-value {
+      font-size: 24px;
+      font-weight: 800;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .groups-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+      gap: 16px;
+    }
+    .group-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: var(--transition);
+    }
+    .group-card:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+    .group-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .group-ident {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .group-monogram {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .group-name {
+      font-size: 16px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .group-team {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .module-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .m-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+    .m-pill.ok {
+      background: var(--emerald-soft);
+      border-color: rgba(16, 185, 129, 0.25);
+      color: #34d399;
+    }
+    html[data-theme="light"] .m-pill.ok { color: #059669; }
+    .m-pill.off { opacity: 0.45; text-decoration: line-through; }
+    .m-pill.info {
+      background: var(--accent-soft);
+      border-color: rgba(99, 102, 241, 0.28);
+      color: #a5b4fc;
+    }
+    html[data-theme="light"] .m-pill.info { color: #4338ca; }
+
+    .url-preview-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .group-card-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .group-card-actions .full { grid-column: 1 / -1; }
+
+    /* =====================================================================
+       PANELS & MODALS
+       ===================================================================== */
+    .panel-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .panel-title {
+      font-size: 15.5px;
+      font-weight: 800;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .panel-desc {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      margin-bottom: 16px;
+    }
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .preset-chip {
+      border: 1px dashed var(--border-strong);
+      background: transparent;
+      color: var(--text-secondary);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: var(--transition);
+    }
+    .preset-chip:hover {
+      border-style: solid;
+      border-color: var(--accent);
+      color: var(--text-primary);
+      background: var(--accent-soft);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 950;
+      background: rgba(5, 7, 12, 0.76);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow-y: auto;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: 100%;
+      max-width: 680px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-base);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      box-shadow: var(--shadow-md);
+      overflow: hidden;
+    }
+    .modal-box.narrow { max-width: 480px; }
+    .modal-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-title {
+      font-size: 16px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .modal-body {
+      padding: 18px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .modal-foot {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .form-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .mod-config-box {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px 14px;
+      background: var(--bg-card);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .mod-config-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .switch-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .switch-label input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: #6366f1;
+      cursor: pointer;
+    }
+    .grad-swatches {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .grad-swatch {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.15s;
+    }
+    .grad-swatch.active {
+      border-color: #fff;
+      transform: scale(1.12);
+      box-shadow: 0 0 0 2px #6366f1;
+    }
+
+    .edit-link-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+    }
+    .edit-link-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .edit-link-name {
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .edit-link-url {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* =====================================================================
+       TOASTS
+       ===================================================================== */
+    .toast-wrap {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 1200;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 360px;
+    }
+    .toast-item {
+      background: rgba(17, 20, 29, 0.96);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 13px;
+      padding: 11px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      animation: toastIn 0.22s ease;
+    }
+    .toast-item.ok { border-color: rgba(16, 185, 129, 0.45); }
+    .toast-item.warn { border-color: rgba(245, 158, 11, 0.45); }
+    .toast-item.err { border-color: rgba(244, 63, 94, 0.45); }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .footer-note {
+      margin-top: 38px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 720px) {
+      .sys-grid, .admin-stats, .form-grid-2 { grid-template-columns: 1fr; }
+      .mc-header { flex-direction: column; align-items: stretch; }
+      .mc-header-right { justify-content: space-between; }
+      .groups-grid { grid-template-columns: 1fr; }
+      .admin-topbar { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-layer"></div>
+
+  <!-- ===================================================================
+       OVERLAY 1: ADMIN PIN GATE (CHỈ HIỆN KHI MỞ CHẾ ĐỘ ADMIN)
+       =================================================================== -->
+  <div class="gate-overlay hidden" id="adminPinGate">
+    <div class="gate-card" id="adminPinCard">
+      <div class="gate-icon"><i class="fa-solid fa-shield-halved"></i></div>
+      <div class="gate-title">Quản Trị MC Hub</div>
+      <div class="gate-desc">Nhập mã PIN Admin để quản lý Hub, cấp phát &amp; thu hồi link cho từng nhóm MC.</div>
+      <div class="pin-dots">
+        <span class="pin-dot" id="pinDot0"></span>
+        <span class="pin-dot" id="pinDot1"></span>
+        <span class="pin-dot" id="pinDot2"></span>
+        <span class="pin-dot" id="pinDot3"></span>
+      </div>
+      <div class="pin-grid">
+        <button type="button" class="pin-key" onclick="pressPinDigit('1')">1</button>
+        <button type="button" class="pin-key" onclick="pressPinDigit('2')">2</button>
+        <button type="button" class="pin-key" onclick="pressPinDigit('3')">3</button>
+        <button type="button" class="pin-key" onclick="pressPinDigit('4')">4</button>
+        <button type="button" class="pin-key" onclick="pressPinDigit('5')">5</button>
+        <button type="button" class="pin-key" onclick="pressPinDigit('6')">6</button>
+        <button type="button" class="pin-key" onclick="pressPinDigit('7')">7</button>
+        <button type="button" class="pin-key" onclick="pressPinDigit('8')">8</button>
+        <button type="button" class="pin-key" onclick="pressPinDigit('9')">9</button>
+        <button type="button" class="pin-key muted" onclick="clearPinInput()">Xóa</button>
+        <button type="button" class="pin-key" onclick="pressPinDigit('0')">0</button>
+        <button type="button" class="pin-key muted" onclick="backspacePinInput()"><i class="fa-solid fa-delete-left"></i></button>
+      </div>
+      <div class="pin-status" id="adminPinStatus">Gõ phím số trên bàn phím hoặc nhấn nút</div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       OVERLAY 2: MC PORTAL LOCK / VERIFYING GATE
+       =================================================================== -->
+  <div class="gate-overlay hidden" id="mcLockGate">
+    <div class="gate-card">
+      <div class="gate-icon" id="mcLockIcon"><i class="fa-solid fa-circle-notch fa-spin"></i></div>
+      <div class="gate-title" id="mcLockTitle">Đang xác thực Hub nhóm...</div>
+      <div class="gate-desc" id="mcLockDesc">Hệ thống đang kiểm tra chữ ký bảo mật đường dẫn của nhóm bạn.</div>
+      <div id="mcLockActions" class="hidden" style="margin-top:14px;">
+        <button type="button" class="btn" onclick="location.reload()">
+          <i class="fa-solid fa-rotate-right"></i> Thử lại
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MAIN APP ROOT
+       =================================================================== -->
+  <div id="appRoot">
+    <!-- MODE A: MC GROUP HUB PORTAL -->
+    <main class="mc-shell hidden" id="mcPortalView">
+      <header class="mc-header">
+        <div class="mc-brand">
+          <div class="mc-avatar" id="mcGroupAvatar">PS</div>
+          <div class="mc-title-wrap">
+            <div class="mc-eyebrow"><span class="dot"></span> Passion Star • MC Hub</div>
+            <h1 class="mc-title" id="mcGroupName">Nhóm MC</h1>
+            <div class="mc-subtitle" id="mcGroupSubtitle">Cổng tổng hợp liên kết chính thức</div>
+          </div>
+        </div>
+        <div class="mc-header-right">
+          <div class="clock-pill">
+            <div class="clock-time" id="mcClockTime">--:--</div>
+            <div class="clock-date" id="mcClockDate">--/--/----</div>
+          </div>
+          <button type="button" class="btn btn-icon" id="mcThemeBtn" onclick="toggleTheme()" title="Đổi giao diện Sáng / Tối">
+            <i class="fa-solid fa-circle-half-stroke"></i>
+          </button>
+        </div>
+      </header>
+
+      <div class="search-box">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <input type="text" id="mcSearchInput" placeholder="Tìm nhanh: lịch nghỉ, đổi ca, tiktok, kpi, bảng điểm..." oninput="renderMcPortalContent()">
+      </div>
+
+      <div class="notice-stack hidden" id="mcNoticeStack"></div>
+
+      <section id="mcSystemSection">
+        <div class="section-head">
+          <div class="section-title"><i class="fa-solid fa-layer-group"></i> Hệ Thống Chính Của Nhóm</div>
+          <div class="section-line"></div>
+        </div>
+        <div class="sys-grid" id="mcSystemGrid"></div>
+      </section>
+
+      <section id="mcAdminLinksSection" class="hidden">
+        <div class="section-head">
+          <div class="section-title"><i class="fa-solid fa-compass"></i> Liên Kết &amp; Tài Nguyên Bổ Sung</div>
+          <div class="section-line"></div>
+        </div>
+        <div class="link-list" id="mcAdminLinksList"></div>
+      </section>
+
+      <section id="mcPersonalSection">
+        <div class="section-head">
+          <div class="section-title"><i class="fa-solid fa-bookmark"></i> Lối Tắt Cá Nhân Của Tôi</div>
+          <div class="section-line"></div>
+          <button type="button" class="btn btn-sm btn-primary" onclick="openPersonalModal()">
+            <i class="fa-solid fa-plus"></i> Thêm lối tắt
+          </button>
+        </div>
+        <div class="link-list" id="mcPersonalList"></div>
+      </section>
+
+      <footer class="footer-note">
+        Link nội bộ dành riêng cho nhóm <strong id="mcFooterGroupName"></strong> • Lối tắt cá nhân chỉ lưu trên thiết bị của bạn.
+      </footer>
+    </main>
+
+    <!-- MODE B: ADMIN HUB MANAGER -->
+    <main class="admin-shell hidden" id="adminManagerView">
+      <header class="admin-topbar">
+        <div class="admin-brand">
+          <div class="admin-logo"><i class="fa-solid fa-cubes"></i></div>
+          <div>
+            <div class="admin-title">MC Hub Manager — Tổng Hợp Link Theo Nhóm</div>
+            <div class="admin-sub">
+              <span>Cấp 1 link Hub duy nhất cho mỗi nhóm MC, tự động đồng bộ chữ ký từ Firebase</span>
+              <span class="status-pill" id="adminSyncBadge"><i class="fa-solid fa-cloud"></i> Đang đồng bộ...</span>
+            </div>
+          </div>
+        </div>
+        <div class="admin-actions">
+          <a href="index.html" class="btn btn-sm" title="Quay lại Workspace Hub chính">
+            <i class="fa-solid fa-house"></i> Workspace
+          </a>
+          <button type="button" class="btn btn-sm" onclick="refreshAllCloudSources(true)" title="Tải lại dữ liệu từ Firebase">
+            <i class="fa-solid fa-arrows-rotate"></i> Làm mới
+          </button>
+          <button type="button" class="btn btn-sm" onclick="openDomainModal()" title="Cấu hình tên miền tạo link">
+            <i class="fa-solid fa-globe"></i> Domain
+          </button>
+          <button type="button" class="btn btn-sm btn-sky" onclick="openBulkLinksModal()">
+            <i class="fa-solid fa-list-check"></i> Tổng hợp link
+          </button>
+          <button type="button" class="btn btn-sm btn-icon" onclick="toggleTheme()" title="Đổi giao diện Sáng / Tối">
+            <i class="fa-solid fa-circle-half-stroke"></i>
+          </button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="lockAdminSession()" title="Khóa phiên Admin">
+            <i class="fa-solid fa-lock"></i>
+          </button>
+        </div>
+      </header>
+
+      <div class="admin-stats" id="adminStatsGrid">
+        <div class="stat-card">
+          <div class="stat-label">Tổng Nhóm MC</div>
+          <div class="stat-value" id="statTotalGroups">0</div>
+          <div class="stat-sub">Tự nhận diện từ 3 hệ thống</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Khớp MCForm</div>
+          <div class="stat-value" id="statMcformOk">0</div>
+          <div class="stat-sub">Tự động ký link lịch nghỉ</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Khớp Tracker &amp; Live</div>
+          <div class="stat-value" id="statTrackerLiveOk">0</div>
+          <div class="stat-sub">Media Tracker / KPI Live</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Link Dùng Chung</div>
+          <div class="stat-value" id="statGlobalLinks">0</div>
+          <div class="stat-sub">Hiển thị trên mọi Hub MC</div>
+        </div>
+      </div>
+
+      <div class="admin-tabs">
+        <div class="tab-group">
+          <button type="button" class="tab-btn active" id="tabBtnGroups" onclick="switchAdminTab('groups')">
+            <i class="fa-solid fa-users-rectangle"></i> Hub Các Nhóm MC
+          </button>
+          <button type="button" class="tab-btn" id="tabBtnGlobal" onclick="switchAdminTab('global')">
+            <i class="fa-solid fa-earth-asia"></i> Link Dùng Chung &amp; Thông Báo
+          </button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div class="tab-group" style="padding:3px;">
+            <button type="button" class="tab-btn active" id="fltBtnLive" onclick="setAdminGroupFilter('live')" style="padding:5px 10px;font-size:12px;">Nhóm Live / MC</button>
+            <button type="button" class="tab-btn" id="fltBtnAll" onclick="setAdminGroupFilter('all')" style="padding:5px 10px;font-size:12px;">Tất cả</button>
+            <button type="button" class="tab-btn" id="fltBtnHidden" onclick="setAdminGroupFilter('hidden')" style="padding:5px 10px;font-size:12px;">Đã ẩn</button>
+          </div>
+          <div style="position:relative;">
+            <i class="fa-solid fa-magnifying-glass" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-muted);font-size:12px;"></i>
+            <input type="text" class="field-input" id="adminGroupSearch" placeholder="Tìm nhóm..." oninput="renderAdminGroups()" style="padding:7px 12px 7px 34px;width:185px;font-size:13px;">
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" onclick="openCreateGroupModal()">
+            <i class="fa-solid fa-plus"></i> Thêm nhóm mới
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 1: GROUPS DIRECTORY -->
+      <section id="adminTabGroups">
+        <div class="groups-grid" id="adminGroupsGrid"></div>
+      </section>
+
+      <!-- TAB 2: GLOBAL LINKS & GLOBAL ANNOUNCEMENT -->
+      <section id="adminTabGlobal" class="hidden">
+        <div class="panel-card">
+          <div class="panel-title"><i class="fa-solid fa-bullhorn" style="color:#38bdf8;"></i> Thông Báo Chung Cho Tất Cả Nhóm MC</div>
+          <div class="panel-desc">Hiển thị ở đầu trang Hub của mọi nhóm MC. Để trống nếu không muốn hiện thông báo chung.</div>
+          <textarea class="field-textarea" id="globalNoticeInput" placeholder="VD: Hạn chốt lịch nghỉ tháng tới là ngày 25 hằng tháng..."></textarea>
+          <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveGlobalNotice()">
+              <i class="fa-solid fa-floppy-disk"></i> Lưu thông báo chung
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-title"><i class="fa-solid fa-link" style="color:#a5b4fc;"></i> Danh Sách Link Dùng Chung (Hiện Trên Mọi Hub MC)</div>
+          <div class="panel-desc">Thêm nhanh trang nội bộ Passion Star hoặc dán link Google Sheet / Drive / SOP để mọi nhóm MC đều thấy.</div>
+          <div class="preset-row" id="globalPresetRow"></div>
+          <div class="link-list" id="globalLinksList" style="margin-bottom:14px;"></div>
+          <button type="button" class="btn btn-sm btn-primary" onclick="openExtraLinkModal('global')">
+            <i class="fa-solid fa-plus"></i> Thêm link dùng chung mới
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 1: GROUP CONFIGURATION (ADMIN)
+       =================================================================== -->
+  <div class="modal-backdrop" id="groupConfigModal" onclick="if(event.target===this)closeModal('groupConfigModal')">
+    <div class="modal-box">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-sliders" style="color:#818cf8;"></i> <span id="cfgModalTitle">Cấu hình Hub nhóm</span></div>
+        <button type="button" class="btn btn-sm btn-icon" onclick="closeModal('groupConfigModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label">Tên hiển thị trên Hub MC</label>
+            <input type="text" class="field-input" id="cfgDisplayName" placeholder="VD: Orion">
+          </div>
+          <div>
+            <label class="field-label">Mô tả phụ / Tên Team</label>
+            <input type="text" class="field-input" id="cfgSubtitle" placeholder="VD: Team Thầy Ken • Lưu lượng">
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">Màu nhận diện nhóm</label>
+          <div class="grad-swatches" id="cfgGradSwatches"></div>
+        </div>
+
+        <!-- Auto-Linked Modules -->
+        <div>
+          <label class="field-label">Tự động liên kết 3 hệ thống chính (Ký tự động từ Firebase)</label>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <!-- MCForm -->
+            <div class="mod-config-box">
+              <div class="mod-config-top">
+                <label class="switch-label">
+                  <input type="checkbox" id="cfgModMcform" onchange="updateCfgLinkPreviews()">
+                  <span>📅 MCForm — Đăng Ký Lịch Nghỉ &amp; Đổi Ca</span>
+                </label>
+                <span class="m-pill" id="cfgMcformState">—</span>
+              </div>
+              <select class="field-select" id="cfgMcformSource" onchange="updateCfgLinkPreviews()"></select>
+              <div class="url-preview-box" id="cfgMcformPreview"></div>
+            </div>
+
+            <!-- Idol Media Tracker -->
+            <div class="mod-config-box">
+              <div class="mod-config-top">
+                <label class="switch-label">
+                  <input type="checkbox" id="cfgModTracker" onchange="updateCfgLinkPreviews()">
+                  <span>🎵 Idol Media Tracker — KPI Video TikTok</span>
+                </label>
+                <span class="m-pill" id="cfgTrackerState">—</span>
+              </div>
+              <select class="field-select" id="cfgTrackerSource" onchange="updateCfgLinkPreviews()"></select>
+              <label class="switch-label" style="font-size:12px;font-weight:600;color:var(--text-secondary);">
+                <input type="checkbox" id="cfgShowTrackerCode">
+                <span>Hiển thị nút copy Mã Code đăng nhập Tracker cho MC nhóm này</span>
+              </label>
+              <div class="url-preview-box" id="cfgTrackerPreview"></div>
+            </div>
+
+            <!-- TikTok Live KPI -->
+            <div class="mod-config-box">
+              <div class="mod-config-top">
+                <label class="switch-label">
+                  <input type="checkbox" id="cfgModLiveKpi" onchange="updateCfgLinkPreviews()">
+                  <span>📡 Theo Dõi KPI Live TikTok</span>
+                </label>
+                <span class="m-pill" id="cfgLiveKpiState">—</span>
+              </div>
+              <select class="field-select" id="cfgLiveKpiSource" onchange="updateCfgLinkPreviews()"></select>
+              <div class="url-preview-box" id="cfgLiveKpiPreview"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group Pinned Note -->
+        <div>
+          <label class="field-label">Ghi chú / Thông báo ghim riêng cho nhóm này (Tùy chọn)</label>
+          <textarea class="field-textarea" id="cfgPinnedNote" placeholder="VD: Nhóm Orion xoay ca T2-CN, vui lòng điền KPI Live trước 23:00 mỗi ngày..."></textarea>
+        </div>
+
+        <!-- Group Custom Extra Links -->
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <label class="field-label" style="margin:0;">Liên kết riêng bổ sung của nhóm</label>
+            <button type="button" class="btn btn-sm btn-primary" onclick="openExtraLinkModal('group')">
+              <i class="fa-solid fa-plus"></i> Thêm link riêng
+            </button>
+          </div>
+          <div class="link-list" id="cfgExtraLinksList"></div>
+        </div>
+
+        <!-- Visibility toggle -->
+        <label class="switch-label" style="font-size:13px;color:var(--text-secondary);">
+          <input type="checkbox" id="cfgHidden">
+          <span>Ẩn nhóm này khỏi danh sách chính (dùng cho nhóm cũ/đã đổi tên)</span>
+        </label>
+
+        <!-- Security Key Rotation -->
+        <div class="mod-config-box" style="border-color:rgba(244,63,94,0.28);">
+          <div class="mod-config-top" style="flex-wrap:wrap;">
+            <div>
+              <div style="font-size:13px;font-weight:800;color:#fb7185;"><i class="fa-solid fa-key"></i> Bảo Mật Đường Link Hub Nhóm</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Đổi khóa chữ ký riêng sẽ vô hiệu hóa ngay lập tức link Hub cũ của nhóm này (không ảnh hưởng nhóm khác).</div>
+            </div>
+            <button type="button" class="btn btn-sm btn-danger" onclick="rotateGroupHubSalt()">
+              <i class="fa-solid fa-rotate"></i> Đổi khóa &amp; tạo link mới
+            </button>
+          </div>
+          <div class="url-preview-box" id="cfgHubUrlPreview"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm btn-danger hidden" id="cfgDeleteGroupBtn" onclick="confirmDeleteCustomGroup()">
+          <i class="fa-solid fa-trash-can"></i> Xóa nhóm tùy chỉnh
+        </button>
+        <div style="display:flex;gap:8px;margin-left:auto;">
+          <button type="button" class="btn btn-sm" onclick="closeModal('groupConfigModal')">Đóng</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="saveGroupConfig()">
+            <i class="fa-solid fa-check"></i> Lưu cấu hình
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 2: ADD / EDIT EXTRA LINK (GLOBAL OR GROUP)
+       =================================================================== -->
+  <div class="modal-backdrop" id="extraLinkModal" onclick="if(event.target===this)closeModal('extraLinkModal')">
+    <div class="modal-box narrow">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-link" style="color:#38bdf8;"></i> <span id="extraLinkModalTitle">Thêm liên kết</span></div>
+        <button type="button" class="btn btn-sm btn-icon" onclick="closeModal('extraLinkModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label class="field-label">Tên hiển thị *</label>
+          <input type="text" class="field-input" id="extraLinkTitle" placeholder="VD: Bảng Xếp Hạng Idol Coin">
+        </div>
+        <div>
+          <label class="field-label">Đường dẫn (URL hoặc tên file nội bộ) *</label>
+          <input type="text" class="field-input" id="extraLinkUrl" placeholder="VD: https://... hoặc idol-coin-view.html">
+          <div class="field-hint">Hỗ trợ link ngoài (https://...) hoặc trang nội bộ (VD: idol-coin-view.html, chamdiem.html?role=mc)</div>
+        </div>
+        <div>
+          <label class="field-label">Mô tả ngắn (Tùy chọn)</label>
+          <input type="text" class="field-input" id="extraLinkDesc" placeholder="VD: Xem điểm xếp hạng &amp; lịch thi đấu Idol">
+        </div>
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label">Nhãn phân loại</label>
+            <input type="text" class="field-input" id="extraLinkTag" placeholder="VD: Bảng điểm / Tài liệu">
+          </div>
+          <div>
+            <label class="field-label">Biểu tượng</label>
+            <select class="field-select" id="extraLinkIcon">
+              <option value="fa-link">🔗 Liên kết chung</option>
+              <option value="fa-trophy">🏆 Bảng xếp hạng / Coin</option>
+              <option value="fa-file-lines">📄 Báo cáo / Tài liệu</option>
+              <option value="fa-table">📊 Google Sheets / Excel</option>
+              <option value="fa-folder-open">📁 Google Drive</option>
+              <option value="fa-language">🗣️ Chấm điểm Tiếng Anh</option>
+              <option value="fa-book-open">📘 Quy trình / SOP</option>
+              <option value="fa-calendar-days">📅 Lịch trình</option>
+              <option value="fa-comments">💬 Nhóm Chat / Zalo</option>
+              <option value="fa-video">🎬 Video / Livestream</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm" onclick="closeModal('extraLinkModal')">Hủy</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="saveExtraLink()">
+          <i class="fa-solid fa-check"></i> Lưu liên kết
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 3: CREATE CUSTOM GROUP (ADMIN)
+       =================================================================== -->
+  <div class="modal-backdrop" id="createGroupModal" onclick="if(event.target===this)closeModal('createGroupModal')">
+    <div class="modal-box narrow">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-folder-plus" style="color:#10b981;"></i> Thêm Nhóm MC / Bộ Phận Mới</div>
+        <button type="button" class="btn btn-sm btn-icon" onclick="closeModal('createGroupModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label class="field-label">Tên nhóm *</label>
+          <input type="text" class="field-input" id="newGroupName" placeholder="VD: Miracle, Media, MC Mới...">
+        </div>
+        <div>
+          <label class="field-label">Mô tả phụ / Team (Tùy chọn)</label>
+          <input type="text" class="field-input" id="newGroupSubtitle" placeholder="VD: Team Thầy Dino">
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm" onclick="closeModal('createGroupModal')">Hủy</button>
+        <button type="button" class="btn btn-sm btn-emerald" onclick="createCustomGroup()">
+          <i class="fa-solid fa-plus"></i> Tạo Hub nhóm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 4: BULK LINKS SUMMARY (ADMIN)
+       =================================================================== -->
+  <div class="modal-backdrop" id="bulkLinksModal" onclick="if(event.target===this)closeModal('bulkLinksModal')">
+    <div class="modal-box">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-list-check" style="color:#38bdf8;"></i> Tổng Hợp Link Hub Tất Cả Các Nhóm</div>
+        <button type="button" class="btn btn-sm btn-icon" onclick="closeModal('bulkLinksModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="field-hint" style="margin:0;">Mỗi nhóm chỉ cần ghim <strong>1 đường link duy nhất</strong> dưới đây vào nhóm Zalo. Khi Admin đổi link/mã ở các phân hệ, Hub sẽ tự cập nhật.</div>
+        <textarea class="field-textarea" id="bulkLinksTextarea" readonly style="min-height:260px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;"></textarea>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm" onclick="closeModal('bulkLinksModal')">Đóng</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="copyBulkLinksText()">
+          <i class="fa-solid fa-copy"></i> Copy toàn bộ danh sách
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 5: DOMAIN BASE URL SETTINGS (ADMIN)
+       =================================================================== -->
+  <div class="modal-backdrop" id="domainModal" onclick="if(event.target===this)closeModal('domainModal')">
+    <div class="modal-box narrow">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-globe" style="color:#38bdf8;"></i> Domain Tạo Link Gửi MC</div>
+        <button type="button" class="btn btn-sm btn-icon" onclick="closeModal('domainModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label class="field-label">Tên miền gốc (Base URL)</label>
+          <input type="url" class="field-input" id="domainBaseInput" placeholder="https://tinopstar8386.github.io/passion-star-web/">
+          <div class="field-hint">Khi mở trên web online (Vercel / GitHub Pages), hệ thống tự dùng domain hiện tại. Thiết lập này dùng khi bạn copy link từ máy local.</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm" onclick="closeModal('domainModal')">Đóng</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="saveDomainSetting()">
+          <i class="fa-solid fa-check"></i> Lưu Domain
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 6: PERSONAL SHORTCUT MODAL (MC DEVICE LOCAL ONLY)
+       =================================================================== -->
+  <div class="modal-backdrop" id="personalModal" onclick="if(event.target===this)closeModal('personalModal')">
+    <div class="modal-box narrow">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-bookmark" style="color:#818cf8;"></i> <span id="personalModalTitle">Thêm lối tắt cá nhân</span></div>
+        <button type="button" class="btn btn-sm btn-icon" onclick="closeModal('personalModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label class="field-label">Tên lối tắt *</label>
+          <input type="text" class="field-input" id="personalTitleInput" placeholder="VD: Bảng kịch bản live của tôi">
+        </div>
+        <div>
+          <label class="field-label">Đường dẫn (URL) *</label>
+          <input type="url" class="field-input" id="personalUrlInput" placeholder="https://...">
+        </div>
+        <div>
+          <label class="field-label">Ghi chú ngắn (Tùy chọn)</label>
+          <input type="text" class="field-input" id="personalDescInput" placeholder="VD: Mở nhanh trước giờ lên ca">
+        </div>
+        <div class="field-hint" style="margin:0;"><i class="fa-solid fa-lock"></i> Lối tắt cá nhân chỉ lưu trong trình duyệt trên máy của bạn, người khác sẽ không thấy.</div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm" onclick="closeModal('personalModal')">Hủy</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="savePersonalShortcut()">
+          <i class="fa-solid fa-check"></i> Lưu lối tắt
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 7: CONFIRM ACTION (NO NATIVE CONFIRM)
+       =================================================================== -->
+  <div class="modal-backdrop" id="confirmModal" onclick="if(event.target===this)closeModal('confirmModal')">
+    <div class="modal-box narrow">
+      <div class="modal-head">
+        <div class="modal-title"><i class="fa-solid fa-triangle-exclamation" style="color:#f59e0b;"></i> <span id="confirmModalTitle">Xác nhận</span></div>
+        <button type="button" class="btn btn-sm btn-icon" onclick="closeModal('confirmModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div id="confirmModalMsg" style="font-size:13.5px;color:var(--text-secondary);"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm" onclick="closeModal('confirmModal')">Hủy</button>
+        <button type="button" class="btn btn-sm btn-danger" id="confirmModalOkBtn">Xác nhận</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap"></div>
+
+  <!-- FIREBASE SDK -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+    import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+    try {
+      const firebaseConfig = {
+        apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
+        authDomain: "passionstar-2014d.firebaseapp.com",
+        projectId: "passionstar-2014d",
+        storageBucket: "passionstar-2014d.firebasestorage.app",
+        messagingSenderId: "1079694484883",
+        appId: "1:1079694484883:web:1d0d02f58723895cfef466"
+      };
+      const app = initializeApp(firebaseConfig);
+      const db = getFirestore(app);
+      window.__mcHubFb = { db, doc, getDoc, setDoc };
+      if (typeof window.__bootMcHub === 'function') {
+        window.__bootMcHub();
+      }
+    } catch (err) {
+      console.error('[MC Hub] Firebase init error:', err);
+      if (typeof window.__bootMcHub === 'function') {
+        window.__bootMcHub();
+      }
+    }
+  </script>
+
+  <script>
+    /* =========================================================================
+       PASSION STAR — MC HUB ENGINE
+       - Chế độ MC (?group=<id>&sig=<12-hex>): Xác thực chữ ký nghiêm ngặt,
+         tự động sinh link MCForm, Idol Media Tracker, KPI Live TikTok theo đúng
+         nhóm từ Firebase, hiển thị link bổ sung & lối tắt cá nhân (localStorage).
+       - Chế độ Admin (không có ?group=): Khóa PIN 0908, quản lý tập trung tất cả
+         nhóm MC, ánh xạ nguồn tự động, link dùng chung/riêng & thu hồi khóa link.
+       ========================================================================= */
+
+    const ADMIN_PIN_SECRET = atob('MDkwOA==');
+    const ADMIN_AUTH_SESSION_KEY = 'ps_mchub_admin_auth';
+    const HUB_CACHE_KEY = 'ps_mchub_snapshot_v1';
+    const DEFAULT_GITHUB_BASE = 'https://tinopstar8386.github.io/passion-star-web/';
+    const DEFAULT_MCHUB_SECRET = 'PS_MCHUB_SHIELD_2026_V1';
+    const DEFAULT_MCFORM_SECRET = 'PS_MCFORM_SHIELD_2026_V1';
+    const TRACKER_APP_ID = 'passion-media-tracker';
+
+    const DEFAULT_GROUP_CODES = {
+      'Angelik': 'ANGELIK88',
+      'Fashion': 'FASHION88',
+      'Royen:One': 'ROYEN88',
+      'Bnart': 'BNART88',
+      'BEE': 'BEE88',
+      'Orion': 'ORION88'
+    };
+
+    const DISPLAY_NAME_MAP = {
+      'royen_one.official': 'ROYEN:ONE',
+      'angelik_276': 'Angelik',
+      'novarch_here': 'Fashion',
+      'miraclelive_01': 'Miracle',
+      'orion.here': 'Orion',
+      'pselris101': 'Lullaby'
+    };
+
+    const GRADIENT_PRESETS = [
+      'linear-gradient(135deg, #0284c7, #1d4ed8)',
+      'linear-gradient(135deg, #2563eb, #3b82f6)',
+      'linear-gradient(135deg, #10b981, #059669)',
+      'linear-gradient(135deg, #f59e0b, #ea580c)',
+      'linear-gradient(135deg, #ec4899, #be185d)',
+      'linear-gradient(135deg, #7c3aed, #6366f1)',
+      'linear-gradient(135deg, #14b8a6, #0d9488)',
+      'linear-gradient(135deg, #475569, #1e293b)'
+    ];
+
+    const GROUP_VISUAL_DEFAULTS = {
+      'ORION': { name: 'Orion', subtitle: 'Team Thầy Ken • Nhóm Lưu Lượng', grad: GRADIENT_PRESETS[0] },
+      'ANGELIK': { name: 'Angelik', subtitle: 'Team Thầy Ken', grad: GRADIENT_PRESETS[2] },
+      'ROYEN:ONE': { name: 'Royen:One', subtitle: 'Team Cô U • Nhóm Lưu Lượng', grad: GRADIENT_PRESETS[1] },
+      'FASHION': { name: 'Fashion', subtitle: 'Team Cô U', grad: GRADIENT_PRESETS[7] },
+      'LULLABY': { name: 'Lullaby', subtitle: 'Team Thầy Dino', grad: GRADIENT_PRESETS[3] },
+      'ELRIS': { name: 'Elris / Lullaby', subtitle: 'Team Thầy Dino', grad: GRADIENT_PRESETS[3] },
+      'MIRACLE': { name: 'Miracle', subtitle: 'Team Thầy Dino', grad: GRADIENT_PRESETS[4] },
+      'BNART': { name: 'Bnart', subtitle: 'Team Thầy Dino', grad: GRADIENT_PRESETS[6] }
+    };
+
+    const GLOBAL_LINK_PRESETS = [
+      { title: 'Bảng Xếp Hạng Idol (Coin)', url: 'idol-coin-view.html', desc: 'Xem trực tiếp bảng điểm & xếp hạng thi đấu Idol', tag: 'Bảng điểm', icon: 'fa-trophy' },
+      { title: 'Nhập Điểm Idol (Staff)', url: 'idol-coin-staff.html', desc: 'Cổng nhập điểm Idol dành cho Staff / MC trực ca', tag: 'Thi đấu', icon: 'fa-trophy' },
+      { title: 'Báo Cáo KPI Live TikTok', url: 'tiktok-live-report.html', desc: 'Xem thời khóa biểu & báo cáo KPI Live (Việt / Trung)', tag: 'Báo cáo', icon: 'fa-file-lines' },
+      { title: 'Form Chấm Điểm Tiếng Anh', url: 'chamdiem.html?role=mc', desc: 'Chấm điểm & đánh giá ngoại ngữ Idol', tag: 'Đánh giá', icon: 'fa-language' },
+      { title: 'Báo Cáo In/Out Trợ Lý', url: 'log.html', desc: 'Ghi nhận đăng nhập / đăng xuất tài khoản live', tag: 'Chấm công', icon: 'fa-calendar-days' },
+      { title: 'Quy Trình Chuẩn (SOP)', url: 'sop.html', desc: 'Tài liệu hướng dẫn & quy định Passion Star', tag: 'Tài liệu', icon: 'fa-book-open' }
+    ];
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const RAW_GROUP_PARAM = (urlParams.get('group') || '').trim();
+    const RAW_SIG_PARAM = (urlParams.get('sig') || '').trim().toLowerCase();
+    const IS_MC_MODE = Boolean(RAW_GROUP_PARAM);
+
+    let hubConfig = {
+      hubSalt: '',
+      groupSalts: {},
+      globalNotice: '',
+      globalLinks: [],
+      groups: {}
+    };
+
+    let cloudSources = {
+      loaded: false,
+      offGeneral: { portalLinkSalt: '', portalGroupSalts: {}, trafficGroups: ['ORION', 'ROYEN:ONE'], badges: {} },
+      offGroups: [],          // [{ key, label, fullGroup, teamLabel, count }]
+      trackerCodes: { ...DEFAULT_GROUP_CODES },
+      trackerAliases: {},
+      trackerGroups: [],      // ['Orion', 'Angelik', ...]
+      liveAccounts: [],       // [{ id, displayName, accountName, token }]
+      liveTokens: {}
+    };
+
+    let mergedGroups = [];
+    let activeAdminTab = 'groups';
+    let adminGroupFilter = 'live'; // 'live' | 'all' | 'hidden'
+    let pinBuffer = '';
+    let editingGroupKey = null;
+    let extraLinkTargetMode = 'global'; // 'global' | 'group'
+    let editingExtraLinkIdx = -1;
+    let editingPersonalIdx = -1;
+    let confirmCallback = null;
+    let verifiedMcGroup = null;
+    let booted = false;
+
+    /* =========================================================================
+       HELPERS: ESCAPE, SAFE URL, NORMALIZATION, SIGNING
+       ========================================================================= */
+    function escapeHtml(s) {
+      if (s === null || s === undefined) return '';
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function safeHref(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '#';
+      if (/^(javascript|data|vbscript):/i.test(s)) return '#';
+      if (/^https?:\/\//i.test(s)) return s;
+      // Cho phép trang nội bộ tương đối (VD: idol-coin-view.html, ./mcform.html?...)
+      if (/^[a-zA-Z0-9._/-]+(\?[^\s#]*)?(#[^\s]*)?$/.test(s)) {
+        try {
+          return new URL(s, window.location.href).href;
+        } catch (_) {
+          return s;
+        }
+      }
+      return '#';
+    }
+
+    function stripAccents(str) {
+      return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D');
+    }
+
+    function extractShortGroupName(raw) {
+      let s = String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s*\/\s*/g, ' / ').replace(/\s+/g, ' ').trim();
+      if (!s) return '';
+      const up = s.toUpperCase();
+      if (up.startsWith('GROUP:')) s = s.slice(6).trim();
+      if (s.toUpperCase().startsWith('TEAM ') && s.includes('-')) {
+        s = s.split('-').slice(1).join('-').trim();
+      } else if (s.includes(' - ') && !s.includes('/')) {
+        s = s.split(' - ').pop().trim();
+      } else if (/^TEAM\s+(?:THẦY\s+|CÔ\s+)?\S+\s+(ROYEN:ONE|ORION|ANGELIK|ARUMI|FASHION|LULLABY|ELRIS|BEE|MIRACLE|BNART|VNART)$/i.test(s)) {
+        s = s.replace(/^TEAM\s+(?:THẦY\s+|CÔ\s+)?\S+\s+/i, '').trim();
+      }
+      return s;
+    }
+
+    function canonicalGroupKey(raw) {
+      let sub = extractShortGroupName(raw).toUpperCase().replace(/\s*\/\s*/g, '/');
+      if (!sub) return '';
+      if (sub === 'BEE' || sub === 'ELRIS' || sub === 'LULLABY') return 'LULLABY';
+      if (sub === 'VNART') return 'BNART';
+      return sub.replace(/\s+/g, ' ').trim();
+    }
+
+    function groupAliasesMatch(a, b) {
+      const ca = canonicalGroupKey(a);
+      const cb = canonicalGroupKey(b);
+      if (!ca || !cb) return false;
+      if (ca === cb) return true;
+      const sa = stripAccents(ca).replace(/[^A-Z0-9]/g, '');
+      const sb = stripAccents(cb).replace(/[^A-Z0-9]/g, '');
+      return Boolean(sa && sa === sb);
+    }
+
+    function computeMonogram(name) {
+      const cleaned = String(name || 'PS').replace(/[^a-zA-Z0-9À-ỹ\s]/g, ' ').trim();
+      const parts = cleaned.split(/\s+/).filter(Boolean);
+      if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+      return cleaned.slice(0, 2).toUpperCase() || 'PS';
+    }
+
+    function getSavedBaseUrl(forLocalOpen = false) {
+      const isWeb = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      if (forLocalOpen || (isWeb && !isLocalHost)) {
+        return new URL('./', window.location.href).href;
+      }
+      try {
+        const saved = localStorage.getItem('ps_public_base_url');
+        if (saved && saved.trim()) return saved.trim().replace(/\/?$/, '/');
+      } catch (_) {}
+      return DEFAULT_GITHUB_BASE;
+    }
+
+    // --- 1. Chữ ký riêng cho MC Hub (?group=...&sig=...) ---
+    function resolveMcHubSecret(groupKey) {
+      const baseSalt = String(hubConfig.hubSalt || DEFAULT_MCHUB_SECRET).trim();
+      const k = canonicalGroupKey(groupKey);
+      const subSalt = String((hubConfig.groupSalts && hubConfig.groupSalts[k]) || '').trim();
+      return subSalt ? `${baseSalt}::${subSalt}` : baseSalt;
+    }
+
+    function computeMcHubSig(groupKey) {
+      const k = canonicalGroupKey(groupKey);
+      const salt = resolveMcHubSecret(k);
+      const payload = `${salt}::MCHUB::${k}::PASSION_STAR`;
+      let h1 = 0x811c9dc5 >>> 0;
+      let h2 = 0x9e3779b9 >>> 0;
+      for (let i = 0; i < payload.length; i++) {
+        const ch = payload.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ ((ch << 5) | (ch >>> 3)), 0x85ebca6b) >>> 0;
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 0x7feb352d) >>> 0;
+      h2 = Math.imul(h2 ^ (h2 >>> 13), 0xc2b2ae35) >>> 0;
+      return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).slice(0, 12);
+    }
+
+    function buildMcHubUrl(groupKey, forLocalOpen = false) {
+      const k = canonicalGroupKey(groupKey);
+      const base = getSavedBaseUrl(forLocalOpen);
+      const u = new URL('mc-hub.html', base);
+      u.searchParams.set('group', k);
+      u.searchParams.set('sig', computeMcHubSig(k));
+      return u.toString();
+    }
+
+    // --- 2. Chữ ký MCForm (khớp 100% với mcform.html & off.html) ---
+    function normalizePortalTargetForSig(targetSpec) {
+      return String(targetSpec || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+    }
+
+    function canonicalizePortalScopeKey(targetSpec) {
+      const norm = normalizePortalTargetForSig(targetSpec);
+      if (norm.startsWith('GROUP:')) {
+        const rawGrp = norm.slice(6).trim();
+        let sub = rawGrp;
+        if (rawGrp.startsWith('TEAM ') && rawGrp.includes('-')) {
+          sub = rawGrp.split('-').slice(1).join('-').trim();
+        } else if (rawGrp.includes(' - ') && !rawGrp.includes('/')) {
+          sub = rawGrp.split(' - ').pop().trim();
+        }
+        if (sub === 'BEE') sub = 'ELRIS';
+        if (sub === 'VNART') sub = 'BNART';
+        return `GRP:${sub}`;
+      }
+      if (norm.startsWith('PERSON:')) return `PER:${norm.slice(7).trim()}`;
+      return norm;
+    }
+
+    function resolveMcformSecret(targetSpec) {
+      const cfg = cloudSources.offGeneral || {};
+      const baseSalt = String(cfg.portalLinkSalt || DEFAULT_MCFORM_SECRET).trim();
+      const scopeKey = canonicalizePortalScopeKey(targetSpec);
+      const groupSalts = (cfg.portalGroupSalts && typeof cfg.portalGroupSalts === 'object') ? cfg.portalGroupSalts : {};
+      const subSalt = String(groupSalts[scopeKey] || '').trim();
+      return subSalt ? `${baseSalt}::${subSalt}` : baseSalt;
+    }
+
+    function computeMcformSig(targetSpec) {
+      const salt = resolveMcformSecret(targetSpec);
+      const payload = `${salt}::${normalizePortalTargetForSig(targetSpec)}::PASSION_STAR`;
+      let h1 = 0x811c9dc5 >>> 0;
+      let h2 = 0x9e3779b9 >>> 0;
+      for (let i = 0; i < payload.length; i++) {
+        const ch = payload.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ ((ch << 5) | (ch >>> 3)), 0x85ebca6b) >>> 0;
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 0x7feb352d) >>> 0;
+      h2 = Math.imul(h2 ^ (h2 >>> 13), 0xc2b2ae35) >>> 0;
+      return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).slice(0, 12);
+    }
+
+    function buildMcformGroupUrl(fullGroup, forLocalOpen = false) {
+      if (!fullGroup) return '';
+      const targetSpec = `GROUP:${fullGroup}`;
+      const base = getSavedBaseUrl(forLocalOpen);
+      const u = new URL('mcform.html', base);
+      u.searchParams.set('target', targetSpec);
+      u.searchParams.set('sig', computeMcformSig(targetSpec));
+      return u.toString();
+    }
+
+    // --- 3. Chữ ký Idol Media Tracker (khớp 100% với idol_tracker.html) ---
+    function computeHash32(str) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      h ^= h >>> 16;
+      h = Math.imul(h, 2246822507) >>> 0;
+      h ^= h >>> 13;
+      h = Math.imul(h, 3266489909) >>> 0;
+      h ^= h >>> 16;
+      return h >>> 0;
+    }
+
+    function computeTrackerUrlKey(groupName, securityCode) {
+      const normG = String(groupName || '').trim().toLowerCase();
+      const normC = String(securityCode || '').trim().toUpperCase();
+      const num = (computeHash32(`PS_CARBON_LINK_V2|${normG}|${normC}`) % 900000) + 100000;
+      return String(num);
+    }
+
+    function getTrackerDisplayName(rawName) {
+      const aliases = cloudSources.trackerAliases || {};
+      let cur = String(rawName || '').trim();
+      const now = new Date();
+      const monOffset = (now.getDay() + 6) % 7;
+      const monDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - monOffset);
+      const curMonday = `${monDate.getFullYear()}-${String(monDate.getMonth() + 1).padStart(2, '0')}-${String(monDate.getDate()).padStart(2, '0')}`;
+      const seen = new Set();
+      for (let i = 0; i < 6; i++) {
+        const low = cur.toLowerCase();
+        if (seen.has(low)) break;
+        seen.add(low);
+        const k = Object.keys(aliases).find(key => key.trim().toLowerCase() === low);
+        if (!k) break;
+        const obj = aliases[k];
+        let next = '';
+        if (typeof obj === 'string') next = obj.trim();
+        else if (obj && typeof obj === 'object') {
+          if (obj.ALL) next = String(obj.ALL).trim();
+          Object.keys(obj).filter(w => w !== 'ALL' && /^\d{4}-\d{2}-\d{2}$/.test(w)).sort().forEach(w => {
+            if (w <= curMonday && obj[w]) next = String(obj[w]).trim();
+          });
+        }
+        if (!next || next.toLowerCase() === low) break;
+        cur = next;
+      }
+      return cur;
+    }
+
+    function getTrackerCodeForGroup(trackerGroupName) {
+      if (!trackerGroupName) return '';
+      const codes = cloudSources.trackerCodes || DEFAULT_GROUP_CODES;
+      const norm = String(trackerGroupName).trim().toLowerCase();
+      const directKey = Object.keys(codes).find(k => k.trim().toLowerCase() === norm);
+      if (directKey && codes[directKey]) return String(codes[directKey]).trim().toUpperCase();
+      // Kiểm tra alias ngược (VD: Lullaby -> BEE / Elris)
+      const candidates = ['Angelik', 'Fashion', 'Royen:One', 'Bnart', 'BEE', 'Orion', ...Object.keys(codes)];
+      for (const c of candidates) {
+        if (getTrackerDisplayName(c).toLowerCase() === norm || groupAliasesMatch(c, trackerGroupName)) {
+          const mk = Object.keys(codes).find(k => k.trim().toLowerCase() === c.trim().toLowerCase());
+          if (mk && codes[mk]) return String(codes[mk]).trim().toUpperCase();
+        }
+      }
+      return String(trackerGroupName).replace(/[^a-zA-Z0-9]/g, '').toUpperCase() + '88';
+    }
+
+    function buildTrackerGroupUrl(trackerGroupName, forLocalOpen = false) {
+      if (!trackerGroupName) return { url: '', code: '', key: '' };
+      const code = getTrackerCodeForGroup(trackerGroupName);
+      const key = computeTrackerUrlKey(trackerGroupName, code);
+      const base = getSavedBaseUrl(forLocalOpen);
+      const u = new URL('idol_tracker.html', base);
+      u.searchParams.set('group', trackerGroupName);
+      u.searchParams.set('k', key);
+      return { url: u.toString(), code, key };
+    }
+
+    // --- 4. Chữ ký KPI Live TikTok (khớp 100% với tiktok-live-kpi.html) ---
+    function getLiveAccDisplayName(acc) {
+      if (!acc) return '';
+      if (acc.displayName && acc.displayName.trim()) return acc.displayName.trim();
+      const norm = String(acc.accountName || '').trim().replace(/^@+/, '').toLowerCase();
+      return DISPLAY_NAME_MAP[norm] || acc.accountName || '';
+    }
+
+    function buildLiveKpiGroupUrl(accId, forLocalOpen = false) {
+      if (!accId) return { url: '', token: '', label: '' };
+      const acc = (cloudSources.liveAccounts || []).find(a => a.id === accId);
+      if (!acc) return { url: '', token: '', label: '' };
+      const token = String((cloudSources.liveTokens && cloudSources.liveTokens[acc.id]) || '').trim();
+      const label = getLiveAccDisplayName(acc);
+      if (!token) return { url: '', token: '', label };
+      const base = getSavedBaseUrl(forLocalOpen);
+      const u = new URL('tiktok-live-kpi.html', base);
+      u.searchParams.set('group', label);
+      u.searchParams.set('k', token);
+      return { url: u.toString(), token, label };
+    }
+
+    /* =========================================================================
+       CLOUD DATA LOADER & GROUP DISCOVERY (SIÊU TIẾT KIỆM READ)
+       ========================================================================= */
+    function loadCachedSnapshot() {
+      try {
+        const raw = localStorage.getItem(HUB_CACHE_KEY);
+        if (!raw) return false;
+        const snap = JSON.parse(raw);
+        if (snap.hubConfig) hubConfig = { ...hubConfig, ...snap.hubConfig };
+        if (snap.cloudSources) cloudSources = { ...cloudSources, ...snap.cloudSources };
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function saveCachedSnapshot() {
+      try {
+        localStorage.setItem(HUB_CACHE_KEY, JSON.stringify({
+          savedAt: Date.now(),
+          hubConfig,
+          cloudSources
+        }));
+      } catch (_) {}
+    }
+
+    async function refreshAllCloudSources(showManualToast = false) {
+      const badge = document.getElementById('adminSyncBadge');
+      if (badge) {
+        badge.classList.add('warn');
+        badge.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Đang tải Cloud...';
+      }
+
+      const fb = window.__mcHubFb;
+      if (!fb || !fb.db) {
+        if (badge) badge.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Chế độ Offline';
+        rebuildMergedGroups();
+        return;
+      }
+
+      try {
+        const now = new Date();
+        const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const [
+          hubSnap,
+          offGenSnap,
+          offMetaSnap,
+          offCurMonthSnap,
+          trackerCodesSnap,
+          trackerAliasSnap,
+          liveKpiSnap
+        ] = await Promise.all([
+          fb.getDoc(fb.doc(fb.db, 'system_config', 'mc_hub')).catch(() => null),
+          fb.getDoc(fb.doc(fb.db, 'system_config', 'general')).catch(() => null),
+          fb.getDoc(fb.doc(fb.db, 'off_meta', 'roster_and_groups')).catch(() => null),
+          fb.getDoc(fb.doc(fb.db, 'off_month_employees', curYm)).catch(() => null),
+          fb.getDoc(fb.doc(fb.db, 'artifacts', TRACKER_APP_ID, 'public', 'data', 'settings', 'group_codes')).catch(() => null),
+          fb.getDoc(fb.doc(fb.db, 'artifacts', TRACKER_APP_ID, 'public', 'data', 'settings', 'group_aliases')).catch(() => null),
+          fb.getDoc(fb.doc(fb.db, 'system_config', 'tiktok_live_kpi_v1')).catch(() => null)
+        ]);
+
+        if (hubSnap && hubSnap.exists()) {
+          const d = hubSnap.data() || {};
+          hubConfig = {
+            hubSalt: String(d.hubSalt || ''),
+            groupSalts: (d.groupSalts && typeof d.groupSalts === 'object') ? { ...d.groupSalts } : {},
+            globalNotice: String(d.globalNotice || ''),
+            globalLinks: Array.isArray(d.globalLinks) ? d.globalLinks : [],
+            groups: (d.groups && typeof d.groups === 'object') ? { ...d.groups } : {}
+          };
+        }
+
+        if (offGenSnap && offGenSnap.exists()) {
+          const d = offGenSnap.data() || {};
+          cloudSources.offGeneral = {
+            portalLinkSalt: String(d.portalLinkSalt || ''),
+            portalGroupSalts: (d.portalGroupSalts && typeof d.portalGroupSalts === 'object') ? { ...d.portalGroupSalts } : {},
+            trafficGroups: Array.isArray(d.trafficGroups) ? d.trafficGroups : ['ORION', 'ROYEN:ONE'],
+            badges: (d.badges && typeof d.badges === 'object') ? d.badges : {}
+          };
+        }
+
+        // Thu thập nhóm từ off_meta/roster_and_groups & off_month_employees/{YYYY-MM}
+        const offGroupMap = new Map();
+        const addOffGroupCandidate = (rawFullGroup) => {
+          const full = String(rawFullGroup || '').trim();
+          if (!full) return;
+          const key = canonicalGroupKey(full);
+          if (!key) return;
+          const shortLbl = extractShortGroupName(full);
+          const teamLbl = full.includes(' - ') ? full.split(' - ')[0].trim() : '';
+          if (!offGroupMap.has(key)) {
+            offGroupMap.set(key, { key, label: shortLbl || full, fullGroup: full, teamLabel: teamLbl, count: 0 });
+          }
+          const entry = offGroupMap.get(key);
+          // Ưu tiên tên đầy đủ có chữ TEAM ... - ...
+          if (full.length > entry.fullGroup.length && full.toUpperCase().includes('TEAM')) {
+            entry.fullGroup = full;
+            if (teamLbl) entry.teamLabel = teamLbl;
+          }
+          entry.count += 1;
+        };
+
+        if (offMetaSnap && offMetaSnap.exists()) {
+          const md = offMetaSnap.data() || {};
+          if (md.groups && typeof md.groups === 'object') {
+            Object.keys(md.groups).forEach(gk => {
+              const gv = md.groups[gk];
+              addOffGroupCandidate(typeof gv === 'string' ? gv : (gv && gv.name ? gv.name : gk));
+            });
+          }
+          if (Array.isArray(md.employees)) {
+            md.employees.forEach(e => { if (e && e.group) addOffGroupCandidate(e.group); });
+          }
+        }
+        if (offCurMonthSnap && offCurMonthSnap.exists()) {
+          const cm = offCurMonthSnap.data() || {};
+          if (Array.isArray(cm.employees)) {
+            cm.employees.forEach(e => { if (e && e.group) addOffGroupCandidate(e.group); });
+          }
+        }
+        cloudSources.offGroups = Array.from(offGroupMap.values());
+
+        // Idol Media Tracker codes & aliases
+        const codes = { ...DEFAULT_GROUP_CODES };
+        if (trackerCodesSnap && trackerCodesSnap.exists()) {
+          const tc = trackerCodesSnap.data() || {};
+          Object.keys(tc).forEach(k => { if (tc[k]) codes[k] = String(tc[k]); });
+        }
+        cloudSources.trackerCodes = codes;
+        cloudSources.trackerAliases = (trackerAliasSnap && trackerAliasSnap.exists()) ? (trackerAliasSnap.data() || {}) : {};
+        const trackerSet = new Map();
+        Object.keys(codes).forEach(rawG => {
+          const disp = getTrackerDisplayName(rawG);
+          const key = canonicalGroupKey(disp);
+          if (key && !trackerSet.has(key)) trackerSet.set(key, disp);
+        });
+        cloudSources.trackerGroups = Array.from(trackerSet.values());
+
+        // TikTok Live KPI accounts & tokens
+        if (liveKpiSnap && liveKpiSnap.exists()) {
+          const lk = liveKpiSnap.data() || {};
+          cloudSources.liveAccounts = Array.isArray(lk.accounts) ? lk.accounts : [];
+          cloudSources.liveTokens = (lk.groupAccessTokens && typeof lk.groupAccessTokens === 'object') ? lk.groupAccessTokens : {};
+        }
+
+        cloudSources.loaded = true;
+        saveCachedSnapshot();
+        rebuildMergedGroups();
+
+        if (badge) {
+          badge.classList.remove('warn');
+          badge.innerHTML = `<i class="fa-solid fa-circle-check"></i> Cloud Live • ${mergedGroups.length} nhóm`;
+        }
+        if (showManualToast) showToast('Đã đồng bộ dữ liệu mới nhất từ Firebase!', 'ok');
+      } catch (err) {
+        console.error('[MC Hub] Sync error:', err);
+        if (badge) {
+          badge.classList.add('warn');
+          badge.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Lỗi đồng bộ';
+        }
+        rebuildMergedGroups();
+        if (showManualToast) showToast('Không thể kết nối Firebase lúc này.', 'err');
+      }
+
+      if (IS_MC_MODE) {
+        evaluateMcPortalAccess();
+      } else if (isAdminAuthenticated()) {
+        renderAdminWorkspace();
+      }
+    }
+
+    function rebuildMergedGroups() {
+      const map = new Map();
+
+      const ensureGroup = (rawName, defaults = {}) => {
+        const key = canonicalGroupKey(rawName);
+        if (!key) return null;
+        if (!map.has(key)) {
+          const vis = GROUP_VISUAL_DEFAULTS[key] || {};
+          const saved = (hubConfig.groups && hubConfig.groups[key]) || {};
+          const idxColor = map.size % GRADIENT_PRESETS.length;
+          map.set(key, {
+            key,
+            name: saved.name || vis.name || defaults.name || extractShortGroupName(rawName) || key,
+            subtitle: saved.subtitle !== undefined ? saved.subtitle : (vis.subtitle || defaults.subtitle || 'Nhóm MC Passion Star'),
+            grad: saved.grad || vis.grad || GRADIENT_PRESETS[idxColor],
+            isCustom: Boolean(saved.isCustom),
+            hidden: Boolean(saved.hidden),
+            pinnedNote: String(saved.pinnedNote || ''),
+            extraLinks: Array.isArray(saved.extraLinks) ? saved.extraLinks : [],
+            modules: {
+              mcform: saved.modules?.mcform !== false,
+              tracker: saved.modules?.tracker !== false,
+              showTrackerCode: saved.modules?.showTrackerCode !== false,
+              liveKpi: saved.modules?.liveKpi !== false
+            },
+            mapping: {
+              mcformGroup: saved.mapping?.mcformGroup || '',
+              trackerGroup: saved.mapping?.trackerGroup || '',
+              liveAccId: saved.mapping?.liveAccId || ''
+            }
+          });
+        }
+        return map.get(key);
+      };
+
+      // 1. Nhóm mặc định / phổ biến từ 3 hệ thống
+      cloudSources.offGroups.forEach(g => {
+        const rec = ensureGroup(g.label, { name: g.label, subtitle: g.teamLabel || 'Nhóm MC Passion Star' });
+        if (rec && !rec.mapping.mcformGroup) rec.mapping.mcformGroup = g.fullGroup;
+      });
+
+      cloudSources.trackerGroups.forEach(tg => {
+        const rec = ensureGroup(tg, { name: tg });
+        if (rec && !rec.mapping.trackerGroup) rec.mapping.trackerGroup = tg;
+      });
+
+      cloudSources.liveAccounts.forEach(acc => {
+        const disp = getLiveAccDisplayName(acc);
+        const rec = ensureGroup(disp, { name: disp });
+        if (rec && !rec.mapping.liveAccId) rec.mapping.liveAccId = acc.id;
+      });
+
+      // 2. Nhóm Admin đã cấu hình / tạo riêng trong hubConfig.groups
+      Object.keys(hubConfig.groups || {}).forEach(gk => {
+        const saved = hubConfig.groups[gk];
+        if (!saved) return;
+        ensureGroup(gk, { name: saved.name || gk, subtitle: saved.subtitle || '' });
+      });
+
+      // Nếu chưa có nhóm nào (offline chưa tải được lần đầu), nạp bộ nhóm mặc định
+      if (map.size === 0) {
+        ['Orion', 'Royen:One', 'Angelik', 'Fashion', 'Lullaby', 'Miracle', 'Bnart'].forEach(n => ensureGroup(n));
+      }
+
+      // Auto-match chéo lần 2 cho các nhóm vừa thêm
+      map.forEach(rec => {
+        if (!rec.mapping.mcformGroup) {
+          const foundOff = cloudSources.offGroups.find(g => groupAliasesMatch(g.key, rec.key) || groupAliasesMatch(g.label, rec.name));
+          if (foundOff) rec.mapping.mcformGroup = foundOff.fullGroup;
+        }
+        if (!rec.mapping.trackerGroup) {
+          const foundTr = cloudSources.trackerGroups.find(tg => groupAliasesMatch(tg, rec.key) || groupAliasesMatch(tg, rec.name));
+          if (foundTr) rec.mapping.trackerGroup = foundTr;
+        }
+        if (!rec.mapping.liveAccId) {
+          const foundLv = cloudSources.liveAccounts.find(a => {
+            const d = getLiveAccDisplayName(a);
+            return groupAliasesMatch(d, rec.key) || groupAliasesMatch(d, rec.name);
+          });
+          if (foundLv) rec.mapping.liveAccId = foundLv.id;
+        }
+      });
+
+      mergedGroups = Array.from(map.values()).sort((a, b) => {
+        const score = (g) => {
+          let s = 0;
+          if (g.modules.mcform && g.mapping.mcformGroup) s += 1;
+          if (g.modules.tracker && g.mapping.trackerGroup) s += 2;
+          if (g.modules.liveKpi && g.mapping.liveAccId && buildLiveKpiGroupUrl(g.mapping.liveAccId).url) s += 2;
+          if (g.isCustom) s += 2;
+          return s;
+        };
+        const diff = score(b) - score(a);
+        if (diff !== 0) return diff;
+        return a.name.localeCompare(b.name, 'vi');
+      });
+    }
+
+    async function saveHubConfigToCloud() {
+      saveCachedSnapshot();
+      const fb = window.__mcHubFb;
+      if (!fb || !fb.db) {
+        showToast('Đã lưu cục bộ (chưa kết nối Firebase).', 'warn');
+        return false;
+      }
+      try {
+        await fb.setDoc(fb.doc(fb.db, 'system_config', 'mc_hub'), {
+          ...hubConfig,
+          updatedAt: Date.now()
+        }, { merge: true });
+        return true;
+      } catch (err) {
+        console.error('[MC Hub] Save error:', err);
+        showToast('Lỗi lưu cấu hình lên Firebase: ' + (err.message || err), 'err');
+        return false;
+      }
+    }
+
+    /* =========================================================================
+       MODE A: MC PORTAL SECURITY & RENDERING
+       ========================================================================= */
+    function setMcLockState(state, title, desc) {
+      const gate = document.getElementById('mcLockGate');
+      const icon = document.getElementById('mcLockIcon');
+      const titleEl = document.getElementById('mcLockTitle');
+      const descEl = document.getElementById('mcLockDesc');
+      const acts = document.getElementById('mcLockActions');
+
+      gate.classList.remove('hidden');
+      document.getElementById('mcPortalView').classList.add('hidden');
+      document.documentElement.classList.remove('gate-pending');
+
+      if (state === 'loading') {
+        icon.className = 'gate-icon';
+        icon.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
+        acts.classList.add('hidden');
+      } else {
+        icon.className = 'gate-icon denied';
+        icon.innerHTML = '<i class="fa-solid fa-ban"></i>';
+        acts.classList.remove('hidden');
+      }
+      titleEl.textContent = title;
+      descEl.textContent = desc;
+    }
+
+    function evaluateMcPortalAccess() {
+      const targetKey = canonicalGroupKey(RAW_GROUP_PARAM);
+      if (!targetKey || !RAW_SIG_PARAM) {
+        setMcLockState(
+          'denied',
+          'Đường Link Hub Không Hợp Lệ',
+          'Thiếu mã xác thực nhóm. Vui lòng mở đúng đường link Hub chính thức do Quản lý gửi trong nhóm.'
+        );
+        return;
+      }
+
+      const expectedSig = computeMcHubSig(targetKey);
+      if (RAW_SIG_PARAM !== expectedSig) {
+        if (!cloudSources.loaded) {
+          setMcLockState('loading', 'Đang xác thực Hub nhóm...', 'Đang kiểm tra chữ ký mới nhất từ hệ thống.');
+          return;
+        }
+        setMcLockState(
+          'denied',
+          'Link Hub Đã Hết Hiệu Lực Hoặc Sai Nhóm',
+          'Chữ ký bảo mật không khớp (có thể đường dẫn bị chỉnh sửa hoặc Quản lý vừa cấp lại link mới). Vui lòng liên hệ Quản lý để nhận link mới nhất.'
+        );
+        return;
+      }
+
+      const found = mergedGroups.find(g => g.key === targetKey);
+      if (!found && !cloudSources.loaded) {
+        setMcLockState('loading', 'Đang tải danh sách liên kết...', 'Vui lòng chờ trong giây lát.');
+        return;
+      }
+
+      verifiedMcGroup = found || {
+        key: targetKey,
+        name: extractShortGroupName(RAW_GROUP_PARAM) || targetKey,
+        subtitle: 'Nhóm MC Passion Star',
+        grad: GRADIENT_PRESETS[0],
+        pinnedNote: '',
+        extraLinks: [],
+        modules: { mcform: true, tracker: true, showTrackerCode: true, liveKpi: true },
+        mapping: { mcformGroup: '', trackerGroup: '', liveAccId: '' }
+      };
+
+      document.getElementById('mcLockGate').classList.add('hidden');
+      document.getElementById('adminPinGate').classList.add('hidden');
+      document.getElementById('adminManagerView').classList.add('hidden');
+      document.getElementById('mcPortalView').classList.remove('hidden');
+      document.documentElement.classList.remove('gate-pending');
+
+      document.title = `${verifiedMcGroup.name} • MC Hub | Passion Star`;
+      renderMcPortalContent();
+    }
+
+    function getPersonalStorageKey() {
+      return `ps_mchub_personal_${verifiedMcGroup ? verifiedMcGroup.key : 'DEFAULT'}`;
+    }
+
+    function loadPersonalShortcuts() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(getPersonalStorageKey()) || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function savePersonalShortcuts(list) {
+      try {
+        localStorage.setItem(getPersonalStorageKey(), JSON.stringify(list));
+      } catch (_) {}
+    }
+
+    function renderMcPortalContent() {
+      if (!verifiedMcGroup) return;
+      const g = verifiedMcGroup;
+      const q = (document.getElementById('mcSearchInput')?.value || '').trim().toLowerCase();
+      const qPlain = stripAccents(q);
+      const matchesQuery = (...fields) => {
+        if (!q) return true;
+        const hay = stripAccents(fields.join(' ').toLowerCase());
+        return hay.includes(qPlain);
+      };
+
+      // Header
+      const av = document.getElementById('mcGroupAvatar');
+      av.textContent = computeMonogram(g.name);
+      av.style.background = g.grad;
+      document.getElementById('mcGroupName').textContent = g.name;
+      document.getElementById('mcGroupSubtitle').textContent = g.subtitle || 'Cổng tổng hợp liên kết chính thức';
+      document.getElementById('mcFooterGroupName').textContent = g.name;
+
+      // Notices
+      const noticeStack = document.getElementById('mcNoticeStack');
+      const noticesHtml = [];
+      if (hubConfig.globalNotice && hubConfig.globalNotice.trim()) {
+        noticesHtml.push(`
+          <div class="notice-card global">
+            <div class="notice-card-icon"><i class="fa-solid fa-bullhorn"></i></div>
+            <div>
+              <div class="notice-title">Thông báo chung từ Quản lý</div>
+              <div class="notice-text">${escapeHtml(hubConfig.globalNotice.trim())}</div>
+            </div>
+          </div>
+        `);
+      }
+      if (g.pinnedNote && g.pinnedNote.trim()) {
+        noticesHtml.push(`
+          <div class="notice-card">
+            <div class="notice-card-icon"><i class="fa-solid fa-thumbtack"></i></div>
+            <div>
+              <div class="notice-title">Ghi chú dành riêng cho nhóm ${escapeHtml(g.name)}</div>
+              <div class="notice-text">${escapeHtml(g.pinnedNote.trim())}</div>
+            </div>
+          </div>
+        `);
+      }
+      if (noticesHtml.length) {
+        noticeStack.innerHTML = noticesHtml.join('');
+        noticeStack.classList.remove('hidden');
+      } else {
+        noticeStack.innerHTML = '';
+        noticeStack.classList.add('hidden');
+      }
+
+      // 1. System Modules
+      const sysCards = [];
+      if (g.modules.mcform) {
+        const mcUrl = g.mapping.mcformGroup ? buildMcformGroupUrl(g.mapping.mcformGroup, true) : '';
+        if (mcUrl && matchesQuery('MCForm', 'Đăng ký lịch nghỉ', 'đổi ca', 'off', g.name)) {
+          sysCards.push(`
+            <div class="sys-card">
+              <div class="sys-card-top">
+                <div class="sys-icon" style="background:linear-gradient(135deg,#0ea5e9,#2563eb);"><i class="fa-solid fa-calendar-check"></i></div>
+                <span class="sys-badge"><i class="fa-solid fa-check"></i> Đã gắn nhóm</span>
+              </div>
+              <div>
+                <div class="sys-name">Đăng Ký Lịch Nghỉ &amp; Đổi Ca</div>
+                <div class="sys-desc">MCForm riêng của nhóm ${escapeHtml(g.name)} — xem lịch off, gửi đơn nghỉ &amp; xin đổi ca.</div>
+              </div>
+              <div class="sys-footer">
+                <a href="${escapeHtml(mcUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" style="flex:1;">
+                  <i class="fa-solid fa-arrow-up-right-from-square"></i> Mở MCForm
+                </a>
+                <button type="button" class="btn btn-sm btn-icon" data-copy="${escapeHtml(mcUrl)}" data-msg="Đã copy link MCForm!" onclick="copyFromBtn(this)" title="Copy link">
+                  <i class="fa-regular fa-copy"></i>
+                </button>
+              </div>
+            </div>
+          `);
+        }
+      }
+
+      if (g.modules.tracker) {
+        const tr = g.mapping.trackerGroup ? buildTrackerGroupUrl(g.mapping.trackerGroup, true) : { url: '', code: '' };
+        if (tr.url && matchesQuery('Idol Media Tracker', 'KPI Video TikTok', 'video', 'clip', 'media', g.name)) {
+          const codeBtn = g.modules.showTrackerCode && tr.code
+            ? `<button type="button" class="code-chip" data-copy="${escapeHtml(tr.code)}" data-msg="${escapeHtml('Đã copy mã đăng nhập: ' + tr.code)}" onclick="copyFromBtn(this)" title="Bấm để copy mã Code đăng nhập Tracker"><i class="fa-solid fa-key"></i> Mã: ${escapeHtml(tr.code)}</button>`
+            : '';
+          sysCards.push(`
+            <div class="sys-card">
+              <div class="sys-card-top">
+                <div class="sys-icon" style="background:linear-gradient(135deg,#ff0050,#8b5cf6);"><i class="fa-brands fa-tiktok"></i></div>
+                <span class="sys-badge"><i class="fa-solid fa-check"></i> Đã gắn nhóm</span>
+              </div>
+              <div>
+                <div class="sys-name">Idol Media Tracker (KPI Video)</div>
+                <div class="sys-desc">Nộp &amp; theo dõi chỉ tiêu video TikTok theo tuần của nhóm ${escapeHtml(g.name)}.</div>
+              </div>
+              <div class="sys-footer">
+                ${codeBtn}
+                <a href="${escapeHtml(tr.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" style="flex:1;">
+                  <i class="fa-solid fa-arrow-up-right-from-square"></i> Mở Tracker
+                </a>
+              </div>
+            </div>
+          `);
+        }
+      }
+
+      if (g.modules.liveKpi) {
+        const lv = g.mapping.liveAccId ? buildLiveKpiGroupUrl(g.mapping.liveAccId, true) : { url: '' };
+        if (lv.url && matchesQuery('KPI Live TikTok', 'lịch live', 'lịch sử lên live', 'livestream', 'phút live', g.name)) {
+          sysCards.push(`
+            <div class="sys-card">
+              <div class="sys-card-top">
+                <div class="sys-icon" style="background:linear-gradient(135deg,#06b6d4,#ec4899);"><i class="fa-solid fa-tower-broadcast"></i></div>
+                <span class="sys-badge"><i class="fa-solid fa-check"></i> Đã gắn nhóm</span>
+              </div>
+              <div>
+                <div class="sys-name">Theo Dõi KPI Live TikTok</div>
+                <div class="sys-desc">Điền lịch lên live, số phút live &amp; kiểm tra chỉ tiêu tháng/tuần nhóm ${escapeHtml(g.name)}.</div>
+              </div>
+              <div class="sys-footer">
+                <a href="${escapeHtml(lv.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" style="flex:1;">
+                  <i class="fa-solid fa-arrow-up-right-from-square"></i> Mở KPI Live
+                </a>
+                <button type="button" class="btn btn-sm btn-icon" data-copy="${escapeHtml(lv.url)}" data-msg="Đã copy link KPI Live!" onclick="copyFromBtn(this)" title="Copy link">
+                  <i class="fa-regular fa-copy"></i>
+                </button>
+              </div>
+            </div>
+          `);
+        }
+      }
+
+      const sysGrid = document.getElementById('mcSystemGrid');
+      if (sysCards.length) {
+        sysGrid.innerHTML = sysCards.join('');
+      } else {
+        sysGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">${q ? 'Không tìm thấy hệ thống nào khớp từ khóa.' : 'Quản lý chưa bật liên kết hệ thống tự động nào cho nhóm này.'}</div>`;
+      }
+
+      // 2. Admin Extra Links (Group-specific + Global)
+      const combinedExtra = [
+        ...(g.extraLinks || []).map(l => ({ ...l, scope: 'Riêng nhóm' })),
+        ...(hubConfig.globalLinks || []).map(l => ({ ...l, scope: 'Dùng chung' }))
+      ].filter(l => matchesQuery(l.title, l.desc, l.tag, l.url, l.scope));
+
+      const adminLinksSec = document.getElementById('mcAdminLinksSection');
+      const adminLinksList = document.getElementById('mcAdminLinksList');
+      if (combinedExtra.length) {
+        adminLinksSec.classList.remove('hidden');
+        adminLinksList.innerHTML = combinedExtra.map(l => {
+          const href = safeHref(l.url);
+          const ic = l.icon || 'fa-link';
+          return `
+            <a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="link-row">
+              <div class="link-row-icon" style="background:${l.scope === 'Riêng nhóm' ? g.grad : 'linear-gradient(135deg,#6366f1,#8b5cf6)'};">
+                <i class="fa-solid ${escapeHtml(ic)}"></i>
+              </div>
+              <div class="link-row-info">
+                <div class="link-row-title">
+                  <span>${escapeHtml(l.title)}</span>
+                  ${l.tag ? `<span class="link-tag">${escapeHtml(l.tag)}</span>` : ''}
+                </div>
+                <div class="link-row-desc">${escapeHtml(l.desc || l.url)}</div>
+              </div>
+              <i class="fa-solid fa-chevron-right" style="color:var(--text-muted);font-size:12px;"></i>
+            </a>
+          `;
+        }).join('');
+      } else {
+        adminLinksSec.classList.add('hidden');
+        adminLinksList.innerHTML = '';
+      }
+
+      // 3. Personal Shortcuts (LocalStorage)
+      const personal = loadPersonalShortcuts()
+        .map((item, idx) => ({ ...item, _idx: idx }))
+        .filter(item => matchesQuery(item.title, item.desc, item.url));
+
+      const personalList = document.getElementById('mcPersonalList');
+      if (personal.length) {
+        personalList.innerHTML = personal.map(item => `
+          <div class="personal-card">
+            <a href="${escapeHtml(safeHref(item.url))}" target="_blank" rel="noopener noreferrer" class="personal-main">
+              <div class="link-row-icon" style="background:linear-gradient(135deg,#10b981,#0ea5e9);">
+                <i class="fa-solid fa-bookmark"></i>
+              </div>
+              <div class="link-row-info">
+                <div class="link-row-title">${escapeHtml(item.title)}</div>
+                <div class="link-row-desc">${escapeHtml(item.desc || item.url)}</div>
+              </div>
+            </a>
+            <div class="link-row-actions">
+              <button type="button" class="btn btn-sm btn-icon" onclick="openPersonalModal(${item._idx})" title="Sửa">
+                <i class="fa-solid fa-pen"></i>
+              </button>
+              <button type="button" class="btn btn-sm btn-icon btn-danger" onclick="deletePersonalShortcut(${item._idx})" title="Xóa">
+                <i class="fa-solid fa-trash-can"></i>
+              </button>
+            </div>
+          </div>
+        `).join('');
+      } else {
+        personalList.innerHTML = `
+          <div class="empty-state">
+            ${q ? 'Không có lối tắt cá nhân nào khớp từ khóa.' : 'Chưa có lối tắt cá nhân. Bấm <strong>+ Thêm lối tắt</strong> để tự lưu thêm link hay dùng trên máy bạn.'}
+          </div>
+        `;
+      }
+    }
+
+    function openPersonalModal(idx = -1) {
+      editingPersonalIdx = idx;
+      const list = loadPersonalShortcuts();
+      const item = idx >= 0 ? list[idx] : null;
+      document.getElementById('personalModalTitle').textContent = item ? 'Chỉnh sửa lối tắt cá nhân' : 'Thêm lối tắt cá nhân';
+      document.getElementById('personalTitleInput').value = item ? item.title : '';
+      document.getElementById('personalUrlInput').value = item ? item.url : '';
+      document.getElementById('personalDescInput').value = item ? (item.desc || '') : '';
+      openModal('personalModal');
+    }
+
+    function savePersonalShortcut() {
+      const title = document.getElementById('personalTitleInput').value.trim();
+      let url = document.getElementById('personalUrlInput').value.trim();
+      const desc = document.getElementById('personalDescInput').value.trim();
+      if (!title || !url) {
+        showToast('Vui lòng nhập đầy đủ Tên và Đường dẫn!', 'warn');
+        return;
+      }
+      if (!/^https?:\/\//i.test(url) && !/^[a-zA-Z0-9._/-]+\.html/i.test(url)) {
+        url = 'https://' + url;
+      }
+      if (safeHref(url) === '#') {
+        showToast('Đường dẫn không hợp lệ!', 'err');
+        return;
+      }
+      const list = loadPersonalShortcuts();
+      const entry = { title, url, desc };
+      if (editingPersonalIdx >= 0 && list[editingPersonalIdx]) list[editingPersonalIdx] = entry;
+      else list.push(entry);
+      savePersonalShortcuts(list);
+      closeModal('personalModal');
+      renderMcPortalContent();
+      showToast('Đã lưu lối tắt cá nhân trên thiết bị này!', 'ok');
+    }
+
+    function deletePersonalShortcut(idx) {
+      const list = loadPersonalShortcuts();
+      if (!list[idx]) return;
+      const name = list[idx].title;
+      openConfirm('Xóa lối tắt cá nhân', `Bạn có chắc muốn xóa lối tắt "${name}"?`, () => {
+        list.splice(idx, 1);
+        savePersonalShortcuts(list);
+        renderMcPortalContent();
+        showToast('Đã xóa lối tắt cá nhân.', 'ok');
+      });
+    }
+
+    /* =========================================================================
+       MODE B: ADMIN PIN AUTH & WORKSPACE RENDERING
+       ========================================================================= */
+    function isAdminAuthenticated() {
+      try {
+        return sessionStorage.getItem(ADMIN_AUTH_SESSION_KEY) === 'true';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function updatePinDots(isError = false) {
+      for (let i = 0; i < 4; i++) {
+        const dot = document.getElementById('pinDot' + i);
+        if (!dot) continue;
+        dot.className = 'pin-dot' + (i < pinBuffer.length ? ' filled' : '') + (isError ? ' error' : '');
+      }
+    }
+
+    function pressPinDigit(d) {
+      if (pinBuffer.length >= 4) return;
+      pinBuffer += String(d);
+      updatePinDots(false);
+      if (pinBuffer.length === 4) {
+        if (pinBuffer === ADMIN_PIN_SECRET) {
+          try { sessionStorage.setItem(ADMIN_AUTH_SESSION_KEY, 'true'); } catch (_) {}
+          pinBuffer = '';
+          updatePinDots(false);
+          showAdminWorkspace();
+          showToast('Đăng nhập Quản Trị MC Hub thành công!', 'ok');
+        } else {
+          updatePinDots(true);
+          const card = document.getElementById('adminPinCard');
+          card.classList.remove('pin-shake');
+          void card.offsetWidth;
+          card.classList.add('pin-shake');
+          document.getElementById('adminPinStatus').textContent = '❌ Mã PIN không chính xác, vui lòng thử lại!';
+          document.getElementById('adminPinStatus').style.color = '#fb7185';
+          setTimeout(() => {
+            pinBuffer = '';
+            updatePinDots(false);
+          }, 360);
+        }
+      }
+    }
+
+    function clearPinInput() {
+      pinBuffer = '';
+      updatePinDots(false);
+    }
+
+    function backspacePinInput() {
+      pinBuffer = pinBuffer.slice(0, -1);
+      updatePinDots(false);
+    }
+
+    function lockAdminSession() {
+      try { sessionStorage.removeItem(ADMIN_AUTH_SESSION_KEY); } catch (_) {}
+      document.getElementById('adminManagerView').classList.add('hidden');
+      document.getElementById('adminPinGate').classList.remove('hidden');
+      document.getElementById('adminPinStatus').textContent = 'Phiên làm việc đã được khóa.';
+      document.getElementById('adminPinStatus').style.color = '';
+      pinBuffer = '';
+      updatePinDots(false);
+    }
+
+    function showAdminWorkspace() {
+      document.getElementById('adminPinGate').classList.add('hidden');
+      document.getElementById('mcLockGate').classList.add('hidden');
+      document.getElementById('mcPortalView').classList.add('hidden');
+      document.getElementById('adminManagerView').classList.remove('hidden');
+      document.documentElement.classList.remove('gate-pending');
+      renderAdminWorkspace();
+    }
+
+    function switchAdminTab(tab) {
+      activeAdminTab = tab;
+      document.getElementById('tabBtnGroups').classList.toggle('active', tab === 'groups');
+      document.getElementById('tabBtnGlobal').classList.toggle('active', tab === 'global');
+      document.getElementById('adminTabGroups').classList.toggle('hidden', tab !== 'groups');
+      document.getElementById('adminTabGlobal').classList.toggle('hidden', tab !== 'global');
+      if (tab === 'global') renderGlobalManager();
+    }
+
+    function renderAdminWorkspace() {
+      rebuildMergedGroups();
+      // Stats
+      let mcformOk = 0, trackerOrLiveOk = 0;
+      mergedGroups.forEach(g => {
+        if (g.modules.mcform && g.mapping.mcformGroup) mcformOk++;
+        if ((g.modules.tracker && g.mapping.trackerGroup) || (g.modules.liveKpi && g.mapping.liveAccId && buildLiveKpiGroupUrl(g.mapping.liveAccId).url)) {
+          trackerOrLiveOk++;
+        }
+      });
+      document.getElementById('statTotalGroups').textContent = mergedGroups.length;
+      document.getElementById('statMcformOk').textContent = mcformOk;
+      document.getElementById('statTrackerLiveOk').textContent = trackerOrLiveOk;
+      document.getElementById('statGlobalLinks').textContent = (hubConfig.globalLinks || []).length;
+
+      renderAdminGroups();
+      renderGlobalManager();
+    }
+
+    function setAdminGroupFilter(flt) {
+      adminGroupFilter = flt;
+      document.getElementById('fltBtnLive')?.classList.toggle('active', flt === 'live');
+      document.getElementById('fltBtnAll')?.classList.toggle('active', flt === 'all');
+      document.getElementById('fltBtnHidden')?.classList.toggle('active', flt === 'hidden');
+      renderAdminGroups();
+    }
+
+    function isLiveMcGroup(g) {
+      return Boolean(
+        g.isCustom ||
+        (g.mapping.trackerGroup) ||
+        (g.mapping.liveAccId) ||
+        (g.extraLinks && g.extraLinks.length > 0)
+      );
+    }
+
+    function renderAdminGroups() {
+      const q = stripAccents((document.getElementById('adminGroupSearch')?.value || '').trim().toLowerCase());
+      const grid = document.getElementById('adminGroupsGrid');
+      const liveGroups = mergedGroups.filter(g => !g.hidden && isLiveMcGroup(g));
+      const list = mergedGroups.filter(g => {
+        if (adminGroupFilter === 'hidden') {
+          if (!g.hidden) return false;
+        } else {
+          if (g.hidden) return false;
+          if (adminGroupFilter === 'live' && liveGroups.length > 0 && !isLiveMcGroup(g)) return false;
+        }
+        if (!q) return true;
+        return stripAccents(`${g.name} ${g.subtitle} ${g.key}`.toLowerCase()).includes(q);
+      });
+
+      if (!list.length) {
+        grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;">Không tìm thấy nhóm MC phù hợp.</div>';
+        return;
+      }
+
+      grid.innerHTML = list.map(g => {
+        const hubUrl = buildMcHubUrl(g.key, false);
+        const previewUrl = buildMcHubUrl(g.key, true);
+        const hasMcform = g.modules.mcform && Boolean(g.mapping.mcformGroup);
+        const hasTracker = g.modules.tracker && Boolean(g.mapping.trackerGroup);
+        const hasLive = g.modules.liveKpi && Boolean(g.mapping.liveAccId && buildLiveKpiGroupUrl(g.mapping.liveAccId).url);
+        const extraCount = (g.extraLinks || []).length;
+
+        return `
+          <div class="group-card">
+            <div class="group-card-head">
+              <div class="group-ident">
+                <div class="group-monogram" style="background:${g.grad};">${escapeHtml(computeMonogram(g.name))}</div>
+                <div style="min-width:0;">
+                  <div class="group-name">${escapeHtml(g.name)}</div>
+                  <div class="group-team">${escapeHtml(g.subtitle || 'Nhóm MC')}</div>
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm" onclick="openGroupConfigModal('${escapeHtml(g.key)}')" title="Cấu hình chi tiết nhóm">
+                <i class="fa-solid fa-sliders"></i> Cấu hình
+              </button>
+            </div>
+
+            <div class="module-pills">
+              <span class="m-pill ${!g.modules.mcform ? 'off' : (hasMcform ? 'ok' : '')}">
+                <i class="fa-solid ${hasMcform ? 'fa-check' : 'fa-minus'}"></i> MCForm
+              </span>
+              <span class="m-pill ${!g.modules.tracker ? 'off' : (hasTracker ? 'ok' : '')}">
+                <i class="fa-solid ${hasTracker ? 'fa-check' : 'fa-minus'}"></i> Media Tracker
+              </span>
+              <span class="m-pill ${!g.modules.liveKpi ? 'off' : (hasLive ? 'ok' : '')}">
+                <i class="fa-solid ${hasLive ? 'fa-check' : 'fa-minus'}"></i> KPI Live
+              </span>
+              ${extraCount ? `<span class="m-pill info">+${extraCount} link riêng</span>` : ''}
+              ${g.pinnedNote ? `<span class="m-pill info"><i class="fa-solid fa-thumbtack"></i> Ghi chú</span>` : ''}
+            </div>
+
+            <div class="url-preview-box" title="${escapeHtml(hubUrl)}">${escapeHtml(hubUrl)}</div>
+
+            <div class="group-card-actions">
+              <button type="button" class="btn btn-sm btn-primary" onclick="copyGroupHubLink('${escapeHtml(g.key)}')">
+                <i class="fa-regular fa-copy"></i> Copy Link Hub
+              </button>
+              <button type="button" class="btn btn-sm btn-emerald" onclick="copyGroupZaloMessage('${escapeHtml(g.key)}')">
+                <i class="fa-solid fa-paper-plane"></i> Copy Tin Gửi Nhóm
+              </button>
+              <a href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm full">
+                <i class="fa-solid fa-eye"></i> Xem thử Hub của ${escapeHtml(g.name)}
+              </a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function copyGroupHubLink(groupKey) {
+      const g = mergedGroups.find(x => x.key === groupKey);
+      const url = buildMcHubUrl(groupKey, false);
+      copyText(url, `Đã copy Link Hub của nhóm ${g ? g.name : groupKey}!`);
+    }
+
+    function copyGroupZaloMessage(groupKey) {
+      const g = mergedGroups.find(x => x.key === groupKey);
+      if (!g) return;
+      const url = buildMcHubUrl(g.key, false);
+      const lines = [
+        `🌟 CỔNG TỔNG HỢP LINK NHÓM ${g.name.toUpperCase()} (PASSION STAR)`,
+        `🔗 Link Hub riêng của nhóm: ${url}`,
+        `📌 Mọi người ghim link này vào nhóm để mở nhanh toàn bộ: Đăng ký lịch nghỉ/đổi ca (MCForm), Nộp KPI Video TikTok, Theo dõi KPI Live & các tài liệu chung.`,
+        `🛡️ Lưu ý: Đây là link bảo mật dành riêng cho nhóm ${g.name}, vui lòng không chia sẻ ra ngoài nhóm.`
+      ];
+      copyText(lines.join('\n'), `Đã copy tin nhắn gửi Zalo cho nhóm ${g.name}!`);
+    }
+
+    /* =========================================================================
+       GROUP CONFIG MODAL (ADMIN)
+       ========================================================================= */
+    function openGroupConfigModal(groupKey) {
+      const g = mergedGroups.find(x => x.key === groupKey);
+      if (!g) return;
+      editingGroupKey = g.key;
+
+      document.getElementById('cfgModalTitle').textContent = `Cấu hình Hub — ${g.name}`;
+      document.getElementById('cfgDisplayName').value = g.name;
+      document.getElementById('cfgSubtitle').value = g.subtitle || '';
+      document.getElementById('cfgPinnedNote').value = g.pinnedNote || '';
+      document.getElementById('cfgHidden').checked = Boolean(g.hidden);
+
+      // Swatches
+      const swatchWrap = document.getElementById('cfgGradSwatches');
+      swatchWrap.innerHTML = GRADIENT_PRESETS.map(gr => `
+        <button type="button" class="grad-swatch ${gr === g.grad ? 'active' : ''}" style="background:${gr};" data-grad="${escapeHtml(gr)}" onclick="selectConfigGrad(this)"></button>
+      `).join('');
+
+      // Checkboxes
+      document.getElementById('cfgModMcform').checked = g.modules.mcform;
+      document.getElementById('cfgModTracker').checked = g.modules.tracker;
+      document.getElementById('cfgShowTrackerCode').checked = g.modules.showTrackerCode;
+      document.getElementById('cfgModLiveKpi').checked = g.modules.liveKpi;
+
+      // Populate source dropdowns
+      const mcSel = document.getElementById('cfgMcformSource');
+      mcSel.innerHTML = '<option value="">-- Không liên kết MCForm --</option>' +
+        cloudSources.offGroups.map(og => `<option value="${escapeHtml(og.fullGroup)}">${escapeHtml(og.fullGroup)}</option>`).join('');
+      if (g.mapping.mcformGroup && !cloudSources.offGroups.some(og => og.fullGroup === g.mapping.mcformGroup)) {
+        mcSel.innerHTML += `<option value="${escapeHtml(g.mapping.mcformGroup)}">${escapeHtml(g.mapping.mcformGroup)}</option>`;
+      }
+      mcSel.value = g.mapping.mcformGroup || '';
+
+      const trSel = document.getElementById('cfgTrackerSource');
+      trSel.innerHTML = '<option value="">-- Không liên kết Media Tracker --</option>' +
+        cloudSources.trackerGroups.map(tg => `<option value="${escapeHtml(tg)}">${escapeHtml(tg)} (Mã: ${escapeHtml(getTrackerCodeForGroup(tg))})</option>`).join('');
+      if (g.mapping.trackerGroup && !cloudSources.trackerGroups.includes(g.mapping.trackerGroup)) {
+        trSel.innerHTML += `<option value="${escapeHtml(g.mapping.trackerGroup)}">${escapeHtml(g.mapping.trackerGroup)}</option>`;
+      }
+      trSel.value = g.mapping.trackerGroup || '';
+
+      const lvSel = document.getElementById('cfgLiveKpiSource');
+      lvSel.innerHTML = '<option value="">-- Không liên kết KPI Live TikTok --</option>' +
+        cloudSources.liveAccounts.map(acc => {
+          const d = getLiveAccDisplayName(acc);
+          const hasTok = Boolean(cloudSources.liveTokens && cloudSources.liveTokens[acc.id]);
+          return `<option value="${escapeHtml(acc.id)}">${escapeHtml(d)} (${escapeHtml(acc.accountName || acc.id)})${hasTok ? '' : ' — chưa có mã'}</option>`;
+        }).join('');
+      lvSel.value = g.mapping.liveAccId || '';
+
+      // Show delete btn only for custom groups
+      const delBtn = document.getElementById('cfgDeleteGroupBtn');
+      const isCustomOnly = g.isCustom &&
+        !cloudSources.offGroups.some(x => x.key === g.key) &&
+        !cloudSources.trackerGroups.some(x => canonicalGroupKey(x) === g.key) &&
+        !cloudSources.liveAccounts.some(x => canonicalGroupKey(getLiveAccDisplayName(x)) === g.key);
+      delBtn.classList.toggle('hidden', !isCustomOnly);
+
+      renderCfgExtraLinks();
+      updateCfgLinkPreviews();
+      openModal('groupConfigModal');
+    }
+
+    function selectConfigGrad(btn) {
+      document.querySelectorAll('#cfgGradSwatches .grad-swatch').forEach(el => el.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function updateCfgLinkPreviews() {
+      const mcOn = document.getElementById('cfgModMcform').checked;
+      const mcSrc = document.getElementById('cfgMcformSource').value;
+      const mcUrl = mcOn && mcSrc ? buildMcformGroupUrl(mcSrc, false) : '';
+      document.getElementById('cfgMcformPreview').textContent = mcUrl || (mcOn ? 'Chưa chọn nhóm nguồn MCForm' : 'Đang tắt trên Hub nhóm');
+      const mcPill = document.getElementById('cfgMcformState');
+      mcPill.className = 'm-pill ' + (mcUrl ? 'ok' : '');
+      mcPill.textContent = mcUrl ? 'Sẵn sàng' : (mcOn ? 'Chưa khớp' : 'Đã tắt');
+
+      const trOn = document.getElementById('cfgModTracker').checked;
+      const trSrc = document.getElementById('cfgTrackerSource').value;
+      const tr = trOn && trSrc ? buildTrackerGroupUrl(trSrc, false) : { url: '' };
+      document.getElementById('cfgTrackerPreview').textContent = tr.url || (trOn ? 'Chưa chọn nhóm nguồn Media Tracker' : 'Đang tắt trên Hub nhóm');
+      const trPill = document.getElementById('cfgTrackerState');
+      trPill.className = 'm-pill ' + (tr.url ? 'ok' : '');
+      trPill.textContent = tr.url ? `Sẵn sàng (Code: ${tr.code})` : (trOn ? 'Chưa khớp' : 'Đã tắt');
+
+      const lvOn = document.getElementById('cfgModLiveKpi').checked;
+      const lvSrc = document.getElementById('cfgLiveKpiSource').value;
+      const lv = lvOn && lvSrc ? buildLiveKpiGroupUrl(lvSrc, false) : { url: '' };
+      document.getElementById('cfgLiveKpiPreview').textContent = lv.url || (lvOn ? 'Chưa có mã hoặc chưa chọn tài khoản KPI Live' : 'Đang tắt trên Hub nhóm');
+      const lvPill = document.getElementById('cfgLiveKpiState');
+      lvPill.className = 'm-pill ' + (lv.url ? 'ok' : '');
+      lvPill.textContent = lv.url ? 'Sẵn sàng' : (lvOn ? 'Chưa có mã' : 'Đã tắt');
+
+      document.getElementById('cfgHubUrlPreview').textContent = editingGroupKey ? buildMcHubUrl(editingGroupKey, false) : '';
+    }
+
+    function ensureGroupConfigRecord(key) {
+      if (!hubConfig.groups || typeof hubConfig.groups !== 'object') hubConfig.groups = {};
+      if (!hubConfig.groups[key]) {
+        const g = mergedGroups.find(x => x.key === key);
+        hubConfig.groups[key] = g ? {
+          name: g.name,
+          subtitle: g.subtitle,
+          grad: g.grad,
+          isCustom: g.isCustom,
+          pinnedNote: g.pinnedNote,
+          extraLinks: [...(g.extraLinks || [])],
+          modules: { ...g.modules },
+          mapping: { ...g.mapping }
+        } : { name: key, subtitle: '', grad: GRADIENT_PRESETS[0], extraLinks: [], modules: {}, mapping: {} };
+      }
+      return hubConfig.groups[key];
+    }
+
+    function renderCfgExtraLinks() {
+      const wrap = document.getElementById('cfgExtraLinksList');
+      const rec = ensureGroupConfigRecord(editingGroupKey);
+      const links = Array.isArray(rec.extraLinks) ? rec.extraLinks : [];
+      if (!links.length) {
+        wrap.innerHTML = '<div class="empty-state" style="padding:14px;">Chưa có liên kết riêng cho nhóm này.</div>';
+        return;
+      }
+      wrap.innerHTML = links.map((l, idx) => `
+        <div class="edit-link-item">
+          <div class="edit-link-meta">
+            <div class="edit-link-name">${escapeHtml(l.title)} ${l.tag ? `<span class="link-tag">${escapeHtml(l.tag)}</span>` : ''}</div>
+            <div class="edit-link-url">${escapeHtml(l.url)}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-sm btn-icon" onclick="openExtraLinkModal('group', ${idx})"><i class="fa-solid fa-pen"></i></button>
+            <button type="button" class="btn btn-sm btn-icon btn-danger" onclick="deleteExtraLink('group', ${idx})"><i class="fa-solid fa-trash-can"></i></button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function saveGroupConfig() {
+      if (!editingGroupKey) return;
+      const name = document.getElementById('cfgDisplayName').value.trim();
+      if (!name) {
+        showToast('Tên hiển thị nhóm không được để trống!', 'warn');
+        return;
+      }
+      const activeSwatch = document.querySelector('#cfgGradSwatches .grad-swatch.active');
+      const rec = ensureGroupConfigRecord(editingGroupKey);
+      rec.name = name;
+      rec.subtitle = document.getElementById('cfgSubtitle').value.trim();
+      rec.grad = activeSwatch ? activeSwatch.getAttribute('data-grad') : rec.grad;
+      rec.pinnedNote = document.getElementById('cfgPinnedNote').value.trim();
+      rec.hidden = document.getElementById('cfgHidden').checked;
+      rec.modules = {
+        mcform: document.getElementById('cfgModMcform').checked,
+        tracker: document.getElementById('cfgModTracker').checked,
+        showTrackerCode: document.getElementById('cfgShowTrackerCode').checked,
+        liveKpi: document.getElementById('cfgModLiveKpi').checked
+      };
+      rec.mapping = {
+        mcformGroup: document.getElementById('cfgMcformSource').value,
+        trackerGroup: document.getElementById('cfgTrackerSource').value,
+        liveAccId: document.getElementById('cfgLiveKpiSource').value
+      };
+
+      const ok = await saveHubConfigToCloud();
+      closeModal('groupConfigModal');
+      renderAdminWorkspace();
+      if (ok) showToast(`Đã lưu cấu hình Hub nhóm ${name}!`, 'ok');
+    }
+
+    function rotateGroupHubSalt() {
+      if (!editingGroupKey) return;
+      const g = mergedGroups.find(x => x.key === editingGroupKey);
+      openConfirm(
+        'Đổi khóa chữ ký Link Hub',
+        `Đường link Hub cũ của nhóm "${g ? g.name : editingGroupKey}" sẽ bị vô hiệu hóa ngay lập tức và bạn cần gửi link mới cho nhóm. Tiếp tục?`,
+        async () => {
+          if (!hubConfig.groupSalts || typeof hubConfig.groupSalts !== 'object') hubConfig.groupSalts = {};
+          hubConfig.groupSalts[editingGroupKey] = 'S' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+          const ok = await saveHubConfigToCloud();
+          updateCfgLinkPreviews();
+          renderAdminGroups();
+          if (ok) {
+            const newUrl = buildMcHubUrl(editingGroupKey, false);
+            copyText(newUrl, 'Đã đổi khóa & copy Link Hub mới của nhóm!');
+          }
+        }
+      );
+    }
+
+    function confirmDeleteCustomGroup() {
+      if (!editingGroupKey) return;
+      const g = mergedGroups.find(x => x.key === editingGroupKey);
+      openConfirm(
+        'Xóa nhóm tùy chỉnh',
+        `Bạn có chắc muốn xóa nhóm "${g ? g.name : editingGroupKey}" khỏi danh sách MC Hub?`,
+        async () => {
+          delete hubConfig.groups[editingGroupKey];
+          if (hubConfig.groupSalts) delete hubConfig.groupSalts[editingGroupKey];
+          await saveHubConfigToCloud();
+          closeModal('groupConfigModal');
+          renderAdminWorkspace();
+          showToast('Đã xóa nhóm tùy chỉnh!', 'ok');
+        }
+      );
+    }
+
+    /* =========================================================================
+       GLOBAL LINKS, PRESETS, CUSTOM GROUPS & BULK SUMMARY
+       ========================================================================= */
+    function renderGlobalManager() {
+      document.getElementById('globalNoticeInput').value = hubConfig.globalNotice || '';
+
+      const presetRow = document.getElementById('globalPresetRow');
+      presetRow.innerHTML = GLOBAL_LINK_PRESETS.map((p, idx) => `
+        <button type="button" class="preset-chip" onclick="quickAddGlobalPreset(${idx})">
+          <i class="fa-solid fa-plus"></i> ${escapeHtml(p.title)}
+        </button>
+      `).join('');
+
+      const listEl = document.getElementById('globalLinksList');
+      const links = hubConfig.globalLinks || [];
+      if (!links.length) {
+        listEl.innerHTML = '<div class="empty-state">Chưa có link dùng chung nào. Bấm các nút gợi ý phía trên hoặc "+ Thêm link dùng chung mới".</div>';
+        return;
+      }
+      listEl.innerHTML = links.map((l, idx) => `
+        <div class="edit-link-item">
+          <div class="edit-link-meta">
+            <div class="edit-link-name">
+              <i class="fa-solid ${escapeHtml(l.icon || 'fa-link')}" style="color:#818cf8;margin-right:6px;"></i>
+              ${escapeHtml(l.title)}
+              ${l.tag ? `<span class="link-tag">${escapeHtml(l.tag)}</span>` : ''}
+            </div>
+            <div class="edit-link-url">${escapeHtml(l.url)}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-sm btn-icon" onclick="openExtraLinkModal('global', ${idx})"><i class="fa-solid fa-pen"></i></button>
+            <button type="button" class="btn btn-sm btn-icon btn-danger" onclick="deleteExtraLink('global', ${idx})"><i class="fa-solid fa-trash-can"></i></button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function saveGlobalNotice() {
+      hubConfig.globalNotice = document.getElementById('globalNoticeInput').value.trim();
+      const ok = await saveHubConfigToCloud();
+      if (ok) showToast('Đã lưu thông báo chung cho toàn bộ Hub MC!', 'ok');
+    }
+
+    async function quickAddGlobalPreset(idx) {
+      const p = GLOBAL_LINK_PRESETS[idx];
+      if (!p) return;
+      if (!Array.isArray(hubConfig.globalLinks)) hubConfig.globalLinks = [];
+      if (hubConfig.globalLinks.some(l => l.url === p.url)) {
+        showToast(`"${p.title}" đã có trong danh sách dùng chung rồi!`, 'warn');
+        return;
+      }
+      hubConfig.globalLinks.push({ ...p });
+      const ok = await saveHubConfigToCloud();
+      renderAdminWorkspace();
+      if (ok) showToast(`Đã thêm "${p.title}" vào link dùng chung!`, 'ok');
+    }
+
+    function openExtraLinkModal(mode, idx = -1) {
+      extraLinkTargetMode = mode;
+      editingExtraLinkIdx = idx;
+      const list = mode === 'global'
+        ? (hubConfig.globalLinks || [])
+        : (ensureGroupConfigRecord(editingGroupKey).extraLinks || []);
+      const item = idx >= 0 ? list[idx] : null;
+      document.getElementById('extraLinkModalTitle').textContent = item
+        ? 'Chỉnh sửa liên kết'
+        : (mode === 'global' ? 'Thêm link dùng chung' : 'Thêm link riêng cho nhóm');
+      document.getElementById('extraLinkTitle').value = item ? item.title : '';
+      document.getElementById('extraLinkUrl').value = item ? item.url : '';
+      document.getElementById('extraLinkDesc').value = item ? (item.desc || '') : '';
+      document.getElementById('extraLinkTag').value = item ? (item.tag || '') : '';
+      document.getElementById('extraLinkIcon').value = item ? (item.icon || 'fa-link') : 'fa-link';
+      openModal('extraLinkModal');
+    }
+
+    async function saveExtraLink() {
+      const title = document.getElementById('extraLinkTitle').value.trim();
+      let url = document.getElementById('extraLinkUrl').value.trim();
+      const desc = document.getElementById('extraLinkDesc').value.trim();
+      const tag = document.getElementById('extraLinkTag').value.trim();
+      const icon = document.getElementById('extraLinkIcon').value || 'fa-link';
+
+      if (!title || !url) {
+        showToast('Vui lòng nhập Tên hiển thị và Đường dẫn!', 'warn');
+        return;
+      }
+      if (!/^https?:\/\//i.test(url) && !/^[a-zA-Z0-9._/-]+\.html/i.test(url)) {
+        url = 'https://' + url;
+      }
+      if (safeHref(url) === '#') {
+        showToast('Đường dẫn không hợp lệ!', 'err');
+        return;
+      }
+
+      const entry = { title, url, desc, tag, icon };
+      if (extraLinkTargetMode === 'global') {
+        if (!Array.isArray(hubConfig.globalLinks)) hubConfig.globalLinks = [];
+        if (editingExtraLinkIdx >= 0) hubConfig.globalLinks[editingExtraLinkIdx] = entry;
+        else hubConfig.globalLinks.push(entry);
+        const ok = await saveHubConfigToCloud();
+        closeModal('extraLinkModal');
+        renderAdminWorkspace();
+        if (ok) showToast('Đã lưu link dùng chung!', 'ok');
+      } else {
+        const rec = ensureGroupConfigRecord(editingGroupKey);
+        if (!Array.isArray(rec.extraLinks)) rec.extraLinks = [];
+        if (editingExtraLinkIdx >= 0) rec.extraLinks[editingExtraLinkIdx] = entry;
+        else rec.extraLinks.push(entry);
+        closeModal('extraLinkModal');
+        renderCfgExtraLinks();
+        showToast('Đã cập nhật link riêng (bấm Lưu cấu hình để đồng bộ)!', 'ok');
+      }
+    }
+
+    async function deleteExtraLink(mode, idx) {
+      if (mode === 'global') {
+        hubConfig.globalLinks.splice(idx, 1);
+        await saveHubConfigToCloud();
+        renderAdminWorkspace();
+        showToast('Đã xóa link dùng chung.', 'ok');
+      } else {
+        const rec = ensureGroupConfigRecord(editingGroupKey);
+        rec.extraLinks.splice(idx, 1);
+        renderCfgExtraLinks();
+        showToast('Đã gỡ link riêng (bấm Lưu cấu hình để đồng bộ).', 'ok');
+      }
+    }
+
+    function openCreateGroupModal() {
+      document.getElementById('newGroupName').value = '';
+      document.getElementById('newGroupSubtitle').value = '';
+      openModal('createGroupModal');
+    }
+
+    async function createCustomGroup() {
+      const name = document.getElementById('newGroupName').value.trim();
+      const subtitle = document.getElementById('newGroupSubtitle').value.trim() || 'Nhóm MC Passion Star';
+      if (!name) {
+        showToast('Vui lòng nhập tên nhóm!', 'warn');
+        return;
+      }
+      const key = canonicalGroupKey(name);
+      if (mergedGroups.some(g => g.key === key)) {
+        showToast(`Nhóm "${name}" đã tồn tại!`, 'warn');
+        return;
+      }
+      if (!hubConfig.groups) hubConfig.groups = {};
+      hubConfig.groups[key] = {
+        name,
+        subtitle,
+        grad: GRADIENT_PRESETS[mergedGroups.length % GRADIENT_PRESETS.length],
+        isCustom: true,
+        pinnedNote: '',
+        extraLinks: [],
+        modules: { mcform: true, tracker: true, showTrackerCode: true, liveKpi: true },
+        mapping: { mcformGroup: '', trackerGroup: '', liveAccId: '' }
+      };
+      const ok = await saveHubConfigToCloud();
+      closeModal('createGroupModal');
+      renderAdminWorkspace();
+      if (ok) showToast(`Đã tạo Hub riêng cho nhóm ${name}!`, 'ok');
+    }
+
+    function openBulkLinksModal() {
+      const visible = mergedGroups.filter(g => !g.hidden && (adminGroupFilter !== 'live' || isLiveMcGroup(g)));
+      const source = visible.length ? visible : mergedGroups.filter(g => !g.hidden);
+      const lines = source.map((g, i) => `${i + 1}. ${g.name}${g.subtitle ? ` (${g.subtitle})` : ''}\n   ${buildMcHubUrl(g.key, false)}`);
+      document.getElementById('bulkLinksTextarea').value =
+        `🌟 TỔNG HỢP LINK HUB RIÊNG CHO TỪNG NHÓM MC (PASSION STAR)\n` +
+        `===================================================\n\n` +
+        lines.join('\n\n');
+      openModal('bulkLinksModal');
+    }
+
+    function copyBulkLinksText() {
+      const txt = document.getElementById('bulkLinksTextarea').value;
+      copyText(txt, 'Đã copy danh sách Link Hub toàn bộ các nhóm!');
+    }
+
+    function openDomainModal() {
+      document.getElementById('domainBaseInput').value = getSavedBaseUrl(false);
+      openModal('domainModal');
+    }
+
+    function saveDomainSetting() {
+      const val = document.getElementById('domainBaseInput').value.trim().replace(/\/?$/, '/');
+      if (val && !/^https?:\/\//i.test(val)) {
+        showToast('Domain cần bắt đầu bằng https:// hoặc http://', 'warn');
+        return;
+      }
+      try { localStorage.setItem('ps_public_base_url', val || DEFAULT_GITHUB_BASE); } catch (_) {}
+      closeModal('domainModal');
+      renderAdminGroups();
+      showToast('Đã cập nhật Domain tạo link!', 'ok');
+    }
+
+    /* =========================================================================
+       COMMON UI UTILITIES: MODALS, THEME, CLOCK, TOAST, CLIPBOARD
+       ========================================================================= */
+    function openModal(id) {
+      document.getElementById(id)?.classList.add('open');
+    }
+    function closeModal(id) {
+      document.getElementById(id)?.classList.remove('open');
+    }
+
+    function openConfirm(title, msg, onConfirm) {
+      document.getElementById('confirmModalTitle').textContent = title;
+      document.getElementById('confirmModalMsg').textContent = msg;
+      confirmCallback = onConfirm;
+      openModal('confirmModal');
+    }
+
+    document.getElementById('confirmModalOkBtn').addEventListener('click', () => {
+      closeModal('confirmModal');
+      if (typeof confirmCallback === 'function') {
+        const cb = confirmCallback;
+        confirmCallback = null;
+        cb();
+      }
+    });
+
+    function toggleTheme() {
+      const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+      const next = isLight ? 'dark' : 'light';
+      if (next === 'light') document.documentElement.setAttribute('data-theme', 'light');
+      else document.documentElement.removeAttribute('data-theme');
+      try { localStorage.setItem('ps_mchub_theme', next); } catch (_) {}
+    }
+
+    function updateClock() {
+      const timeEl = document.getElementById('mcClockTime');
+      const dateEl = document.getElementById('mcClockDate');
+      if (!timeEl || !dateEl) return;
+      const now = new Date();
+      timeEl.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const days = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+      dateEl.textContent = `${days[now.getDay()]}, ${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+    }
+
+    function showToast(msg, type = 'ok') {
+      const wrap = document.getElementById('toastWrap');
+      const el = document.createElement('div');
+      el.className = `toast-item ${type}`;
+      const icon = type === 'err' ? 'fa-circle-xmark' : (type === 'warn' ? 'fa-triangle-exclamation' : 'fa-circle-check');
+      const color = type === 'err' ? '#fb7185' : (type === 'warn' ? '#fbbf24' : '#34d399');
+      el.innerHTML = `<i class="fa-solid ${icon}" style="color:${color};"></i><span>${escapeHtml(msg)}</span>`;
+      wrap.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        el.style.transition = 'all 0.2s ease';
+        setTimeout(() => el.remove(), 220);
+      }, 3000);
+    }
+
+    function copyFromBtn(btn) {
+      if (!btn) return;
+      const val = btn.getAttribute('data-copy') || '';
+      const msg = btn.getAttribute('data-msg') || 'Đã copy!';
+      if (val) copyText(val, msg);
+    }
+
+    async function copyText(text, successMsg = 'Đã copy!') {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(successMsg, 'ok');
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        showToast(successMsg, 'ok');
+      }
+    }
+
+    // Bàn phím hỗ trợ nhập PIN Admin nhanh
+    document.addEventListener('keydown', (e) => {
+      if (IS_MC_MODE) return;
+      const pinGate = document.getElementById('adminPinGate');
+      if (!pinGate || pinGate.classList.contains('hidden')) return;
+      if (/^[0-9]$/.test(e.key)) {
+        pressPinDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        backspacePinInput();
+      } else if (e.key === 'Escape') {
+        clearPinInput();
+      }
+    });
+
+    /* =========================================================================
+       BOOTSTRAP
+       ========================================================================= */
+    function bootMcHub() {
+      if (booted) return;
+      booted = true;
+
+      loadCachedSnapshot();
+      rebuildMergedGroups();
+      updateClock();
+      setInterval(updateClock, 15000);
+
+      if (IS_MC_MODE) {
+        // Kiểm tra nhanh bằng cache nếu hợp lệ, rồi vẫn đồng bộ Cloud để xác thực salt mới nhất
+        evaluateMcPortalAccess();
+        refreshAllCloudSources(false);
+      } else {
+        if (isAdminAuthenticated()) {
+          showAdminWorkspace();
+        } else {
+          document.getElementById('adminPinGate').classList.remove('hidden');
+          document.documentElement.classList.remove('gate-pending');
+        }
+        refreshAllCloudSources(false);
+      }
+    }
+
+    window.__bootMcHub = bootMcHub;
+    document.addEventListener('DOMContentLoaded', () => {
+      // Fallback phòng trường hợp module Firebase load chậm/offline
+      setTimeout(() => { if (!booted) bootMcHub(); }, 900);
+    });
+  </script>
+</body>
+</html>
