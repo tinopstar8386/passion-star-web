@@ -3208,9 +3208,9 @@
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <span style="font-size:0.72rem;font-weight:800;color:#a5b4fc;display:flex;align-items:center;gap:6px;">
               <i class="fa-solid fa-chart-line"></i>
-              <span>Chụp Chỉ Số Biến Động Hôm Nay (Siêu tiết kiệm • 1 item/kênh)</span>
+              <span>Chụp Chỉ Số Biến Động Hôm Nay (Hỗ trợ cả kênh 🔒 Riêng tư)</span>
             </span>
-            <span style="font-size:0.65rem;color:var(--text-muted);">* Dò bài ở trên cũng tự lưu luôn 0 tốn thêm</span>
+            <span style="font-size:0.65rem;color:var(--text-muted);">* Dò bài công khai ở trên cũng tự lưu luôn 0 tốn thêm</span>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <button type="button" class="c-btn c-btn-sm" onclick="runQuickStatsApifyScan('GROUP')">
@@ -7493,6 +7493,33 @@
       }
     }
 
+    async function callApifyProfileStatsOnly(handles) {
+      const clean = handles.map(h => String(h || '').replace(/^@+/, '').trim()).filter(Boolean);
+      if (clean.length === 0) return [];
+      for (let attempt = 0; attempt < APIFY_ACCOUNTS.length; attempt++) {
+        const curAcc = APIFY_ACCOUNTS[activeApifyIndex];
+        try {
+          // abe/tiktok-profile-scraper: lấy Followers/Likes/Following/Videos cho CẢ kênh Công khai lẫn Riêng tư
+          const r = await fetch(`https://api.apify.com/v2/acts/7hM7bDVcXMO8d09aN/run-sync-get-dataset-items?token=${encodeURIComponent(curAcc.token)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              usernames: clean,
+              tiktokSource: 'user'
+            })
+          });
+          if (r.ok) {
+            const items = await r.json();
+            if (Array.isArray(items)) return items;
+          }
+          activeApifyIndex = (activeApifyIndex + 1) % APIFY_ACCOUNTS.length;
+        } catch (e) {
+          activeApifyIndex = (activeApifyIndex + 1) % APIFY_ACCOUNTS.length;
+        }
+      }
+      throw new Error('Cả 3 tài khoản Apify đều hết hạn mức hoặc nghẽn kết nối!');
+    }
+
     async function callApifyProfiles(handles, resultsPerPage = 6) {
       const clean = handles.map(h => String(h || '').replace(/^@/, '').trim()).filter(Boolean);
       if (clean.length === 0) return [];
@@ -7797,41 +7824,103 @@
       `;
     }
 
+    function parseApifyMetricNum(val) {
+      if (val === null || val === undefined) return null;
+      if (typeof val === 'object') {
+        const inner = val.raw !== undefined ? val.raw : val.formatted;
+        return parseApifyMetricNum(inner);
+      }
+      if (typeof val === 'number') return Number.isFinite(val) ? Math.max(0, Math.round(val)) : null;
+      const str = String(val).trim().replace(/,/g, '');
+      if (!str) return null;
+      const m = str.match(/^(\d+(?:\.\d+)?)\s*([KMB])?$/i);
+      if (m) {
+        let num = parseFloat(m[1]);
+        const unit = (m[2] || '').toUpperCase();
+        if (unit === 'K') num *= 1e3;
+        else if (unit === 'M') num *= 1e6;
+        else if (unit === 'B') num *= 1e9;
+        return Number.isFinite(num) ? Math.max(0, Math.round(num)) : null;
+      }
+      const fallback = Number(str);
+      return Number.isFinite(fallback) ? Math.max(0, Math.round(fallback)) : null;
+    }
+
     function extractMainAccountStatsFromApifyItems(items, specificAccId = null) {
       const byAcc = new Map();
       for (const item of (items || [])) {
-        const am = item && item.authorMeta;
-        if (!am || typeof am !== 'object') continue;
-        if (am.fans === undefined && am.heart === undefined && am.video === undefined) continue;
-        const amHandle = normHandleKey(am.name || item.input);
-        let acc = null;
-        if (specificAccId) {
-          const candidate = getAccountById(specificAccId);
-          // Chỉ ghi nhận authorMeta của kênh CHÍNH (không lấy nhầm chỉ số của tài khoản phụ)
-          if (candidate && (!amHandle || !candidate.handle || normHandleKey(candidate.handle) === amHandle)) {
-            acc = candidate;
-          }
-        } else if (amHandle) {
-          acc = accounts.find(a => normHandleKey(a.handle) === amHandle);
-        }
-        if (!acc || byAcc.has(acc.id)) continue;
-        byAcc.set(acc.id, {
-          accountId: acc.id,
-          handle: acc.handle || ('@' + amHandle),
-          stats: {
-            f: Math.max(0, Math.round(Number(am.fans) || 0)),
-            h: Math.max(0, Math.round(Number(am.heart) || 0)),
-            v: Math.max(0, Math.round(Number(am.video) || 0)),
-            fg: Math.max(0, Math.round(Number(am.following) || 0)),
-            fr: Math.max(0, Math.round(Number(am.friends) || 0))
-          },
-          meta: {
+        if (!item || typeof item !== 'object') continue;
+
+        // Hỗ trợ cả 2 định dạng:
+        // (1) clockworks/tiktok-profile-scraper: item.authorMeta.{fans, heart, video, following, friends, id, createTime}
+        // (2) abe/tiktok-profile-scraper (hỗ trợ cả kênh Riêng tư): item.{followers, likes, videos, following, username, public_profile}
+        const am = (item.authorMeta && typeof item.authorMeta === 'object') ? item.authorMeta : null;
+        let f = null, h = null, v = null, fg = null, fr = null;
+        let candidates = [];
+        let meta = {};
+
+        if (am && (am.fans !== undefined || am.heart !== undefined || am.video !== undefined)) {
+          f = parseApifyMetricNum(am.fans);
+          h = parseApifyMetricNum(am.heart);
+          v = parseApifyMetricNum(am.video);
+          fg = parseApifyMetricNum(am.following);
+          fr = parseApifyMetricNum(am.friends);
+          candidates = [normHandleKey(am.name), normHandleKey(item.input)].filter(Boolean);
+          meta = {
             uid: am.id ? String(am.id) : '',
             nick: am.nickName ? String(am.nickName).slice(0, 80) : '',
             ct: Number(am.createTime) > 0 ? Math.round(Number(am.createTime)) : 0,
             priv: Boolean(am.privateAccount),
             ver: Boolean(am.verified)
+          };
+        } else if (item.followers !== undefined || item.likes !== undefined || item.following !== undefined) {
+          f = parseApifyMetricNum(item.followers);
+          h = parseApifyMetricNum(item.likes);
+          v = parseApifyMetricNum(item.videos);
+          fg = parseApifyMetricNum(item.following);
+          fr = 0;
+          const urlHandle = String(item.url || item.requestUrl || '').match(/tiktok\.com\/@([^/?#]+)/i)?.[1] || '';
+          candidates = [normHandleKey(item.username), normHandleKey(urlHandle), normHandleKey(item.input)].filter(Boolean);
+          meta = {
+            uid: item.id ? String(item.id) : '',
+            nick: String(item.displayName || item.tagline || '').slice(0, 80),
+            ct: 0,
+            priv: item.public_profile === false ? true : Boolean(item.privateAccount),
+            ver: Boolean(item.verified)
+          };
+        } else {
+          continue;
+        }
+
+        if (f === null && h === null && fg === null) continue;
+
+        let acc = null;
+        if (specificAccId) {
+          const candidate = getAccountById(specificAccId);
+          const candKey = normHandleKey(candidate?.handle);
+          // Chỉ ghi nhận cho kênh CHÍNH (không lấy nhầm chỉ số của tài khoản phụ)
+          if (candidate && (candidates.length === 0 || !candKey || candidates.includes(candKey))) {
+            acc = candidate;
           }
+        } else if (candidates.length > 0) {
+          acc = accounts.find(a => {
+            const hk = normHandleKey(a.handle);
+            return hk && candidates.includes(hk);
+          });
+        }
+        if (!acc || byAcc.has(acc.id)) continue;
+
+        byAcc.set(acc.id, {
+          accountId: acc.id,
+          handle: acc.handle || (candidates[0] ? '@' + candidates[0] : ''),
+          stats: {
+            f: f ?? 0,
+            h: h ?? 0,
+            v: v ?? 0,
+            fg: fg ?? 0,
+            fr: fr ?? 0
+          },
+          meta
         });
       }
       return Array.from(byAcc.values());
@@ -8198,11 +8287,6 @@
       if (isOperatorSession() || !currentGrowthModalAccountId) return;
       const acc = getAccountById(currentGrowthModalAccountId);
       if (!acc) return;
-      if (acc.isPrivate) {
-        showToast('🔒 Kênh này đang đặt Riêng tư — bấm "Nhập tay" để ghi nhận chỉ số hôm nay!', 'warning');
-        toggleGrowthManualForm(true);
-        return;
-      }
       if (isApifyScanning) {
         showToast('⏳ Đang có tiến trình Apify chạy, vui lòng đợi!', 'info');
         return;
@@ -8210,12 +8294,31 @@
       isApifyScanning = true;
       const btn = document.getElementById('agRefreshBtn');
       if (btn) btn.disabled = true;
-      showDynamicIsland(`Đang chụp chỉ số: ${extractCleanIdolName(acc)} (${acc.handle})`, `${APIFY_ACCOUNTS[activeApifyIndex].name} • 1 item siêu tiết kiệm`);
+      showDynamicIsland(
+        `Đang chụp chỉ số: ${extractCleanIdolName(acc)} (${acc.handle})`,
+        `${APIFY_ACCOUNTS[activeApifyIndex].name} • ${acc.isPrivate ? 'Kênh Riêng tư (Profile Stats)' : 'Đang lấy Followers & Tim'}`
+      );
       try {
-        const items = await callApifyProfiles([acc.handle], 1);
-        const extracted = extractMainAccountStatsFromApifyItems(items, acc.id);
+        let extracted = [];
+        if (acc.isPrivate) {
+          // Kênh Riêng tư: dùng actor chuyên đọc trang Profile (vẫn lấy được Follow, Tim, Following!)
+          const privItems = await callApifyProfileStatsOnly([acc.handle]);
+          extracted = extractMainAccountStatsFromApifyItems(privItems, acc.id);
+        } else {
+          // Kênh Công khai: thử clockworks (1 item, có thêm User ID + Ngày tạo); nếu kênh vừa chuyển Riêng tư hoặc lỗi thì tự động fallback sang abe/tiktok-profile-scraper
+          const items = await callApifyProfiles([acc.handle], 1);
+          extracted = extractMainAccountStatsFromApifyItems(items, acc.id);
+          if (extracted.length === 0) {
+            showDynamicIsland(
+              `Đang thử lại chế độ Profile Stats cho ${extractCleanIdolName(acc)}...`,
+              `${APIFY_ACCOUNTS[activeApifyIndex].name} • Hỗ trợ kênh Riêng tư / chưa có video`
+            );
+            const fallbackItems = await callApifyProfileStatsOnly([acc.handle]);
+            extracted = extractMainAccountStatsFromApifyItems(fallbackItems, acc.id);
+          }
+        }
         if (extracted.length === 0) {
-          showToast('⚠️ Kênh chưa có video công khai để trích xuất tự động — hãy bấm "Nhập tay"!', 'warning');
+          showToast('⚠️ Không đọc được chỉ số kênh (có thể sai @handle hoặc kênh bị khóa) — bạn có thể bấm "Nhập tay"!', 'warning');
           return;
         }
         const res = await recordAccountStatsSnapshotsBatch(extracted, 'apify');
@@ -8241,14 +8344,15 @@
       if (isOperatorSession() || isApifyScanning) return;
       const targetWk = document.getElementById('apifyWeekSelect')?.value || selectedWeekMonday;
       const selGrp = document.getElementById('apifyGroupSelect')?.value || '';
-      let list = getAccountsForWeek(targetWk).filter(a => !a.isPrivate && a.handle);
+      // Bao gồm CẢ kênh Công khai lẫn kênh 🔒 Riêng tư (vì TikTok vẫn hiện Follow & Tim trên trang profile)
+      let list = getAccountsForWeek(targetWk).filter(a => a.handle);
       let label = 'Toàn bộ kênh';
       if (scope === 'GROUP' && selGrp) {
         list = list.filter(a => extractCleanGroupName(a, targetWk).toUpperCase() === selGrp.toUpperCase());
         label = `Nhóm ${selGrp}`;
       }
       if (list.length === 0) {
-        showToast('🔒 Không có kênh công khai nào trong phạm vi đã chọn!', 'warning');
+        showToast('⚠️ Không có kênh nào trong phạm vi đã chọn!', 'warning');
         return;
       }
       closeApifyModal();
@@ -8263,10 +8367,10 @@
           const chunk = list.slice(i, i + 8);
           showDynamicIsland(
             `Đang chụp chỉ số ${label}: ${done}/${list.length} kênh`,
-            `${APIFY_ACCOUNTS[activeApifyIndex].name} • 1 item/kênh (tiết kiệm quota)`
+            `${APIFY_ACCOUNTS[activeApifyIndex].name} • Hỗ trợ cả kênh Riêng tư`
           );
           const handles = chunk.map(a => a.handle).filter(Boolean);
-          const items = await callApifyProfiles(handles, 1);
+          const items = await callApifyProfileStatsOnly(handles);
           const extracted = extractMainAccountStatsFromApifyItems(items);
           const res = await recordAccountStatsSnapshotsBatch(extracted, 'apify');
           totalUpdated += res.updatedCount;
@@ -8274,7 +8378,7 @@
           done += chunk.length;
           renderAll();
         }
-        apifyHistoryLogs.unshift(`[${new Date().toLocaleTimeString('vi-VN')}] Chụp chỉ số ${label}: ${done}/${list.length} kênh (cập nhật ${totalUpdated}, giữ nguyên ${totalSkipped}).`);
+        apifyHistoryLogs.unshift(`[${new Date().toLocaleTimeString('vi-VN')}] Chụp chỉ số ${label} (gồm cả kênh Riêng tư): ${done}/${list.length} kênh (cập nhật ${totalUpdated}, giữ nguyên ${totalSkipped}).`);
         const histBox = document.getElementById('apifyHistoryBox');
         if (histBox) histBox.innerHTML = apifyHistoryLogs.slice(0, 8).map(l => `<div>• ${escapeHtml(l)}</div>`).join('');
         showToast(`📈 Hoàn tất chụp chỉ số ${label}: cập nhật ${totalUpdated} kênh${totalSkipped ? `, ${totalSkipped} kênh không đổi` : ''}!`, 'success');
