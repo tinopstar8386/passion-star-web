@@ -2777,7 +2777,7 @@
           <div id="aeSubHandlesList" class="ae-sub-list">
             <div class="ae-sub-row">
               <span class="ae-sub-idx mono">#1</span>
-              <input type="text" id="aeSubHandle" class="c-input mono ae-sub-input" style="height:34px;font-size:0.78rem;" placeholder="@tai_khoan_phu_1 (hoặc dán link TikTok)" oninput="refreshAeSubCountBadge()">
+              <input type="text" class="c-input mono ae-sub-input" style="height:34px;font-size:0.78rem;" placeholder="@tai_khoan_phu_1 (hoặc dán link TikTok)" oninput="refreshAeSubCountBadge()">
               <button type="button" class="c-btn c-btn-xs c-btn-cyan" onclick="addAeSubHandleRow('', true)" title="Thêm dòng tài khoản phụ mới"><i class="fa-solid fa-plus"></i></button>
               <button type="button" class="c-btn c-btn-xs c-btn-rose" onclick="removeAeSubHandleRow(this)" title="Xóa tài khoản phụ này"><i class="fa-solid fa-xmark"></i></button>
             </div>
@@ -3531,8 +3531,33 @@
       return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
     }
 
-    const todayStr = toLocalDateStr(new Date());
-    const currentRealtimeMonday = getMondayOfWeekStr(todayStr);
+    let todayStr = toLocalDateStr(new Date());
+    let currentRealtimeMonday = getMondayOfWeekStr(todayStr);
+
+    function getTodayStr() {
+      syncClockDateIfChanged(false);
+      return todayStr;
+    }
+
+    function getCurrentRealtimeMonday() {
+      syncClockDateIfChanged(false);
+      return currentRealtimeMonday;
+    }
+
+    function syncClockDateIfChanged(shouldRender = true) {
+      const freshToday = toLocalDateStr(new Date());
+      if (freshToday === todayStr) return false;
+      const oldMon = currentRealtimeMonday;
+      todayStr = freshToday;
+      currentRealtimeMonday = getMondayOfWeekStr(freshToday);
+      if (selectedWeekMonday === oldMon && currentRealtimeMonday !== oldMon) {
+        selectedWeekMonday = currentRealtimeMonday;
+      }
+      if (shouldRender && typeof renderAll === 'function') {
+        try { renderAll(); } catch (_) {}
+      }
+      return true;
+    }
 
     let accounts = [...DEFAULT_ACCOUNTS];
     let posts = [];
@@ -3547,13 +3572,20 @@
     let groupMetadata = { groups: {}, sectionTitle: '' };
     let groupSecurityCodes = { ...DEFAULT_GROUP_CODES };
     let invalidLinksMap = {};
+    let kpiTargetsCloud = { default: null, weeks: {} };
+    const KPI_TARGETS_CLOUD_CACHE_KEY = 'ps_kpi_targets_cloud_v1';
     let accountStatsSummary = {};
     const accountSnapshotsCache = new Map();
     const loadingAccountSnapshots = new Map();
     const ACCOUNT_STATS_SUMMARY_CACHE_KEY = 'ps_account_stats_summary_v1';
+    const DELETED_SNAPSHOT_RETENTION_MS = 10 * 24 * 60 * 60 * 1000; // Giữ lại 10 ngày phòng xóa nhầm kênh
+    let accountsSyncedFromCloud = false;
+    let summarySyncedFromCloud = false;
+    let purgedExpiredSnapshotsOnce = false;
     let currentGrowthModalAccountId = null;
     let accountGrowthRangeDays = 7;
     let accountGrowthMetric = 'f';
+    let currentApifyAbortController = null;
 
     let selectedWeekMonday = currentRealtimeMonday;
     let activeWorkspaceView = 'board'; // 'board' | 'matrix' | 'cadence' | 'missing' | 'studio'
@@ -3643,6 +3675,42 @@
       return s.replace(/\s{2,}/g, ' ').replace(/^[•\-–—,\s]+|[•\-–—,\s]+$/g, '').trim();
     }
 
+    function warnFirestoreSyncError(actionLabel, err) {
+      const msg = err && err.message ? String(err.message).slice(0, 90) : 'Lỗi kết nối hoặc hạn mức';
+      console.warn(`[Firestore Sync Warning] ${actionLabel}:`, err);
+      showToast(`⚠️ ${actionLabel} mới lưu tạm cục bộ, chưa đồng bộ Firebase (${msg})`, 'warning');
+    }
+
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 15000, externalSignal = null) {
+      const controller = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+      const onExternalAbort = () => controller.abort();
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          clearTimeout(timer);
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } catch (err) {
+        if (timedOut) {
+          const tErr = new Error(`Hết thời gian chờ kết nối (${Math.round(timeoutMs / 1000)}s)`);
+          tErr.name = 'TimeoutError';
+          throw tErr;
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+        if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
+
     function showToast(msg, type = 'success') {
       const stack = document.getElementById('toastStack');
       if (!stack) return;
@@ -3673,17 +3741,22 @@
 
     async function copyText(text) {
       if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        return;
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (_) {}
       }
       const ta = document.createElement('textarea');
       ta.value = text;
+      ta.setAttribute('readonly', '');
       ta.style.position = 'fixed';
       ta.style.left = '-9999px';
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
       ta.remove();
+      return ok;
     }
 
     // =========================================================================
@@ -4176,27 +4249,31 @@
     }
 
     async function commitCollectionWritesBatch(colName, entries) {
-      if (!Array.isArray(entries) || entries.length === 0) return;
+      if (!Array.isArray(entries) || entries.length === 0) return { ok: true, count: 0 };
       const CHUNK_SIZE = 450;
+      let written = 0;
       for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
-        const chunk = entries.slice(i, i + CHUNK_SIZE);
+        const chunk = entries.slice(i, i + CHUNK_SIZE).filter(item => item && item.id);
+        if (chunk.length === 0) continue;
         if (typeof fsWriteBatch === 'function') {
           try {
             const batch = fsWriteBatch(db);
             for (const item of chunk) {
-              if (!item || !item.id) continue;
               batch.set(doc(db, 'artifacts', appId, 'public', 'data', colName, item.id), item, { merge: true });
             }
             await batch.commit();
+            written += chunk.length;
             continue;
-          } catch (e) {}
+          } catch (batchErr) {
+            console.warn(`commitCollectionWritesBatch(${colName}) batch fallback:`, batchErr);
+          }
         }
         await Promise.all(
-          chunk
-            .filter(item => item && item.id)
-            .map(item => setDoc(doc(db, 'artifacts', appId, 'public', 'data', colName, item.id), item, { merge: true }))
+          chunk.map(item => setDoc(doc(db, 'artifacts', appId, 'public', 'data', colName, item.id), item, { merge: true }))
         );
+        written += chunk.length;
       }
+      return { ok: true, count: written };
     }
 
     async function ensureAllPostsLoadedOnce() {
@@ -4296,6 +4373,16 @@
     }
 
     function getKpiTargetsForWeek(weekMon = selectedWeekMonday) {
+      // Ưu tiên mục tiêu đồng bộ từ Firestore (dùng chung toàn bộ máy & Operator)
+      const cloudWeek = kpiTargetsCloud?.weeks && kpiTargetsCloud.weeks[weekMon];
+      const cloudDef = kpiTargetsCloud?.default;
+      const cloudPick = cloudWeek || cloudDef;
+      if (cloudPick && (cloudPick.idol || cloudPick.group)) {
+        return {
+          group: Math.max(1, parseInt(cloudPick.group, 10) || 1),
+          idol: Math.max(1, parseInt(cloudPick.idol, 10) || 2)
+        };
+      }
       try {
         const saved = localStorage.getItem('ps_kpi_' + weekMon) || localStorage.getItem('ps_kpi_default');
         if (saved) {
@@ -4619,6 +4706,7 @@
     }
 
     function updateDeadlineBadge() {
+      syncClockDateIfChanged(true);
       const badge = document.getElementById('deadlineBadge');
       const txt = document.getElementById('deadlineText');
       if (!badge || !txt) return;
@@ -5366,6 +5454,7 @@
     }
 
     function jumpToRealtimeWeek() {
+      syncClockDateIfChanged(false);
       selectedWeekMonday = currentRealtimeMonday;
       closeWeekPopover();
       renderAll();
@@ -5426,16 +5515,32 @@
       ensureWeekPostsLoaded(wm);
     }
 
-    function saveKpiTargets() {
+    async function saveKpiTargets() {
+      if (isOperatorSession()) return;
       const idolT = Math.max(1, parseInt(document.getElementById('kpiIdolInput')?.value || '2', 10) || 2);
       const grpT = Math.max(1, parseInt(document.getElementById('kpiGroupInput')?.value || '1', 10) || 1);
       const obj = { idol: idolT, group: grpT };
+      kpiTargetsCloud = {
+        default: obj,
+        weeks: { ...(kpiTargetsCloud?.weeks || {}), [selectedWeekMonday]: obj },
+        updatedAt: Date.now()
+      };
       try {
         localStorage.setItem('ps_kpi_' + selectedWeekMonday, JSON.stringify(obj));
         localStorage.setItem('ps_kpi_default', JSON.stringify(obj));
+        localStorage.setItem(KPI_TARGETS_CLOUD_CACHE_KEY, JSON.stringify(kpiTargetsCloud));
       } catch (e) {}
       renderAll();
-      showToast(`🎯 Đã lưu mục tiêu KPI: Idol ${idolT} bài • Nhóm ${grpT} bài!`, 'success');
+      try {
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'kpi_targets'),
+          { default: obj, weeks: { [selectedWeekMonday]: obj }, updatedAt: Date.now() },
+          { merge: true }
+        );
+        showToast(`🎯 Đã lưu & đồng bộ KPI: Idol ${idolT} bài • Nhóm ${grpT} bài!`, 'success');
+      } catch (err) {
+        warnFirestoreSyncError('Lưu mục tiêu KPI', err);
+      }
     }
 
     function syncExpandAllButtonLabel() {
@@ -5815,7 +5920,9 @@
       try { localStorage.setItem('ps_group_codes', JSON.stringify(groupSecurityCodes)); } catch (e) {}
       try {
         await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'group_codes'), groupSecurityCodes, { merge: true });
-      } catch (e) {}
+      } catch (e) {
+        warnFirestoreSyncError('Đổi mã Code nhóm', e);
+      }
       if (activeWorkspaceView === 'studio') renderStudioView();
       const { urlKey } = buildSignedGroupUrl(grpName);
       showToast(`🔑 Đã đổi Code "${val}" & cấp mã số Link mới (k=${urlKey}) cho nhóm ${grpName}! Link cũ đã bị vô hiệu hóa.`, 'success');
@@ -5849,7 +5956,7 @@
       ];
       for (const u of urls) {
         try {
-          const r = await fetch(u);
+          const r = await fetchWithTimeout(u, {}, 9000);
           if (r.ok) {
             const d = await r.json();
             if (d && d.code === 0) return d;
@@ -5857,6 +5964,21 @@
         } catch (e) {}
       }
       return null;
+    }
+
+    async function resolveTikTokViaServerApi(shortUrl) {
+      try {
+        const proto = window.location.protocol;
+        if (proto !== 'http:' && proto !== 'https:') return null;
+        const r = await fetchWithTimeout(`/api/resolve-tiktok?url=${encodeURIComponent(shortUrl)}`, {}, 8500);
+        if (!r.ok) return null;
+        const ct = String(r.headers.get('content-type') || '');
+        if (!ct.includes('json')) return null;
+        const data = await r.json();
+        return (data && data.ok) ? data : null;
+      } catch (_) {
+        return null;
+      }
     }
 
     async function resolveTikTokLink(rawInput) {
@@ -5871,6 +5993,19 @@
       let title = '';
 
       if (!videoId || !handleStr) {
+        // Ưu tiên 1: Serverless API nội bộ (/api/resolve-tiktok) đọc HTTP redirect trực tiếp (nhanh, miễn phí, không bị Cloudflare 403)
+        const srv = await resolveTikTokViaServerApi(cleanUrl);
+        if (srv) {
+          if (srv.videoId) videoId = String(srv.videoId);
+          if (srv.handleStr) handleStr = String(srv.handleStr).toLowerCase();
+          if (srv.isPhoto) isPhoto = true;
+          if (srv.tsMs) tsMs = Number(srv.tsMs);
+          if (srv.cleanUrl) canonical = srv.cleanUrl;
+        }
+      }
+
+      if (!videoId || !handleStr) {
+        // Dự phòng 2: TikWM nếu chạy offline không có Vercel API
         const payload = await fetchTikWMWithRetry(`https://www.tikwm.com/api/?url=${encodeURIComponent(cleanUrl)}`);
         if (payload && payload.data) {
           const d = payload.data;
@@ -5920,6 +6055,7 @@
     }
 
     async function quickDropClipboardLink(accId) {
+      syncClockDateIfChanged(false);
       const acc = getAccountById(accId);
       if (!acc) return;
       const grp = extractCleanGroupName(acc, selectedWeekMonday);
@@ -6231,8 +6367,12 @@
       }
       closeSmartPasteModal();
       renderAll();
-      try { await commitCollectionWritesBatch('posts', batchObjs); } catch (e) {}
-      showToast(`🎉 Đã lưu thành công ${saved} bài đăng TikTok lên Firebase!`, 'success');
+      try {
+        await commitCollectionWritesBatch('posts', batchObjs);
+        showToast(`🎉 Đã lưu thành công ${saved} bài đăng TikTok lên Firebase!`, 'success');
+      } catch (e) {
+        warnFirestoreSyncError(`Lưu ${saved} bài Smart Paste`, e);
+      }
     }
 
     // =========================================================================
@@ -6242,7 +6382,11 @@
       const sel = document.getElementById('postAccountSelect');
       if (!sel) return;
       const wkAccs = getAccountsForWeek(selectedWeekMonday);
-      const groups = getUniqueGroupNames(selectedWeekMonday);
+      let groups = getUniqueGroupNames(selectedWeekMonday);
+      // Cách ly tuyệt đối ở chế độ Vận Hành Nhóm (?group=...): chỉ hiện kênh thuộc đúng nhóm đó
+      if (currentOperatorGroup) {
+        groups = groups.filter(g => g.toUpperCase() === currentOperatorGroup.toUpperCase());
+      }
       let html = '<option value="">-- Chọn Kênh / Idol --</option>';
       groups.forEach(g => {
         const gAccs = wkAccs.filter(a => extractCleanGroupName(a, selectedWeekMonday).toUpperCase() === g.toUpperCase());
@@ -6475,6 +6619,7 @@
     }
 
     function resetPostEditorForm(keepAccId = '') {
+      syncClockDateIfChanged(false);
       document.getElementById('editingPostId').value = '';
       document.getElementById('postLinkInput').value = '';
       setCollapseOpen('postLinkHintWrap', false);
@@ -6510,6 +6655,7 @@
 
     async function submitPostForm(e) {
       e.preventDefault();
+      syncClockDateIfChanged(false);
       const editId = document.getElementById('editingPostId').value;
       const accId = document.getElementById('postAccountSelect').value;
       const dateVal = document.getElementById('postDateInput').value || todayStr;
@@ -6523,6 +6669,13 @@
       if (!acc) {
         showToast('⚠️ Vui lòng chọn Kênh / Idol!', 'error');
         return;
+      }
+      if (currentOperatorGroup) {
+        const accGrp = extractCleanGroupName(acc, getMondayOfWeekStr(dateVal));
+        if (accGrp.toUpperCase() !== currentOperatorGroup.toUpperCase()) {
+          showToast(`⛔ Kênh thuộc nhóm ${accGrp}, không thể thao tác trong cổng nhóm ${currentOperatorGroup}!`, 'error');
+          return;
+        }
       }
       let resolvedLink = linkVal;
       let vid = extractTikTokVideoId(linkVal);
@@ -6629,7 +6782,9 @@
           try {
             await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'posts', postId));
             showToast('🗑️ Đã xóa bài đăng!', 'info');
-          } catch (e) {}
+          } catch (e) {
+            warnFirestoreSyncError('Xóa bài đăng', e);
+          }
         }
       );
     }
@@ -7183,8 +7338,22 @@
       renderAll();
       try {
         await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId), accObj, { merge: true });
+        // Nếu kênh từng bị đánh dấu xóa trong vòng 10 ngày và nay được tạo/khôi phục lại -> gỡ cờ deletedAt để giữ trọn lịch sử
+        if (accountStatsSummary[accId] && accountStatsSummary[accId].deletedAt) {
+          delete accountStatsSummary[accId].deletedAt;
+          persistAccountStatsSummaryLocal();
+          try {
+            await setDoc(
+              doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'account_stats_summary'),
+              { [accId]: accountStatsSummary[accId] },
+              { merge: true }
+            );
+          } catch (_) {}
+        }
         showToast(`✅ Đã lưu kênh ${accObj.name}!`, 'success');
-      } catch (err) {}
+      } catch (err) {
+        warnFirestoreSyncError(`Lưu kênh ${accObj.name}`, err);
+      }
     }
 
     function deleteAccountItem(accId) {
@@ -7192,14 +7361,28 @@
       if (!acc) return;
       openCarbonConfirm(
         `Xóa kênh ${acc.name}?`,
-        `Kênh ${acc.handle} sẽ bị xóa khỏi danh bạ hệ thống trên Firebase.`,
+        `Kênh ${acc.handle} sẽ bị xóa khỏi danh bạ trên Firebase. Lịch sử biến động Follow/Tim vẫn được lưu dự phòng 10 ngày (phòng xóa nhầm) trước khi tự dọn.`,
         async () => {
           accounts = accounts.filter(a => a.id !== accId);
           renderAll();
           try {
             await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId));
-            showToast(`🗑️ Đã xóa kênh ${acc.name}.`, 'info');
-          } catch (e) {}
+            // Đánh dấu chờ dọn sau 10 ngày thay vì xóa liền lịch sử snapshot (phòng xóa nhầm)
+            if (accountStatsSummary[accId]) {
+              accountStatsSummary[accId] = { ...accountStatsSummary[accId], deletedAt: Date.now() };
+              persistAccountStatsSummaryLocal();
+              try {
+                await setDoc(
+                  doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'account_stats_summary'),
+                  { [accId]: accountStatsSummary[accId] },
+                  { merge: true }
+                );
+              } catch (_) {}
+            }
+            showToast(`🗑️ Đã xóa kênh ${acc.name} (lịch sử biến động giữ dự phòng 10 ngày).`, 'info');
+          } catch (e) {
+            warnFirestoreSyncError(`Xóa kênh ${acc.name}`, e);
+          }
         }
       );
     }
@@ -7213,8 +7396,10 @@
       if (currentPostModalAccountId === accId) renderPostModalContent();
       try {
         await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId), { isPrivate: acc.isPrivate, privateNote: acc.privateNote || '' }, { merge: true });
-      } catch (e) {}
-      showToast(acc.isPrivate ? `🔒 Đã đánh dấu ${acc.handle} là Riêng tư` : `🔓 Đã chuyển ${acc.handle} sang Công khai`, 'info');
+        showToast(acc.isPrivate ? `🔒 Đã đánh dấu ${acc.handle} là Riêng tư` : `🔓 Đã chuyển ${acc.handle} sang Công khai`, 'info');
+      } catch (e) {
+        warnFirestoreSyncError(`Đổi trạng thái Riêng tư ${acc.handle}`, e);
+      }
     }
 
     function toggleModalAccountPrivate() {
@@ -7280,9 +7465,15 @@
       closeBypassModal();
       renderAll();
       try {
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId), { bypassedWeeks: acc.bypassedWeeks, isBypassed: false }, { merge: true });
-      } catch (err) {}
-      showToast(`ℹ️ Đã tắt Bypass KPI cho ${extractCleanIdolName(acc)} trong tuần này.`, 'info');
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId),
+          { bypassedWeeks: acc.bypassedWeeks, isBypassed: false },
+          { mergeFields: ['bypassedWeeks', 'isBypassed'] }
+        );
+        showToast(`ℹ️ Đã tắt Bypass KPI cho ${extractCleanIdolName(acc)} trong tuần này.`, 'info');
+      } catch (err) {
+        warnFirestoreSyncError('Tắt Bypass KPI', err);
+      }
     }
 
     async function submitBypassForm(e) {
@@ -7306,9 +7497,15 @@
       closeBypassModal();
       renderAll();
       try {
-        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId), { bypassedWeeks: acc.bypassedWeeks, isBypassed: false }, { merge: true });
-      } catch (err) {}
-      showToast(enabled ? `🛡️ Đã bật Miễn KPI tuần này cho ${extractCleanIdolName(acc)}!` : `ℹ️ Đã tắt Miễn KPI cho ${extractCleanIdolName(acc)}`, 'success');
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accId),
+          { bypassedWeeks: acc.bypassedWeeks, isBypassed: false },
+          { mergeFields: ['bypassedWeeks', 'isBypassed'] }
+        );
+        showToast(enabled ? `🛡️ Đã bật Miễn KPI tuần này cho ${extractCleanIdolName(acc)}!` : `ℹ️ Đã tắt Miễn KPI cho ${extractCleanIdolName(acc)}`, 'success');
+      } catch (err) {
+        warnFirestoreSyncError('Cập nhật Bypass KPI', err);
+      }
     }
 
     // =========================================================================
@@ -7386,13 +7583,13 @@
       try {
         await Promise.all(APIFY_ACCOUNTS.map(async (acc) => {
           try {
-            const r = await fetch(`https://api.apify.com/v2/users/me/usage/monthly?token=${encodeURIComponent(acc.token)}`);
+            const r = await fetchWithTimeout(`https://api.apify.com/v2/users/me/usage/monthly?token=${encodeURIComponent(acc.token)}`, {}, 10000);
             if (!r.ok) return;
             const d = await r.json();
             const usedUsd = Number(d.data?.totalUsageCreditsUsdAfterVolumeDiscount || 0);
             let maxUsd = 5.0;
             try {
-              const ru = await fetch(`https://api.apify.com/v2/users/me?token=${encodeURIComponent(acc.token)}`);
+              const ru = await fetchWithTimeout(`https://api.apify.com/v2/users/me?token=${encodeURIComponent(acc.token)}`, {}, 10000);
               if (ru.ok) {
                 const du = await ru.json();
                 maxUsd = Number(du.data?.plan?.maxMonthlyUsageUsd || du.data?.plan?.monthlyUsageCreditsUsd || 5.0);
@@ -7493,65 +7690,90 @@
       }
     }
 
+    function rotateApifyAccountIndex() {
+      activeApifyIndex = (activeApifyIndex + 1) % APIFY_ACCOUNTS.length;
+      try { localStorage.setItem('apify_active_account_index', String(activeApifyIndex)); } catch (e) {}
+    }
+
     async function callApifyProfileStatsOnly(handles) {
       const clean = handles.map(h => String(h || '').replace(/^@+/, '').trim()).filter(Boolean);
       if (clean.length === 0) return [];
       for (let attempt = 0; attempt < APIFY_ACCOUNTS.length; attempt++) {
+        if (stopApifyRequested) throw new Error('Đã dừng tiến trình theo yêu cầu.');
         const curAcc = APIFY_ACCOUNTS[activeApifyIndex];
+        currentApifyAbortController = new AbortController();
         try {
-          // abe/tiktok-profile-scraper: lấy Followers/Likes/Following/Videos cho CẢ kênh Công khai lẫn Riêng tư
-          const r = await fetch(`https://api.apify.com/v2/acts/7hM7bDVcXMO8d09aN/run-sync-get-dataset-items?token=${encodeURIComponent(curAcc.token)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              usernames: clean,
-              tiktokSource: 'user'
-            })
-          });
+          // abe/tiktok-profile-scraper: lấy Followers/Likes/Following/Videos cho CẢ kênh Công khai lẫn Riêng tư (timeout 90s)
+          const r = await fetchWithTimeout(
+            `https://api.apify.com/v2/acts/7hM7bDVcXMO8d09aN/run-sync-get-dataset-items?token=${encodeURIComponent(curAcc.token)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                usernames: clean,
+                tiktokSource: 'user'
+              })
+            },
+            90000,
+            currentApifyAbortController.signal
+          );
           if (r.ok) {
             const items = await r.json();
             if (Array.isArray(items)) return items;
           }
-          activeApifyIndex = (activeApifyIndex + 1) % APIFY_ACCOUNTS.length;
+          rotateApifyAccountIndex();
         } catch (e) {
-          activeApifyIndex = (activeApifyIndex + 1) % APIFY_ACCOUNTS.length;
+          if (stopApifyRequested || e?.name === 'AbortError') throw new Error('Đã dừng tiến trình quét Apify.');
+          rotateApifyAccountIndex();
+        } finally {
+          currentApifyAbortController = null;
         }
       }
-      throw new Error('Cả 3 tài khoản Apify đều hết hạn mức hoặc nghẽn kết nối!');
+      throw new Error('Cả 3 tài khoản Apify đều hết hạn mức hoặc hết thời gian chờ!');
     }
 
     async function callApifyProfiles(handles, resultsPerPage = 6) {
-      const clean = handles.map(h => String(h || '').replace(/^@/, '').trim()).filter(Boolean);
+      const clean = handles.map(h => String(h || '').replace(/^@+/, '').trim()).filter(Boolean);
       if (clean.length === 0) return [];
       for (let attempt = 0; attempt < APIFY_ACCOUNTS.length; attempt++) {
+        if (stopApifyRequested) throw new Error('Đã dừng tiến trình theo yêu cầu.');
         const curAcc = APIFY_ACCOUNTS[activeApifyIndex];
+        currentApifyAbortController = new AbortController();
         try {
-          const r = await fetch(`https://api.apify.com/v2/acts/0FXVyOXXEmdGcV88a/run-sync-get-dataset-items?token=${encodeURIComponent(curAcc.token)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              profiles: clean,
-              resultsPerPage,
-              profileScrapeSections: ['videos'],
-              profileSorting: 'latest',
-              excludePinnedPosts: false,
-              shouldDownloadVideos: false,
-              shouldDownloadCovers: false,
-              downloadSubtitlesOptions: 'NEVER_DOWNLOAD_SUBTITLES',
-              shouldDownloadSlideshowImages: false,
-              shouldDownloadAvatars: false
-            })
-          });
+          const r = await fetchWithTimeout(
+            `https://api.apify.com/v2/acts/0FXVyOXXEmdGcV88a/run-sync-get-dataset-items?token=${encodeURIComponent(curAcc.token)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                profiles: clean,
+                resultsPerPage,
+                profileScrapeSections: ['videos'],
+                profileSorting: 'latest',
+                excludePinnedPosts: false,
+                shouldDownloadVideos: false,
+                shouldDownloadCovers: false,
+                downloadSubtitlesOptions: 'NEVER_DOWNLOAD_SUBTITLES',
+                shouldDownloadSlideshowImages: false,
+                shouldDownloadAvatars: false
+              })
+            },
+            90000,
+            currentApifyAbortController.signal
+          );
           if (r.ok) {
             const items = await r.json();
             if (Array.isArray(items)) return items;
           }
-          activeApifyIndex = (activeApifyIndex + 1) % APIFY_ACCOUNTS.length;
+          rotateApifyAccountIndex();
         } catch (e) {
-          activeApifyIndex = (activeApifyIndex + 1) % APIFY_ACCOUNTS.length;
+          if (stopApifyRequested || e?.name === 'AbortError') throw new Error('Đã dừng tiến trình quét Apify.');
+          rotateApifyAccountIndex();
+        } finally {
+          currentApifyAbortController = null;
         }
       }
-      throw new Error('Cả 3 tài khoản Apify đều hết hạn mức hoặc nghẽn kết nối!');
+      throw new Error('Cả 3 tài khoản Apify đều hết hạn mức hoặc hết thời gian chờ!');
     }
 
     async function ingestApifyItems(items, targetWeek, specificAccId = null) {
@@ -7708,14 +7930,81 @@
 
     function stopApifyScan() {
       stopApifyRequested = true;
-      showToast('🛑 Đang dừng tiến trình quét sau lô hiện tại...', 'warning');
+      try { currentApifyAbortController?.abort(); } catch (_) {}
+      showToast('🛑 Đang ngắt ngay tiến trình quét Apify...', 'warning');
     }
 
     function forceUnlockApify() {
+      stopApifyRequested = true;
+      try { currentApifyAbortController?.abort(); } catch (_) {}
+      currentApifyAbortController = null;
       isApifyScanning = false;
       stopApifyRequested = false;
       hideDynamicIsland();
       showToast('🔓 Đã mở khóa tiến trình Apify!', 'info');
+    }
+
+    // Tự động dọn dữ liệu snapshot của kênh đã xóa quá 10 ngày (phòng xóa nhầm, chạy 1 lần/phiên cho Admin)
+    async function purgeExpiredDeletedSnapshots() {
+      if (isOperatorSession() || purgedExpiredSnapshotsOnce) return;
+      if (!accountsSyncedFromCloud || !summarySyncedFromCloud) return;
+      purgedExpiredSnapshotsOnce = true;
+
+      const activeIds = new Set(accounts.map(a => a.id));
+      const nowMs = Date.now();
+      const expiredIds = [];
+      const restoreIds = [];
+
+      for (const [accId, entry] of Object.entries(accountStatsSummary || {})) {
+        if (!entry || typeof entry !== 'object') continue;
+        const delAt = Number(entry.deletedAt) || 0;
+        if (!delAt) continue;
+        if (activeIds.has(accId)) {
+          restoreIds.push(accId);
+        } else if (nowMs - delAt >= DELETED_SNAPSHOT_RETENTION_MS) {
+          expiredIds.push(accId);
+        }
+      }
+
+      if (restoreIds.length > 0) {
+        const patch = {};
+        restoreIds.forEach(id => {
+          const clean = { ...accountStatsSummary[id] };
+          delete clean.deletedAt;
+          accountStatsSummary[id] = clean;
+          patch[id] = clean;
+        });
+        persistAccountStatsSummaryLocal();
+        try {
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'account_stats_summary'), patch, { merge: true });
+        } catch (_) {}
+      }
+
+      if (expiredIds.length === 0) return;
+
+      const summaryDeletePatch = {};
+      for (const id of expiredIds) {
+        delete accountStatsSummary[id];
+        accountSnapshotsCache.delete(id);
+        if (typeof fsDeleteField === 'function') summaryDeletePatch[id] = fsDeleteField();
+        try {
+          await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'account_snapshots', id));
+        } catch (_) {}
+      }
+      persistAccountStatsSummaryLocal();
+      try {
+        if (typeof fsDeleteField === 'function' && Object.keys(summaryDeletePatch).length > 0) {
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'account_stats_summary'), summaryDeletePatch, { merge: true });
+        } else {
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'account_stats_summary'), accountStatsSummary);
+        }
+      } catch (_) {}
+    }
+
+    async function copyGrowthUid(uid) {
+      if (!uid) return;
+      await copyText(uid);
+      showToast(`📋 Đã copy User ID: ${uid}`, 'info');
     }
 
     // =========================================================================
@@ -8569,7 +8858,7 @@
       if (uidWrap) {
         if (meta.uid) {
           uidWrap.classList.remove('hidden');
-          uidWrap.innerHTML = `• <button type="button" onclick="copyText('${escapeJsAttr(meta.uid)}'); showToast('📋 Đã copy User ID: ${escapeJsAttr(meta.uid)}', 'info');" class="mono" style="color:var(--text-secondary);font-size:0.69rem;text-decoration:underline dotted;" title="Bấm để copy User ID cố định">ID: ${escapeHtml(meta.uid)}</button>`;
+          uidWrap.innerHTML = `• <button type="button" onclick="copyGrowthUid('${escapeJsAttr(meta.uid)}')" class="mono" style="color:var(--text-secondary);font-size:0.69rem;text-decoration:underline dotted;" title="Bấm để copy User ID cố định">ID: ${escapeHtml(meta.uid)}</button>`;
         } else {
           uidWrap.classList.add('hidden');
         }
@@ -9174,7 +9463,11 @@
         return;
       }
       let count = 0;
-      const batchObjs = [];
+      let skippedDup = 0;
+      const parsedCandidates = [];
+      const weeksToEnsure = new Set();
+      syncClockDateIfChanged(false);
+
       for (let r = 1; r < rawRows.length; r++) {
         const row = rawRows[r];
         if (!row || row.length === 0) continue;
@@ -9185,7 +9478,8 @@
         const linkVal = cleanTikTokUrl(String(row[7] || '').trim());
         const noteVal = sanitizeVN(row[9] || '').trim();
         if (!idolVal && !handleVal && !linkVal) continue;
-        if (linkVal && getInvalidLinkRecord(extractTikTokVideoId(linkVal), linkVal)) continue;
+        const vid = extractTikTokVideoId(linkVal);
+        if (linkVal && getInvalidLinkRecord(vid, linkVal)) continue;
 
         let stdDate = todayStr;
         let impTime = '';
@@ -9202,7 +9496,7 @@
           stdDate = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
         }
         if (!impTime && linkVal) {
-          const tsMs = decodeSnowflakeTimestamp(extractTikTokVideoId(linkVal));
+          const tsMs = decodeSnowflakeTimestamp(vid);
           if (tsMs) impTime = formatTimeHHMM(new Date(tsMs)).slice(0, 5);
         }
 
@@ -9213,29 +9507,53 @@
         if (!acc && idolVal) acc = accounts.find(a => extractCleanIdolName(a).toLowerCase() === idolVal.toLowerCase());
         if (!acc) continue;
 
-        const postId = `imp_${Date.now()}_${r}`;
+        const wkMon = getMondayOfWeekStr(stdDate);
+        weeksToEnsure.add(wkMon);
+        parsedCandidates.push({ r, acc, vid, stdDate, impTime, wkMon, catVal, linkVal, noteVal });
+      }
+
+      if (weeksToEnsure.size > 0) {
+        await Promise.all([...weeksToEnsure].map(wm => ensureWeekPostsLoaded(wm)));
+      }
+
+      const batchObjs = [];
+      for (const c of parsedCandidates) {
+        if (c.vid || c.linkVal) {
+          const existingDup = findExistingDuplicate(c.acc.id, c.vid, c.linkVal);
+          if (existingDup) {
+            skippedDup++;
+            continue;
+          }
+        }
+        const postId = c.vid ? `imp_${c.acc.id}_${c.vid}` : `imp_${Date.now()}_${c.r}`;
         const obj = {
           id: postId,
-          accountId: acc.id,
-          date: stdDate,
-          postTime: impTime,
-          weekMonday: getMondayOfWeekStr(stdDate),
-          category: catVal,
-          link: linkVal,
+          accountId: c.acc.id,
+          date: c.stdDate,
+          postTime: c.impTime,
+          weekMonday: c.wkMon,
+          category: c.catVal,
+          link: c.linkVal,
           status: 'ĐÃ ĐĂNG',
-          note: noteVal,
-          updatedAt: Date.now() + r
+          note: c.noteVal,
+          updatedAt: Date.now() + c.r
         };
         upsertLocalPost(obj);
         batchObjs.push(obj);
         count++;
       }
-      if (batchObjs.length > 0) {
-        try { await commitCollectionWritesBatch('posts', batchObjs); } catch (e) {}
-      }
       renderAll();
       closeReportHubModal();
-      showToast(`🎉 Đã nhập thành công ${count} bài đăng lên Firebase!`, 'success');
+      if (batchObjs.length > 0) {
+        try {
+          await commitCollectionWritesBatch('posts', batchObjs);
+          showToast(`🎉 Đã nhập mới ${count} bài lên Firebase${skippedDup ? ` (bỏ qua ${skippedDup} bài trùng)` : ''}!`, 'success');
+        } catch (e) {
+          warnFirestoreSyncError(`Nhập ${count} bài từ bảng tính`, e);
+        }
+      } else {
+        showToast(skippedDup > 0 ? `ℹ️ Toàn bộ ${skippedDup} bài đã có sẵn trên hệ thống (không tạo trùng).` : '⚠️ Không tìm thấy dòng bài hợp lệ nào để nhập.', 'info');
+      }
     }
 
     async function importFromGoogleSheetUrl() {
@@ -9248,8 +9566,9 @@
       }
       const csvUrl = `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv${tab ? '&sheet=' + encodeURIComponent(tab) : ''}`;
       try {
-        let res = await fetch(csvUrl).catch(() => null);
-        if (!res || !res.ok) res = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(csvUrl)}`);
+        let res = await fetchWithTimeout(csvUrl, {}, 12000).catch(() => null);
+        if (!res || !res.ok) res = await fetchWithTimeout(`https://api.allorigins.win/raw?url=${encodeURIComponent(csvUrl)}`, {}, 12000);
+        if (!res || !res.ok) throw new Error('HTTP ' + (res?.status || 'ERR'));
         const csvText = await res.text();
         const wb = XLSX.read(csvText, { type: 'string' });
         const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
@@ -9264,10 +9583,17 @@
       if (!file) return;
       const reader = new FileReader();
       reader.onload = async (ev) => {
-        const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
-        await ingestSpreadsheetRows(rows);
+        try {
+          const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+          const firstSheet = wb.SheetNames && wb.SheetNames[0];
+          if (!firstSheet) throw new Error('File không có sheet hợp lệ');
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, defval: '' });
+          await ingestSpreadsheetRows(rows);
+        } catch (err) {
+          showToast('⚠️ Không đọc được file Excel/CSV này (file lỗi hoặc sai định dạng)!', 'error');
+        }
       };
+      reader.onerror = () => showToast('⚠️ Lỗi đọc file từ thiết bị!', 'error');
       reader.readAsArrayBuffer(file);
       e.target.value = '';
     }
@@ -9381,6 +9707,10 @@
         if (sum && typeof sum === 'object') accountStatsSummary = sum;
       } catch (e) {}
       try {
+        const kpiC = JSON.parse(localStorage.getItem(KPI_TARGETS_CLOUD_CACHE_KEY) || 'null');
+        if (kpiC && typeof kpiC === 'object') kpiTargetsCloud = { default: kpiC.default || null, weeks: kpiC.weeks || {} };
+      } catch (e) {}
+      try {
         const idx = parseInt(localStorage.getItem('apify_active_account_index') || '0', 10);
         if (idx >= 0 && idx < APIFY_ACCOUNTS.length) activeApifyIndex = idx;
         apifyQuotaCache = JSON.parse(localStorage.getItem('ps_apify_quota_cache') || '{}');
@@ -9468,6 +9798,16 @@
         renderAll();
       });
 
+      // Đồng bộ mục tiêu KPI tuần giữa toàn bộ Admin & Operator (1 doc = 1 read / phiên)
+      onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'kpi_targets'), (snap) => {
+        if (snap.exists()) {
+          const d = snap.data() || {};
+          kpiTargetsCloud = { default: d.default || null, weeks: d.weeks || {}, updatedAt: d.updatedAt || 0 };
+          try { localStorage.setItem(KPI_TARGETS_CLOUD_CACHE_KEY, JSON.stringify(kpiTargetsCloud)); } catch (e) {}
+          renderAll();
+        }
+      });
+
       // Tối ưu Firestore: chỉ 1 doc summary cho toàn bộ badge biến động của 43+ kênh (= 1 read / phiên)
       onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'account_stats_summary'), (snap) => {
         const nextSummary = snap.exists() ? (snap.data() || {}) : {};
@@ -9479,17 +9819,20 @@
           }
         }
         accountStatsSummary = nextSummary;
+        summarySyncedFromCloud = true;
         persistAccountStatsSummaryLocal();
         renderAll();
         if (currentGrowthModalAccountId) {
           ensureAccountSnapshotsLoaded(currentGrowthModalAccountId).then(() => renderAccountGrowthModal(false));
         }
+        purgeExpiredDeletedSnapshots();
       });
 
       // Listen Accounts
       onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'accounts'), (snap) => {
         if (dot) dot.className = 'pulse-dot';
         if (txt) txt.textContent = 'Firebase Live Sync';
+        accountsSyncedFromCloud = true;
         if (!snap.empty) {
           const list = [];
           snap.forEach(s => list.push({ id: s.id, ...s.data() }));
@@ -9507,6 +9850,7 @@
           setupOperatorModeFromUrl();
           renderAll();
         }
+        purgeExpiredDeletedSnapshots();
       }, () => {
         groupCodesSyncedFromCloud = true;
         validateGroupPortalAccess();
@@ -9626,6 +9970,7 @@
       openAccountGrowthModal, openModalAccountGrowth, closeAccountGrowthModal,
       setAccountGrowthRange, setAccountGrowthMetric, toggleGrowthManualForm,
       submitGrowthManualEntry, deleteGrowthSnapshotDay, refreshSingleAccountStats, exportSingleAccountGrowthExcel,
+      copyGrowthUid, copyText, showToast,
       openReportHubModal, closeReportHubModal, switchReportHubTab, refreshReportPreview,
       copyPreviewedReport, copyQuickGroupReport, copyNewWeekAnnouncement,
       copyFormattedTableForSheets, downloadExcelReport, importFromGoogleSheetUrl, handleExcelFileImport,
