@@ -55,6 +55,11 @@ function handleAppScriptRequest(e) {
       payload = parsed.payload || {};
     }
 
+    // Xác thực bắt buộc bằng SHA-256 hash cho mọi tác vụ (chống truy cập trái phép)
+    if (!payload || String(payload.pass || "").trim() !== VALID_AUTH_HASH) {
+      throw new Error("AUTH_FAILED: Từ chối truy cập do sai mật mã xác thực.");
+    }
+
     let resultData = null;
 
     switch (action) {
@@ -621,6 +626,19 @@ function getSheetData(sheetName) {
  * Cập nhật thiết bị đăng nhập trực tiếp vào trang tính Tkhoan
  */
 function updateDeviceToMasterSheet(targetEmail, targetTiktok, targetName, newDeviceString, targetSheetName) {
+  const lock = LockService.getScriptLock();
+  const locked = lock.tryLock(10000);
+  if (!locked) {
+    throw new Error("Hệ thống đang bận lưu dữ liệu từ máy khác, vui lòng thử lại sau vài giây.");
+  }
+  try {
+    return updateDeviceToMasterSheetInternal(targetEmail, targetTiktok, targetName, newDeviceString, targetSheetName);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateDeviceToMasterSheetInternal(targetEmail, targetTiktok, targetName, newDeviceString, targetSheetName) {
   const ss = getMasterSpreadsheet();
   const cleanEmail = (targetEmail || "").toString().trim().toLowerCase();
   const cleanTiktok = (targetTiktok || "").toString().trim().toLowerCase();
@@ -710,12 +728,20 @@ function updateDeviceToMasterSheet(targetEmail, targetTiktok, targetName, newDev
     const emailW = (row[22] || "").toString().trim().toLowerCase();
     const nameZ = row.length > 25 ? (row[25] || "").toString().trim().toLowerCase() : "";
     const tiktokAA = row.length > 26 ? (row[26] || "").toString().trim().toLowerCase() : "";
-    if (emailW === "outlook" || emailW.includes("end data") || emailW.includes("end  data")) {
-      return null;
+    if (emailW !== "outlook" && !emailW.includes("end data") && !emailW.includes("end  data")) {
+      if (matchByMode(emailW, tiktokAA, nameZ, mode)) {
+        sheet.getRange(rowIdx + 1, 28).setValue(newDeviceString); // Cột AB
+        return { success: true, row: rowIdx + 1, section: "retire" };
+      }
     }
-    if (matchByMode(emailW, tiktokAA, nameZ, mode)) {
-      sheet.getRange(rowIdx + 1, 28).setValue(newDeviceString); // Cột AB
-      return { success: true, row: rowIdx + 1, section: "retire" };
+    // Kiểm tra xem tài khoản có nằm ở bảng phụ Retire (AF:AN) không để báo rõ thay vì báo không tìm thấy
+    if (row.length > 31) {
+      const emailAF = (row[31] || "").toString().trim().toLowerCase();
+      const nameAI = row.length > 34 ? (row[34] || "").toString().trim().toLowerCase() : "";
+      const tiktokAJ = row.length > 35 ? (row[35] || "").toString().trim().toLowerCase() : "";
+      if (emailAF !== "outlook" && !emailAF.includes("end data") && !emailAF.includes("end  data") && matchByMode(emailAF, tiktokAJ, nameAI, mode)) {
+        throw new Error("Tài khoản thuộc cột Retire phụ (AF:AN) không có cột thiết bị trên Google Sheet.");
+      }
     }
     return null;
   }
@@ -889,30 +915,63 @@ function getEmailVerificationCode(targetEmail) {
     username.length >= 6 ? username : null
   ].filter(Boolean);
 
+  const nowMs = Date.now();
+  const THIRTY_MIN_MS = 30 * 60 * 1000;
+  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+  function extractOtpFromText(body, allowFourDigitFallback) {
+    if (!body) return "";
+    // 1. Ưu tiên mã 6 chữ số (loại trừ mã rác cố định 184973)
+    const m6All = body.match(/\b\d{6}\b/g);
+    if (m6All) {
+      for (let k = 0; k < m6All.length; k++) {
+        if (m6All[k] !== "184973") return m6All[k];
+      }
+    }
+    // 2. Mã có tiền tố code / mã / verification / xác thực
+    const mPrefix = body.match(/(?:mã|code|otp|verification|xác thực|confirmation)[\s\:\-]*([0-9]{4,8})/i);
+    if (mPrefix && mPrefix[1] !== "184973") return mPrefix[1];
+
+    // 3. Dự phòng mã 4 chữ số nhưng loại trừ năm (2020-2035)
+    if (allowFourDigitFallback) {
+      const m4All = body.match(/\b\d{4}\b/g);
+      if (m4All) {
+        for (let k = 0; k < m4All.length; k++) {
+          const num = parseInt(m4All[k], 10);
+          if (num < 2020 || num > 2035) return m4All[k];
+        }
+      }
+    }
+    return "";
+  }
+
+  let fallbackCode24h = "";
+  let fallback4Digit = "";
+
   for (let q of searchQueries) {
     try {
       const threads = GmailApp.search(q, 0, 5);
       for (let thread of threads) {
         const msgs = thread.getMessages();
         for (let j = msgs.length - 1; j >= 0; j--) {
+          const msgDate = msgs[j].getDate();
+          const ageMs = msgDate ? (nowMs - msgDate.getTime()) : 0;
+          if (ageMs > ONE_DAY_MS) continue;
+
           const body = msgs[j].getPlainBody() + " " + msgs[j].getSubject();
-          
-          // 1. Tìm mã 6 chữ số TikTok / Gmail / Outlook
-          const m6 = body.match(/\b\d{6}\b/);
-          if (m6) return m6[0];
-
-          // 2. Tìm mã có tiền tố code / mã / verification / xác thực
-          const mPrefix = body.match(/(?:mã|code|otp|verification|xác thực|confirmation)[\s\:\-]*([0-9]{4,8})/i);
-          if (mPrefix) return mPrefix[1];
-
-          // 3. Tìm mã 4 chữ số (VD Outlook code 2026)
-          const m4 = body.match(/\b\d{4}\b/);
-          if (m4) return m4[0];
+          const strongCode = extractOtpFromText(body, false);
+          if (strongCode) {
+            if (ageMs <= THIRTY_MIN_MS) return strongCode;
+            if (!fallbackCode24h) fallbackCode24h = strongCode;
+          } else if (!fallback4Digit && ageMs <= THIRTY_MIN_MS) {
+            fallback4Digit = extractOtpFromText(body, true);
+          }
         }
       }
     } catch (e) {}
   }
-  return "";
+
+  return fallbackCode24h || fallback4Digit || "";
 }
 
 /**
@@ -969,15 +1028,21 @@ function checkEmailForwardStatus(targetEmail) {
  * Ghi nhận lịch sử thao tác thiết bị
  */
 function logDeviceAction(account, actionType, device) {
+  const lock = LockService.getScriptLock();
   try {
-    const ss = getMasterSpreadsheet();
-    let logSheet = ss.getSheetByName("Device_Logs");
-    if (!logSheet) {
-      logSheet = ss.insertSheet("Device_Logs");
-      logSheet.appendRow(["Thời gian", "Tài khoản", "Hành động", "Thiết bị"]);
+    if (lock.tryLock(5000)) {
+      const ss = getMasterSpreadsheet();
+      let logSheet = ss.getSheetByName("Device_Logs");
+      if (!logSheet) {
+        logSheet = ss.insertSheet("Device_Logs");
+        logSheet.appendRow(["Thời gian", "Tài khoản", "Hành động", "Thiết bị"]);
+      }
+      logSheet.appendRow([new Date(), account, actionType, device]);
     }
-    logSheet.appendRow([new Date(), account, actionType, device]);
-  } catch (e) {}
+  } catch (e) {
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
   return true;
 }
 

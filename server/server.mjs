@@ -592,12 +592,23 @@ function readRequestBody(req) {
 
 function parseGasJson(text) {
     try {
-        return JSON.parse(text);
-    } catch (_) {
-        return {
-            status: 'error',
-            message: 'Lỗi từ Google: ' + text.replace(/<[^>]+>/g, ' ').trim().substring(0, 120)
-        };
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') return parsed;
+    } catch (_) {}
+    return {
+        status: 'error',
+        proxyNetworkError: true,
+        message: 'Lỗi từ Google: ' + String(text || '').replace(/<[^>]+>/g, ' ').trim().substring(0, 120)
+    };
+}
+
+async function fetchGasWithTimeout(url, options = {}, timeoutMs = 18000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
     }
 }
 
@@ -606,23 +617,23 @@ async function forwardToGas(requestBody) {
     const encodedReq = encodeURIComponent(requestBody);
     if (encodedReq.length <= 3500) {
         try {
-            const getResp = await fetch(`${GAS_TARGET_URL}?req=${encodedReq}`, {
+            const getResp = await fetchGasWithTimeout(`${GAS_TARGET_URL}?req=${encodedReq}`, {
                 method: 'GET',
                 redirect: 'follow'
-            });
+            }, 18000);
             const getData = parseGasJson(await getResp.text());
-            if (getData && (getData.status === 'success' || getData.status === 'error')) {
+            if (getData && !getData.proxyNetworkError && (getData.status === 'success' || getData.status === 'error')) {
                 return getData;
             }
         } catch (_) {}
     }
 
-    const postResp = await fetch(GAS_TARGET_URL, {
+    const postResp = await fetchGasWithTimeout(GAS_TARGET_URL, {
         method: 'POST',
         body: requestBody,
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         redirect: 'follow'
-    });
+    }, 18000);
     return parseGasJson(await postResp.text());
 }
 
@@ -696,9 +707,12 @@ const server = http.createServer(async (req, res) => {
             } catch (_) {}
 
             const data = await forwardToGas(requestBody);
-            sendJson(res, 200, data);
+            sendJson(res, data && data.proxyNetworkError ? 502 : 200, data);
         } catch (error) {
-            sendJson(res, 200, { status: 'error', message: error.message });
+            const msg = error && error.name === 'AbortError'
+                ? 'Hết thời gian kết nối tới Google Apps Script (timeout)'
+                : (error && error.message) || 'Lỗi proxy nội bộ';
+            sendJson(res, 502, { status: 'error', proxyNetworkError: true, message: msg });
         }
         return;
     }

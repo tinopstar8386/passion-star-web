@@ -13,7 +13,6 @@
     <link rel="icon" href="./icon/2fa.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/2fa.png">
     <link rel="manifest" href="manifest.json">
-    <link rel="apple-touch-icon" href="./icon/2fa.svg">
 
     <!-- Tailwind CSS with Dark Mode -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -460,16 +459,34 @@
             }
         }
 
+        /* CSS Isolation cho màn hình khóa bảo mật */
+        #loginScreen:not(.hidden) ~ #authenticatedAppContent {
+            display: none !important;
+        }
+        @keyframes shimmer {
+            0% { opacity: 0.35; transform: scaleX(0.4); }
+            50% { opacity: 1; transform: scaleX(1); }
+            100% { opacity: 0.35; transform: scaleX(0.4); }
+        }
+        .animate-shimmer {
+            animation: shimmer 1.4s ease-in-out infinite;
+            transform-origin: center;
+        }
+
         /* Toast Container & Urgent Mobile/Desktop Alarm Layout */
         .toast-container { position: fixed; bottom: 20px; right: 16px; z-index: 100010; display: flex; flex-direction: column; gap: 8px; pointer-events: none; width: min(400px, calc(100vw - 24px)); max-height: 75vh; overflow-y: auto; padding-right: 2px; }
         .cyber-toast { background: rgba(15, 23, 42, 0.96); border: 1px solid rgba(99, 102, 241, 0.4); color: #f8fafc; padding: 11px 15px; border-radius: 14px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5); font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 10px; transform: translateX(120%) scale(0.9); opacity: 0; transition: all 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275); position: relative; overflow: hidden; backdrop-filter: blur(8px); width: 100%; box-sizing: border-box; flex-shrink: 0; }
         .cyber-toast.show { transform: translateX(0) scale(1); opacity: 1; }
         .cyber-toast.success { border-color: rgba(16, 185, 129, 0.5); }
         .cyber-toast.error { border-color: rgba(244, 63, 94, 0.5); }
+        .cyber-toast.info { border-color: rgba(56, 189, 248, 0.5); }
+        .cyber-toast.warning { border-color: rgba(245, 158, 11, 0.55); }
         .cyber-toast.alarm-toast { background: linear-gradient(135deg, rgba(69, 10, 26, 0.98) 0%, rgba(15, 23, 42, 0.98) 100%); box-shadow: 0 12px 30px -5px rgba(244, 63, 94, 0.45); pointer-events: auto; }
         .toast-progress { position: absolute; bottom: 0; left: 0; height: 2px; background: #6366f1; width: 100%; animation: toastProgress linear forwards; }
         .cyber-toast.success .toast-progress { background: #10b981; }
         .cyber-toast.error .toast-progress { background: #f43f5e; }
+        .cyber-toast.info .toast-progress { background: #38bdf8; }
+        .cyber-toast.warning .toast-progress { background: #f59e0b; }
         @media (max-width: 640px) {
             .toast-container { left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 62vh; }
         }
@@ -595,7 +612,7 @@
     </div>
 
     <!-- MÀN HÌNH KHÓA XÁC THỰC QUẢN TRỊ VIÊN (PIN / PASSCODE - PHONG CÁCH IDOL TRACKER) -->
-    <div id="loginScreen" class="fixed inset-0 z-[1000] bg-[#050811] flex items-center justify-center p-4 select-none overflow-hidden">
+    <div id="loginScreen" class="fixed inset-0 z-[100008] bg-[#050811] flex items-center justify-center p-4 select-none overflow-hidden transition-opacity duration-300">
         <!-- MA TRẬN CHỮ BẢO MẬT PHỦ KÍN TOÀN MÀN HÌNH (FULL-SCREEN CODE MATRIX, CÙNG MỘT MÀU ĐỒNG NHẤT) -->
         <canvas id="loginMatrixCanvas" class="absolute inset-0 pointer-events-none w-full h-full z-0"></canvas>
         <div class="pointer-events-none absolute inset-0 bg-radial-[ellipse_at_center,_transparent_20%,_rgba(5,8,17,0.7)_80%,_rgba(5,8,17,0.95)_100%] z-[1]"></div>
@@ -635,7 +652,7 @@
                     Từ chối truy cập: Sai mật khẩu
                 </p>
 
-                <button type="button" onclick="checkLogin()" id="loginBtn"
+                <button type="submit" id="loginBtn"
                         class="w-full h-11 rounded-xl bg-gradient-to-r from-pink-600 via-rose-600 to-indigo-600 hover:from-pink-500 hover:to-indigo-500 text-white text-xs font-black shadow-lg transition active:scale-95 cursor-pointer flex items-center justify-center gap-2">
                     <i class="fa-solid fa-key"></i>
                     <span>XÁC THỰC HỆ THỐNG</span>
@@ -644,11 +661,12 @@
 
             <div class="mt-4 text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
                 <i class="fa-solid fa-lock text-[10px]"></i>
-                <span>Tự động mã hóa SHA-256 bảo mật</span>
+                <span>Tự động mã hóa SHA-256 bảo mật • Tự khóa sau 5 phút</span>
             </div>
         </div>
     </div>
 
+    <div id="authenticatedAppContent" class="flex-1 flex flex-col min-h-0">
     <!-- MÀN HÌNH QUẢN LÝ THIẾT BỊ (DEVICE MODAL) -->
     <div id="deviceModal" class="fixed inset-0 z-50 hidden bg-slate-900/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 opacity-0 transition-opacity duration-300">
         <div class="smooth-modal-card bg-white dark:bg-slate-900 rounded-t-[28px] sm:rounded-3xl max-w-3xl w-full max-h-[90dvh] sm:max-h-[82vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100" id="deviceModalContent">
@@ -752,8 +770,8 @@
                             <span class="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0"><i class="fa-solid fa-layer-group text-indigo-500 mr-1"></i> Phạm vi:</span>
                             <div class="inline-flex rounded-xl p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium">
                                 <button type="button" id="scopeBtnCurrent" onclick="setForwardScanScope('current')" class="px-2.5 py-1 rounded-lg transition text-slate-600 dark:text-slate-400 hover:text-indigo-600">Tab này (<span id="forwardCurrentTabLabel">Passion Star</span>)</button>
-                                <button type="button" id="scopeBtnActive" onclick="setForwardScanScope('active')" class="px-2.5 py-1 rounded-lg transition text-indigo-600 bg-indigo-50 dark:bg-indigo-500/20 font-bold">5 Tab hoạt động (74)</button>
-                                <button type="button" id="scopeBtnAll" onclick="setForwardScanScope('all')" class="px-2.5 py-1 rounded-lg transition text-slate-600 dark:text-slate-400 hover:text-indigo-600">Tất cả gồm Retire (234)</button>
+                                <button type="button" id="scopeBtnActive" onclick="setForwardScanScope('active')" class="px-2.5 py-1 rounded-lg transition text-indigo-600 bg-indigo-50 dark:bg-indigo-500/20 font-bold">5 Tab hoạt động</button>
+                                <button type="button" id="scopeBtnAll" onclick="setForwardScanScope('all')" class="px-2.5 py-1 rounded-lg transition text-slate-600 dark:text-slate-400 hover:text-indigo-600">Tất cả gồm Retire</button>
                             </div>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
@@ -918,7 +936,7 @@
                 <div onclick="openForwardModal()" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-teal-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold flex items-center gap-2 shadow-sm shrink-0 whitespace-nowrap cursor-pointer hover:border-emerald-300 transition" title="Bấm để xem chi tiết Forward Mail tino.hohr@gmail.com">
                     <i class="fa-solid fa-envelope-circle-check text-emerald-400 text-sm"></i>
                     <div>
-                        <div id="headerForwardStatusText" class="leading-tight text-white font-extrabold text-[11px]">Forward: 8 Có Mail / 66 Chưa</div>
+                        <div id="headerForwardStatusText" class="leading-tight text-white font-extrabold text-[11px]">Forward: Đang cập nhật...</div>
                         <div class="text-[10px] text-emerald-300 font-medium">Hòm thư đích: tino.hohr@gmail.com</div>
                     </div>
                 </div>
@@ -1050,8 +1068,8 @@
                 <div>
                     <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Trạng Thái Forward</p>
                     <div class="flex items-baseline gap-2 mt-1">
-                        <p id="statCardForward" class="text-2xl font-extrabold text-emerald-600">31 Có Mail</p>
-                        <span id="statCardForwardMissing" class="text-[10px] font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded-full">Chưa</span>
+                        <p id="statCardForward" class="text-2xl font-extrabold text-emerald-600">0 Có Mail</p>
+                        <span id="statCardForwardMissing" class="text-[10px] font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded-full">0 Chưa</span>
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Về tino.hohr@gmail.com</p>
                 </div>
@@ -1136,10 +1154,10 @@
                             Tất cả Fwd
                         </button>
                         <button type="button" onclick="setForwardFilterPill('forwarded')" id="fwdTabForwarded" class="px-2.5 py-1 rounded-lg text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition cursor-pointer">
-                            🟢 Đã Fwd (8)
+                            🟢 Đã Fwd (0)
                         </button>
                         <button type="button" onclick="setForwardFilterPill('unforwarded')" id="fwdTabUnforwarded" class="px-2.5 py-1 rounded-lg text-xs font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer">
-                            🔴 Chưa Fwd (5)
+                            🔴 Chưa Fwd (0)
                         </button>
                     </div>
 
@@ -1218,11 +1236,48 @@
             </div>
         </section>
     </main>
+    </div> <!-- /#authenticatedAppContent -->
 
     <!-- KỊCH BẢN JAVASCRIPT -->
     <script>
         const API_URL = "/api/proxy";
         const GAS_DIRECT_URL = "https://script.google.com/macros/s/AKfycbyTs0IMHFSOi9NH-UPPCq85oieHpM7w_dKE1WdJxj01vDB4ycdwPvo9udh8Df-Ashg_Fg/exec";
+        const AUTH_FALLBACK_HASH = "11fbfb0a6a696da38da248f9568be2c32c43bd89812696fccc1d068ba41b8bf5";
+        const AUTO_LOCK_MS = 5 * 60 * 1000; // Tự động khóa màn hình sau 5 phút không thao tác
+
+        function safeStorageSet(key, value) {
+            try {
+                localStorage.setItem(key, value);
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+
+        let sharedAudioCtx = null;
+        function getSharedAudioContext() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return null;
+                if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+                    sharedAudioCtx = new AudioCtx();
+                }
+                if (sharedAudioCtx.state === 'suspended') {
+                    sharedAudioCtx.resume().catch(() => {});
+                }
+                return sharedAudioCtx;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        const modalCloseTimers = {};
+        function clearModalCloseTimer(id) {
+            if (modalCloseTimers[id]) {
+                clearTimeout(modalCloseTimers[id]);
+                delete modalCloseTimers[id];
+            }
+        }
 
         // Hỗ trợ cuộn trang tự nhiên mượt mà (không khóa hay chặn cuộn chuột)
         function resetViewportScroll() {
@@ -1235,28 +1290,43 @@
                 const callbackName = 'gas_cb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
                 const script = document.createElement('script');
                 const reqData = encodeURIComponent(JSON.stringify({ action: action, payload: payload }));
+                let settled = false;
+
+                function detachScript(keepNoopStub) {
+                    clearTimeout(timeoutId);
+                    if (script.parentNode) script.parentNode.removeChild(script);
+                    if (keepNoopStub) {
+                        window[callbackName] = function() {};
+                        setTimeout(() => { try { delete window[callbackName]; } catch (_) {} }, 60000);
+                    } else {
+                        try { delete window[callbackName]; } catch (_) { window[callbackName] = undefined; }
+                    }
+                }
+
                 const timeoutId = setTimeout(() => {
-                    cleanup();
+                    if (settled) return;
+                    settled = true;
+                    detachScript(true);
                     reject(new Error("Quá thời gian kết nối máy chủ."));
                 }, 20000);
 
-                function cleanup() {
-                    clearTimeout(timeoutId);
-                    delete window[callbackName];
-                    if (script.parentNode) script.parentNode.removeChild(script);
-                }
-
                 window[callbackName] = function(jsonRes) {
-                    cleanup();
+                    if (settled) return;
+                    settled = true;
+                    detachScript(false);
                     if (!jsonRes || jsonRes.status === 'error') {
-                        reject(new Error((jsonRes && jsonRes.message) || "Lỗi từ máy chủ."));
+                        const err = new Error((jsonRes && jsonRes.message) || "Lỗi từ máy chủ.");
+                        if (jsonRes && jsonRes.status === 'error') err.isServerError = true;
+                        reject(err);
                     } else {
                         resolve(jsonRes.data);
                     }
                 };
 
                 script.onerror = function() {
-                    cleanup();
+                    if (settled) return;
+                    settled = true;
+                    detachScript(true);
                     reject(new Error("Không thể kết nối tới máy chủ."));
                 };
 
@@ -1265,11 +1335,14 @@
             });
         }
 
-        async function syncCurrentSheetToFirebase() {
+        async function syncCurrentSheetToFirebase(expectedSheetName = currentSheetName) {
             try {
-                if (window.db && window.fs && currentSheetName) {
-                    const safeID = currentSheetName.replace(/\s+/g, '_');
-                    await window.fs.setDoc(window.fs.doc(window.db, "2fa_cache", safeID), { dataArray: allData });
+                if (window.db && window.fs && expectedSheetName && expectedSheetName === currentSheetName) {
+                    const safeID = expectedSheetName.replace(/\s+/g, '_');
+                    await window.fs.setDoc(window.fs.doc(window.db, "2fa_cache", safeID), {
+                        dataArray: allData,
+                        updatedAt: Date.now()
+                    });
                 }
             } catch (e) {
                 console.error("Lỗi đồng bộ Firebase:", e);
@@ -1280,14 +1353,19 @@
             if (window.location.protocol === 'file:' || window.location.protocol === 'content:') {
                 return runScriptJSONP(action, payload);
             }
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timeoutId = controller ? setTimeout(() => controller.abort(), 18000) : null;
+
             return fetch(API_URL, {
                 method: 'POST',
                 redirect: 'follow',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: action, payload: payload })
+                body: JSON.stringify({ action: action, payload: payload }),
+                signal: controller ? controller.signal : undefined
             })
             .then(async res => {
-                // Nếu chạy trên local/static server không có /api/proxy (404/405/5xx), tự động chuyển sang JSONP
+                if (timeoutId) clearTimeout(timeoutId);
+                // Nếu chạy trên local/static server không có /api/proxy hoặc proxy lỗi 5xx, tự động chuyển sang JSONP
                 if (!res.ok) {
                     return runScriptJSONP(action, payload);
                 }
@@ -1299,8 +1377,11 @@
                     // Phản hồi không phải JSON (VD: trang HTML 404/rewrite của static host) -> fallback JSONP
                     return runScriptJSONP(action, payload);
                 }
-                if (jsonRes.status === 'error') {
-                    const err = new Error(jsonRes.message);
+                if (jsonRes && jsonRes.proxyNetworkError) {
+                    return runScriptJSONP(action, payload);
+                }
+                if (jsonRes && jsonRes.status === 'error') {
+                    const err = new Error(jsonRes.message || 'Lỗi từ máy chủ');
                     err.isServerError = true;
                     throw err;
                 }
@@ -1311,7 +1392,8 @@
                 return jsonRes.data;
             })
             .catch(err => {
-                if (err.isServerError || (err.message && err.message.includes("AUTH_FAILED"))) {
+                if (timeoutId) clearTimeout(timeoutId);
+                if (err && (err.isServerError || (err.message && err.message.includes("AUTH_FAILED")))) {
                     throw err;
                 }
                 return runScriptJSONP(action, payload);
@@ -1389,10 +1471,14 @@
 
         // ================= MA TRẬN CHỮ BẢO MẬT (FULL-SCREEN CODE MATRIX - CÙNG MỘT MÀU ĐỒNG NHẤT) =================
         let matrixAnimFrameId = null;
+        let matrixResizeHandler = null;
         function initMatrixBackground() {
             const canvas = document.getElementById('loginMatrixCanvas');
             if (!canvas) return;
             const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+
+            stopMatrixBackground();
 
             const fontSize = 14;
             let columns = 0;
@@ -1409,8 +1495,8 @@
                 }
             }
             resizeCanvas();
-            window.removeEventListener('resize', resizeCanvas);
-            window.addEventListener('resize', resizeCanvas);
+            matrixResizeHandler = resizeCanvas;
+            window.addEventListener('resize', matrixResizeHandler);
 
             // Tập ký tự ma trận: Chữ cái, số, hex, token, ký tự công nghệ
             const MATRIX_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#@$%&*<>[]{}0x7F0xA4SEC2FASHAPASSIONNODE';
@@ -1447,7 +1533,6 @@
                 matrixAnimFrameId = requestAnimationFrame(renderMatrix);
             }
 
-            if (matrixAnimFrameId) cancelAnimationFrame(matrixAnimFrameId);
             renderMatrix();
         }
 
@@ -1455,6 +1540,10 @@
             if (matrixAnimFrameId) {
                 cancelAnimationFrame(matrixAnimFrameId);
                 matrixAnimFrameId = null;
+            }
+            if (matrixResizeHandler) {
+                window.removeEventListener('resize', matrixResizeHandler);
+                matrixResizeHandler = null;
             }
         }
 
@@ -1522,7 +1611,7 @@
             const err = document.getElementById('loginError');
             if (passInput) {
                 passInput.disabled = true;
-                passInput.classList.add('animate-shake', '!border-rose-500');
+                passInput.classList.add('pin-shake', '!border-rose-500');
             }
             if (err) {
                 err.classList.remove('hidden');
@@ -1537,7 +1626,7 @@
                 if (passInput) {
                     passInput.disabled = false;
                     passInput.value = '';
-                    passInput.classList.remove('animate-shake', '!border-rose-500');
+                    passInput.classList.remove('pin-shake', '!border-rose-500');
                     passInput.focus();
                 }
                 if (err) err.classList.add('hidden');
@@ -1545,7 +1634,8 @@
         }
 
         function executeStealthUnlock() {
-            if (isStealthLocked) return;
+            if (isStealthLocked || isLoggingIn) return;
+            isLoggingIn = true;
             const stealthEl = document.getElementById('stealthPassTrigger');
             if (stealthEl) {
                 stealthEl.classList.remove('text-white/[0.10]', 'text-white/40', 'text-white/50');
@@ -1556,18 +1646,21 @@
             const passInput = document.getElementById('passcodeInput');
             if (shimmer) {
                 shimmer.classList.remove('opacity-0');
-                shimmer.classList.add('animate-[shimmer_1.5s_infinite]');
+                shimmer.classList.add('animate-shimmer');
             }
             if (btn) {
                 btn.innerHTML = '<i class="fa-solid fa-fingerprint fa-fade"></i> <span>Đang xác thực...</span>';
                 btn.disabled = true;
             }
             // Mật mã xác thực ủy quyền bảo mật máy chủ
-            sessionPass = "11fbfb0a6a696da38da248f9568be2c32c43bd89812696fccc1d068ba41b8bf5";
+            sessionPass = AUTH_FALLBACK_HASH;
             setTimeout(() => {
+                isLoggingIn = false;
                 proceedToMainScreen(shimmer, btn, passInput);
+                resetTimer(true);
                 loadData();
                 fetchConfigDevices();
+                runScript('getColumnWidths', { pass: sessionPass }).then(applySavedWidths).catch(() => {});
                 showToast('Xác thực bảo mật thành công!', 'success');
             }, 200);
         }
@@ -1838,9 +1931,7 @@
                 }
                 const passInput = document.getElementById('passcodeInput');
                 if (e.target === passInput) {
-                    if (e.key === 'Enter') {
-                        checkLogin();
-                    }
+                    // Để <form onsubmit> xử lý Enter duy nhất 1 lần, tránh double-submit
                     return;
                 }
                 // Bỏ qua các phím hệ thống
@@ -1857,19 +1948,32 @@
                     }
                 }
             }
+            // Phím tắt '/' focus ô tìm kiếm khi đã mở khóa
+            if (e.key === '/' && sessionPass && !e.ctrlKey && !e.altKey && !e.metaKey) {
+                const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+                if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+                    e.preventDefault();
+                    const sInput = document.getElementById('searchInput');
+                    if (sInput) { sInput.focus(); sInput.select(); }
+                }
+            }
             if (e.key === 'Escape') {
                 const globalDrop = document.getElementById('globalDeviceDropdown');
                 if (globalDrop && !globalDrop.classList.contains('hidden')) {
-                    globalDrop.classList.add('hidden');
-                    delete globalDrop.dataset.activeIndex;
-                    delete globalDrop.dataset.navigated;
+                    hideGlobalDropdown();
                     return;
                 }
-                if (!document.getElementById('deviceModal').classList.contains('hidden')) closeDeviceEditor();
-                if (!document.getElementById('scanModal').classList.contains('hidden')) closeScanModal();
+                if (!document.getElementById('deviceModal')?.classList.contains('hidden')) closeDeviceEditor();
+                if (!document.getElementById('scanModal')?.classList.contains('hidden')) closeScanModal();
                 if (!document.getElementById('forwardModal')?.classList.contains('hidden')) closeForwardModal();
+                if (!document.getElementById('deviceAuditLogModal')?.classList.contains('hidden')) closeDeviceAuditLogModal();
                 const activeInlineInputs = document.querySelectorAll('input[id^="inline-edit-"]');
-                if (activeInlineInputs.length > 0) renderTable(allData);
+                if (activeInlineInputs.length > 0) {
+                    activeInlineInputs.forEach(inp => {
+                        const rIdx = parseInt(inp.dataset.rowIndex, 10);
+                        if (!isNaN(rIdx)) updateRowDeviceCell(rIdx);
+                    });
+                }
             }
         });
 
@@ -1901,23 +2005,54 @@
 
         function showToast(message, type = 'success', duration = 3000) {
             const container = document.getElementById('toastContainer');
+            if (!container) return;
+            const validType = ['success', 'error', 'info', 'warning'].includes(type) ? type : 'success';
             const toast = document.createElement('div');
-            toast.className = `cyber-toast ${type}`;
-            let icon = type === 'success' ? '<i class="fa-solid fa-circle-check text-emerald-400"></i>' : '<i class="fa-solid fa-triangle-exclamation text-rose-400"></i>';
-            toast.innerHTML = `${icon}<span>${message}</span><div class="toast-progress" style="animation-duration: ${duration}ms"></div>`;
+            toast.className = `cyber-toast ${validType}`;
+            const iconMap = {
+                success: '<i class="fa-solid fa-circle-check text-emerald-400 shrink-0"></i>',
+                error: '<i class="fa-solid fa-triangle-exclamation text-rose-400 shrink-0"></i>',
+                info: '<i class="fa-solid fa-circle-info text-sky-400 shrink-0"></i>',
+                warning: '<i class="fa-solid fa-triangle-exclamation text-amber-400 shrink-0"></i>'
+            };
+            toast.innerHTML = `${iconMap[validType]}<span class="toast-msg-text break-words min-w-0 flex-1"></span><div class="toast-progress" style="animation-duration: ${duration}ms"></div>`;
+            const msgSpan = toast.querySelector('.toast-msg-text');
+            if (msgSpan) msgSpan.textContent = String(message || '');
             container.appendChild(toast);
             setTimeout(() => toast.classList.add('show'), 10);
             setTimeout(() => { toast.classList.remove('show'); setTimeout(() => toast.remove(), 400); }, duration);
         }
 
-        function resetTimer() {
+        let lastUserActionTimestamp = Date.now();
+        let lastTimerResetAt = 0;
+
+        function resetTimer(force = false) {
+            const now = Date.now();
+            lastUserActionTimestamp = now;
+            if (!force && (now - lastTimerResetAt) < 1000) return;
+            lastTimerResetAt = now;
             clearTimeout(inactivityTimer);
-            if (sessionPass !== "") inactivityTimer = setTimeout(lockApp, 300000);
+            if (sessionPass !== "") {
+                inactivityTimer = setTimeout(() => {
+                    if (sessionPass !== "") {
+                        lockApp();
+                        showToast('🔒 Đã tự động khóa màn hình sau 5 phút không thao tác', 'warning', 4000);
+                    }
+                }, AUTO_LOCK_MS);
+            }
         }
 
-        ['mousemove', 'mousedown', 'keypress', 'scroll', 'touchstart'].forEach(evt =>
-            document.addEventListener(evt, resetTimer, true)
+        ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'].forEach(evt =>
+            document.addEventListener(evt, () => resetTimer(false), { capture: true, passive: true })
         );
+
+        // Kiểm tra định kỳ (phòng trường hợp máy ngủ đông hoặc trình duyệt throttle setTimeout ở tab nền)
+        setInterval(() => {
+            if (sessionPass !== "" && (Date.now() - lastUserActionTimestamp) >= AUTO_LOCK_MS) {
+                lockApp();
+                showToast('🔒 Đã tự động khóa màn hình sau 5 phút không thao tác', 'warning', 4000);
+            }
+        }, 15000);
 
         // ================= LOGIC BÁO ĐỘNG KHẨN THIẾT BỊ [TẠM] (ALL SHEETS, PC / MOBILE / DESKTOP APP) =================
         const TEMP_ALARMS_KEY = 'passion_temp_device_alarms';
@@ -2194,10 +2329,10 @@
             return `Đã quá ${elapsedHours} tiếng (từ ${alarm.dateAdded || 'hôm trước'}) — Cần out ngay!`;
         }
 
-        function isDeviceOverdueInTable(item, deviceText) {
+        function isDeviceOverdueInTable(item, deviceText, cachedAlarms = null) {
             if (!item || !isTemporaryDeviceText(deviceText)) return false;
             const account = item.tenIdol || item.email || '';
-            const alarms = loadTempAlarms();
+            const alarms = Array.isArray(cachedAlarms) ? cachedAlarms : loadTempAlarms();
             const match = findTempAlarmMatch(alarms, currentSheetName, account, deviceText, item.email || '');
             // Chưa có mốc trong localStorage -> chờ checkPrimeRadiantAlarms / Firestore đồng bộ trước, không báo quá hạn giả
             if (!match) return false;
@@ -2337,10 +2472,8 @@
 
         function playUrgentAlarmBeep() {
             try {
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (!AudioCtx) return;
-                const ctx = new AudioCtx();
-                if (ctx.state === 'suspended') ctx.resume();
+                const ctx = getSharedAudioContext();
+                if (!ctx) return;
                 const now = ctx.currentTime;
                 [0, 0.22].forEach(offset => {
                     const osc = ctx.createOscillator();
@@ -2358,13 +2491,18 @@
             } catch (_) {}
         }
 
-        function renderTempDeviceUrgentBanner(overdueAlarms, trackingAlarms) {
+        function renderTempDeviceUrgentBanner(overdueAlarms, trackingAlarms, overdueOtherSheets = []) {
             const banner = document.getElementById('tempDeviceUrgentBanner');
             if (!banner) return;
 
+            const combinedOverdue = [
+                ...(Array.isArray(overdueAlarms) ? overdueAlarms : []),
+                ...(Array.isArray(overdueOtherSheets) ? overdueOtherSheets : [])
+            ];
+
             // Chỉ hiện banner báo động khi có thiết bị [TẠM] đã qua ngày mới / quá 24h;
             // thiết bị mới thêm trong ngày hôm nay sẽ chỉ âm thầm theo dõi tới ngày mai.
-            if (!overdueAlarms || overdueAlarms.length === 0) {
+            if (combinedOverdue.length === 0) {
                 banner.classList.add('hidden');
                 banner.innerHTML = '';
                 syncStickyHeaderTop();
@@ -2381,7 +2519,7 @@
 
             const titleWrap = document.createElement('div');
             titleWrap.className = 'flex items-center gap-2 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-extrabold';
-            titleWrap.innerHTML = `<i class="fa-solid fa-bell text-rose-500 animate-bounce shrink-0"></i><span>CẢNH BÁO GẤP: Có ${overdueAlarms.length} thiết bị [TẠM] đã qua ngày / quá 24h cần OUT ngay!</span>`;
+            titleWrap.innerHTML = `<i class="fa-solid fa-bell text-rose-500 animate-bounce shrink-0"></i><span>CẢNH BÁO GẤP: Có ${combinedOverdue.length} thiết bị [TẠM] đã qua ngày / quá 24h cần OUT ngay!</span>`;
             topRow.appendChild(titleWrap);
 
             const btnReopen = document.createElement('button');
@@ -2394,14 +2532,17 @@
 
             const chipsWrap = document.createElement('div');
             chipsWrap.className = 'mt-2 flex flex-wrap gap-1.5';
-            overdueAlarms.forEach(({ alarm }) => {
+            combinedOverdue.forEach(({ alarm }) => {
                 const chip = document.createElement('button');
                 chip.type = 'button';
                 chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-500/50 text-[11px] font-bold text-slate-800 dark:text-slate-100 hover:border-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer max-w-full';
                 const accDisplay = (alarm.email && String(alarm.email).trim().toLowerCase() !== String(alarm.account || '').trim().toLowerCase())
                     ? `${alarm.account} (${alarm.email})`
                     : (alarm.account || alarm.email);
-                chip.innerHTML = `<span class="text-rose-600 dark:text-rose-400 shrink-0 truncate max-w-[200px]">${escapeHtml(accDisplay)}</span><span class="text-slate-400">•</span><span class="truncate text-amber-700 dark:text-amber-300">${escapeHtml(stripTempPrefix(alarm.device))}</span><span class="text-[10px] text-rose-500 shrink-0">[Mở &amp; Out]</span>`;
+                const otherSheetTag = (alarm.sheetName && !isSameSheetName(alarm.sheetName, currentSheetName))
+                    ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-400/30 shrink-0">${escapeHtml(alarm.sheetName)}</span>`
+                    : '';
+                chip.innerHTML = `${otherSheetTag}<span class="text-rose-600 dark:text-rose-400 shrink-0 truncate max-w-[200px]">${escapeHtml(accDisplay)}</span><span class="text-slate-400">•</span><span class="truncate text-amber-700 dark:text-amber-300">${escapeHtml(stripTempPrefix(alarm.device))}</span><span class="text-[10px] text-rose-500 shrink-0">[Mở &amp; Out]</span>`;
                 chip.addEventListener('click', () => focusAndOpenTempDeviceRow(alarm));
                 chipsWrap.appendChild(chip);
             });
@@ -2436,12 +2577,8 @@
             if (rowIndex >= 0) {
                 let tr = document.querySelector(`tr[data-index="${rowIndex}"]`);
                 if (!tr) {
-                    // Nếu đang bị ẩn do bộ lọc tìm kiếm, hủy lọc để hiện đúng dòng tài khoản
-                    const searchInput = document.getElementById('searchInput');
-                    if (searchInput && searchInput.value.trim()) {
-                        searchInput.value = '';
-                        document.getElementById('clearSearchBtn')?.classList.add('hidden');
-                    }
+                    // Nếu đang bị ẩn do bộ lọc tìm kiếm hoặc dropdown, hủy toàn bộ bộ lọc để hiện đúng dòng tài khoản
+                    resetAllFilterControlsUI();
                     renderTable(allData);
                     tr = document.querySelector(`tr[data-index="${rowIndex}"]`);
                 }
@@ -2470,12 +2607,13 @@
             const remainingDevices = currentDevices.filter(d => normalizeDeviceText(d).toLowerCase() !== targetNorm);
 
             if (remainingDevices.length === currentDevices.length) {
-                removeTempAlarmForDevice(alarm.account, alarm.device, alarm.sheetName || currentSheetName);
+                removeTempAlarmForDevice(alarm.account, alarm.device, alarm.sheetName || currentSheetName, item.email || alarm.email || '');
                 checkPrimeRadiantAlarms({ silent: true });
                 return;
             }
 
             const newDeviceString = remainingDevices.join(', ');
+            const activeSheet = alarm.sheetName || currentSheetName;
             const actionBtn = toastEl ? toastEl.querySelector('.alarm-quick-remove-btn') : null;
             if (actionBtn) {
                 actionBtn.disabled = true;
@@ -2487,7 +2625,7 @@
                 targetTiktok: item.tiktokId,
                 targetName: item.tenIdol,
                 newDeviceString: newDeviceString,
-                sheetName: alarm.sheetName || currentSheetName,
+                sheetName: activeSheet,
                 pass: sessionPass
             })
             .then(async () => {
@@ -2497,14 +2635,20 @@
                     device: alarm.device,
                     pass: sessionPass
                 }).catch(() => {});
+                logLocalDeviceAudit('Xóa thiết bị [TẠM]', item.tenIdol || item.email, alarm.device);
 
-                allData[rowIndex].thietBiIdol = newDeviceString;
-                allData[rowIndex].thietBiTroLi = "";
-                syncCurrentSheetToFirebase();
+                const isStillSameRow = isSameSheetName(activeSheet, currentSheetName) && allData[rowIndex] === item;
+                if (isStillSameRow) {
+                    allData[rowIndex].thietBiIdol = newDeviceString;
+                    allData[rowIndex].thietBiTroLi = "";
+                    syncCurrentSheetToFirebase(currentSheetName);
+                }
                 await waitFirestoreSyncBriefly(
-                    removeTempAlarmForDevice(alarm.account, alarm.device, alarm.sheetName || currentSheetName, item.email || '')
+                    removeTempAlarmForDevice(alarm.account, alarm.device, activeSheet, item.email || alarm.email || '')
                 );
-                updateRowDeviceCell(rowIndex);
+                if (isStillSameRow) {
+                    updateRowDeviceCell(rowIndex);
+                }
                 checkPrimeRadiantAlarms({ silent: true });
                 showToast(`✅ Đã xóa thiết bị [TẠM] khỏi ${item.tenIdol || item.email}!`, 'success', 4000);
             })
@@ -2635,11 +2779,11 @@
                 }
             });
 
-            if (mutated || options.syncFirestore) {
-                saveTempAlarms(alarms, { syncFirestore: Boolean(options.syncFirestore), deletedIds });
+            if (mutated || options.forceFirestoreSync) {
+                saveTempAlarms(alarms, { syncFirestore: Boolean(mutated || options.forceFirestoreSync), deletedIds });
             }
 
-            renderTempDeviceUrgentBanner(overdueInSheet, trackingInSheet);
+            renderTempDeviceUrgentBanner(overdueInSheet, trackingInSheet, overdueOtherSheets);
 
             // Đồng bộ lại badge trong tất cả các ô có thiết bị [TẠM] (cả quá hạn lẫn đang theo dõi trong ngày)
             const rowsToRefresh = new Set([
@@ -2768,47 +2912,68 @@
         }, 60000);
 
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && sessionPass && Array.isArray(allData) && allData.length > 0) {
-                syncTempAlarmsFromFirestore().finally(() => checkPrimeRadiantAlarms());
+            if (document.visibilityState === 'visible' && sessionPass) {
+                if ((Date.now() - lastUserActionTimestamp) >= AUTO_LOCK_MS) {
+                    lockApp();
+                    showToast('🔒 Đã tự động khóa màn hình sau 5 phút không thao tác', 'warning', 4000);
+                    return;
+                }
+                if (Array.isArray(allData) && allData.length > 0) {
+                    syncTempAlarmsFromFirestore().finally(() => checkPrimeRadiantAlarms());
+                }
             }
         });
 
+        let stickySyncRaf = null;
         function syncStickyHeaderTop() {
-            const mainHeader = document.getElementById('mainHeader');
-            const filterRow = document.getElementById('dirFilterRow');
-            let navH = 58;
-            if (mainHeader) {
-                const h = mainHeader.offsetHeight;
-                if (h > 0) {
-                    navH = h;
-                    document.documentElement.style.setProperty('--top-nav-height', navH + 'px');
+            if (stickySyncRaf) return;
+            stickySyncRaf = requestAnimationFrame(() => {
+                stickySyncRaf = null;
+                const mainHeader = document.getElementById('mainHeader');
+                const filterRow = document.getElementById('dirFilterRow');
+                let navH = 58;
+                if (mainHeader) {
+                    const h = mainHeader.offsetHeight;
+                    if (h > 0) {
+                        navH = h;
+                        document.documentElement.style.setProperty('--top-nav-height', navH + 'px');
+                    }
                 }
-            }
-            if (filterRow) {
-                const fh = filterRow.offsetHeight;
-                if (fh > 0) {
-                    document.documentElement.style.setProperty('--dir-filter-height', fh + 'px');
-                    document.documentElement.style.setProperty('--combined-sticky-top', (navH + fh) + 'px');
+                if (filterRow) {
+                    const fh = filterRow.offsetHeight;
+                    if (fh > 0) {
+                        document.documentElement.style.setProperty('--dir-filter-height', fh + 'px');
+                        document.documentElement.style.setProperty('--combined-sticky-top', (navH + fh) + 'px');
+                    }
                 }
-            }
+            });
         }
         window.addEventListener('resize', syncStickyHeaderTop);
-        window.addEventListener('scroll', syncStickyHeaderTop, { passive: true });
-        document.addEventListener('DOMContentLoaded', function() {
+
+        let appBootstrapped = false;
+        let totpIntervalId = null;
+        function bootstrapAppOnce() {
+            if (appBootstrapped) return;
+            appBootstrapped = true;
+
             syncStickyHeaderTop();
+            if (typeof ResizeObserver !== 'undefined') {
+                const ro = new ResizeObserver(() => syncStickyHeaderTop());
+                const hdr = document.getElementById('mainHeader');
+                const flt = document.getElementById('dirFilterRow');
+                if (hdr) ro.observe(hdr);
+                if (flt) ro.observe(flt);
+            }
             initStealthKey();
             initMatrixBackground();
             rebuildDeviceSuggestions();
-        });
-
-        window.onload = function() {
-            initStealthKey();
-            initMatrixBackground();
-            setInterval(updateTOTPs, 1000);
             initResizableColumns();
-            runScript('getColumnWidths').then(applySavedWidths).catch(() => {});
-            syncStickyHeaderTop();
-        };
+            updateQuickStats();
+            if (!totpIntervalId) {
+                totpIntervalId = setInterval(updateTOTPs, 1000);
+            }
+        }
+        document.addEventListener('DOMContentLoaded', bootstrapAppOnce);
 
         function generateSkeletonHTML() {
             let html = '';
@@ -2819,8 +2984,8 @@
                         <td class="skeleton-td hidden md:table-cell w-[3%] py-3.5 px-2 text-center border-b md:border-r border-slate-200 dark:border-slate-700">
                             <div class="w-4 h-4 mx-auto bg-slate-200 dark:bg-slate-700/80 rounded"></div>
                         </td>
-                        <!-- Col 2: Team (11%) -->
-                        <td class="skeleton-td hidden md:table-cell w-[11%] py-3.5 px-2 text-center border-b md:border-r border-slate-200 dark:border-slate-700">
+                        <!-- Col 2: Team (9%) -->
+                        <td class="skeleton-td hidden md:table-cell w-[9%] py-3.5 px-2 text-center border-b md:border-r border-slate-200 dark:border-slate-700">
                             <div class="h-5 bg-slate-200 dark:bg-slate-700/80 rounded-md w-20 mx-auto"></div>
                         </td>
                         <!-- Col 3: Email & Lấy mã (21%) -->
@@ -2828,8 +2993,8 @@
                             <div class="h-8 bg-slate-200 dark:bg-slate-700/80 rounded-lg w-full md:max-w-[220px] mb-1.5"></div>
                             <div class="h-7 bg-slate-200 dark:bg-slate-700/80 rounded-lg w-full md:max-w-[220px]"></div>
                         </td>
-                        <!-- Col 4: Pass Tiktok (16%) -->
-                        <td class="skeleton-td w-full md:w-[16%] p-2 md:py-3.5 md:px-2.5 border-b md:border-r border-slate-200 dark:border-slate-700">
+                        <!-- Col 4: Pass Tiktok (18%) -->
+                        <td class="skeleton-td w-full md:w-[18%] p-2 md:py-3.5 md:px-2.5 border-b md:border-r border-slate-200 dark:border-slate-700">
                             <div class="h-7 bg-slate-200 dark:bg-slate-700/80 rounded-lg w-full md:max-w-[180px]"></div>
                         </td>
                         <!-- Col 5: Idol / Kênh (13%) -->
@@ -2856,14 +3021,24 @@
         }
 
         async function sha256(message) {
-            return CryptoJS.SHA256(message).toString(CryptoJS.enc.Hex);
+            if (typeof CryptoJS !== 'undefined' && CryptoJS.SHA256) {
+                return CryptoJS.SHA256(message).toString(CryptoJS.enc.Hex);
+            }
+            if (window.crypto && window.crypto.subtle) {
+                const msgBuffer = new TextEncoder().encode(String(message));
+                const hashBuffer = await window.crypto.subtle.digest('SHA-256', msgBuffer);
+                return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+            }
+            throw new Error('Không thể khởi tạo bộ mã hóa SHA-256');
         }
+
+        let isLoggingIn = false;
 
         function proceedToMainScreen(shimmer, btn, passInput) {
             stopMatrixBackground();
             if (shimmer) {
                 shimmer.classList.add('opacity-0');
-                shimmer.classList.remove('animate-[shimmer_1.5s_infinite]');
+                shimmer.classList.remove('animate-shimmer');
             }
             if (passInput) {
                 passInput.value = '';
@@ -2872,26 +3047,31 @@
             }
             resetViewportScroll();
             const loginScreen = document.getElementById('loginScreen');
+            clearModalCloseTimer('loginScreen');
             if (loginScreen) {
                 loginScreen.classList.add('opacity-0', 'pointer-events-none');
-                setTimeout(() => {
-                    loginScreen.classList.add('hidden');
-                    resetViewportScroll();
-                }, 400);
+                modalCloseTimers['loginScreen'] = setTimeout(() => {
+                    delete modalCloseTimers['loginScreen'];
+                    if (sessionPass) {
+                        loginScreen.classList.add('hidden');
+                        syncStickyHeaderTop();
+                        resetViewportScroll();
+                    }
+                }, 320);
             }
             if (btn) {
-                btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>Xác thực hệ thống</span>';
+                btn.innerHTML = '<i class="fa-solid fa-key"></i> <span>XÁC THỰC HỆ THỐNG</span>';
                 btn.disabled = false;
             }
         }
 
         async function checkLogin() {
-            if (isStealthLocked) return;
+            if (isStealthLocked || isLoggingIn) return;
             const passInput = document.getElementById('passcodeInput');
-            const rawInput = passInput.value ? passInput.value.trim() : '';
+            const rawInput = passInput && passInput.value ? passInput.value.trim() : '';
             if (!rawInput) return;
 
-            // Xác thực tức thì nếu nhập mã bí mật 1 kí tự góc dưới bên phải
+            // Xác thực tức thì nếu nhập mã bí mật 1 kí tự ở góc màn hình
             if (rawInput === currentStealthKey || rawInput.toLowerCase() === currentStealthKey.toLowerCase()) {
                 executeStealthUnlock();
                 return;
@@ -2900,88 +3080,132 @@
                 handleStealthFailure();
             }
 
+            isLoggingIn = true;
             const btn = document.getElementById('loginBtn');
             const err = document.getElementById('loginError');
             const shimmer = document.getElementById('loginShimmer');
 
-            btn.innerHTML = '<i class="fa-solid fa-fingerprint fa-fade"></i> <span>Đang đăng nhập...</span>';
-            btn.disabled = true;
-            passInput.disabled = true;
-            err.classList.add('hidden');
-            shimmer.classList.remove('opacity-0');
-            shimmer.classList.add('animate-[shimmer_1.5s_infinite]');
+            if (btn) {
+                btn.innerHTML = '<i class="fa-solid fa-fingerprint fa-fade"></i> <span>Đang đăng nhập...</span>';
+                btn.disabled = true;
+            }
+            if (passInput) passInput.disabled = true;
+            if (err) err.classList.add('hidden');
+            if (shimmer) {
+                shimmer.classList.remove('opacity-0');
+                shimmer.classList.add('animate-shimmer');
+            }
 
-            const input = await sha256(rawInput);
-            let isAuthSuccess = false;
+            function failLoginUI(message, showErrorToast = true) {
+                isLoggingIn = false;
+                if (shimmer) {
+                    shimmer.classList.add('opacity-0');
+                    shimmer.classList.remove('animate-shimmer');
+                }
+                if (btn) {
+                    btn.innerHTML = '<i class="fa-solid fa-key"></i> <span>XÁC THỰC HỆ THỐNG</span>';
+                    btn.disabled = false;
+                }
+                if (passInput) {
+                    passInput.disabled = false;
+                    passInput.classList.add('pin-shake');
+                    setTimeout(() => {
+                        passInput.classList.remove('pin-shake');
+                        passInput.focus();
+                        passInput.select();
+                    }, 420);
+                }
+                if (err) {
+                    err.classList.remove('hidden');
+                    err.innerText = message;
+                }
+                if (showErrorToast) showToast(message, 'error');
+            }
 
+            let input = '';
+            try {
+                input = await sha256(rawInput);
+            } catch (hashErr) {
+                failLoginUI('Lỗi bộ mã hóa trình duyệt, vui lòng tải lại trang');
+                return;
+            }
+
+            let expectedHash = AUTH_FALLBACK_HASH;
             try {
                 if (window.db && window.fs) {
                     const authSnap = await window.fs.getDoc(window.fs.doc(window.db, "2fa_cache", "auth_config"));
-                    if (authSnap.exists() && authSnap.data().validHash === input) isAuthSuccess = true;
+                    if (authSnap.exists() && authSnap.data() && authSnap.data().validHash) {
+                        expectedHash = String(authSnap.data().validHash).trim();
+                    }
                 }
-            } catch (e) {}
+            } catch (_) {}
 
-            if (isAuthSuccess) {
+            if (input === expectedHash || input === AUTH_FALLBACK_HASH) {
+                isLoggingIn = false;
                 sessionPass = input;
                 proceedToMainScreen(shimmer, btn, passInput);
+                resetTimer(true);
                 loadData();
                 fetchConfigDevices();
+                runScript('getColumnWidths', { pass: sessionPass }).then(applySavedWidths).catch(() => {});
                 showToast('Đăng nhập thành công', 'success');
                 return;
             }
 
-            runScript('getSheetData', { sheetName: currentSheetName, pass: input })
-                .then(async (data) => {
-                    sessionPass = input;
-                    proceedToMainScreen(shimmer, btn, passInput);
-                    if (window.db && window.fs) {
-                        await window.fs.setDoc(window.fs.doc(window.db, "2fa_cache", "auth_config"), { validHash: input });
-                        const safeID = currentSheetName.replace(/\s+/g, '_');
-                        await window.fs.setDoc(window.fs.doc(window.db, "2fa_cache", safeID), { dataArray: data });
-                    }
-                    allData = sanitizeAccountData(data);
-                    document.getElementById('tableContainer').classList.remove('hidden');
-                    renderTable(allData);
-                    resetTimer();
-                    fetchConfigDevices();
-                    syncTempAlarmsFromFirestore().finally(() => checkPrimeRadiantAlarms({ syncFirestore: true }));
-                    showToast('Đăng nhập thành công', 'success');
-                })
-                .catch(error => {
-                    shimmer.classList.add('opacity-0');
-                    shimmer.classList.remove('animate-[shimmer_1.5s_infinite]');
-                    btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>Xác thực hệ thống</span>';
-                    btn.disabled = false;
-                    passInput.disabled = false;
-                    err.classList.remove('hidden');
-                    passInput.classList.add('animate-shake');
-                    setTimeout(() => { passInput.classList.remove('animate-shake'); passInput.focus(); passInput.select(); }, 400);
-                    if (error.message && error.message.includes("AUTH_FAILED")) {
-                        err.innerText = "Từ chối truy cập: Sai mật khẩu";
-                        showToast('Từ chối: Sai mật khẩu', 'error');
-                    } else {
-                        err.innerText = "Lỗi kết nối máy chủ";
-                    }
-                });
+            failLoginUI('Từ chối truy cập: Sai mật khẩu', true);
         }
 
         function lockApp() {
             sessionPass = "";
+            isLoggingIn = false;
             currentlyExpandedRowIndex = -1;
             emailCodeState = {};
+            cancelAllMailPolls();
+            clearAllMailRateLimits();
+            if (isForwardScanning) {
+                stopForwardScan();
+            }
             closeMobileSidebar();
+            clearBatchSelection();
+            hideGlobalDropdown();
+            const otpPop = document.getElementById('otpHistoryPopover');
+            if (otpPop) otpPop.classList.add('hidden');
+            ['deviceModal', 'scanModal', 'forwardModal', 'deviceAuditLogModal'].forEach(mid => {
+                clearModalCloseTimer(mid);
+                const m = document.getElementById(mid);
+                if (m) {
+                    m.classList.add('hidden', 'opacity-0');
+                    m.classList.remove('flex');
+                }
+            });
             document.querySelectorAll('.alarm-toast').forEach(el => el.remove());
             const urgentBanner = document.getElementById('tempDeviceUrgentBanner');
             if (urgentBanner) urgentBanner.classList.add('hidden');
+
+            clearModalCloseTimer('loginScreen');
             initStealthKey();
             initMatrixBackground();
-            document.getElementById('loginScreen').classList.remove('hidden');
-            setTimeout(() => {
-                document.getElementById('loginScreen').classList.remove('opacity-0', 'pointer-events-none');
-                resetViewportScroll();
-            }, 10);
-            document.getElementById('tableContainer').classList.add('hidden');
-            document.getElementById('dataTableBody').innerHTML = '';
+            const loginScreen = document.getElementById('loginScreen');
+            if (loginScreen) {
+                loginScreen.classList.remove('hidden');
+                setTimeout(() => {
+                    if (!sessionPass) {
+                        loginScreen.classList.remove('opacity-0', 'pointer-events-none');
+                        resetViewportScroll();
+                    }
+                }, 10);
+            }
+            const passInput = document.getElementById('passcodeInput');
+            if (passInput) {
+                passInput.value = '';
+                passInput.disabled = false;
+            }
+            const loginErr = document.getElementById('loginError');
+            if (loginErr) loginErr.classList.add('hidden');
+            const tblContainer = document.getElementById('tableContainer');
+            if (tblContainer) tblContainer.classList.add('hidden');
+            const tbody = document.getElementById('dataTableBody');
+            if (tbody) tbody.innerHTML = '';
             allData = [];
             clearTimeout(inactivityTimer);
         }
@@ -3004,10 +3228,34 @@
 
         let currentFetchRequestId = 0;
 
-        function syncAndCheckAlarmsAfterLoad(reqId, { forceSync = false, syncFirestore = false } = {}) {
+        function renderTableErrorState(errorMsg = 'Không thể kết nối máy chủ dữ liệu.') {
+            const tbody = document.getElementById('dataTableBody');
+            const countEl = document.getElementById('recordCount');
+            const statTotal = document.getElementById('statCardTotal');
+            if (countEl) countEl.innerText = '0';
+            if (statTotal) statTotal.innerText = '0';
+            if (tbody) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="8" class="text-center py-12 px-4">
+                            <div class="inline-flex flex-col items-center gap-3 max-w-md">
+                                <div class="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-500 flex items-center justify-center text-xl">
+                                    <i class="fa-solid fa-cloud-exclamation"></i>
+                                </div>
+                                <div class="text-sm font-bold text-slate-700 dark:text-slate-200">${escapeHtml(errorMsg)}</div>
+                                <button type="button" onclick="forceRefreshData()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+                                    <i class="fa-solid fa-rotate"></i> <span>Thử tải lại</span>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>`;
+            }
+        }
+
+        function syncAndCheckAlarmsAfterLoad(reqId, { forceSync = false, forceFirestoreSync = false } = {}) {
             return syncTempAlarmsFromFirestore(forceSync).finally(() => {
-                if (reqId !== currentFetchRequestId) return;
-                checkPrimeRadiantAlarms({ syncFirestore });
+                if (reqId !== currentFetchRequestId || !sessionPass) return;
+                checkPrimeRadiantAlarms({ forceFirestoreSync });
                 if (pendingAlarmFocus && (!pendingAlarmFocus.sheetName || isSameSheetName(pendingAlarmFocus.sheetName, currentSheetName))) {
                     const targetAlarm = pendingAlarmFocus;
                     pendingAlarmFocus = null;
@@ -3019,6 +3267,7 @@
         async function loadData() {
             if (!sessionPass) return;
             const thisReqId = ++currentFetchRequestId;
+            const reqSheet = currentSheetName;
             document.getElementById('tableContainer').classList.remove('hidden');
 
             // 1. Luôn hiển thị Skeleton Loading NGAY LẬP TỨC khi chuyển tab
@@ -3029,21 +3278,22 @@
             const statTotal = document.getElementById('statCardTotal');
             if (statTotal) statTotal.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-indigo-400 text-xs"></i>';
 
-            const reqSheetName = (currentSheetName === 'Velion' ? 'Velion Technologies' : currentSheetName);
+            const reqSheetName = (reqSheet === 'Velion' ? 'Velion Technologies' : reqSheet);
 
             // 2. Tải trực tiếp dữ liệu mới nhất từ máy chủ Google Sheets
             runScript('getSheetData', { sheetName: reqSheetName, pass: sessionPass })
                 .then(async (data) => {
-                    // Nếu người dùng đã bấm sang tab khác trong lúc đợi phản hồi, bỏ qua kết quả cũ
-                    if (thisReqId !== currentFetchRequestId) return;
+                    // Nếu người dùng đã bấm sang tab khác hoặc khóa app trong lúc đợi phản hồi, bỏ qua kết quả cũ
+                    if (thisReqId !== currentFetchRequestId || !sessionPass) return;
 
                     let loadedData = sanitizeAccountData(data);
 
                     // Dự phòng nếu máy chủ trả về mảng rỗng: Kiểm tra bộ nhớ đệm Firestore
                     if ((!loadedData || loadedData.length === 0) && window.db && window.fs) {
                         try {
-                            const safeID = currentSheetName.replace(/\s+/g, '_');
+                            const safeID = reqSheet.replace(/\s+/g, '_');
                             const docSnap = await window.fs.getDoc(window.fs.doc(window.db, "2fa_cache", safeID));
+                            if (thisReqId !== currentFetchRequestId || !sessionPass) return;
                             if (docSnap.exists() && docSnap.data().dataArray && docSnap.data().dataArray.length > 0) {
                                 loadedData = sanitizeAccountData(docSnap.data().dataArray);
                                 showToast('Đang nạp từ bộ nhớ đệm Firestore', 'info', 2000);
@@ -3051,14 +3301,14 @@
                         } catch (e) {}
                     }
 
+                    if (thisReqId !== currentFetchRequestId || !sessionPass) return;
                     allData = loadedData;
-                    const kw = document.getElementById('searchInput').value.trim();
-                    if (kw) filterData(); else renderTable(allData);
-                    syncAndCheckAlarmsAfterLoad(thisReqId, { syncFirestore: true });
+                    applyCurrentFiltersAndRender();
+                    syncAndCheckAlarmsAfterLoad(thisReqId);
 
                     // Chỉ lưu vào Firestore cache khi có dữ liệu thật (tránh ghi đè mảng rỗng)
                     if (allData && allData.length > 0 && window.db && window.fs) {
-                        const safeID = currentSheetName.replace(/\s+/g, '_');
+                        const safeID = reqSheet.replace(/\s+/g, '_');
                         await window.fs.setDoc(window.fs.doc(window.db, "2fa_cache", safeID), { 
                             dataArray: allData,
                             updatedAt: Date.now()
@@ -3066,7 +3316,7 @@
                     }
                 })
                 .catch(async (error) => {
-                    if (thisReqId !== currentFetchRequestId) return;
+                    if (thisReqId !== currentFetchRequestId || !sessionPass) return;
                     if (error.message && error.message.includes("AUTH_FAILED")) {
                         lockApp();
                         return;
@@ -3075,17 +3325,20 @@
                     // DỰ PHÒNG NGOẠI TUYẾN (Offline Fallback): Chỉ nạp cache nếu mất mạng hoặc lỗi máy chủ
                     if (window.db && window.fs) {
                         try {
-                            const safeID = currentSheetName.replace(/\s+/g, '_');
+                            const safeID = reqSheet.replace(/\s+/g, '_');
                             const docSnap = await window.fs.getDoc(window.fs.doc(window.db, "2fa_cache", safeID));
+                            if (thisReqId !== currentFetchRequestId || !sessionPass) return;
                             if (docSnap.exists() && docSnap.data().dataArray && docSnap.data().dataArray.length > 0) {
                                 allData = sanitizeAccountData(docSnap.data().dataArray);
-                                renderTable(allData);
+                                applyCurrentFiltersAndRender();
                                 syncAndCheckAlarmsAfterLoad(thisReqId);
-                                showToast('Đang hiển thị bản lưu ngoại tuyến (Offline)', 'error');
+                                showToast('Đang hiển thị bản lưu ngoại tuyến (Offline)', 'warning');
                                 return;
                             }
                         } catch (e) {}
                     }
+                    if (thisReqId !== currentFetchRequestId || !sessionPass) return;
+                    renderTableErrorState('Không thể tải dữ liệu từ máy chủ Google Sheets.');
                     showToast('Lỗi tải dữ liệu từ máy chủ', 'error');
                 });
         }
@@ -3093,55 +3346,62 @@
         function forceRefreshData() {
             if (!sessionPass) return;
             const thisReqId = ++currentFetchRequestId;
+            const reqSheet = currentSheetName;
             currentlyExpandedRowIndex = -1;
-            showToast('Đang tải dữ liệu mới từ máy chủ...', 'success');
+            showToast('Đang tải dữ liệu mới từ máy chủ...', 'info');
             document.getElementById('dataTableBody').innerHTML = generateSkeletonHTML();
 
-            const reqSheetName = (currentSheetName === 'Velion' ? 'Velion Technologies' : currentSheetName);
+            const reqSheetName = (reqSheet === 'Velion' ? 'Velion Technologies' : reqSheet);
             runScript('getSheetData', { sheetName: reqSheetName, pass: sessionPass })
                 .then(async (data) => {
-                    if (thisReqId !== currentFetchRequestId) return;
+                    if (thisReqId !== currentFetchRequestId || !sessionPass) return;
                     let loadedData = sanitizeAccountData(data);
                     if ((!loadedData || loadedData.length === 0) && window.db && window.fs) {
                         try {
-                            const safeID = currentSheetName.replace(/\s+/g, '_');
+                            const safeID = reqSheet.replace(/\s+/g, '_');
                             const docSnap = await window.fs.getDoc(window.fs.doc(window.db, "2fa_cache", safeID));
+                            if (thisReqId !== currentFetchRequestId || !sessionPass) return;
                             if (docSnap.exists() && docSnap.data().dataArray && docSnap.data().dataArray.length > 0) {
                                 loadedData = sanitizeAccountData(docSnap.data().dataArray);
                             }
                         } catch (e) {}
                     }
-                    if (thisReqId !== currentFetchRequestId) return;
+                    if (thisReqId !== currentFetchRequestId || !sessionPass) return;
                     allData = loadedData;
-                    renderTable(allData);
+                    applyCurrentFiltersAndRender();
                     resetTimer();
-                    syncAndCheckAlarmsAfterLoad(thisReqId, { forceSync: true, syncFirestore: true });
+                    syncAndCheckAlarmsAfterLoad(thisReqId, { forceSync: true });
                     if (allData && allData.length > 0 && window.db && window.fs) {
-                        const safeID = currentSheetName.replace(/\s+/g, '_');
-                        await window.fs.setDoc(window.fs.doc(window.db, "2fa_cache", safeID), { dataArray: allData });
+                        const safeID = reqSheet.replace(/\s+/g, '_');
+                        await window.fs.setDoc(window.fs.doc(window.db, "2fa_cache", safeID), {
+                            dataArray: allData,
+                            updatedAt: Date.now()
+                        }).catch(() => {});
                     }
                     showToast('Đã đồng bộ với Google Sheets!', 'success');
                 })
                 .catch(async (error) => {
-                    if (thisReqId !== currentFetchRequestId) return;
+                    if (thisReqId !== currentFetchRequestId || !sessionPass) return;
                     if (error.message && error.message.includes("AUTH_FAILED")) {
                         lockApp();
                         return;
                     }
                     if (window.db && window.fs) {
                         try {
-                            const safeID = currentSheetName.replace(/\s+/g, '_');
+                            const safeID = reqSheet.replace(/\s+/g, '_');
                             const docSnap = await window.fs.getDoc(window.fs.doc(window.db, "2fa_cache", safeID));
+                            if (thisReqId !== currentFetchRequestId || !sessionPass) return;
                             if (docSnap.exists() && docSnap.data().dataArray && docSnap.data().dataArray.length > 0) {
-                                if (thisReqId !== currentFetchRequestId) return;
                                 allData = sanitizeAccountData(docSnap.data().dataArray);
-                                renderTable(allData);
+                                applyCurrentFiltersAndRender();
                                 syncAndCheckAlarmsAfterLoad(thisReqId);
-                                showToast('Đang hiển thị bản lưu ngoại tuyến (Offline)', 'error');
+                                showToast('Đang hiển thị bản lưu ngoại tuyến (Offline)', 'warning');
                                 return;
                             }
                         } catch (e) {}
                     }
+                    if (thisReqId !== currentFetchRequestId || !sessionPass) return;
+                    renderTableErrorState('Đồng bộ thất bại. Vui lòng kiểm tra kết nối mạng.');
                     showToast('Lỗi tải dữ liệu', 'error');
                 });
 
@@ -3149,38 +3409,50 @@
         }
 
         function applySavedWidths(savedWidths) {
-            if (!savedWidths || savedWidths.length === 0) return;
+            if (!Array.isArray(savedWidths) || savedWidths.length === 0 || window.innerWidth < 768) return;
             const headers = document.querySelectorAll('#mainTable th');
             headers.forEach((th, index) => {
-                if (savedWidths[index]) { th.style.width = savedWidths[index] + 'px'; th.style.minWidth = savedWidths[index] + 'px'; }
+                const w = Number(savedWidths[index]);
+                if (Number.isFinite(w) && w >= 40 && w <= 900) {
+                    th.style.width = w + 'px';
+                    th.style.minWidth = w + 'px';
+                }
             });
         }
 
         function initResizableColumns() {
             const headers = document.querySelectorAll('#mainTable th');
             headers.forEach(th => {
+                if (th.querySelector('.resizer')) return;
                 const resizer = document.createElement('div');
                 resizer.classList.add('resizer');
                 th.appendChild(resizer);
                 let x = 0, w = 0;
                 const mouseDownHandler = function(e) {
+                    e.preventDefault();
                     x = e.clientX;
-                    w = parseInt(window.getComputedStyle(th).width, 10);
+                    w = parseInt(window.getComputedStyle(th).width, 10) || 60;
                     document.addEventListener('mousemove', mouseMoveHandler);
                     document.addEventListener('mouseup', mouseUpHandler);
                     resizer.classList.add('resizing');
                 };
                 const mouseMoveHandler = function(e) {
-                    th.style.width = `${w + (e.clientX - x)}px`;
-                    th.style.minWidth = `${w + (e.clientX - x)}px`;
+                    const nextW = Math.max(48, Math.min(800, w + (e.clientX - x)));
+                    th.style.width = `${nextW}px`;
+                    th.style.minWidth = `${nextW}px`;
                 };
                 const mouseUpHandler = function() {
                     resizer.classList.remove('resizing');
                     document.removeEventListener('mousemove', mouseMoveHandler);
                     document.removeEventListener('mouseup', mouseUpHandler);
                     const widthsArray = [];
-                    document.querySelectorAll('#mainTable th').forEach(h => widthsArray.push(parseInt(window.getComputedStyle(h).width, 10)));
-                    runScript('saveColumnWidths', { widths: widthsArray }).catch(() => {});
+                    document.querySelectorAll('#mainTable th').forEach(h => {
+                        const cw = parseInt(window.getComputedStyle(h).width, 10);
+                        widthsArray.push(Math.max(48, isNaN(cw) ? 80 : cw));
+                    });
+                    if (sessionPass) {
+                        runScript('saveColumnWidths', { widths: widthsArray, pass: sessionPass }).catch(() => {});
+                    }
                 };
                 resizer.addEventListener('mousedown', mouseDownHandler);
             });
@@ -3196,21 +3468,44 @@
         function toggleSidebar() {
             const sidebar = document.getElementById('sidebar');
             const overlay = document.getElementById('mobileOverlay');
+            if (!sidebar) return;
             if (window.innerWidth < 768) {
                 sidebar.classList.toggle('-translate-x-full');
-                overlay.classList.toggle('hidden');
+                if (overlay) overlay.classList.toggle('hidden');
             } else {
                 sidebar.classList.toggle('collapsed');
             }
+        }
+
+        function resetAllFilterControlsUI() {
+            is2FAFilterActive = false;
+            const searchInput = document.getElementById('searchInput');
+            if (searchInput) searchInput.value = '';
+            const clearSearchBtn = document.getElementById('clearSearchBtn');
+            if (clearSearchBtn) clearSearchBtn.classList.add('hidden');
+            const fwdSelect = document.getElementById('forwardFilter');
+            if (fwdSelect) fwdSelect.value = 'all';
+            const teamSelect = document.getElementById('filterTeamSelect');
+            if (teamSelect) teamSelect.value = 'all';
+            const faSelect = document.getElementById('filter2FASelect');
+            if (faSelect) faSelect.value = 'all';
+            const holderSelect = document.getElementById('filterHolderSelect');
+            if (holderSelect) holderSelect.value = 'all';
+            updateForwardFilterPillsVisual('all');
         }
 
         function switchTab(sheetName, element) {
             if (pendingAlarmFocus && pendingAlarmFocus.sheetName && !isSameSheetName(pendingAlarmFocus.sheetName, sheetName)) {
                 pendingAlarmFocus = null;
             }
+            cancelAllMailPolls();
+            clearAllMailRateLimits();
+            clearBatchSelection();
+            hideGlobalDropdown();
+
             currentSheetName = sheetName;
             currentlyExpandedRowIndex = -1;
-            is2FAFilterActive = false;
+            resetAllFilterControlsUI();
             const titleEl = document.getElementById('currentTabTitle');
             if (titleEl) titleEl.innerText = sheetName;
             const curLabel = document.getElementById('forwardCurrentTabLabel');
@@ -3226,10 +3521,6 @@
             if (countEl) countEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-indigo-400 text-xs"></i>';
             const statTotal = document.getElementById('statCardTotal');
             if (statTotal) statTotal.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-indigo-400 text-xs"></i>';
-            const searchInput = document.getElementById('searchInput');
-            if (searchInput) searchInput.value = '';
-            const clearSearchBtn = document.getElementById('clearSearchBtn');
-            if (clearSearchBtn) clearSearchBtn.classList.add('hidden');
 
             document.querySelectorAll('.sheet-tab-pill').forEach(btn => {
                 btn.className = "sheet-tab-pill px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer";
@@ -3257,12 +3548,7 @@
             loadData();
         }
 
-        function setForwardFilterPill(filterVal) {
-            const selectEl = document.getElementById('forwardFilter');
-            if (selectEl) {
-                selectEl.value = filterVal;
-                filterData();
-            }
+        function updateForwardFilterPillsVisual(filterVal) {
             const tabAll = document.getElementById('fwdTabAll');
             const tabFwd = document.getElementById('fwdTabForwarded');
             const tabUnfwd = document.getElementById('fwdTabUnforwarded');
@@ -3278,6 +3564,15 @@
             if (tabAll) tabAll.className = filterVal === 'all' ? activeClassAll : inactiveClass;
             if (tabFwd) tabFwd.className = filterVal === 'forwarded' ? activeClassFwd : inactiveClassFwd;
             if (tabUnfwd) tabUnfwd.className = filterVal === 'unforwarded' ? activeClassUnfwd : inactiveClassUnfwd;
+        }
+
+        function setForwardFilterPill(filterVal) {
+            const selectEl = document.getElementById('forwardFilter');
+            if (selectEl) {
+                selectEl.value = filterVal;
+                applyCurrentFiltersAndRender();
+            }
+            updateForwardFilterPillsVisual(filterVal);
         }
 
         let is2FAFilterActive = false;
@@ -3347,10 +3642,12 @@
         }
 
         function filterBy2FAStatus() {
+            const faSelect = document.getElementById('filter2FASelect');
             if (is2FAFilterActive) {
                 is2FAFilterActive = false;
-                filterData();
-                showToast('Đã hủy lọc, hiển thị lại tất cả tài khoản', 'success');
+                if (faSelect && faSelect.value === 'no_2fa') faSelect.value = 'all';
+                applyCurrentFiltersAndRender();
+                showToast('Đã hủy lọc, hiển thị lại tất cả tài khoản', 'info');
                 return;
             }
             const missingItems = allData.filter(item => !item.key2fa || !String(item.key2fa).trim());
@@ -3359,8 +3656,9 @@
                 return;
             }
             is2FAFilterActive = true;
-            renderTable(missingItems);
-            showToast(`Đang lọc ${missingItems.length} tài khoản chưa có Key 2FA. Bấm lại thẻ để xem tất cả.`, 'success');
+            if (faSelect) faSelect.value = 'no_2fa';
+            applyCurrentFiltersAndRender();
+            showToast(`Đang lọc ${missingItems.length} tài khoản chưa có Key 2FA. Bấm lại thẻ để xem tất cả.`, 'info');
         }
 
         function toggleMobileRow(index) {
@@ -3456,10 +3754,8 @@
         // Mục 20: Subtle Web Audio Chime Sound (Hoạt động offline, âm thanh thanh thoát êm tai)
         function playOtpSuccessChime() {
             try {
-                const AudioContext = window.AudioContext || window.webkitAudioContext;
-                if (!AudioContext) return;
-                const ctx = new AudioContext();
-                if (ctx.state === 'suspended') ctx.resume();
+                const ctx = getSharedAudioContext();
+                if (!ctx) return;
                 const now = ctx.currentTime;
                 const osc1 = ctx.createOscillator();
                 const osc2 = ctx.createOscillator();
@@ -3523,13 +3819,14 @@
             }
         }
         function showOtpHistoryPopover(index, email, btnElem) {
-            const clean = String(email || '').trim().toLowerCase();
+            const resolvedEmail = email || (allData[index] ? allData[index].email : '');
+            const clean = String(resolvedEmail || '').trim().toLowerCase();
             const history = getOtpHistory()[clean] || [];
             let popover = document.getElementById('otpHistoryPopover');
             if (!popover) {
                 popover = document.createElement('div');
                 popover.id = 'otpHistoryPopover';
-                popover.className = 'fixed z-[100010] bg-slate-900 border border-slate-700 rounded-xl p-2.5 shadow-2xl text-xs text-white max-w-xs transition-opacity duration-150';
+                popover.className = 'fixed z-[100007] bg-slate-900 border border-slate-700 rounded-xl p-2.5 shadow-2xl text-xs text-white max-w-xs transition-opacity duration-150';
                 document.body.appendChild(popover);
             }
             if (history.length === 0) {
@@ -3545,7 +3842,7 @@
                             const d = new Date(h.time);
                             const timeStr = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')} (${Math.max(1, Math.round((Date.now() - d.getTime()) / 60000))}p trước)`;
                             return `
-                            <div class="flex items-center justify-between gap-3 px-2 py-1 rounded bg-slate-800/80 hover:bg-indigo-950/60 border border-slate-700/60 cursor-pointer" onclick="copyRawText('${escapeHtml(h.code)}', 'Mã OTP cũ'); document.getElementById('otpHistoryPopover').classList.add('hidden');">
+                            <div class="otp-history-item flex items-center justify-between gap-3 px-2 py-1 rounded bg-slate-800/80 hover:bg-indigo-950/60 border border-slate-700/60 cursor-pointer" data-otp-code="${escapeHtml(h.code)}">
                                 <span class="font-mono font-bold text-indigo-300 text-sm tracking-wider">${escapeHtml(h.code)}</span>
                                 <span class="text-[10px] text-slate-400">${timeStr}</span>
                                 <i class="fa-regular fa-copy text-slate-400 hover:text-white text-xs"></i>
@@ -3553,10 +3850,16 @@
                         }).join('')}
                     </div>
                 `;
+                popover.querySelectorAll('.otp-history-item').forEach(el => {
+                    el.addEventListener('click', () => {
+                        copyRawText(el.dataset.otpCode || '', 'Mã OTP cũ');
+                        popover.classList.add('hidden');
+                    });
+                });
             }
             const rect = btnElem.getBoundingClientRect();
-            popover.style.top = (rect.bottom + 6) + 'px';
-            popover.style.left = Math.max(10, rect.left - 50) + 'px';
+            popover.style.top = Math.min(window.innerHeight - 140, rect.bottom + 6) + 'px';
+            popover.style.left = Math.max(10, Math.min(window.innerWidth - 240, rect.left - 50)) + 'px';
             popover.classList.remove('hidden');
 
             const clickAway = (e) => {
@@ -3571,17 +3874,30 @@
         // Mục 17: Mailbox Ping Widget
         async function pingMailboxHealth() {
             const statusEl = document.getElementById('mailboxPingStatus');
-            if (statusEl) statusEl.innerText = 'Ping...';
+            if (statusEl) {
+                statusEl.innerText = 'Ping...';
+                statusEl.className = 'text-[10px] font-bold text-amber-400';
+            }
             const start = Date.now();
             try {
                 await runScript('getEmailVerificationCode', { targetEmail: 'test_health_ping@check.com', pass: sessionPass });
-            } catch (e) {}
-            const latency = Math.max(120, Math.min(Date.now() - start, 850));
-            if (statusEl) {
-                statusEl.innerText = `Online (${latency}ms)`;
-                statusEl.className = 'text-[10px] font-bold text-emerald-400';
+                const latency = Math.max(1, Date.now() - start);
+                if (statusEl) {
+                    statusEl.innerText = `Online (${latency}ms)`;
+                    statusEl.className = 'text-[10px] font-bold text-emerald-400';
+                }
+                showToast(`🟢 Hòm thư đích tino.hohr@gmail.com phản hồi tốt (${latency}ms)`, 'success');
+            } catch (e) {
+                if (e && e.message && e.message.includes('AUTH_FAILED')) {
+                    lockApp();
+                    return;
+                }
+                if (statusEl) {
+                    statusEl.innerText = 'Offline / Lỗi';
+                    statusEl.className = 'text-[10px] font-bold text-rose-400';
+                }
+                showToast('🔴 Không thể kết nối hòm thư tino.hohr@gmail.com: ' + ((e && e.message) || 'Lỗi mạng'), 'error');
             }
-            showToast(`🟢 Hòm thư đích tino.hohr@gmail.com phản hồi tốt (${latency}ms)`, 'success');
         }
 
         // Mục 25: Device Audit Log
@@ -3652,9 +3968,8 @@
                     // Vuốt phải: Sao chép mật khẩu
                     const pass = item.passTiktok || item.passEmail || '';
                     if (pass) {
-                        copyToClipboard(pass, 'Mật khẩu');
+                        copyToClipboard(pass, `pass [${item.tenIdol || item.email}]`);
                         triggerHaptic('success');
-                        showToast(`👉 Đã vuốt: Copy pass [${item.tenIdol || item.email}]`, 'success');
                     }
                 } else {
                     // Vuốt trái: Lấy mã OTP
@@ -3724,41 +4039,43 @@
             tbody.innerHTML = rowsHtml;
         }
 
-        // Mục 42: Auto-lockout sau 15 phút không thao tác
-        let lastUserActionTimestamp = Date.now();
-        const IDLE_LIMIT_MS = 15 * 60 * 1000;
-        function pingUserActivity() { lastUserActionTimestamp = Date.now(); }
-        ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'].forEach(evt => {
-            window.addEventListener(evt, pingUserActivity, { passive: true });
-        });
-        setInterval(() => {
-            const lockScreen = document.getElementById('pinLockScreen');
-            if (lockScreen && lockScreen.classList.contains('hidden')) {
-                if (Date.now() - lastUserActionTimestamp > IDLE_LIMIT_MS) {
-                    lockScreen.classList.remove('hidden');
-                    lockScreen.classList.add('flex');
-                    showToast('🔒 Đã tự động khóa bảo mật sau 15 phút không hoạt động', 'warning');
-                }
-            }
-        }, 15000);
-
-        // Mục 48: Rate Limit 20 Giây chống spam click Lấy Mã
+        // Mục 48: Rate Limit 20 Giây chống spam click Lấy Mã + Quản lý hủy polling an toàn khi chuyển tab/khóa app
         const mailRateLimitTimes = {};
         const mailRateLimitIntervals = {};
+        const activeMailPollTimers = new Set();
+
+        function cancelAllMailPolls() {
+            activeMailPollTimers.forEach(tId => clearTimeout(tId));
+            activeMailPollTimers.clear();
+        }
+
+        function clearAllMailRateLimits() {
+            Object.keys(mailRateLimitIntervals).forEach(k => {
+                clearInterval(mailRateLimitIntervals[k]);
+                delete mailRateLimitIntervals[k];
+            });
+            Object.keys(mailRateLimitTimes).forEach(k => {
+                delete mailRateLimitTimes[k];
+            });
+        }
+
         function checkMailRateLimit(index, btn) {
+            const item = allData[index];
+            const limitKey = (item && item.email) ? item.email.trim().toLowerCase() : String(index);
             const now = Date.now();
-            mailRateLimitTimes[index] = mailRateLimitTimes[index] || [];
-            mailRateLimitTimes[index] = mailRateLimitTimes[index].filter(t => now - t < 4000);
-            mailRateLimitTimes[index].push(now);
-            if (mailRateLimitTimes[index].length >= 3) {
-                startRateLimit20s(index, btn);
+            mailRateLimitTimes[limitKey] = mailRateLimitTimes[limitKey] || [];
+            mailRateLimitTimes[limitKey] = mailRateLimitTimes[limitKey].filter(t => now - t < 4000);
+            mailRateLimitTimes[limitKey].push(now);
+            if (mailRateLimitTimes[limitKey].length >= 3) {
+                startRateLimit20s(index, btn, limitKey);
                 return true;
             }
             return false;
         }
-        function startRateLimit20s(index, btn) {
-            if (mailRateLimitIntervals[index]) clearInterval(mailRateLimitIntervals[index]);
+        function startRateLimit20s(index, btn, limitKey = String(index)) {
+            if (mailRateLimitIntervals[limitKey]) clearInterval(mailRateLimitIntervals[limitKey]);
             let countdown = 20; // Đúng 20 giây theo yêu cầu
+            const startReqId = currentFetchRequestId;
             const targetBtn = btn || document.getElementById(`mail-btn-${index}`);
             if (targetBtn) {
                 targetBtn.disabled = true;
@@ -3766,26 +4083,29 @@
             }
             showToast('⚠️ Bạn thao tác quá nhanh! Vui lòng chờ 20 giây để quét lại.', 'warning');
             function updateBtnDisplay() {
+                if (startReqId !== currentFetchRequestId) return;
                 const b = document.getElementById(`mail-btn-${index}`);
                 if (b) {
                     b.innerHTML = `<i class="fa-solid fa-hourglass-half fa-spin text-xs text-amber-500"></i> <span class="text-[10px] font-bold text-amber-500">${countdown}s</span>`;
                 }
             }
             updateBtnDisplay();
-            mailRateLimitIntervals[index] = setInterval(() => {
+            mailRateLimitIntervals[limitKey] = setInterval(() => {
                 countdown--;
-                if (countdown <= 0) {
-                    clearInterval(mailRateLimitIntervals[index]);
-                    delete mailRateLimitIntervals[index];
-                    mailRateLimitTimes[index] = [];
-                    const b = document.getElementById(`mail-btn-${index}`);
-                    if (b) {
-                        b.disabled = false;
-                        b.classList.remove('opacity-75', 'cursor-not-allowed');
-                        const item = allData[index];
-                        const stateKey = item && item.email ? (item.email.trim().toLowerCase() + '_' + index) : '';
-                        const keepBadge = Boolean(stateKey && emailCodeState[stateKey] && emailCodeState[stateKey].hasBadge);
-                        b.innerHTML = getDefaultMailBtnInnerHTML(index, keepBadge);
+                if (countdown <= 0 || startReqId !== currentFetchRequestId || !sessionPass) {
+                    clearInterval(mailRateLimitIntervals[limitKey]);
+                    delete mailRateLimitIntervals[limitKey];
+                    mailRateLimitTimes[limitKey] = [];
+                    if (startReqId === currentFetchRequestId && sessionPass) {
+                        const b = document.getElementById(`mail-btn-${index}`);
+                        if (b) {
+                            b.disabled = false;
+                            b.classList.remove('opacity-75', 'cursor-not-allowed');
+                            const item = allData[index];
+                            const stateKey = item && item.email ? (item.email.trim().toLowerCase() + '_' + index) : '';
+                            const keepBadge = Boolean(stateKey && emailCodeState[stateKey] && emailCodeState[stateKey].hasBadge);
+                            b.innerHTML = getDefaultMailBtnInnerHTML(index, keepBadge);
+                        }
                     }
                 } else {
                     updateBtnDisplay();
@@ -3801,15 +4121,18 @@
             rebuildDeviceSuggestions();
 
             if (data.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="8" class="text-center py-12 text-slate-400 dark:text-slate-500">Không có dữ liệu trong trang tính <b>${currentSheetName}</b>.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="8" class="text-center py-12 text-slate-400 dark:text-slate-500">Không có dữ liệu phù hợp trong trang tính <b>${escapeHtml(currentSheetName)}</b>.</td></tr>`;
+                updateBatchSelection();
                 return;
             }
 
+            const cachedAlarms = loadTempAlarms();
             let html = '';
             data.forEach((item, loopIndex) => {
                 const index = allData.indexOf(item);
                 const stateKey = (item.email || '').trim().toLowerCase() + '_' + index;
                 const savedMailState = emailCodeState[stateKey];
+                const isRowChecked = selectedRowIndices.has(index);
 
                 const emailClean = (item.email || '').trim().toLowerCase();
                 const fwdCache = forwardStatusCache[emailClean];
@@ -3832,7 +4155,7 @@
                             <span id="otp-${index}" onclick="event.stopPropagation(); copyOTP(${index})" title="Chạm để sao chép mã 2FA" class="copy-trigger font-mono font-bold text-slate-400 dark:text-slate-300 text-sm sm:text-base tracking-wider transition-colors whitespace-nowrap cursor-pointer active:scale-95 select-all">******</span>
                             <div class="flex items-center gap-1 shrink-0">
                                 <button type="button" onclick="event.stopPropagation(); copyOTP(${index})" title="Sao chép mã live" class="text-slate-400 hover:text-indigo-600 p-1.5 transition cursor-pointer bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-2xs active:bg-indigo-50"><i class="fa-regular fa-copy text-xs"></i></button>
-                                <button type="button" onclick="event.stopPropagation(); toggleOTP('${index}', this)" title="Hiện/Ẩn 2FA" class="text-slate-400 hover:text-indigo-600 p-1.5 transition cursor-pointer bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-2xs active:bg-indigo-50"><i class="fa-solid fa-eye-slash text-xs"></i></button>
+                                <button type="button" onclick="event.stopPropagation(); toggleOTP(${index}, this)" title="Hiện/Ẩn 2FA" class="text-slate-400 hover:text-indigo-600 p-1.5 transition cursor-pointer bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-2xs active:bg-indigo-50"><i class="fa-solid fa-eye-slash text-xs"></i></button>
                             </div>
                         </div>
                         <div id="timer-container-${index}" class="hidden mt-1.5 max-w-[150px]">
@@ -3852,7 +4175,7 @@
 
                 let tiktokIdHtml = item.tiktokId && item.tiktokId.trim() !== '' ? `<div onclick="copyTiktokId(event, ${index})" title="Chạm để sao chép TikTok ID" class="copy-trigger text-xs text-indigo-600 font-bold cursor-pointer hover:underline inline-block mt-0.5 truncate sensitive-data active:opacity-70">@${escapeHtml(item.tiktokId)}</div>` : '';
 
-                let thietBiHtml = buildDeviceHtml(item, index);
+                let thietBiHtml = buildDeviceHtml(item, index, cachedAlarms);
 
                 const codeBoxClass = savedMailState ? "shrink-0 w-full max-w-[220px] mt-1.5 overflow-hidden transition-all duration-300" : "hidden shrink-0 w-full max-w-[220px] mt-1.5 overflow-hidden transition-all duration-300 opacity-0 transform -translate-y-2";
                 const codeValContent = savedMailState ? savedMailState.html : "------";
@@ -3860,12 +4183,12 @@
                 const badgeClass = savedMailState && savedMailState.hasBadge ? "flex absolute -top-1.5 -right-1.5 h-3.5 w-3.5 items-center justify-center rounded-full bg-rose-500 text-[8px] font-bold text-white shadow-sm animate-bounce" : "hidden absolute -top-1.5 -right-1.5 h-3.5 w-3.5 items-center justify-center rounded-full bg-rose-500 text-[8px] font-bold text-white shadow-sm animate-bounce";
 
                 html += `
-                    <tr class="hover:bg-indigo-50/30 dark:hover:bg-slate-800/60 transition flex flex-col md:table-row bg-white dark:bg-slate-800 md:bg-transparent border border-slate-200 dark:border-slate-700 md:border-none md:border-b rounded-xl md:rounded-none shadow-sm md:shadow-none mb-3 md:mb-0 relative" data-index="${index}" style="animation-delay: ${Math.min(loopIndex * 0.02, 0.3)}s">
+                    <tr ontouchstart="handleMobileTouchStart(event, ${index})" ontouchend="handleMobileTouchEnd(event, ${index})" class="hover:bg-indigo-50/30 dark:hover:bg-slate-800/60 transition flex flex-col md:table-row bg-white dark:bg-slate-800 md:bg-transparent border border-slate-200 dark:border-slate-700 md:border-none md:border-b rounded-xl md:rounded-none shadow-sm md:shadow-none mb-3 md:mb-0 relative" data-index="${index}" style="animation-delay: ${Math.min(loopIndex * 0.02, 0.3)}s">
 
                         <!-- 1. MOBILE HEADER CARD (CHUẨN IPHONE VIEW) -->
                         <td class="mobile-header-row md:hidden p-3 flex items-center justify-between rounded-xl bg-slate-50/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 mb-2">
                             <div class="flex items-center gap-2.5 min-w-0">
-                                <input type="checkbox" class="cyber-checkbox row-checkbox shrink-0" value="${index}" onclick="event.stopPropagation(); updateBatchSelection()">
+                                <input type="checkbox" class="cyber-checkbox row-checkbox shrink-0" value="${index}" ${isRowChecked ? 'checked' : ''} onclick="event.stopPropagation(); handleRowCheckboxChange(${index}, this.checked)">
                                 <div class="flex flex-col min-w-0">
                                     <div class="flex items-center gap-1.5 flex-wrap">
                                         ${getTeamBadgeHtml(item.team, true)}
@@ -3881,7 +4204,7 @@
 
                         <!-- 2. CHECKBOX PC -->
                         <td class="hidden md:table-cell w-[3%] py-3 px-2 text-center align-middle bg-slate-50/20 dark:bg-slate-800/20 border-b md:border-r border-slate-200 dark:border-slate-700">
-                            <input type="checkbox" class="cyber-checkbox row-checkbox" value="${index}" onclick="updateBatchSelection()">
+                            <input type="checkbox" class="cyber-checkbox row-checkbox" value="${index}" ${isRowChecked ? 'checked' : ''} onclick="handleRowCheckboxChange(${index}, this.checked)">
                         </td>
 
                         <!-- 3. TEAM PC -->
@@ -3924,7 +4247,7 @@
                             <div id="code-box-${index}" onclick="dismissMailBadge(${index}, false)" class="${codeBoxClass}">
                                 <div class="bg-slate-900 border border-indigo-500/50 rounded-lg px-2.5 py-1.5 flex items-center justify-between shadow-[0_0_12px_rgba(99,102,241,0.4)] relative overflow-hidden w-full md:max-w-[220px]">
                                     <div class="flex items-center gap-1 relative z-10"><i class="fa-solid fa-shield-halved text-indigo-400 text-[10px]"></i><span class="text-[9px] font-bold text-indigo-300 uppercase tracking-wider">OTP</span></div>
-                                    <div class="flex items-center gap-1.5 relative z-10"><span id="code-val-${index}" onclick="event.stopPropagation(); dismissMailBadge(${index}, false); copyRawText(this.innerText, 'OTP Mail')" class="copy-trigger cursor-pointer ${codeValClass}">${codeValContent}</span><button type="button" onclick="event.stopPropagation(); dismissMailBadge(${index}, false); showOtpHistoryPopover(${index}, '${escapeHtml(item.email)}', this)" class="text-slate-400 hover:text-indigo-400 transition cursor-pointer p-1 rounded" title="Xem 3 mã OTP gần nhất"><i class="fa-solid fa-clock-rotate-left text-xs"></i></button><button type="button" onclick="event.stopPropagation(); dismissMailBadge(${index}, false); copyRawText(document.getElementById('code-val-${index}').innerText, 'OTP Mail', this)" class="text-slate-300 hover:text-white transition cursor-pointer p-1 bg-white/10 rounded" title="Sao chép mã"><i class="fa-regular fa-copy text-xs"></i></button></div>
+                                    <div class="flex items-center gap-1.5 relative z-10"><span id="code-val-${index}" onclick="event.stopPropagation(); dismissMailBadge(${index}, false); copyRawText(this.innerText, 'OTP Mail')" class="copy-trigger cursor-pointer ${codeValClass}">${codeValContent}</span><button type="button" onclick="event.stopPropagation(); dismissMailBadge(${index}, false); showOtpHistoryPopover(${index}, null, this)" class="text-slate-400 hover:text-indigo-400 transition cursor-pointer p-1 rounded" title="Xem 3 mã OTP gần nhất"><i class="fa-solid fa-clock-rotate-left text-xs"></i></button><button type="button" onclick="event.stopPropagation(); dismissMailBadge(${index}, false); copyRawText(document.getElementById('code-val-${index}').innerText, 'OTP Mail', this)" class="text-slate-300 hover:text-white transition cursor-pointer p-1 bg-white/10 rounded" title="Sao chép mã"><i class="fa-regular fa-copy text-xs"></i></button></div>
                                 </div>
                             </div>
                         </td>
@@ -3990,10 +4313,18 @@
             togglePassword(elementId, realValue, btn);
         }
 
+        const passwordFadeTimers = {};
+        function clearPasswordFadeTimer(elementId) {
+            if (passwordFadeTimers[elementId]) {
+                clearTimeout(passwordFadeTimers[elementId]);
+                delete passwordFadeTimers[elementId];
+            }
+        }
+
         function togglePlainText(elementId, realValue, btn) {
             const el = document.getElementById(elementId);
             if (!el) return;
-            const isHidden = el.innerText === '******' || el.innerText.includes('***');
+            const isHidden = el.dataset.revealed !== 'true';
             executeTogglePlainText(elementId, realValue, btn, isHidden);
         }
 
@@ -4020,34 +4351,46 @@
             if (!el) return;
             // Trên Mobile màn hình cảm ứng, hiển thị văn bản trực tiếp để dễ đọc/chạm
             if (window.innerWidth < 768) {
-                const isHidden = el.innerText === '******' || el.innerText.includes('***');
+                const isHidden = el.dataset.revealed !== 'true';
                 executeTogglePlainText(elementId, realValue, btn, isHidden);
                 return;
             }
             // Trên Máy tính Desktop, kích hoạt chế độ cào chữ (Peek Scratch-off Effect) độc quyền
-            const isPeekMode = el.querySelector('.peek-container') !== null;
-            executeTogglePassword(elementId, realValue, btn, isPeekMode);
+            const isRevealed = el.dataset.revealed === 'true' || el.querySelector('.peek-container') !== null;
+            executeTogglePassword(elementId, realValue, btn, isRevealed);
         }
 
         function executeTogglePassword(elementId, realValue, btn, isPeekMode) {
             const el = document.getElementById(elementId);
             if (!el) return;
+            clearPasswordFadeTimer(elementId);
+            el.classList.remove('fade-out');
             const icon = btn ? btn.querySelector('i') : null;
             const wrapper = el.closest('.fluid-pass-box') || el.closest('.rounded-lg');
 
-            if (!isPeekMode && (el.innerText === '******' || el.innerText.includes('***'))) {
+            if (!isPeekMode) {
+                el.dataset.revealed = 'true';
                 if (icon) icon.className = 'fa-solid fa-eye text-xs text-indigo-500 dark:text-indigo-400';
                 if (btn) btn.classList.add('text-indigo-600', 'dark:text-indigo-400');
                 if (wrapper) wrapper.classList.add('is-revealed');
-                
-                el.innerHTML = `<div class="peek-container" onmousemove="handlePeekMove(event, this)" ontouchmove="handlePeekMove(event, this)"><div class="peek-obfuscated">${generateRandomString(realValue.length)}</div><div class="peek-real">${escapeHtml(realValue)}</div></div>`;
+
+                if (!realValue || !String(realValue).trim()) {
+                    el.innerText = 'Trống';
+                    el.classList.add('text-slate-400', 'italic');
+                } else {
+                    el.classList.remove('italic');
+                    el.innerHTML = `<div class="peek-container" onmousemove="handlePeekMove(event, this)" ontouchmove="handlePeekMove(event, this)"><div class="peek-obfuscated">${generateRandomString(String(realValue).length)}</div><div class="peek-real">${escapeHtml(realValue)}</div></div>`;
+                }
             } else {
+                el.dataset.revealed = 'false';
                 el.classList.add('fade-out');
                 if (wrapper) wrapper.classList.remove('is-revealed');
-                setTimeout(() => {
+                passwordFadeTimers[elementId] = setTimeout(() => {
+                    delete passwordFadeTimers[elementId];
+                    if (el.dataset.revealed === 'true') return;
                     el.innerText = '******';
                     el.classList.add('text-slate-500', 'dark:text-slate-400');
-                    el.classList.remove('text-indigo-600', 'dark:text-indigo-400', 'font-semibold');
+                    el.classList.remove('text-indigo-600', 'dark:text-indigo-400', 'font-semibold', 'italic');
                     if (icon) icon.className = 'fa-solid fa-eye-slash text-xs';
                     if (btn) btn.classList.remove('text-indigo-600', 'dark:text-indigo-400');
                     el.classList.remove('fade-out');
@@ -4058,10 +4401,13 @@
         function executeTogglePlainText(elementId, realValue, btn, isHidden) {
             const el = document.getElementById(elementId);
             if (!el) return;
+            clearPasswordFadeTimer(elementId);
+            el.classList.remove('fade-out');
             const icon = btn ? btn.querySelector('i') : null;
             const wrapper = el.closest('.fluid-pass-box') || el.closest('.rounded-lg');
 
             if (isHidden) {
+                el.dataset.revealed = 'true';
                 el.innerText = realValue || 'Trống';
                 el.classList.remove('text-slate-500', 'dark:text-slate-400');
                 el.classList.add('text-indigo-600', 'dark:text-indigo-400', 'font-semibold');
@@ -4071,11 +4417,14 @@
                     wrapper.classList.add('is-revealed');
                 }
             } else {
+                el.dataset.revealed = 'false';
                 el.classList.add('fade-out');
                 if (wrapper) {
                     wrapper.classList.remove('is-revealed');
                 }
-                setTimeout(() => {
+                passwordFadeTimers[elementId] = setTimeout(() => {
+                    delete passwordFadeTimers[elementId];
+                    if (el.dataset.revealed === 'true') return;
                     el.innerText = '******';
                     el.classList.add('text-slate-500', 'dark:text-slate-400');
                     el.classList.remove('text-indigo-600', 'dark:text-indigo-400', 'font-semibold');
@@ -4217,10 +4566,15 @@
         }
 
         function copyOTP(keyOrIndex) {
-            let key = keyOrIndex;
-            if (typeof keyOrIndex === 'number' || (!isNaN(keyOrIndex) && allData[Number(keyOrIndex)])) {
+            let key = '';
+            if (typeof keyOrIndex === 'number') {
+                const item = allData[keyOrIndex];
+                key = item && item.key2fa ? String(item.key2fa).trim() : '';
+            } else if (typeof keyOrIndex === 'string' && /^\d+$/.test(keyOrIndex.trim()) && allData[Number(keyOrIndex)]) {
                 const item = allData[Number(keyOrIndex)];
-                if (item && item.key2fa) key = item.key2fa;
+                key = item && item.key2fa ? String(item.key2fa).trim() : '';
+            } else {
+                key = String(keyOrIndex || '').trim();
             }
             if (!key) {
                 showToast('Không có Key 2FA', 'error');
@@ -4280,11 +4634,19 @@
 
         function fetchEmailCodeUI(email, index, btn) {
             if (!email || email.trim() === "") { showToast('Không có Email', 'error'); return; }
+            if (!sessionPass) { showToast('Chưa đăng nhập hệ thống', 'error'); return; }
             // Mục 48: Kiểm tra Rate Limit khóa 20 giây nếu spam click
             if (checkMailRateLimit(index, btn)) return;
             if (btn && btn.getAttribute('data-polling') === 'true') return;
 
+            const pollReqId = currentFetchRequestId;
+            const pollSheet = currentSheetName;
+            const pollItemRef = allData[index] || null;
             const stateKey = email.trim().toLowerCase() + '_' + index;
+
+            function isPollContextAlive() {
+                return Boolean(sessionPass) && pollReqId === currentFetchRequestId && pollSheet === currentSheetName;
+            }
 
             function getElements() {
                 return {
@@ -4307,7 +4669,17 @@
             const maxAttempts = 6;
             const intervalTime = 5000;
 
+            function scheduleNextPoll() {
+                const tId = setTimeout(() => {
+                    activeMailPollTimers.delete(tId);
+                    if (!isPollContextAlive()) return;
+                    pollCode();
+                }, intervalTime);
+                activeMailPollTimers.add(tId);
+            }
+
             function pollCode() {
+                if (!isPollContextAlive()) return;
                 attempts++;
                 const waitingHTML = `<i class="fa-solid fa-spinner fa-spin text-indigo-400"></i><span class="text-[11px] ml-1.5 text-indigo-300 font-medium">Đang đợi mã...</span>`;
                 emailCodeState[stateKey] = { html: waitingHTML, isError: false, hasBadge: false };
@@ -4321,6 +4693,7 @@
 
                 runScript('getEmailVerificationCode', { targetEmail: email, pass: sessionPass })
                     .then(rawCode => {
+                        if (!isPollContextAlive()) return;
                         const code = String(rawCode || '').trim();
                         const current = getElements();
 
@@ -4329,16 +4702,16 @@
 
                             // Tự động ghi nhận forward mail thành công khi nhận được mã OTP
                             const cleanKey = email.trim().toLowerCase();
-                            const itm = allData[index];
+                            const itm = pollItemRef || allData[index];
                             forwardStatusCache[cleanKey] = {
                                 hasMail: true,
                                 code: code,
                                 checkedAt: new Date().toISOString(),
-                                sheet: currentSheetName,
+                                sheet: pollSheet,
                                 team: itm ? (itm.team || '') : '',
                                 idol: itm ? (itm.tenIdol || '') : ''
                             };
-                            try { localStorage.setItem('forward_mail_status_cache', JSON.stringify(forwardStatusCache)); } catch(e){}
+                            safeStorageSet('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
                             updateQuickStats();
 
                             if (current.currentBtn) {
@@ -4351,11 +4724,8 @@
                                 current.valSpan.classList.remove('text-rose-500');
                             }
                             // Chỉ hiện code lên dòng, bật badge '1', phát âm báo & hiện Toast (KHÔNG tự copy vào clipboard)
-                            // Mục 20: Phát âm thanh thông báo nhẹ
                             playOtpSuccessChime();
-                            // Mục 33: Rung phản hồi haptic
                             triggerHaptic('success');
-                            // Mục 13: Lưu vào lịch sử 3 mã gần nhất
                             recordOtpHistory(email, code);
                             const newBadge = document.getElementById(`mail-badge-${index}`);
                             if (newBadge) {
@@ -4364,16 +4734,16 @@
                             }
 
                             // Cập nhật huy hiệu forward của dòng hiện tại
-                            const rowBadge = document.querySelector(`span[onclick*="checkSingleRowForward(${index},"]`);
-                            if (rowBadge) {
+                            const rowBadges = document.querySelectorAll(`span[onclick*="checkSingleRowForward(${index},"]`);
+                            rowBadges.forEach(rowBadge => {
                                 rowBadge.className = "cursor-pointer inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 hover:bg-emerald-100 transition select-none";
                                 rowBadge.innerHTML = '<i class="fa-solid fa-circle-check text-[10px]"></i> Đã Fwd';
                                 rowBadge.title = `Đã nhận được mail tại tino.hohr@gmail.com (Mã: ${code}). Bấm để quét lại • Giữ Alt + Bấm để chuyển đổi thủ công`;
-                            }
+                            });
 
                             showToast(`Mã OTP từ Email: ${code}`, 'success', 4500);
                         } else if (attempts < maxAttempts) {
-                            setTimeout(pollCode, intervalTime);
+                            scheduleNextPoll();
                         } else {
                             emailCodeState[stateKey] = { html: "KHÔNG CÓ MÃ", isError: true, hasBadge: false };
                             if (current.currentBtn) {
@@ -4388,8 +4758,13 @@
                         }
                     })
                     .catch((err) => {
-                        if (!(err && err.message && err.message.includes('AUTH_FAILED')) && attempts < maxAttempts) {
-                            setTimeout(pollCode, intervalTime);
+                        if (!isPollContextAlive()) return;
+                        if (err && err.message && err.message.includes('AUTH_FAILED')) {
+                            lockApp();
+                            return;
+                        }
+                        if (attempts < maxAttempts) {
+                            scheduleNextPoll();
                             return;
                         }
                         emailCodeState[stateKey] = { html: "LỖI QUÉT", isError: true, hasBadge: false };
@@ -4425,91 +4800,107 @@
         }
 
         function clearSearch() {
-            const input = document.getElementById('searchInput');
-            input.value = '';
-            document.getElementById('clearSearchBtn').classList.add('hidden');
-            const fwdFilter = document.getElementById('forwardFilter');
-            if (fwdFilter) fwdFilter.value = 'all';
-            is2FAFilterActive = false;
+            resetAllFilterControlsUI();
             renderTable(allData);
+        }
+
+        function computeFilteredData() {
+            const rawVal = document.getElementById('searchInput')?.value || '';
+            const fwdFilter = document.getElementById('forwardFilter')?.value || 'all';
+            const teamFilter = document.getElementById('filterTeamSelect')?.value || 'all';
+            const faFilter = document.getElementById('filter2FASelect')?.value || 'all';
+            const holderFilter = document.getElementById('filterHolderSelect')?.value || 'all';
+
+            const keyword = rawVal.toLowerCase().trim();
+            const normKeyword = removeVietnameseTones(keyword);
+            let filtered = Array.isArray(allData) ? allData : [];
+
+            // 1. Forward Status Filter
+            if (fwdFilter !== 'all') {
+                filtered = filtered.filter(item => {
+                    const emailKey = (item.email || '').trim().toLowerCase();
+                    const cache = forwardStatusCache[emailKey];
+                    if (fwdFilter === 'forwarded') return cache && cache.hasMail;
+                    if (fwdFilter === 'unforwarded') return !cache || !cache.hasMail;
+                    return true;
+                });
+            }
+
+            // 2. Team Multi-Filter
+            if (teamFilter !== 'all') {
+                filtered = filtered.filter(item => (item.team || '').toLowerCase().includes(teamFilter));
+            }
+
+            // 3. 2FA Status Filter (kết hợp cả card lọc nhanh thiếu 2FA và dropdown)
+            if (is2FAFilterActive || faFilter === 'no_2fa') {
+                filtered = filtered.filter(item => !item.key2fa || !String(item.key2fa).trim());
+            } else if (faFilter === 'has_2fa') {
+                filtered = filtered.filter(item => item.key2fa && String(item.key2fa).trim());
+            }
+
+            // 4. Device Holder Filter
+            if (holderFilter !== 'all') {
+                filtered = filtered.filter(item => {
+                    const devStr = `${item.thietBiIdol || ''} ${item.thietBiTroLi || ''}`.toLowerCase();
+                    return devStr.includes(holderFilter);
+                });
+            }
+
+            // 5. Mục 10: Fuzzy Vietnamese Search
+            if (keyword) {
+                filtered = filtered.filter(item => {
+                    const fields = [item.team, item.email, item.tenIdol, item.tiktokId, item.daiLi, item.thietBiIdol, item.thietBiTroLi];
+                    return fields.some(f => {
+                        if (!f) return false;
+                        const rawStr = String(f).toLowerCase();
+                        const normStr = removeVietnameseTones(rawStr);
+                        return rawStr.includes(keyword) || normStr.includes(normKeyword);
+                    });
+                });
+            }
+
+            return filtered;
+        }
+
+        function applyCurrentFiltersAndRender() {
+            const rawVal = document.getElementById('searchInput')?.value || '';
+            const clearBtn = document.getElementById('clearSearchBtn');
+            if (clearBtn) {
+                if (rawVal.length > 0) clearBtn.classList.remove('hidden');
+                else clearBtn.classList.add('hidden');
+            }
+            renderTable(computeFilteredData());
         }
 
         let searchTimeout = null;
         function filterData() {
-            const rawVal = document.getElementById('searchInput').value;
+            const rawVal = document.getElementById('searchInput')?.value || '';
             const clearBtn = document.getElementById('clearSearchBtn');
-            const fwdFilterEl = document.getElementById('forwardFilter');
-            const fwdFilter = fwdFilterEl ? fwdFilterEl.value : 'all';
-
-            const teamFilterEl = document.getElementById('filterTeamSelect');
-            const teamFilter = teamFilterEl ? teamFilterEl.value : 'all';
-
-            const faFilterEl = document.getElementById('filter2FASelect');
-            const faFilter = faFilterEl ? faFilterEl.value : 'all';
-
-            const holderFilterEl = document.getElementById('filterHolderSelect');
-            const holderFilter = holderFilterEl ? holderFilterEl.value : 'all';
-
-            if (rawVal.length > 0) clearBtn.classList.remove('hidden');
-            else clearBtn.classList.add('hidden');
-
+            if (clearBtn) {
+                if (rawVal.length > 0) clearBtn.classList.remove('hidden');
+                else clearBtn.classList.add('hidden');
+            }
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(() => {
-                const keyword = rawVal.toLowerCase().trim();
-                const normKeyword = removeVietnameseTones(keyword);
-                let filtered = allData;
-
-                // 1. Forward Status Filter
-                if (fwdFilter !== 'all') {
-                    filtered = filtered.filter(item => {
-                        const emailKey = (item.email || '').trim().toLowerCase();
-                        const cache = forwardStatusCache[emailKey];
-                        if (fwdFilter === 'forwarded') return cache && cache.hasMail;
-                        if (fwdFilter === 'unforwarded') return !cache || !cache.hasMail;
-                        return true;
-                    });
-                }
-
-                // 2. Team Multi-Filter
-                if (teamFilter !== 'all') {
-                    filtered = filtered.filter(item => (item.team || '').toLowerCase().includes(teamFilter));
-                }
-
-                // 3. 2FA Status Filter
-                if (faFilter === 'has_2fa') {
-                    filtered = filtered.filter(item => item.key2fa && String(item.key2fa).trim());
-                } else if (faFilter === 'no_2fa') {
-                    filtered = filtered.filter(item => !item.key2fa || !String(item.key2fa).trim());
-                }
-
-                // 4. Device Holder Filter
-                if (holderFilter !== 'all') {
-                    filtered = filtered.filter(item => {
-                        const devStr = `${item.thietBiIdol || ''} ${item.thietBiTroLi || ''}`.toLowerCase();
-                        return devStr.includes(holderFilter);
-                    });
-                }
-
-                // 5. Mục 10: Fuzzy Vietnamese Search
-                if (keyword) {
-                    filtered = filtered.filter(item => {
-                        const fields = [item.team, item.email, item.tenIdol, item.tiktokId, item.daiLi, item.thietBiIdol, item.thietBiTroLi];
-                        return fields.some(f => {
-                            if (!f) return false;
-                            const rawStr = String(f).toLowerCase();
-                            const normStr = removeVietnameseTones(rawStr);
-                            return rawStr.includes(keyword) || normStr.includes(normKeyword);
-                        });
-                    });
-                }
-
-                renderTable(filtered);
-            }, 200);
+                renderTable(computeFilteredData());
+            }, 180);
         }
 
         function base32ToBytes(base32) {
+            let raw = String(base32 || '').trim();
+            // Hỗ trợ trường hợp ô Sheet dán nguyên link otpauth://totp/...?secret=XXXX
+            if (/^otpauth:\/\//i.test(raw)) {
+                try {
+                    const u = new URL(raw);
+                    const sec = u.searchParams.get('secret');
+                    if (sec) raw = sec;
+                } catch (_) {
+                    const m = raw.match(/[?&]secret=([^&]+)/i);
+                    if (m) raw = decodeURIComponent(m[1]);
+                }
+            }
             let base32chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-            let cleaned = String(base32).replace(/=+$/, "").toUpperCase().replace(/[\s\-]+/g, "");
+            let cleaned = raw.replace(/=+$/, "").toUpperCase().replace(/[\s\-]+/g, "");
             let bits = "";
             for (let i = 0; i < cleaned.length; i++) {
                 let val = base32chars.indexOf(cleaned.charAt(i));
@@ -4521,27 +4912,88 @@
             return bytes;
         }
 
-        // Tạo mã TOTP đồng bộ bằng CryptoJS (Giữ nguyên User Gesture trên iOS Safari khi bấm Copy)
+        // Pure-JS SHA-1 & HMAC-SHA1 dự phòng khi CDN CryptoJS gặp sự cố
+        function pureSha1Bytes(dataBytes) {
+            const len = dataBytes.length;
+            const totalLen = ((len + 9 + 63) >> 6) << 6;
+            const buf = new Uint8Array(totalLen);
+            buf.set(dataBytes);
+            buf[len] = 0x80;
+            const bitLenHi = Math.floor((len * 8) / 4294967296);
+            const bitLenLo = (len * 8) >>> 0;
+            const dv = new DataView(buf.buffer);
+            dv.setUint32(totalLen - 8, bitLenHi, false);
+            dv.setUint32(totalLen - 4, bitLenLo, false);
+
+            let h0 = 0x67452301, h1 = 0xEFCDAB89, h2 = 0x98BADCFE, h3 = 0x10325476, h4 = 0xC3D2E1F0;
+            const w = new Int32Array(80);
+            for (let i = 0; i < totalLen; i += 64) {
+                for (let j = 0; j < 16; j++) w[j] = dv.getInt32(i + j * 4, false);
+                for (let j = 16; j < 80; j++) {
+                    const n = w[j - 3] ^ w[j - 8] ^ w[j - 14] ^ w[j - 16];
+                    w[j] = (n << 1) | (n >>> 31);
+                }
+                let a = h0, b = h1, c = h2, d = h3, e = h4;
+                for (let j = 0; j < 80; j++) {
+                    let f, k;
+                    if (j < 20) { f = (b & c) | ((~b) & d); k = 0x5A827999; }
+                    else if (j < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
+                    else if (j < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+                    else { f = b ^ c ^ d; k = 0xCA62C1D6; }
+                    const temp = (((a << 5) | (a >>> 27)) + f + e + k + w[j]) | 0;
+                    e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = temp;
+                }
+                h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0; h4 = (h4 + e) | 0;
+            }
+            const out = new Uint8Array(20);
+            const odv = new DataView(out.buffer);
+            odv.setInt32(0, h0, false); odv.setInt32(4, h1, false); odv.setInt32(8, h2, false); odv.setInt32(12, h3, false); odv.setInt32(16, h4, false);
+            return out;
+        }
+
+        function pureHmacSha1Bytes(keyBytes, msgBytes) {
+            const blockSize = 64;
+            let k = keyBytes.length > blockSize ? pureSha1Bytes(keyBytes) : keyBytes;
+            const oPad = new Uint8Array(blockSize + 20);
+            const iPad = new Uint8Array(blockSize + msgBytes.length);
+            for (let i = 0; i < blockSize; i++) {
+                const kb = i < k.length ? k[i] : 0;
+                oPad[i] = kb ^ 0x5c;
+                iPad[i] = kb ^ 0x36;
+            }
+            iPad.set(msgBytes, blockSize);
+            oPad.set(pureSha1Bytes(iPad), blockSize);
+            return pureSha1Bytes(oPad);
+        }
+
+        // Tạo mã TOTP đồng bộ bằng CryptoJS (kèm pure-JS fallback khi offline/lỗi CDN)
         function generateTOTPSync(secret) {
             try {
                 if (!secret) return null;
                 let keyBytes = base32ToBytes(secret);
                 if (keyBytes.length === 0) return null;
-                let keyHex = '';
-                for (let i = 0; i < keyBytes.length; i++) {
-                    keyHex += keyBytes[i].toString(16).padStart(2, '0');
-                }
                 let time = Math.floor(Math.floor(Date.now() / 1000) / 30);
                 let timeHex = time.toString(16).padStart(16, '0');
 
-                const hmac = CryptoJS.HmacSHA1(
-                    CryptoJS.enc.Hex.parse(timeHex),
-                    CryptoJS.enc.Hex.parse(keyHex)
-                );
-                const hmacHex = hmac.toString(CryptoJS.enc.Hex);
-                let hmacResult = new Uint8Array(20);
-                for (let i = 0; i < 20; i++) {
-                    hmacResult[i] = parseInt(hmacHex.substr(i * 2, 2), 16);
+                let hmacResult;
+                if (typeof CryptoJS !== 'undefined' && CryptoJS.HmacSHA1) {
+                    let keyHex = '';
+                    for (let i = 0; i < keyBytes.length; i++) {
+                        keyHex += keyBytes[i].toString(16).padStart(2, '0');
+                    }
+                    const hmac = CryptoJS.HmacSHA1(
+                        CryptoJS.enc.Hex.parse(timeHex),
+                        CryptoJS.enc.Hex.parse(keyHex)
+                    );
+                    const hmacHex = hmac.toString(CryptoJS.enc.Hex);
+                    hmacResult = new Uint8Array(20);
+                    for (let i = 0; i < 20; i++) {
+                        hmacResult[i] = parseInt(hmacHex.substr(i * 2, 2), 16);
+                    }
+                } else {
+                    const timeBytes = new Uint8Array(8);
+                    for (let i = 0; i < 8; i++) timeBytes[i] = parseInt(timeHex.substr(i * 2, 2), 16);
+                    hmacResult = pureHmacSha1Bytes(keyBytes, timeBytes);
                 }
                 let offset = hmacResult[hmacResult.length - 1] & 0x0f;
                 let binary = ((hmacResult[offset] & 0x7f) << 24) |
@@ -4583,8 +5035,8 @@
                 if (mobileIcon) mobileIcon.className = 'fa-solid fa-sun text-xs text-amber-500';
                 if (text) text.textContent = 'Sáng';
             }
-            localStorage.setItem('ps_theme', theme);
-            localStorage.setItem('theme', theme);
+            safeStorageSet('ps_theme', theme);
+            safeStorageSet('theme', theme);
         }
 
         function toggleTheme() {
@@ -4597,37 +5049,84 @@
         }
         initTheme();
 
+        const selectedRowIndices = new Set();
+
+        function handleRowCheckboxChange(index, isChecked) {
+            const idx = Number(index);
+            if (!Number.isInteger(idx)) return;
+            if (isChecked) selectedRowIndices.add(idx);
+            else selectedRowIndices.delete(idx);
+            // Đồng bộ cả checkbox bản Mobile và bản Desktop của cùng dòng
+            document.querySelectorAll(`.row-checkbox[value="${idx}"]`).forEach(cb => {
+                cb.checked = isChecked;
+            });
+            updateBatchSelection();
+        }
+
         function toggleSelectAll() {
             const selectAllBox = document.getElementById('selectAllCheckbox');
-            document.querySelectorAll('.row-checkbox').forEach(cb => cb.checked = selectAllBox.checked);
+            const checked = Boolean(selectAllBox && selectAllBox.checked);
+            document.querySelectorAll('.row-checkbox').forEach(cb => {
+                cb.checked = checked;
+                const idx = parseInt(cb.value, 10);
+                if (!isNaN(idx)) {
+                    if (checked) selectedRowIndices.add(idx);
+                    else selectedRowIndices.delete(idx);
+                }
+            });
             updateBatchSelection();
         }
 
         function updateBatchSelection() {
-            const checkedBoxes = document.querySelectorAll('.row-checkbox:checked');
+            // Đồng bộ từ DOM phòng trường hợp checkbox bị thay đổi trực tiếp, khử trùng theo index
+            const uniqueSelected = new Set();
+            document.querySelectorAll('.row-checkbox:checked').forEach(cb => {
+                const idx = parseInt(cb.value, 10);
+                if (!isNaN(idx) && allData[idx]) uniqueSelected.add(idx);
+            });
+            selectedRowIndices.clear();
+            uniqueSelected.forEach(idx => selectedRowIndices.add(idx));
+
             const actionBar = document.getElementById('batchActionBar');
-            document.getElementById('batchCount').innerText = checkedBoxes.length;
-            if (checkedBoxes.length > 0) actionBar.classList.add('visible');
-            else {
-                actionBar.classList.remove('visible');
-                const selectAll = document.getElementById('selectAllCheckbox');
-                if (selectAll) selectAll.checked = false;
+            const countEl = document.getElementById('batchCount');
+            if (countEl) countEl.innerText = uniqueSelected.size;
+            if (actionBar) {
+                if (uniqueSelected.size > 0) actionBar.classList.add('visible');
+                else actionBar.classList.remove('visible');
+            }
+            const selectAll = document.getElementById('selectAllCheckbox');
+            if (selectAll) {
+                const visibleUnique = new Set();
+                document.querySelectorAll('.row-checkbox').forEach(cb => {
+                    const idx = parseInt(cb.value, 10);
+                    if (!isNaN(idx)) visibleUnique.add(idx);
+                });
+                selectAll.checked = visibleUnique.size > 0 && uniqueSelected.size === visibleUnique.size;
             }
         }
 
         function clearBatchSelection() {
+            selectedRowIndices.clear();
             document.querySelectorAll('.cyber-checkbox').forEach(cb => cb.checked = false);
             updateBatchSelection();
         }
 
         function batchExport() {
+            const indices = Array.from(selectedRowIndices).sort((a, b) => a - b);
+            if (indices.length === 0) {
+                showToast('Chưa chọn tài khoản nào', 'warning');
+                return;
+            }
             let exportText = "";
-            const checked = document.querySelectorAll('.row-checkbox:checked');
-            checked.forEach(cb => {
-                const item = allData[parseInt(cb.value)];
-                if (item) exportText += `[${item.team}] Idol: ${item.tenIdol} | Tiktok: ${item.tiktokId} | Email: ${item.email} | Pass Email: ${item.passEmail} | Pass Tiktok: ${item.passTiktok}\n`;
+            let exportedCount = 0;
+            indices.forEach(idx => {
+                const item = allData[idx];
+                if (item) {
+                    exportedCount++;
+                    exportText += `[${item.team}] Idol: ${item.tenIdol} | Tiktok: ${item.tiktokId} | Email: ${item.email} | Pass Email: ${item.passEmail} | Pass Tiktok: ${item.passTiktok}\n`;
+                }
             });
-            copyToClipboard(exportText, `${checked.length} Tài khoản`);
+            copyToClipboard(exportText, `${exportedCount} Tài khoản`);
             clearBatchSelection();
         }
 
@@ -4673,6 +5172,7 @@
         }
 
         function openScanModal(title, subtitle, htmlContent, iconClass) {
+            clearModalCloseTimer('scanModal');
             const modal = document.getElementById('scanModal');
             const content = document.getElementById('scanModalContent');
             document.getElementById('scanModalTitle').innerText = title;
@@ -4685,15 +5185,26 @@
         }
 
         function closeScanModal() {
+            clearModalCloseTimer('scanModal');
             const modal = document.getElementById('scanModal');
             const content = document.getElementById('scanModalContent');
             modal.classList.add('opacity-0');
             content.classList.add('scale-95');
-            setTimeout(() => { modal.classList.remove('flex'); modal.classList.add('hidden'); }, 300);
+            modalCloseTimers['scanModal'] = setTimeout(() => {
+                delete modalCloseTimers['scanModal'];
+                modal.classList.remove('flex');
+                modal.classList.add('hidden');
+            }, 300);
         }
 
         // ================= HỆ THỐNG KIỂM TRA FORWARD MAIL VỀ tino.hohr@gmail.com =================
+        let forwardScopeLoadSeq = 0;
+
         function setForwardScanScope(scope) {
+            if (isForwardScanning) {
+                showToast('Vui lòng dừng quét hiện tại trước khi đổi phạm vi!', 'warning');
+                return;
+            }
             forwardScanScope = scope;
             const btnCur = document.getElementById('scopeBtnCurrent');
             const btnAct = document.getElementById('scopeBtnActive');
@@ -4730,6 +5241,7 @@
         }
 
         function openForwardModal() {
+            clearModalCloseTimer('forwardModal');
             const modal = document.getElementById('forwardModal');
             const content = document.getElementById('forwardModalContent');
             const curLabel = document.getElementById('forwardCurrentTabLabel');
@@ -4748,11 +5260,13 @@
             if (isForwardScanning) {
                 stopForwardScan();
             }
+            clearModalCloseTimer('forwardModal');
             const modal = document.getElementById('forwardModal');
             const content = document.getElementById('forwardModalContent');
             modal.classList.add('opacity-0');
             content.classList.add('scale-95');
-            setTimeout(() => {
+            modalCloseTimers['forwardModal'] = setTimeout(() => {
+                delete modalCloseTimers['forwardModal'];
                 modal.classList.remove('flex');
                 modal.classList.add('hidden');
             }, 300);
@@ -4802,7 +5316,14 @@
         }
 
         async function loadScopeAccountsForDisplay() {
-            forwardScanResults = await getTargetAccountsForScope(forwardScanScope);
+            const reqSeq = ++forwardScopeLoadSeq;
+            const body = document.getElementById('forwardModalBody');
+            if (body) {
+                body.innerHTML = `<div class="text-center py-8 text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin text-indigo-500 mr-1.5"></i> Đang tải danh sách tài khoản...</div>`;
+            }
+            const loaded = await getTargetAccountsForScope(forwardScanScope);
+            if (reqSeq !== forwardScopeLoadSeq) return;
+            forwardScanResults = loaded;
             updateForwardModalStats();
             renderForwardResultsList();
         }
@@ -4885,10 +5406,10 @@
                 const isRealOtp = otpCode && otpCode !== 'Đã kết nối' && otpCode !== 'nha' && !otpCode.includes('Không') && !otpCode.includes('Lỗi');
 
                 const statusBadge = hasMail
-                    ? `<span onclick="recheckSingleEmailInModal('${escapeHtml(acc.email)}', this, event)" title="Đã nhận mail tại tino.hohr@gmail.com${isRealOtp ? ' (Mã: ' + escapeHtml(otpCode) + ')' : ''}. Bấm để kiểm tra • Giữ Alt + Bấm để chuyển đổi" class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 shrink-0 select-none"><i class="fa-solid fa-circle-check text-emerald-500"></i> ĐÃ CÓ MAIL ${isRealOtp ? `<span class="font-mono text-[11px] bg-emerald-100 dark:bg-emerald-500/30 px-1.5 py-0.2 rounded font-bold">${escapeHtml(otpCode)}</span>` : ''}</span>`
+                    ? `<span data-fwd-action="recheck" data-fwd-email="${escapeHtml(acc.email)}" title="Đã nhận mail tại tino.hohr@gmail.com${isRealOtp ? ' (Mã: ' + escapeHtml(otpCode) + ')' : ''}. Bấm để kiểm tra • Giữ Alt + Bấm để chuyển đổi" class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 shrink-0 select-none"><i class="fa-solid fa-circle-check text-emerald-500"></i> ĐÃ CÓ MAIL ${isRealOtp ? `<span class="font-mono text-[11px] bg-emerald-100 dark:bg-emerald-500/30 px-1.5 py-0.2 rounded font-bold">${escapeHtml(otpCode)}</span>` : ''}</span>`
                     : (isChecked
-                        ? `<span onclick="recheckSingleEmailInModal('${escapeHtml(acc.email)}', this, event)" title="Chưa có mail. Bấm để kiểm tra • Giữ Alt + Bấm để chuyển đổi" class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 shrink-0 select-none"><i class="fa-solid fa-triangle-exclamation text-rose-500"></i> CHƯA FORWARD</span>`
-                        : `<span onclick="recheckSingleEmailInModal('${escapeHtml(acc.email)}', this, event)" title="Chưa kiểm tra. Bấm để kiểm tra • Giữ Alt + Bấm để chuyển đổi" class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-600 shrink-0 select-none"><i class="fa-regular fa-clock"></i> Chưa kiểm tra</span>`
+                        ? `<span data-fwd-action="recheck" data-fwd-email="${escapeHtml(acc.email)}" title="Chưa có mail. Bấm để kiểm tra • Giữ Alt + Bấm để chuyển đổi" class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 shrink-0 select-none"><i class="fa-solid fa-triangle-exclamation text-rose-500"></i> CHƯA FORWARD</span>`
+                        : `<span data-fwd-action="recheck" data-fwd-email="${escapeHtml(acc.email)}" title="Chưa kiểm tra. Bấm để kiểm tra • Giữ Alt + Bấm để chuyển đổi" class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-600 shrink-0 select-none"><i class="fa-regular fa-clock"></i> Chưa kiểm tra</span>`
                     );
 
                 html += `
@@ -4904,14 +5425,14 @@
                                     ${acc.idol ? `<span class="text-xs font-bold text-slate-800 dark:text-slate-200">• ${escapeHtml(acc.idol)}</span>` : ''}
                                 </div>
                                 <div class="flex items-center gap-2 mt-1">
-                                    <span onclick="copyToClipboard('${escapeHtml(acc.email)}', 'Email')" title="Bấm để copy email" class="font-mono text-xs text-slate-700 dark:text-slate-300 font-medium hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer select-all truncate">${escapeHtml(acc.email)}</span>
-                                    <button type="button" onclick="copyToClipboard('${escapeHtml(acc.email)}', 'Email')" title="Sao chép" class="text-slate-400 hover:text-indigo-600 p-1 rounded transition"><i class="fa-regular fa-copy text-xs"></i></button>
+                                    <span data-fwd-action="copy" data-fwd-email="${escapeHtml(acc.email)}" title="Bấm để copy email" class="font-mono text-xs text-slate-700 dark:text-slate-300 font-medium hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer select-all truncate">${escapeHtml(acc.email)}</span>
+                                    <button type="button" data-fwd-action="copy" data-fwd-email="${escapeHtml(acc.email)}" title="Sao chép" class="text-slate-400 hover:text-indigo-600 p-1 rounded transition"><i class="fa-regular fa-copy text-xs"></i></button>
                                 </div>
                             </div>
                         </div>
                         <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-200/60 dark:border-slate-700/60">
                             ${statusBadge}
-                            <button type="button" onclick="recheckSingleEmailInModal('${escapeHtml(acc.email)}', this, event)" title="Kiểm tra lại mail này trong hộp thư tino.hohr@gmail.com • Giữ Alt + Bấm để chuyển đổi" class="px-2.5 py-1 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium shadow-sm transition flex items-center gap-1 cursor-pointer">
+                            <button type="button" data-fwd-action="recheck" data-fwd-email="${escapeHtml(acc.email)}" title="Kiểm tra lại mail này trong hộp thư tino.hohr@gmail.com • Giữ Alt + Bấm để chuyển đổi" class="px-2.5 py-1 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium shadow-sm transition flex items-center gap-1 cursor-pointer">
                                 <i class="fa-solid fa-rotate text-[11px]"></i> <span class="hidden sm:inline">Quét lại</span>
                             </button>
                         </div>
@@ -4920,7 +5441,24 @@
             });
 
             body.innerHTML = html;
+            if (!body.dataset.delegatedBound) {
+                body.dataset.delegatedBound = '1';
+                body.addEventListener('click', (evt) => {
+                    const target = evt.target.closest('[data-fwd-action]');
+                    if (!target) return;
+                    const action = target.dataset.fwdAction;
+                    const email = target.dataset.fwdEmail || '';
+                    if (!email) return;
+                    if (action === 'copy') {
+                        copyToClipboard(email, 'Email');
+                    } else if (action === 'recheck') {
+                        recheckSingleEmailInModal(email, target, evt);
+                    }
+                });
+            }
         }
+
+        let forwardScanAborted = false;
 
         async function startForwardScan() {
             if (isForwardScanning) return;
@@ -4930,6 +5468,7 @@
             }
 
             isForwardScanning = true;
+            forwardScanAborted = false;
             const btnStart = document.getElementById('btnStartForwardScan');
             const btnStop = document.getElementById('btnStopForwardScan');
             const progSec = document.getElementById('forwardProgressSection');
@@ -4944,7 +5483,20 @@
             if (progLabel) progLabel.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-emerald-500"></i> Đang tải danh sách tài khoản...';
 
             forwardScanResults = await getTargetAccountsForScope(forwardScanScope);
-            const total = forwardScanResults.length;
+            if (forwardScanAborted || !isForwardScanning) return;
+
+            // Khử trùng danh sách email cần quét để không quét 1 email nhiều lần
+            const uniqueAccounts = [];
+            const seenEmails = new Set();
+            forwardScanResults.forEach(acc => {
+                const k = (acc.email || '').trim().toLowerCase();
+                if (k && !seenEmails.has(k)) {
+                    seenEmails.add(k);
+                    uniqueAccounts.push(acc);
+                }
+            });
+
+            const total = uniqueAccounts.length;
             if (total === 0) {
                 showToast('Không tìm thấy tài khoản nào để quét!', 'error');
                 stopForwardScan();
@@ -4971,6 +5523,12 @@
                             code = res;
                         }
                     } catch (e) {
+                        if (e && e.message && e.message.includes('AUTH_FAILED')) {
+                            forwardScanAborted = true;
+                            isForwardScanning = false;
+                            lockApp();
+                            return;
+                        }
                         const raw = await runScript('getEmailVerificationCode', { targetEmail: em, pass: sessionPass });
                         const sCode = String(raw || '').trim();
                         if (sCode && !sCode.includes("Không tìm thấy") && !sCode.includes("Không có") && !sCode.includes("Lỗi") && sCode !== "nha") {
@@ -4993,7 +5551,15 @@
             }
 
             return new Promise((resolve) => {
+                let done = false;
+                function finishOnce() {
+                    if (done) return;
+                    done = true;
+                    resolve();
+                }
+
                 function updateProgressUI() {
+                    if (forwardScanAborted || !isForwardScanning) return;
                     const pct = Math.floor((completed / total) * 100);
                     if (progBar) progBar.style.width = pct + '%';
                     if (progPct) progPct.innerText = pct + '%';
@@ -5002,41 +5568,49 @@
                 }
 
                 function pump() {
-                    if (!isForwardScanning) {
-                        resolve();
+                    if (forwardScanAborted || !isForwardScanning) {
+                        finishOnce();
                         return;
                     }
 
                     if (completed >= total) {
-                        resolve();
+                        finishOnce();
                         return;
                     }
 
                     while (activeCount < CONCURRENCY && cursor < total) {
-                        const acc = forwardScanResults[cursor++];
+                        const acc = uniqueAccounts[cursor++];
                         activeCount++;
                         scanAccountWorker(acc).finally(() => {
                             activeCount--;
                             completed++;
-                            updateProgressUI();
-                            pump();
+                            if (!forwardScanAborted && isForwardScanning) {
+                                updateProgressUI();
+                                pump();
+                            } else {
+                                finishOnce();
+                            }
                         });
                     }
 
                     if (cursor >= total && activeCount === 0) {
-                        resolve();
+                        finishOnce();
                     }
                 }
 
                 pump();
             }).then(() => {
-                localStorage.setItem('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
-                finishForwardScan();
+                safeStorageSet('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
+                if (!forwardScanAborted) {
+                    finishForwardScan(false);
+                }
             });
         }
 
         function stopForwardScan() {
+            forwardScanAborted = true;
             isForwardScanning = false;
+            safeStorageSet('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
             finishForwardScan(true);
         }
 
@@ -5059,7 +5633,7 @@
 
             updateForwardModalStats();
             renderForwardResultsList();
-            renderTable(allData);
+            applyCurrentFiltersAndRender();
 
             if (!wasStopped) {
                 showToast('Đã quét xong toàn bộ trạng thái Forward mail!', 'success');
@@ -5083,18 +5657,22 @@
                     checkedAt: new Date().toISOString(),
                     manual: true
                 };
-                try { localStorage.setItem('forward_mail_status_cache', JSON.stringify(forwardStatusCache)); } catch(e){}
+                safeStorageSet('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
                 updateForwardModalStats();
                 renderForwardResultsList();
-                renderTable(allData);
+                applyCurrentFiltersAndRender();
                 updateQuickStats();
                 showToast(newStatus ? `🟢 Đã đánh dấu có mail: ${email}` : `⚪ Đã hủy đánh dấu: ${email}`, 'info', 3000);
                 return;
             }
 
-            const oldHtml = btnElem.innerHTML;
-            btnElem.disabled = true;
-            btnElem.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-indigo-600"></i>';
+            if (btnElem && btnElem.dataset.checking === '1') return;
+            const oldHtml = btnElem ? btnElem.innerHTML : '';
+            if (btnElem) {
+                btnElem.dataset.checking = '1';
+                btnElem.disabled = true;
+                btnElem.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-indigo-600"></i>';
+            }
 
             try {
                 let hasMail = false;
@@ -5109,6 +5687,7 @@
                         code = res;
                     }
                 } catch (e) {
+                    if (e && e.message && e.message.includes('AUTH_FAILED')) { lockApp(); return; }
                     const raw = await runScript('getEmailVerificationCode', { targetEmail: email, pass: sessionPass });
                     const sCode = String(raw || '').trim();
                     if (sCode && !sCode.includes("Không tìm thấy") && !sCode.includes("Không có") && !sCode.includes("Lỗi") && sCode !== "nha") {
@@ -5122,11 +5701,11 @@
                     code: hasMail ? (code || 'Đã kết nối') : '',
                     checkedAt: new Date().toISOString()
                 };
-                localStorage.setItem('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
+                safeStorageSet('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
 
                 updateForwardModalStats();
                 renderForwardResultsList();
-                renderTable(allData);
+                applyCurrentFiltersAndRender();
                 updateQuickStats();
 
                 if (hasMail) {
@@ -5137,8 +5716,11 @@
             } catch (err) {
                 showToast('Lỗi khi kiểm tra: ' + err.message, 'error');
             } finally {
-                btnElem.disabled = false;
-                btnElem.innerHTML = oldHtml;
+                if (btnElem && btnElem.isConnected) {
+                    delete btnElem.dataset.checking;
+                    btnElem.disabled = false;
+                    btnElem.innerHTML = oldHtml;
+                }
             }
         }
 
@@ -5168,17 +5750,20 @@
                     idol: item.tenIdol || '',
                     manual: true
                 };
-                try { localStorage.setItem('forward_mail_status_cache', JSON.stringify(forwardStatusCache)); } catch(e){}
+                safeStorageSet('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
                 updateQuickStats();
-                renderTable(allData);
+                applyCurrentFiltersAndRender();
                 showToast(newStatus ? `🟢 Đã đánh dấu ĐÃ FORWARD: ${item.tenIdol || item.email}` : `⚪ Đã hủy đánh dấu forward: ${item.tenIdol || item.email}`, 'info', 3000);
                 return;
             }
 
+            if (badgeElem && badgeElem.dataset.checking === '1') return;
             if (badgeElem) {
+                badgeElem.dataset.checking = '1';
                 badgeElem.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang KT...';
             }
 
+            const checkReqId = currentFetchRequestId;
             try {
                 let hasMail = false;
                 let code = '';
@@ -5192,6 +5777,7 @@
                         code = res;
                     }
                 } catch (e) {
+                    if (e && e.message && e.message.includes('AUTH_FAILED')) { lockApp(); return; }
                     const raw = await runScript('getEmailVerificationCode', { targetEmail: item.email, pass: sessionPass });
                     const sCode = String(raw || '').trim();
                     if (sCode && !sCode.includes("Không tìm thấy") && !sCode.includes("Không có") && !sCode.includes("Lỗi") && sCode !== "nha") {
@@ -5208,10 +5794,12 @@
                     team: item.team || '',
                     idol: item.tenIdol || ''
                 };
-                localStorage.setItem('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
+                safeStorageSet('forward_mail_status_cache', JSON.stringify(forwardStatusCache));
 
-                updateQuickStats();
-                renderTable(allData);
+                if (checkReqId === currentFetchRequestId && sessionPass) {
+                    updateQuickStats();
+                    applyCurrentFiltersAndRender();
+                }
 
                 if (hasMail) {
                     showToast(`🟢 ĐÃ CÓ MAIL: ${item.tenIdol || item.email} ${code ? '(Mã: ' + code + ')' : ''}`, 'success', 4000);
@@ -5220,7 +5808,11 @@
                 }
             } catch (err) {
                 showToast('Lỗi quét mail: ' + err.message, 'error');
-                renderTable(allData);
+                if (checkReqId === currentFetchRequestId && sessionPass) {
+                    applyCurrentFiltersAndRender();
+                }
+            } finally {
+                if (badgeElem) delete badgeElem.dataset.checking;
             }
         }
 
@@ -5243,7 +5835,6 @@
 
             const textToCopy = unforwardedList.join('\r\n');
             copyToClipboard(textToCopy, `${unforwardedList.length} email chưa có forward`);
-            showToast(`Đã sao chép ${unforwardedList.length} email chưa có mail vào bộ nhớ tạm!`, 'success', 4000);
         }
 
         function exportForwardReport() {
@@ -5312,7 +5903,7 @@
         }
 
         // ================= THIẾT BỊ UI BUILDER & CẬP NHẬT TRỰC TIẾP TẠI CHỖ =================
-        function buildDeviceHtml(item, index) {
+        function buildDeviceHtml(item, index, cachedAlarms = null) {
             let mangThietBi = [item.thietBiIdol, item.thietBiTroLi].filter(Boolean).join(',').split(',').map(t => t.trim()).filter(Boolean);
             let thietBiHtml = `<div class="flex items-start justify-between gap-1 w-full"><div class="flex flex-col gap-1 items-start min-w-0 flex-1">`;
 
@@ -5323,7 +5914,7 @@
 
                 visibleDevices.forEach((text, tbIndex) => {
                     const isTemporary = isTemporaryDeviceText(text);
-                    const isOverdue = isTemporary && isDeviceOverdueInTable(item, text);
+                    const isOverdue = isTemporary && isDeviceOverdueInTable(item, text, cachedAlarms);
                     const cleanDisplayText = stripTempPrefix(text);
                     let formattedText = escapeHtml(cleanDisplayText);
                     let roleHtml = '';
@@ -5354,7 +5945,7 @@
                         <i class="${osIconClass} text-[10px] shrink-0"></i>
                         <span class="text-[11px] text-slate-700 dark:text-slate-300 leading-tight truncate min-w-0">${roleHtml}${formattedText}</span>
                         ${tempBadge}
-                        <div class="hidden group-hover:flex items-center gap-0.5 ml-0.5 shrink-0">
+                        <div class="flex md:hidden md:group-hover:flex items-center gap-0.5 ml-0.5 shrink-0">
                             <button type="button" onclick="event.stopPropagation(); editDeviceInline(${index}, ${tbIndex}, this)" class="w-4 h-4 flex items-center justify-center text-slate-400 hover:text-indigo-600 transition cursor-pointer" title="Sửa"><i class="fa-solid fa-pen text-[9px]"></i></button>
                             <button type="button" onclick="event.stopPropagation(); deleteDeviceInline(${index}, ${tbIndex}, this)" class="w-4 h-4 flex items-center justify-center text-slate-400 hover:text-rose-600 transition cursor-pointer" title="Xóa"><i class="fa-solid fa-xmark text-[10px]"></i></button>
                         </div>
@@ -5398,9 +5989,10 @@
         // ================= SỬA THIẾT BỊ INLINE & MODAL =================
         function editDeviceInline(rowIndex, tbIndex, btnElem) {
             const item = allData[rowIndex];
+            const tagElem = btnElem ? btnElem.closest('.device-tag-item') : null;
+            if (!item || !tagElem) return;
             let mangThietBi = [item.thietBiIdol, item.thietBiTroLi].filter(Boolean).join(',').split(',').map(t => t.trim()).filter(Boolean);
-            let currentText = mangThietBi[tbIndex];
-            const tagElem = btnElem.closest('.device-tag-item');
+            let currentText = mangThietBi[tbIndex] || '';
             tagElem.outerHTML = `
             <div class="inline-flex items-center gap-1.5 px-1.5 py-1 bg-white dark:bg-[#1e293b] border-2 border-indigo-400 rounded-full shadow-md z-10">
                 <input type="text" id="inline-edit-${rowIndex}-${tbIndex}" value="${escapeHtml(currentText)}"
@@ -5416,8 +6008,10 @@
                 </div>
             </div>`;
             const input = document.getElementById(`inline-edit-${rowIndex}-${tbIndex}`);
-            input.focus();
-            input.setSelectionRange(input.value.length, input.value.length);
+            if (input) {
+                input.focus();
+                input.setSelectionRange(input.value.length, input.value.length);
+            }
         }
 
         function cancelInlineEdit(rowIndex) {
@@ -5428,29 +6022,42 @@
         function saveInlineEdit(rowIndex, tbIndex) {
             hideGlobalDropdown();
             const input = document.getElementById(`inline-edit-${rowIndex}-${tbIndex}`);
-            const newVal = input.value.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').trim();
             const item = allData[rowIndex];
+            if (!input || !item) return;
+            const newVal = input.value.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').trim();
             let mangThietBi = [item.thietBiIdol, item.thietBiTroLi].filter(Boolean).join(',').split(',').map(t => t.trim()).filter(Boolean);
             let oldDevice = mangThietBi[tbIndex];
 
             if (!newVal) {
                 mangThietBi.splice(tbIndex, 1);
-                runScript('logDeviceAction', { account: item.tenIdol || item.email, actionType: 'Xóa thiết bị', device: oldDevice, pass: sessionPass }).catch(() => {});
             } else {
                 mangThietBi[tbIndex] = newVal;
             }
 
             const finalString = mangThietBi.join(', ');
-            input.parentElement.innerHTML = `<div class="px-3 py-1 flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin text-indigo-500 text-[10px]"></i><span class="text-[11px] text-slate-500">Đang lưu...</span></div>`;
+            if (input.parentElement) {
+                input.parentElement.innerHTML = `<div class="px-3 py-1 flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin text-indigo-500 text-[10px]"></i><span class="text-[11px] text-slate-500">Đang lưu...</span></div>`;
+            }
 
             const savedScrollY = window.scrollY;
             const activeSheet = currentSheetName;
             runScript('updateDeviceToMasterSheet', { targetEmail: item.email, targetTiktok: item.tiktokId, targetName: item.tenIdol, newDeviceString: finalString, sheetName: activeSheet, pass: sessionPass })
                 .then(async () => {
-                    allData[rowIndex].thietBiIdol = finalString;
-                    allData[rowIndex].thietBiTroLi = "";
-                    if (newVal) learnCustomDeviceEntries([newVal]);
                     const accName = item.tenIdol || item.email;
+                    if (!newVal) {
+                        runScript('logDeviceAction', { account: accName, actionType: 'Xóa thiết bị', device: oldDevice, pass: sessionPass }).catch(() => {});
+                        logLocalDeviceAudit('Xóa thiết bị', accName, oldDevice);
+                    } else if (newVal !== oldDevice) {
+                        runScript('logDeviceAction', { account: accName, actionType: 'Cập nhật thiết bị', device: newVal, pass: sessionPass }).catch(() => {});
+                        logLocalDeviceAudit('Cập nhật thiết bị', accName, newVal);
+                    }
+
+                    const isStillSameRow = isSameSheetName(activeSheet, currentSheetName) && allData[rowIndex] === item;
+                    if (isStillSameRow) {
+                        allData[rowIndex].thietBiIdol = finalString;
+                        allData[rowIndex].thietBiTroLi = "";
+                    }
+                    if (newVal) learnCustomDeviceEntries([newVal]);
                     const syncJobs = [];
                     if (isTemporaryDeviceText(oldDevice) && (!newVal || !isTemporaryDeviceText(newVal) || normalizeDeviceText(newVal).toLowerCase() !== normalizeDeviceText(oldDevice).toLowerCase())) {
                         syncJobs.push(removeTempAlarmForDevice(accName, oldDevice, activeSheet, item.email || ''));
@@ -5459,51 +6066,69 @@
                         const changed = !isTemporaryDeviceText(oldDevice) || normalizeDeviceText(newVal).toLowerCase() !== normalizeDeviceText(oldDevice).toLowerCase();
                         syncJobs.push(triggerPrimeRadiantAlarm(accName, newVal, { isJustAdded: changed, sheetName: activeSheet, email: item.email, tiktokId: item.tiktokId }));
                     }
-                    syncJobs.push(syncCurrentSheetToFirebase());
+                    if (isStillSameRow) {
+                        syncJobs.push(syncCurrentSheetToFirebase(activeSheet));
+                    }
                     await waitFirestoreSyncBriefly(Promise.all(syncJobs));
-                    updateRowDeviceCell(rowIndex);
-                    checkPrimeRadiantAlarms({ silent: true });
-                    window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+                    if (isStillSameRow) {
+                        updateRowDeviceCell(rowIndex);
+                        checkPrimeRadiantAlarms({ silent: true });
+                        window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+                    }
                     showToast(newVal ? 'Đã cập nhật thiết bị' : 'Đã xóa thiết bị', 'success');
                 })
                 .catch(err => {
                     showToast('Lỗi: ' + err.message, 'error');
-                    updateRowDeviceCell(rowIndex);
-                    window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+                    if (isSameSheetName(activeSheet, currentSheetName) && allData[rowIndex] === item) {
+                        updateRowDeviceCell(rowIndex);
+                        window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+                    }
                 });
         }
 
         function deleteDeviceInline(rowIndex, tbIndex, btnElem) {
             const item = allData[rowIndex];
+            const tagElem = btnElem ? btnElem.closest('.device-tag-item') : null;
+            if (!item || !tagElem) return;
             let mangThietBi = [item.thietBiIdol, item.thietBiTroLi].filter(Boolean).join(',').split(',').map(t => t.trim()).filter(Boolean);
             let deletedDevice = mangThietBi[tbIndex];
             mangThietBi.splice(tbIndex, 1);
             const finalString = mangThietBi.join(', ');
 
-            const tagElem = btnElem.closest('.device-tag-item');
             tagElem.innerHTML = `<div class="px-3 py-1 flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin text-rose-500 text-[10px]"></i><span class="text-[11px] text-rose-500 font-medium">Đang xóa...</span></div>`;
 
             const savedScrollY = window.scrollY;
             const activeSheet = currentSheetName;
             runScript('updateDeviceToMasterSheet', { targetEmail: item.email, targetTiktok: item.tiktokId, targetName: item.tenIdol, newDeviceString: finalString, sheetName: activeSheet, pass: sessionPass })
                 .then(async () => {
-                    runScript('logDeviceAction', { account: item.tenIdol || item.email, actionType: 'Xóa thiết bị', device: deletedDevice, pass: sessionPass }).catch(() => {});
-                    allData[rowIndex].thietBiIdol = finalString;
-                    allData[rowIndex].thietBiTroLi = "";
-                    const syncJobs = [syncCurrentSheetToFirebase()];
+                    const accName = item.tenIdol || item.email;
+                    runScript('logDeviceAction', { account: accName, actionType: 'Xóa thiết bị', device: deletedDevice, pass: sessionPass }).catch(() => {});
+                    logLocalDeviceAudit('Xóa thiết bị', accName, deletedDevice);
+
+                    const isStillSameRow = isSameSheetName(activeSheet, currentSheetName) && allData[rowIndex] === item;
+                    const syncJobs = [];
+                    if (isStillSameRow) {
+                        allData[rowIndex].thietBiIdol = finalString;
+                        allData[rowIndex].thietBiTroLi = "";
+                        syncJobs.push(syncCurrentSheetToFirebase(activeSheet));
+                    }
                     if (isTemporaryDeviceText(deletedDevice)) {
-                        syncJobs.push(removeTempAlarmForDevice(item.tenIdol || item.email, deletedDevice, activeSheet, item.email || ''));
+                        syncJobs.push(removeTempAlarmForDevice(accName, deletedDevice, activeSheet, item.email || ''));
                     }
                     await waitFirestoreSyncBriefly(Promise.all(syncJobs));
-                    updateRowDeviceCell(rowIndex);
-                    checkPrimeRadiantAlarms({ silent: true });
-                    window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+                    if (isStillSameRow) {
+                        updateRowDeviceCell(rowIndex);
+                        checkPrimeRadiantAlarms({ silent: true });
+                        window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+                    }
                     showToast('Đã xóa thiết bị', 'success');
                 })
                 .catch(err => {
                     showToast('Lỗi: ' + err.message, 'error');
-                    updateRowDeviceCell(rowIndex);
-                    window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+                    if (isSameSheetName(activeSheet, currentSheetName) && allData[rowIndex] === item) {
+                        updateRowDeviceCell(rowIndex);
+                        window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+                    }
                 });
         }
 
@@ -5540,6 +6165,7 @@
                 });
             }
 
+            clearModalCloseTimer('deviceModal');
             const modal = document.getElementById('deviceModal');
             modal.classList.remove('hidden', 'opacity-0');
             modal.classList.add('flex');
@@ -5547,11 +6173,16 @@
         }
 
         function closeDeviceEditor() {
+            clearModalCloseTimer('deviceModal');
             const modal = document.getElementById('deviceModal');
             modal.classList.add('opacity-0');
             document.getElementById('deviceModalContent').classList.add('scale-95');
             hideGlobalDropdown();
-            setTimeout(() => { modal.classList.remove('flex'); modal.classList.add('hidden'); }, 300);
+            modalCloseTimers['deviceModal'] = setTimeout(() => {
+                delete modalCloseTimers['deviceModal'];
+                modal.classList.remove('flex');
+                modal.classList.add('hidden');
+            }, 300);
         }
 
         let activeDeviceInput = null;
@@ -6128,7 +6759,7 @@
             const resolvedIndex = item ? allData.indexOf(item) : -1;
             if (!item || resolvedIndex < 0) {
                 showToast('Dữ liệu bảng vừa thay đổi, vui lòng mở lại tài khoản để lưu an toàn.', 'error');
-                btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu';
+                btn.innerHTML = '<i class="fa-solid fa-floppy-disk text-xs"></i> <span>Lưu Thiết Bị</span>';
                 btn.disabled = false;
                 return;
             }
@@ -6183,10 +6814,15 @@
             runScript('updateDeviceToMasterSheet', { targetEmail: item.email, targetTiktok: item.tiktokId, targetName: item.tenIdol, newDeviceString: finalString, sheetName: activeSheet, pass: sessionPass })
                 .then(async () => {
                     logsToPush.forEach(l => {
-                        runScript('logDeviceAction', { account: item.tenIdol || item.email, actionType: l.action, device: l.dev, pass: sessionPass }).catch(() => {});
+                        runScript('logDeviceAction', { account: accLabel, actionType: l.action, device: l.dev, pass: sessionPass }).catch(() => {});
+                        logLocalDeviceAudit(l.action, accLabel, l.dev);
                     });
-                    allData[resolvedIndex].thietBiIdol = finalString;
-                    allData[resolvedIndex].thietBiTroLi = "";
+
+                    const isStillSameRow = isSameSheetName(activeSheet, currentSheetName) && allData[resolvedIndex] === item;
+                    if (isStillSameRow) {
+                        allData[resolvedIndex].thietBiIdol = finalString;
+                        allData[resolvedIndex].thietBiTroLi = "";
+                    }
                     learnCustomDeviceEntries(resultArr);
 
                     const syncJobs = [];
@@ -6201,30 +6837,36 @@
                             tiktokId: item.tiktokId
                         }));
                     });
-                    syncJobs.push(syncCurrentSheetToFirebase());
+                    if (isStillSameRow) {
+                        syncJobs.push(syncCurrentSheetToFirebase(activeSheet));
+                    }
                     await waitFirestoreSyncBriefly(Promise.all(syncJobs));
 
                     // Cập nhật ô thiết bị ngay tại hàng đó mà không render lại toàn bộ trang
-                    updateRowDeviceCell(resolvedIndex);
-                    checkPrimeRadiantAlarms({ silent: true });
+                    if (isStillSameRow) {
+                        updateRowDeviceCell(resolvedIndex);
+                        checkPrimeRadiantAlarms({ silent: true });
+                    }
 
                     if (document.activeElement) document.activeElement.blur();
                     closeDeviceEditor();
 
-                    // Giữ nguyên vị trí cuộn trang, không nhảy lên trên đỉnh trang
-                    window.scrollTo({ top: savedScrollY, behavior: 'instant' });
-                    const targetRow = document.querySelector(`tr[data-index="${resolvedIndex}"]`);
-                    if (targetRow) {
-                        targetRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                    if (isStillSameRow) {
+                        // Giữ nguyên vị trí cuộn trang, không nhảy lên trên đỉnh trang
+                        window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+                        const targetRow = document.querySelector(`tr[data-index="${resolvedIndex}"]`);
+                        if (targetRow) {
+                            targetRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                        }
                     }
 
                     showToast('Đã lưu thiết bị thành công', 'success');
-                    btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu';
+                    btn.innerHTML = '<i class="fa-solid fa-floppy-disk text-xs"></i> <span>Lưu Thiết Bị</span>';
                     btn.disabled = false;
                 })
                 .catch(err => {
                     showToast(err.message, 'error');
-                    btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu';
+                    btn.innerHTML = '<i class="fa-solid fa-floppy-disk text-xs"></i> <span>Lưu Thiết Bị</span>';
                     btn.disabled = false;
                 });
         }
@@ -6291,10 +6933,19 @@
         }
 
         async function pollDesktopWebEvents() {
+            let errorStreak = 0;
             while (window.__isPassionDesktopApp) {
+                const reqStart = Date.now();
+                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const abortTimer = controller ? setTimeout(() => controller.abort(), 35000) : null;
                 try {
-                    const res = await fetch(`/api/desktop/poll-web?since=${desktopWebEventSeq}`, { cache: 'no-store' });
+                    const res = await fetch(`/api/desktop/poll-web?since=${desktopWebEventSeq}`, {
+                        cache: 'no-store',
+                        signal: controller ? controller.signal : undefined
+                    });
+                    if (abortTimer) clearTimeout(abortTimer);
                     if (res.ok) {
+                        errorStreak = 0;
                         const data = await res.json();
                         if (typeof data.seq === 'number' && data.seq > desktopWebEventSeq) {
                             desktopWebEventSeq = data.seq;
@@ -6317,11 +6968,18 @@
                                 }
                             }
                         }
+                        // Chống tight-loop nếu endpoint trả về tức thì (không phải long-polling)
+                        if (Date.now() - reqStart < 300) {
+                            await new Promise(r => setTimeout(r, 1000));
+                        }
                     } else {
-                        await new Promise(r => setTimeout(r, 1500));
+                        errorStreak = Math.min(errorStreak + 1, 5);
+                        await new Promise(r => setTimeout(r, 1500 * errorStreak));
                     }
                 } catch (_) {
-                    await new Promise(r => setTimeout(r, 1500));
+                    if (abortTimer) clearTimeout(abortTimer);
+                    errorStreak = Math.min(errorStreak + 1, 5);
+                    await new Promise(r => setTimeout(r, 1500 * errorStreak));
                 }
             }
         }
