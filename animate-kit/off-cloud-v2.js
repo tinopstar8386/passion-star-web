@@ -382,6 +382,7 @@
           if (!keepSet.has(ym)) {
             try { unsub(); } catch (_) {}
             unsubByYm.delete(ym);
+            resolvedYms.delete(ym);
           }
         }
       }
