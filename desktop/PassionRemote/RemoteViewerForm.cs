@@ -1,0 +1,573 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace PassionRemote
+{
+    internal class RemoteViewerForm : Form
+    {
+        private readonly AppConfig _config;
+        private readonly string _targetName;
+        private readonly string _targetAddress;
+        private readonly int _targetPort;
+        private readonly string _pin;
+        private readonly Action<string, string, int> _openChatCallback;
+
+        private RemoteClientSession _session;
+        private readonly Panel _toolbar;
+        private readonly RemoteCanvasPanel _canvas;
+        private readonly Label _lblStats;
+        private readonly PillDropdown _ddQuality;
+        private readonly PillDropdown _ddMonitor;
+        private readonly PillDropdown _ddShortcuts;
+        private readonly RoundButton _btnFullscreen;
+        private readonly Label _lblOverlay;
+
+        private int _currentMonitor = 0;
+        private QualityPreset _currentPreset;
+        private bool _isFullscreen;
+        private FormBorderStyle _savedBorder;
+        private FormWindowState _savedState;
+        private Rectangle _savedBounds;
+        private int _repaintPending;
+
+        public RemoteViewerForm(
+            AppConfig config,
+            string targetName,
+            string targetAddress,
+            int targetPort,
+            string pin,
+            Action<string, string, int> openChatCallback)
+        {
+            _config = config;
+            _targetName = string.IsNullOrEmpty(targetName) ? targetAddress : targetName;
+            _targetAddress = targetAddress;
+            _targetPort = targetPort > 0 ? targetPort : config.Port;
+            _pin = pin;
+            _openChatCallback = openChatCallback;
+
+            _currentPreset = NetworkHelpers.IsWebSocketAddress(targetAddress)
+                ? QualityPreset.Balanced
+                : QualityPreset.UltraLan;
+
+            Text = "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
+            Size = new Size(1240, 760);
+            MinimumSize = new Size(760, 480);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(9, 13, 24);
+            KeyPreview = true;
+            Icon = Theme.CreateAppIcon();
+            NativeMethods.ApplyDarkTitleBar(Handle, true);
+
+            // Top Toolbar
+            _toolbar = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 46,
+                BackColor = Theme.BgSurface,
+                Padding = new Padding(10, 7, 10, 7)
+            };
+
+            _lblStats = new Label
+            {
+                Text = "Đang kết nối tới " + _targetName + "...",
+                Font = Theme.FontSemiBold(8.8f),
+                ForeColor = Theme.AccentHover,
+                Location = new Point(12, 13),
+                Size = new Size(275, 22),
+                AutoEllipsis = true
+            };
+
+            _ddQuality = new PillDropdown
+            {
+                Location = new Point(296, 7),
+                Size = new Size(158, 32)
+            };
+            _ddQuality.SetItems(new[]
+            {
+                new PillDropdownItem("lan", "Siêu mượt (LAN)", Theme.Success, QualityPreset.UltraLan),
+                new PillDropdownItem("bal", "Cân bằng", Theme.Accent, QualityPreset.Balanced),
+                new PillDropdownItem("low", "Tiết kiệm (4G)", Theme.Warning, QualityPreset.LowBandwidth)
+            }, (int)_currentPreset);
+            _ddQuality.SelectionChanged += item =>
+            {
+                _currentPreset = (QualityPreset)item.Tag;
+                if (_session != null) _session.ApplyQualityPreset(_currentMonitor, _currentPreset, true);
+                _canvas.Focus();
+            };
+
+            _ddMonitor = new PillDropdown
+            {
+                Location = new Point(462, 7),
+                Size = new Size(154, 32)
+            };
+            _ddMonitor.SetItems(new[] { new PillDropdownItem("0", "Màn hình 1", Theme.Indigo, 0) }, 0);
+            _ddMonitor.SelectionChanged += item =>
+            {
+                _currentMonitor = (int)item.Tag;
+                if (_session != null) _session.ApplyQualityPreset(_currentMonitor, _currentPreset, true);
+                _canvas.Focus();
+            };
+
+            _ddShortcuts = new PillDropdown
+            {
+                Location = new Point(624, 7),
+                Size = new Size(116, 32),
+                PrefixLabel = "Phím tắt",
+                ShowSelectionInText = false
+            };
+            _ddShortcuts.SetItems(new[]
+            {
+                new PillDropdownItem("wind", "Win + D (Desktop)", Theme.Accent, RemoteSpecialAction.WinD),
+                new PillDropdownItem("alttab", "Alt + Tab", Theme.Accent, RemoteSpecialAction.AltTab),
+                new PillDropdownItem("task", "Task Manager", Theme.Warning, RemoteSpecialAction.TaskManager),
+                new PillDropdownItem("winr", "Win + R (Run)", Theme.Indigo, RemoteSpecialAction.WinR),
+                new PillDropdownItem("lock", "Khóa máy đích", Theme.Danger, RemoteSpecialAction.LockPC)
+            });
+            _ddShortcuts.SelectionChanged += item =>
+            {
+                if (_session != null) _session.SendSpecialAction((RemoteSpecialAction)item.Tag);
+                _canvas.Focus();
+            };
+
+            var btnPushClip = new RoundButton
+            {
+                Text = "Gửi Clip",
+                Font = Theme.FontSemiBold(8.4f),
+                NormalColor = Theme.BgElevated,
+                HoverColor = Theme.Border,
+                BorderColor = Theme.Border,
+                Location = new Point(748, 7),
+                Size = new Size(76, 32)
+            };
+            btnPushClip.Click += (s, e) =>
+            {
+                if (_session != null)
+                {
+                    string txt = InputInjector.GetClipboardTextSta();
+                    if (!string.IsNullOrEmpty(txt))
+                    {
+                        _session.PushClipboardToRemote(txt);
+                        FlashStatus("Đã gửi Clipboard sang máy đích ✓", Theme.Success);
+                    }
+                }
+                _canvas.Focus();
+            };
+
+            var btnPullClip = new RoundButton
+            {
+                Text = "Lấy Clip",
+                Font = Theme.FontSemiBold(8.4f),
+                NormalColor = Theme.BgElevated,
+                HoverColor = Theme.Border,
+                BorderColor = Theme.Border,
+                Location = new Point(830, 7),
+                Size = new Size(76, 32)
+            };
+            btnPullClip.Click += (s, e) =>
+            {
+                if (_session != null) _session.PullClipboardFromRemote();
+                _canvas.Focus();
+            };
+
+            var btnChat = new RoundButton
+            {
+                Text = "Nhắn tin",
+                Font = Theme.FontSemiBold(8.4f),
+                NormalColor = Theme.Indigo,
+                HoverColor = Theme.IndigoHover,
+                Location = new Point(914, 7),
+                Size = new Size(78, 32)
+            };
+            btnChat.Click += (s, e) =>
+            {
+                if (_openChatCallback != null)
+                    _openChatCallback(_targetName, _targetAddress, _targetPort);
+            };
+
+            _btnFullscreen = new RoundButton
+            {
+                Text = "F11",
+                Font = Theme.FontSemiBold(8.4f),
+                NormalColor = Theme.BgElevated,
+                HoverColor = Theme.Border,
+                BorderColor = Theme.Border,
+                Location = new Point(998, 7),
+                Size = new Size(46, 32)
+            };
+            _btnFullscreen.Click += (s, e) => { ToggleFullscreen(); _canvas.Focus(); };
+
+            var btnDisconnect = new RoundButton
+            {
+                Text = "Ngắt",
+                Font = Theme.FontSemiBold(8.4f),
+                NormalColor = Color.FromArgb(185, 28, 28),
+                HoverColor = Theme.Danger,
+                Location = new Point(1050, 7),
+                Size = new Size(64, 32)
+            };
+            btnDisconnect.Click += (s, e) => Close();
+
+            _toolbar.Controls.AddRange(new Control[]
+            {
+                _lblStats, _ddQuality, _ddMonitor, _ddShortcuts,
+                btnPushClip, btnPullClip, btnChat, _btnFullscreen, btnDisconnect
+            });
+
+            // Canvas
+            _canvas = new RemoteCanvasPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(9, 13, 24)
+            };
+
+            _lblOverlay = new Label
+            {
+                Text = "Đang thiết lập kết nối bảo mật AES-256 tới " + _targetName + "...",
+                Font = Theme.FontSemiBold(12f),
+                ForeColor = Theme.TextSecondary,
+                AutoSize = false,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            };
+            _canvas.Controls.Add(_lblOverlay);
+
+            Controls.Add(_canvas);
+            Controls.Add(_toolbar);
+
+            Shown += (s, e) => StartConnectAsync();
+            FormClosing += (s, e) =>
+            {
+                if (_session != null)
+                {
+                    _session.Dispose();
+                    _session = null;
+                }
+            };
+        }
+
+        private void StartConnectAsync()
+        {
+            var t = new Thread(() =>
+            {
+                try
+                {
+                    var sess = new RemoteClientSession(_config);
+                    sess.FrameUpdated += OnFrameUpdated;
+                    sess.StatsUpdated += OnStatsUpdated;
+                    sess.ClipboardReceived += OnClipboardReceived;
+                    sess.Disconnected += OnSessionDisconnected;
+
+                    sess.ConnectRemote(_targetAddress, _targetPort, _pin, _currentPreset);
+                    _session = sess;
+                    _config.UpsertSavedPeer(sess.RemoteHostId, sess.RemoteHostName, _targetAddress, _targetPort, _pin);
+
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (IsDisposed) return;
+                        _lblOverlay.Visible = false;
+                        Text = "PassionRemote — " + sess.RemoteHostName + " (" + _targetAddress + ")";
+                        _canvas.AttachSession(sess);
+
+                        if (sess.RemoteMonitors != null && sess.RemoteMonitors.Count > 0)
+                        {
+                            var items = new List<PillDropdownItem>();
+                            for (int i = 0; i < sess.RemoteMonitors.Count; i++)
+                                items.Add(new PillDropdownItem(i.ToString(), sess.RemoteMonitors[i], Theme.Indigo, i));
+                            _ddMonitor.SetItems(items, 0);
+                        }
+                        _canvas.Focus();
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (IsDisposed) return;
+                        _lblOverlay.ForeColor = Theme.Danger;
+                        _lblOverlay.Text = "Không thể kết nối: " + ex.Message + "\n\nKiểm tra lại địa chỉ, mã PIN hoặc đảm bảo PassionRemote đang chạy trên máy đích.";
+                        _lblStats.ForeColor = Theme.Danger;
+                        _lblStats.Text = "Kết nối thất bại";
+                    }));
+                }
+            }) { IsBackground = true, Name = "ViewerConnect" };
+            t.Start();
+        }
+
+        private void OnFrameUpdated()
+        {
+            if (IsDisposed) return;
+            if (Interlocked.CompareExchange(ref _repaintPending, 1, 0) == 0)
+            {
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        Interlocked.Exchange(ref _repaintPending, 0);
+                        if (!IsDisposed) _canvas.Invalidate();
+                    }));
+                }
+                catch
+                {
+                    Interlocked.Exchange(ref _repaintPending, 0);
+                }
+            }
+        }
+
+        private void OnStatsUpdated(ConnectionStats stats)
+        {
+            if (IsDisposed) return;
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (IsDisposed) return;
+                    string mode = stats.IsInternetTunnel ? "Internet" : "LAN";
+                    _lblStats.ForeColor = stats.IsInternetTunnel ? Theme.AccentHover : Theme.Success;
+                    _lblStats.Text = string.Format("{0} • {1}ms • {2} FPS • {3} KB/s",
+                        mode, stats.PingMs, stats.Fps, stats.KbPerSec);
+                }));
+            }
+            catch { }
+        }
+
+        private void OnClipboardReceived(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            InputInjector.SetClipboardTextSta(text);
+            FlashStatus("Đã chép Clipboard từ máy đích ✓", Theme.Success);
+        }
+
+        private void OnSessionDisconnected(string reason)
+        {
+            if (IsDisposed) return;
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (IsDisposed) return;
+                    _lblOverlay.Visible = true;
+                    _lblOverlay.ForeColor = Theme.Warning;
+                    _lblOverlay.Text = reason;
+                    _lblStats.ForeColor = Theme.Warning;
+                    _lblStats.Text = "Đã ngắt kết nối";
+                }));
+            }
+            catch { }
+        }
+
+        private void FlashStatus(string msg, Color color)
+        {
+            if (IsDisposed) return;
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (IsDisposed) return;
+                    _lblStats.ForeColor = color;
+                    _lblStats.Text = msg;
+                }));
+            }
+            catch { }
+        }
+
+        private void ToggleFullscreen()
+        {
+            if (!_isFullscreen)
+            {
+                _savedBorder = FormBorderStyle;
+                _savedState = WindowState;
+                _savedBounds = Bounds;
+                FormBorderStyle = FormBorderStyle.None;
+                WindowState = FormWindowState.Normal;
+                Bounds = Screen.FromControl(this).Bounds;
+                _isFullscreen = true;
+                _btnFullscreen.Text = "Thoát";
+            }
+            else
+            {
+                FormBorderStyle = _savedBorder;
+                WindowState = _savedState;
+                if (_savedState == FormWindowState.Normal) Bounds = _savedBounds;
+                _isFullscreen = false;
+                _btnFullscreen.Text = "F11";
+            }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.F11)
+            {
+                ToggleFullscreen();
+                return true;
+            }
+
+            if (_session != null && _session.IsConnected && _canvas.Focused)
+            {
+                Keys keyCode = keyData & Keys.KeyCode;
+                if (keyCode == Keys.Tab || keyCode == Keys.Up || keyCode == Keys.Down ||
+                    keyCode == Keys.Left || keyCode == Keys.Right || keyCode == Keys.Escape)
+                {
+                    _session.SendKey(RemoteKeyEventType.KeyDown, (ushort)keyCode, 0, 0);
+                    return true;
+                }
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private class RemoteCanvasPanel : Control
+        {
+            private RemoteClientSession _session;
+            private Rectangle _imageRect = Rectangle.Empty;
+            private long _lastMoveSentTicks;
+            private static readonly long MoveThrottleTicks = Stopwatch.Frequency / 60; // ~60Hz max
+
+            public RemoteCanvasPanel()
+            {
+                DoubleBuffered = true;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+                TabStop = true;
+            }
+
+            public void AttachSession(RemoteClientSession session)
+            {
+                _session = session;
+                Invalidate();
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                e.Graphics.Clear(BackColor);
+                if (_session == null) return;
+
+                Size src = _session.GetCanvasSize();
+                if (src.Width <= 0 || src.Height <= 0) return;
+
+                _imageRect = ComputeFitRect(ClientSize, src);
+                e.Graphics.InterpolationMode = (_imageRect.Width == src.Width && _imageRect.Height == src.Height)
+                    ? InterpolationMode.NearestNeighbor
+                    : InterpolationMode.Bilinear;
+                e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                _session.RenderLatestFrame(e.Graphics, _imageRect);
+            }
+
+            private static Rectangle ComputeFitRect(Size container, Size image)
+            {
+                if (container.Width <= 0 || container.Height <= 0 || image.Width <= 0 || image.Height <= 0)
+                    return Rectangle.Empty;
+                double ratio = Math.Min((double)container.Width / image.Width, (double)container.Height / image.Height);
+                int w = Math.Max(1, (int)Math.Round(image.Width * ratio));
+                int h = Math.Max(1, (int)Math.Round(image.Height * ratio));
+                int x = (container.Width - w) / 2;
+                int y = (container.Height - h) / 2;
+                return new Rectangle(x, y, w, h);
+            }
+
+            private bool TryNormalizePoint(Point pt, out ushort nx, out ushort ny)
+            {
+                nx = 0; ny = 0;
+                if (_imageRect.Width <= 1 || _imageRect.Height <= 1) return false;
+                double rx = (double)(pt.X - _imageRect.X) / (_imageRect.Width - 1);
+                double ry = (double)(pt.Y - _imageRect.Y) / (_imageRect.Height - 1);
+                if (rx < 0) rx = 0; if (rx > 1) rx = 1;
+                if (ry < 0) ry = 0; if (ry > 1) ry = 1;
+                nx = (ushort)Math.Round(rx * 65535.0);
+                ny = (ushort)Math.Round(ry * 65535.0);
+                return true;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (_session == null || !_session.IsConnected) return;
+                long now = Stopwatch.GetTimestamp();
+                if (now - _lastMoveSentTicks < MoveThrottleTicks) return;
+                _lastMoveSentTicks = now;
+
+                ushort nx, ny;
+                if (TryNormalizePoint(e.Location, out nx, out ny))
+                    _session.SendMouse(RemoteMouseEventType.Move, nx, ny, 0);
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                Focus();
+                if (_session == null || !_session.IsConnected) return;
+                ushort nx, ny;
+                if (!TryNormalizePoint(e.Location, out nx, out ny)) return;
+
+                if (e.Button == MouseButtons.Left) _session.SendMouse(RemoteMouseEventType.LeftDown, nx, ny, 0);
+                else if (e.Button == MouseButtons.Right) _session.SendMouse(RemoteMouseEventType.RightDown, nx, ny, 0);
+                else if (e.Button == MouseButtons.Middle) _session.SendMouse(RemoteMouseEventType.MiddleDown, nx, ny, 0);
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                if (_session == null || !_session.IsConnected) return;
+                ushort nx, ny;
+                if (!TryNormalizePoint(e.Location, out nx, out ny)) return;
+
+                if (e.Button == MouseButtons.Left) _session.SendMouse(RemoteMouseEventType.LeftUp, nx, ny, 0);
+                else if (e.Button == MouseButtons.Right) _session.SendMouse(RemoteMouseEventType.RightUp, nx, ny, 0);
+                else if (e.Button == MouseButtons.Middle) _session.SendMouse(RemoteMouseEventType.MiddleUp, nx, ny, 0);
+            }
+
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                base.OnMouseWheel(e);
+                if (_session == null || !_session.IsConnected) return;
+                ushort nx, ny;
+                if (TryNormalizePoint(e.Location, out nx, out ny))
+                    _session.SendMouse(RemoteMouseEventType.Wheel, nx, ny, (short)e.Delta);
+            }
+
+            protected override void OnLostFocus(EventArgs e)
+            {
+                base.OnLostFocus(e);
+                if (_session == null || !_session.IsConnected) return;
+                // Release modifier keys so they never get stuck on remote PC when switching windows
+                _session.SendKey(RemoteKeyEventType.KeyUp, 0x10, 0, 0); // Shift
+                _session.SendKey(RemoteKeyEventType.KeyUp, 0x11, 0, 0); // Ctrl
+                _session.SendKey(RemoteKeyEventType.KeyUp, 0x12, 0, 0); // Alt
+                _session.SendKey(RemoteKeyEventType.KeyUp, 0x5B, 0, 0); // LWin
+            }
+
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                base.OnKeyDown(e);
+                if (_session == null || !_session.IsConnected) return;
+                if (e.KeyCode == Keys.F11) return;
+                _session.SendKey(RemoteKeyEventType.KeyDown, (ushort)e.KeyCode, 0, 0);
+                e.Handled = true;
+            }
+
+            protected override void OnKeyUp(KeyEventArgs e)
+            {
+                base.OnKeyUp(e);
+                if (_session == null || !_session.IsConnected) return;
+                if (e.KeyCode == Keys.F11) return;
+                _session.SendKey(RemoteKeyEventType.KeyUp, (ushort)e.KeyCode, 0, 0);
+                e.Handled = true;
+            }
+
+            protected override void OnKeyPress(KeyPressEventArgs e)
+            {
+                base.OnKeyPress(e);
+                if (_session == null || !_session.IsConnected) return;
+                // Forward non-ASCII characters (e.g., Vietnamese typed via local UniKey/EVKey) directly as Unicode
+                if (e.KeyChar > 127)
+                {
+                    _session.SendKey(RemoteKeyEventType.UnicodeChar, 0, 0, (ushort)e.KeyChar);
+                    e.Handled = true;
+                }
+            }
+        }
+    }
+}
