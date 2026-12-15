@@ -1,11 +1,14 @@
-const CACHE_NAME = 'tino-task-pwa-v1';
+const CACHE_NAME = 'tino-task-pwa-v2';
 const CORE_ASSETS = [
   './index.html',
   './styles.css',
   './cloud.js',
   './app.js',
   './manifest.json',
-  './icon/tino_task.svg'
+  './tino-task.mobileconfig',
+  './icon/tino_task.svg',
+  './icon/tino_task.png',
+  './icon/tino_task_512.png'
 ];
 
 self.addEventListener('install', (event) => {
