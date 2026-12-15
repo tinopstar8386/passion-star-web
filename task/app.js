@@ -61,8 +61,15 @@ const state = {
   selectedTaskId: null,
   inlineAddCol: null,
   dragTaskId: null,
+  mobKanbanTab: 'pending',
 
-  // Capture modal date/time values (driven by Custom DateTime Picker)
+  // Capture modal state (driven by Custom Selects & Custom DateTime Picker)
+  captureForm: {
+    projectId: '',
+    status: 'pending',
+    priority: 'medium',
+    duration: '15m'
+  },
   captureDates: {
     deadlineDate: '',
     deadlineTime: '',
@@ -70,6 +77,13 @@ const state = {
     assignedAtTime: '',
     expectedResultDate: '',
     expectedResultTime: ''
+  },
+
+  // Custom Select Popover state
+  csel: {
+    open: false,
+    anchorEl: null,
+    onSelect: null
   },
 
   // Custom DateTime Picker state
@@ -291,21 +305,134 @@ function showToast(message, { undoFn = null, duration = 3400 } = {}) {
 }
 
 /* ==========================================================================
+   Custom Select Dropdown Engine (Replaces 100% of Native <select> Menus)
+   ========================================================================== */
+const STATUS_OPTIONS = [
+  { value: 'pending', label: 'Chưa hoàn thành', color: '#3b82f6' },
+  { value: 'blocked', label: 'Đang kẹt ở bộ phận', color: '#f59e0b' },
+  { value: 'done', label: 'Hoàn thành', color: '#4cc38a' }
+];
+
+const PRIORITY_OPTIONS = [
+  { value: 'urgent', label: 'Khẩn cấp', color: '#e5484d' },
+  { value: 'high', label: 'Cao', color: '#f59e0b' },
+  { value: 'medium', label: 'Trung bình', color: '#3b82f6' },
+  { value: 'low', label: 'Thấp', color: '#767680' }
+];
+
+const DURATION_OPTIONS = [
+  { value: '5m', label: '≤ 5 phút (Dọn nhanh)', color: '#eab308' },
+  { value: '15m', label: '15 phút', color: '#3b82f6' },
+  { value: '30m', label: '30 phút', color: '#8b5cf6' },
+  { value: '60m', label: '1 giờ+', color: '#767680' }
+];
+
+const RECURRENCE_OPTIONS = [
+  { value: 'none', label: 'Không lặp' },
+  { value: 'daily', label: 'Hằng ngày' },
+  { value: 'weekdays', label: 'Ngày làm việc (T2–T6)' },
+  { value: 'weekly', label: 'Hằng tuần' },
+  { value: 'monthly', label: 'Hằng tháng' }
+];
+
+function getDepartmentOptions() {
+  const set = new Set([...state.departments]);
+  state.tasks.forEach((t) => {
+    if (t.department) set.add(t.department);
+    if (t.blockedDept) set.add(t.blockedDept);
+  });
+  return [...set].map((d) => ({ value: d, label: d, color: '#5e6ad2' }));
+}
+
+function getProjectOptions(space) {
+  const list = state.projects.filter((p) => p.space === space);
+  return [
+    { value: '', label: 'Không phân danh mục', color: '#767680' },
+    ...list.map((p) => ({ value: p.id, label: p.name, color: p.color }))
+  ];
+}
+
+function setCustomSelectTrigger(el, options, currentVal, fallback = 'Chọn...') {
+  if (!el) return;
+  const valSpan = el.querySelector('.csel-val');
+  if (!valSpan) return;
+  const found = options.find((o) => o.value === currentVal);
+  const label = found ? found.label : fallback;
+  const dot = found?.color ? `<span class="csel-dot" style="background:${esc(found.color)}"></span>` : '';
+  valSpan.innerHTML = `${dot}<span>${esc(label)}</span>`;
+}
+
+function openCustomSelect({ anchorEl, title = 'Chọn mục', options = [], value = '', onSelect }) {
+  if (state.csel.anchorEl) state.csel.anchorEl.classList.remove('is-open');
+
+  state.csel = { open: true, anchorEl, onSelect };
+  if (anchorEl) anchorEl.classList.add('is-open');
+
+  document.getElementById('csel-sheet-title').textContent = title;
+  const listEl = document.getElementById('csel-options');
+  listEl.innerHTML = options.map((opt, idx) => `
+    <button type="button" class="csel-opt ${opt.value === value ? 'selected' : ''}" data-csel-idx="${idx}" role="option" aria-selected="${opt.value === value}">
+      <span class="csel-opt-left">
+        ${opt.color ? `<span class="csel-dot" style="background:${esc(opt.color)}"></span>` : ''}
+        <span>${esc(opt.label)}</span>
+      </span>
+      <i data-lucide="check" class="csel-opt-check"></i>
+    </button>
+  `).join('');
+
+  listEl.querySelectorAll('[data-csel-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const chosen = options[Number(btn.dataset.cselIdx)];
+      closeCustomSelect();
+      if (chosen) onSelect?.(chosen.value, chosen);
+    });
+  });
+
+  const pop = document.getElementById('csel-popover');
+  const backdrop = document.getElementById('csel-backdrop');
+
+  if (window.innerWidth > 768 && anchorEl) {
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = Math.max(rect.width, 210);
+    const estH = Math.min(290, options.length * 36 + 16);
+    let left = rect.left;
+    if (left + popW > window.innerWidth - 12) left = Math.max(12, window.innerWidth - popW - 12);
+    let top = rect.bottom + 6;
+    if (top + estH > window.innerHeight - 12) top = Math.max(12, rect.top - estH - 6);
+    pop.style.width = `${popW}px`;
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  } else {
+    pop.style.width = '';
+    pop.style.left = '';
+    pop.style.top = '';
+  }
+
+  backdrop.classList.add('open');
+  pop.classList.add('open');
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function closeCustomSelect() {
+  state.csel.open = false;
+  if (state.csel.anchorEl) {
+    state.csel.anchorEl.classList.remove('is-open');
+    state.csel.anchorEl = null;
+  }
+  document.getElementById('csel-backdrop').classList.remove('open');
+  document.getElementById('csel-popover').classList.remove('open');
+}
+
+function bindCustomSelectEvents() {
+  document.getElementById('csel-backdrop').addEventListener('click', closeCustomSelect);
+  document.getElementById('csel-close').addEventListener('click', closeCustomSelect);
+}
+
+/* ==========================================================================
    Custom Date & Time Picker Engine (Zero Native Browser Date/Time Forms!)
    ========================================================================== */
 function initDateTimePickerOptions() {
-  const hourSel = document.getElementById('dtp-hour');
-  const minSel = document.getElementById('dtp-minute');
-  hourSel.innerHTML = `<option value="">--</option>` +
-    Array.from({ length: 24 }, (_, i) => {
-      const v = String(i).padStart(2, '0');
-      return `<option value="${v}">${v}</option>`;
-    }).join('');
-  minSel.innerHTML = `<option value="">--</option>` +
-    Array.from({ length: 12 }, (_, i) => {
-      const v = String(i * 5).padStart(2, '0');
-      return `<option value="${v}">${v}</option>`;
-    }).join('');
+  // Hour & Minute now use Custom Select Popover (zero native <select>)
 }
 
 function updateTriggerButton(el, dateVal, timeVal, placeholder, { highlightDeadline = false } = {}) {
@@ -365,18 +492,10 @@ function renderDtpCalendar() {
     });
   });
 
-  // Sync hour/minute selects
+  // Sync custom hour/minute trigger labels
   const [hh, mm] = (selectedTime || '').split(':');
-  const hSel = document.getElementById('dtp-hour');
-  const mSel = document.getElementById('dtp-minute');
-  hSel.value = hh || '';
-  if (mm && !Array.from(mSel.options).some((o) => o.value === mm)) {
-    const opt = document.createElement('option');
-    opt.value = mm;
-    opt.textContent = mm;
-    mSel.appendChild(opt);
-  }
-  mSel.value = mm || '';
+  document.getElementById('dtp-hour-val').textContent = hh || '--';
+  document.getElementById('dtp-minute-val').textContent = mm || '--';
 }
 
 function openDateTimePicker({ anchorEl, title = 'Chọn ngày & giờ', date = '', time = '', onApply }) {
@@ -396,18 +515,19 @@ function openDateTimePicker({ anchorEl, title = 'Chọn ngày & giờ', date = '
   const pop = document.getElementById('dtp-popover');
   const backdrop = document.getElementById('dtp-backdrop');
 
-  // Position smartly inside desktop viewport
+  // Position smartly inside desktop viewport using actual popover height
   if (window.innerWidth > 768 && anchorEl) {
     const rect = anchorEl.getBoundingClientRect();
-    const popW = 320;
-    const popH = 440;
+    const popW = pop.offsetWidth || 320;
+    const popH = Math.min(pop.scrollHeight || 520, window.innerHeight - 28);
     let left = rect.left;
     if (left + popW > window.innerWidth - 14) {
       left = Math.max(14, window.innerWidth - popW - 14);
     }
     let top = rect.bottom + 8;
     if (top + popH > window.innerHeight - 14) {
-      top = Math.max(14, rect.top - popH - 8);
+      top = Math.max(14, Math.min(rect.top - popH - 8, window.innerHeight - popH - 14));
+      if (top < 14) top = Math.max(14, window.innerHeight - popH - 14);
     }
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
@@ -463,22 +583,43 @@ function bindDateTimePickerEvents() {
     });
   });
 
-  const syncTimeFromSelects = () => {
-    const h = document.getElementById('dtp-hour').value;
-    const m = document.getElementById('dtp-minute').value;
-    if (h) {
-      const mm = m || '00';
-      document.getElementById('dtp-minute').value = mm;
-      state.dtp.selectedTime = `${h}:${mm}`;
-      if (!state.dtp.selectedDate) state.dtp.selectedDate = formatYmd();
-    } else {
-      state.dtp.selectedTime = '';
-    }
-    renderDtpCalendar();
-  };
+  document.getElementById('dtp-hour-btn').addEventListener('click', (e) => {
+    const [curH, curM] = (state.dtp.selectedTime || '').split(':');
+    const hourOpts = Array.from({ length: 24 }, (_, i) => {
+      const v = String(i).padStart(2, '0');
+      return { value: v, label: `${v} giờ` };
+    });
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Chọn giờ (24h)',
+      options: hourOpts,
+      value: curH || '',
+      onSelect: (h) => {
+        state.dtp.selectedTime = `${h}:${curM || '00'}`;
+        if (!state.dtp.selectedDate) state.dtp.selectedDate = formatYmd();
+        renderDtpCalendar();
+      }
+    });
+  });
 
-  document.getElementById('dtp-hour').addEventListener('change', syncTimeFromSelects);
-  document.getElementById('dtp-minute').addEventListener('change', syncTimeFromSelects);
+  document.getElementById('dtp-minute-btn').addEventListener('click', (e) => {
+    const [curH, curM] = (state.dtp.selectedTime || '').split(':');
+    const minOpts = Array.from({ length: 12 }, (_, i) => {
+      const v = String(i * 5).padStart(2, '0');
+      return { value: v, label: `${v} phút` };
+    });
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Chọn phút',
+      options: minOpts,
+      value: curM || '',
+      onSelect: (m) => {
+        state.dtp.selectedTime = `${curH || formatHm().slice(0, 2)}:${m}`;
+        if (!state.dtp.selectedDate) state.dtp.selectedDate = formatYmd();
+        renderDtpCalendar();
+      }
+    });
+  });
 
   document.getElementById('dtp-clear-time').addEventListener('click', () => {
     state.dtp.selectedTime = '';
@@ -833,14 +974,7 @@ function getFilteredTasks() {
    Rendering: Sidebar, Topbar & Datalist
    ========================================================================== */
 function syncDepartmentDatalist() {
-  const dl = document.getElementById('dept-datalist');
-  if (!dl) return;
-  const set = new Set([...state.departments]);
-  state.tasks.forEach((t) => {
-    if (t.department) set.add(t.department);
-    if (t.blockedDept) set.add(t.blockedDept);
-  });
-  dl.innerHTML = [...set].map((d) => `<option value="${esc(d)}"></option>`).join('');
+  // Department options now served via Custom Select Popover (getDepartmentOptions)
 }
 
 function renderSidebar() {
@@ -1052,6 +1186,26 @@ function renderTaskCard(task, idx = 0) {
       <div class="task-card-meta">
         ${renderMetaChips(task, { showSpace: !state.nav.startsWith('project:') })}
       </div>
+      <div class="card-quick-bar">
+        ${task.status !== 'blocked' ? `
+          <button type="button" class="card-quick-btn warn" data-quick-status="blocked" data-qid="${esc(task.id)}">
+            <i data-lucide="alert-triangle" style="width:12px;height:12px;"></i>Kẹt BP
+          </button>
+        ` : `
+          <button type="button" class="card-quick-btn" data-quick-status="pending" data-qid="${esc(task.id)}">
+            <i data-lucide="play" style="width:12px;height:12px;"></i>Gỡ kẹt
+          </button>
+        `}
+        ${!isDone ? `
+          <button type="button" class="card-quick-btn done" data-toggle-done="${esc(task.id)}">
+            <i data-lucide="check" style="width:12px;height:12px;"></i>Xong
+          </button>
+        ` : `
+          <button type="button" class="card-quick-btn" data-toggle-done="${esc(task.id)}">
+            <i data-lucide="rotate-ccw" style="width:12px;height:12px;"></i>Mở lại
+          </button>
+        `}
+      </div>
     </article>
   `;
 }
@@ -1230,13 +1384,29 @@ function renderBlockedView(tasks) {
 }
 
 function renderKanban(tasks) {
+  const counts = {
+    pending: tasks.filter((t) => t.status === 'pending').length,
+    blocked: tasks.filter((t) => t.status === 'blocked').length,
+    done: tasks.filter((t) => t.status === 'done').length
+  };
   return `
+    <div class="mob-kanban-tabs" role="tablist">
+      <button type="button" class="mob-kanban-tab ${state.mobKanbanTab === 'pending' ? 'active' : ''}" data-mob-ktab="pending">
+        <span class="status-dot pending"></span>Chưa xong (${counts.pending})
+      </button>
+      <button type="button" class="mob-kanban-tab ${state.mobKanbanTab === 'blocked' ? 'active' : ''}" data-mob-ktab="blocked">
+        <span class="status-dot blocked"></span>Kẹt BP (${counts.blocked})
+      </button>
+      <button type="button" class="mob-kanban-tab ${state.mobKanbanTab === 'done' ? 'active' : ''}" data-mob-ktab="done">
+        <span class="status-dot done"></span>Xong (${counts.done})
+      </button>
+    </div>
     <div class="kanban-board view-animate">
       ${STATUS_META.map((col) => {
         const colTasks = tasks.filter((t) => t.status === col.id);
         const isAdding = state.inlineAddCol === col.id;
         return `
-          <section class="kanban-col" data-col-status="${col.id}">
+          <section class="kanban-col ${state.mobKanbanTab === col.id ? 'mob-active-col' : ''}" data-col-status="${col.id}">
             <div class="kanban-col-head">
               <div class="kanban-col-title">
                 <span class="status-dot ${col.id}"></span>
@@ -1480,6 +1650,28 @@ function renderAll() {
 function bindWorkspaceInteractions(container) {
   container.querySelectorAll('[data-jump-nav]').forEach((el) => {
     el.addEventListener('click', () => switchNav(el.dataset.jumpNav));
+  });
+
+  container.querySelectorAll('[data-mob-ktab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.mobKanbanTab = btn.dataset.mobKtab;
+      renderAll();
+    });
+  });
+
+  container.querySelectorAll('[data-quick-status]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.qid;
+      const st = btn.dataset.quickStatus;
+      const t = state.tasks.find((x) => x.id === id);
+      if (!t) return;
+      const patch = { status: st, completedAt: null };
+      if (st === 'blocked' && !t.blockedDept && t.department) patch.blockedDept = t.department;
+      if (st === 'pending') patch.blockedDept = '';
+      updateTask(id, patch, { logText: st === 'blocked' ? 'Chuyển nhanh sang Kẹt bộ phận' : 'Đã gỡ kẹt bộ phận' });
+      showToast(st === 'blocked' ? 'Đã chuyển sang Kẹt bộ phận' : 'Đã gỡ kẹt bộ phận');
+    });
   });
 
   container.querySelectorAll('[data-toggle-done]').forEach((btn) => {
@@ -1749,14 +1941,12 @@ function populateDrawer(task) {
     btn.classList.toggle('active', btn.dataset.val === task.space);
   });
 
-  const projSelect = document.getElementById('d-project');
-  const spaceProjs = state.projects.filter((p) => p.space === task.space);
-  projSelect.innerHTML = `<option value="">Không phân danh mục</option>` +
-    spaceProjs.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-  projSelect.value = task.projectId || '';
+  const projOpts = getProjectOptions(task.space);
+  setCustomSelectTrigger(document.getElementById('d-project-trigger'), projOpts, task.projectId || '', 'Không phân danh mục');
+  setCustomSelectTrigger(document.getElementById('d-status-trigger'), STATUS_OPTIONS, task.status || 'pending', 'Chưa hoàn thành');
+  setCustomSelectTrigger(document.getElementById('d-priority-trigger'), PRIORITY_OPTIONS, task.priority || 'medium', 'Trung bình');
+  setCustomSelectTrigger(document.getElementById('d-recurrence-trigger'), RECURRENCE_OPTIONS, task.recurrence || 'none', 'Không lặp');
 
-  document.getElementById('d-status').value = task.status || 'pending';
-  document.getElementById('d-priority').value = task.priority || 'medium';
   document.querySelectorAll('#d-duration-seg .seg-mini-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.val === (task.duration || '15m'));
   });
@@ -1786,7 +1976,6 @@ function populateDrawer(task) {
   document.getElementById('d-department').value = task.department || '';
   document.getElementById('d-progress-note').value = task.progressNote || '';
   document.getElementById('d-blocked-dept').value = task.blockedDept || '';
-  document.getElementById('d-recurrence').value = task.recurrence || 'none';
   document.getElementById('d-notes').value = task.notes || '';
 
   // Subtasks
@@ -2003,38 +2192,97 @@ function bindDrawerEvents() {
     });
   });
 
-  document.getElementById('d-project').addEventListener('change', (e) => {
-    if (state.selectedTaskId) updateTask(state.selectedTaskId, { projectId: e.target.value });
+  document.getElementById('d-project-trigger').addEventListener('click', (e) => {
+    const t = state.tasks.find((x) => x.id === state.selectedTaskId);
+    if (!t) return;
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Chọn danh mục',
+      options: getProjectOptions(t.space),
+      value: t.projectId || '',
+      onSelect: (val) => updateTask(t.id, { projectId: val })
+    });
   });
 
-  document.getElementById('d-status').addEventListener('change', (e) => {
-    if (!state.selectedTaskId) return;
-    const st = e.target.value;
-    if (st === 'done') {
-      toggleTaskComplete(state.selectedTaskId);
-    } else {
-      const t = state.tasks.find((x) => x.id === state.selectedTaskId);
-      const patch = { status: st, completedAt: null };
-      if (st === 'blocked' && !t?.blockedDept && t?.department) patch.blockedDept = t.department;
-      if (st === 'pending') patch.blockedDept = '';
-      updateTask(state.selectedTaskId, patch, {
-        logText: st === 'blocked' ? `Đánh dấu kẹt bộ phận ${patch.blockedDept || ''}` : 'Chuyển sang Chưa hoàn thành'
-      });
-    }
+  document.getElementById('d-status-trigger').addEventListener('click', (e) => {
+    const t = state.tasks.find((x) => x.id === state.selectedTaskId);
+    if (!t) return;
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Trạng thái công việc',
+      options: STATUS_OPTIONS,
+      value: t.status || 'pending',
+      onSelect: (st) => {
+        if (st === 'done') {
+          toggleTaskComplete(t.id);
+        } else {
+          const patch = { status: st, completedAt: null };
+          if (st === 'blocked' && !t.blockedDept && t.department) patch.blockedDept = t.department;
+          if (st === 'pending') patch.blockedDept = '';
+          updateTask(t.id, patch, {
+            logText: st === 'blocked' ? `Đánh dấu kẹt bộ phận ${patch.blockedDept || ''}` : 'Chuyển sang Chưa hoàn thành'
+          });
+        }
+      }
+    });
   });
 
-  document.getElementById('d-priority').addEventListener('change', (e) => {
-    if (state.selectedTaskId) updateTask(state.selectedTaskId, { priority: e.target.value });
+  document.getElementById('d-priority-trigger').addEventListener('click', (e) => {
+    const t = state.tasks.find((x) => x.id === state.selectedTaskId);
+    if (!t) return;
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Mức độ ưu tiên',
+      options: PRIORITY_OPTIONS,
+      value: t.priority || 'medium',
+      onSelect: (val) => updateTask(t.id, { priority: val })
+    });
+  });
+
+  document.getElementById('d-recurrence-trigger').addEventListener('click', (e) => {
+    const t = state.tasks.find((x) => x.id === state.selectedTaskId);
+    if (!t) return;
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Lặp lại định kỳ',
+      options: RECURRENCE_OPTIONS,
+      value: t.recurrence || 'none',
+      onSelect: (val) => updateTask(t.id, { recurrence: val })
+    });
+  });
+
+  document.getElementById('d-dept-pick').addEventListener('click', (e) => {
+    const t = state.tasks.find((x) => x.id === state.selectedTaskId);
+    if (!t) return;
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Giao tới bộ phận',
+      options: getDepartmentOptions(),
+      value: t.department || '',
+      onSelect: (val) => updateTask(t.id, { department: val }, { logText: `Giao tới bộ phận ${val}` })
+    });
+  });
+
+  document.getElementById('d-blocked-pick').addEventListener('click', (e) => {
+    const t = state.tasks.find((x) => x.id === state.selectedTaskId);
+    if (!t) return;
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Kẹt ở bộ phận nào',
+      options: [{ value: '', label: 'Không bị kẹt', color: '#4cc38a' }, ...getDepartmentOptions()],
+      value: t.blockedDept || '',
+      onSelect: (val) => updateTask(
+        t.id,
+        { blockedDept: val, status: val ? 'blocked' : 'pending' },
+        { logText: val ? `Kẹt ở bộ phận ${val}` : 'Đã gỡ kẹt bộ phận' }
+      )
+    });
   });
 
   document.querySelectorAll('#d-duration-seg .seg-mini-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (state.selectedTaskId) updateTask(state.selectedTaskId, { duration: btn.dataset.val });
     });
-  });
-
-  document.getElementById('d-recurrence').addEventListener('change', (e) => {
-    if (state.selectedTaskId) updateTask(state.selectedTaskId, { recurrence: e.target.value });
   });
 
   document.getElementById('d-subtask-form').addEventListener('submit', (e) => {
@@ -2053,16 +2301,39 @@ function bindDrawerEvents() {
    Structured Capture / Add Task Modal (Zero Native Date/Time Inputs)
    ========================================================================== */
 function populateCaptureProjects(space) {
-  const select = document.getElementById('cap-project');
   const list = state.projects.filter((p) => p.space === space);
-  select.innerHTML = `<option value="">Chọn danh mục...</option>` +
-    list.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  let targetId = list[0]?.id || '';
   if (state.nav.startsWith('project:')) {
     const pid = state.nav.slice(8);
-    if (list.some((p) => p.id === pid)) select.value = pid;
-  } else if (list[0]) {
-    select.value = list[0].id;
+    if (list.some((p) => p.id === pid)) targetId = pid;
   }
+  state.captureForm.projectId = targetId;
+  setCustomSelectTrigger(
+    document.getElementById('cap-project-trigger'),
+    getProjectOptions(space),
+    targetId,
+    'Không phân danh mục'
+  );
+}
+
+function syncCaptureCustomSelects() {
+  const activeSpace = document.querySelector('#cap-space-seg .seg-mini-btn.active')?.dataset.val || 'company';
+  setCustomSelectTrigger(document.getElementById('cap-project-trigger'), getProjectOptions(activeSpace), state.captureForm.projectId, 'Không phân danh mục');
+  setCustomSelectTrigger(document.getElementById('cap-status-trigger'), STATUS_OPTIONS, state.captureForm.status, 'Chưa hoàn thành');
+  setCustomSelectTrigger(document.getElementById('cap-priority-trigger'), PRIORITY_OPTIONS, state.captureForm.priority, 'Trung bình');
+  setCustomSelectTrigger(document.getElementById('cap-duration-trigger'), DURATION_OPTIONS, state.captureForm.duration, '15 phút');
+
+  // Sync quick chips visual active states
+  document.querySelectorAll('[data-cap-quick]').forEach((btn) => {
+    const q = btn.dataset.capQuick;
+    const isActive =
+      (q === 'today' && state.captureDates.deadlineDate === formatYmd()) ||
+      (q === 'tomorrow' && state.captureDates.deadlineDate === addDaysYmd(1)) ||
+      (q === '5m' && state.captureForm.duration === '5m') ||
+      (q === 'blocked' && state.captureForm.status === 'blocked') ||
+      (q === 'high' && state.captureForm.priority === 'high');
+    btn.classList.toggle('active', isActive);
+  });
 }
 
 function syncCaptureDateTriggers() {
@@ -2070,6 +2341,7 @@ function syncCaptureDateTriggers() {
   updateTriggerButton(document.getElementById('cap-deadline-trigger'), cd.deadlineDate, cd.deadlineTime, 'Chọn ngày & giờ deadline...', { highlightDeadline: true });
   updateTriggerButton(document.getElementById('cap-assigned-at-trigger'), cd.assignedAtDate, cd.assignedAtTime, 'Chọn giờ giao task...');
   updateTriggerButton(document.getElementById('cap-expected-trigger'), cd.expectedResultDate, cd.expectedResultTime, 'Chọn dự kiến có kết quả...');
+  syncCaptureCustomSelects();
 }
 
 function openCaptureModal(prefill = {}) {
@@ -2081,11 +2353,15 @@ function openCaptureModal(prefill = {}) {
   document.querySelectorAll('#cap-space-seg .seg-mini-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.val === defaultSpace);
   });
+
+  state.captureForm = {
+    projectId: '',
+    status: state.nav === 'blocked' ? 'blocked' : 'pending',
+    priority: prefill.priority || 'medium',
+    duration: state.nav === 'quick5' ? '5m' : (prefill.duration || '15m')
+  };
   populateCaptureProjects(defaultSpace);
 
-  document.getElementById('cap-status').value = state.nav === 'blocked' ? 'blocked' : 'pending';
-  document.getElementById('cap-duration').value = state.nav === 'quick5' ? '5m' : (prefill.duration || '15m');
-  document.getElementById('cap-priority').value = prefill.priority || 'medium';
   document.getElementById('cap-assigned-by').value = prefill.assignedBy || '';
   document.getElementById('cap-department').value = prefill.department || '';
   document.getElementById('cap-blocked-dept').value = prefill.blockedDept || '';
@@ -2101,8 +2377,18 @@ function openCaptureModal(prefill = {}) {
   };
   syncCaptureDateTriggers();
 
+  // On iPhone start with details cleanly collapsed so keyboard never hides Save button
+  const grid = document.getElementById('cap-details-grid');
+  const moreIcon = document.getElementById('cap-more-icon');
+  if (window.innerWidth <= 768) {
+    grid.classList.add('mob-collapsed');
+    if (moreIcon) moreIcon.style.transform = '';
+  } else {
+    grid.classList.remove('mob-collapsed');
+  }
+
   modal.classList.add('open');
-  setTimeout(() => document.getElementById('cap-title').focus(), 40);
+  setTimeout(() => document.getElementById('cap-title').focus(), 60);
 }
 
 function closeCaptureModal() {
@@ -2116,18 +2402,18 @@ function submitCapture(keepOpen = false) {
   const activeSpaceBtn = document.querySelector('#cap-space-seg .seg-mini-btn.active');
   const space = parsed.space || activeSpaceBtn?.dataset.val || 'company';
   const blockedDept = document.getElementById('cap-blocked-dept').value.trim();
-  const statusVal = blockedDept && document.getElementById('cap-status').value === 'pending'
+  const statusVal = blockedDept && state.captureForm.status === 'pending'
     ? 'blocked'
-    : document.getElementById('cap-status').value;
+    : state.captureForm.status;
 
   createTask({
     title: parsed.title || raw,
     space,
-    projectId: document.getElementById('cap-project').value,
+    projectId: state.captureForm.projectId,
     status: statusVal,
     isInbox: state.nav === 'inbox',
-    duration: parsed.duration || document.getElementById('cap-duration').value,
-    priority: parsed.priority || document.getElementById('cap-priority').value,
+    duration: parsed.duration || state.captureForm.duration,
+    priority: parsed.priority || state.captureForm.priority,
     deadlineDate: parsed.deadlineDate || state.captureDates.deadlineDate,
     deadlineTime: state.captureDates.deadlineTime,
     assignedBy: document.getElementById('cap-assigned-by').value.trim(),
@@ -2166,11 +2452,106 @@ function bindCaptureEvents() {
     if (e.target.id === 'capture-modal') closeCaptureModal();
   });
 
+  // Mobile expand/collapse full detail fields
+  document.getElementById('btn-cap-toggle-more').addEventListener('click', () => {
+    const grid = document.getElementById('cap-details-grid');
+    const collapsed = grid.classList.toggle('mob-collapsed');
+    const icon = document.getElementById('cap-more-icon');
+    if (icon) icon.style.transform = collapsed ? '' : 'rotate(180deg)';
+  });
+
+  // 1-Tap Quick Chips inside Capture Modal
+  document.querySelectorAll('[data-cap-quick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const q = btn.dataset.capQuick;
+      if (q === 'today') {
+        state.captureDates.deadlineDate = state.captureDates.deadlineDate === formatYmd() ? '' : formatYmd();
+      } else if (q === 'tomorrow') {
+        state.captureDates.deadlineDate = state.captureDates.deadlineDate === addDaysYmd(1) ? '' : addDaysYmd(1);
+      } else if (q === '5m') {
+        state.captureForm.duration = state.captureForm.duration === '5m' ? '15m' : '5m';
+      } else if (q === 'blocked') {
+        state.captureForm.status = state.captureForm.status === 'blocked' ? 'pending' : 'blocked';
+      } else if (q === 'high') {
+        state.captureForm.priority = state.captureForm.priority === 'high' ? 'medium' : 'high';
+      }
+      syncCaptureDateTriggers();
+    });
+  });
+
   document.querySelectorAll('#cap-space-seg .seg-mini-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('#cap-space-seg .seg-mini-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       populateCaptureProjects(btn.dataset.val);
+    });
+  });
+
+  // Custom Select triggers inside Capture Modal
+  document.getElementById('cap-project-trigger').addEventListener('click', (e) => {
+    const activeSpace = document.querySelector('#cap-space-seg .seg-mini-btn.active')?.dataset.val || 'company';
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Chọn danh mục',
+      options: getProjectOptions(activeSpace),
+      value: state.captureForm.projectId,
+      onSelect: (val) => { state.captureForm.projectId = val; syncCaptureCustomSelects(); }
+    });
+  });
+
+  document.getElementById('cap-status-trigger').addEventListener('click', (e) => {
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Trạng thái công việc',
+      options: STATUS_OPTIONS,
+      value: state.captureForm.status,
+      onSelect: (val) => { state.captureForm.status = val; syncCaptureCustomSelects(); }
+    });
+  });
+
+  document.getElementById('cap-priority-trigger').addEventListener('click', (e) => {
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Mức độ ưu tiên',
+      options: PRIORITY_OPTIONS,
+      value: state.captureForm.priority,
+      onSelect: (val) => { state.captureForm.priority = val; syncCaptureCustomSelects(); }
+    });
+  });
+
+  document.getElementById('cap-duration-trigger').addEventListener('click', (e) => {
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Thời lượng ước tính',
+      options: DURATION_OPTIONS,
+      value: state.captureForm.duration,
+      onSelect: (val) => { state.captureForm.duration = val; syncCaptureCustomSelects(); }
+    });
+  });
+
+  document.getElementById('cap-dept-pick').addEventListener('click', (e) => {
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Giao tới bộ phận',
+      options: getDepartmentOptions(),
+      value: document.getElementById('cap-department').value.trim(),
+      onSelect: (val) => { document.getElementById('cap-department').value = val; }
+    });
+  });
+
+  document.getElementById('cap-blocked-pick').addEventListener('click', (e) => {
+    openCustomSelect({
+      anchorEl: e.currentTarget,
+      title: 'Kẹt ở bộ phận nào',
+      options: [{ value: '', label: 'Không bị kẹt', color: '#4cc38a' }, ...getDepartmentOptions()],
+      value: document.getElementById('cap-blocked-dept').value.trim(),
+      onSelect: (val) => {
+        document.getElementById('cap-blocked-dept').value = val;
+        if (val) {
+          state.captureForm.status = 'blocked';
+          syncCaptureCustomSelects();
+        }
+      }
     });
   });
 
@@ -2223,16 +2604,15 @@ function bindCaptureEvents() {
     const pills = [];
     if (p.duration) {
       pills.push(`<span class="chip quick">Thời lượng: ${DURATION_LABELS[p.duration]}</span>`);
-      document.getElementById('cap-duration').value = p.duration;
+      state.captureForm.duration = p.duration;
     }
     if (p.priority) {
       pills.push(`<span class="chip overdue">Ưu tiên: ${PRIORITY_LABELS[p.priority]}</span>`);
-      document.getElementById('cap-priority').value = p.priority;
+      state.captureForm.priority = p.priority;
     }
     if (p.deadlineDate) {
       pills.push(`<span class="chip today">Deadline: ${formatDateTimeVi(p.deadlineDate)}</span>`);
       state.captureDates.deadlineDate = p.deadlineDate;
-      syncCaptureDateTriggers();
     }
     if (p.space) {
       pills.push(`<span class="chip">${p.space === 'personal' ? 'Cá nhân' : 'Công ty'}</span>`);
@@ -2241,6 +2621,7 @@ function bindCaptureEvents() {
       );
       populateCaptureProjects(p.space);
     }
+    syncCaptureDateTriggers();
     document.getElementById('cap-preview-pills').innerHTML = pills.join('');
   });
 
@@ -2717,19 +3098,66 @@ function snoozeActiveReminder(minutes) {
 /* ==========================================================================
    Theme, Navigation & Global Shortcuts
    ========================================================================== */
-function applyTheme(theme) {
+function applyTheme(theme, { animateIcon = false } = {}) {
   document.documentElement.setAttribute('data-theme', theme);
   localStorage.setItem('tino_task_theme', theme);
   document.getElementById('meta-theme-color').setAttribute('content', theme === 'dark' ? '#141416' : '#fafafa');
-  const icon = document.getElementById('icon-theme');
-  if (icon) {
-    icon.setAttribute('data-lucide', theme === 'dark' ? 'sun' : 'moon');
-    if (window.lucide) window.lucide.createIcons();
+  const iconName = theme === 'dark' ? 'sun' : 'moon';
+  ['icon-theme', 'icon-theme-mob'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.setAttribute('data-lucide', iconName);
+  });
+  if (window.lucide) window.lucide.createIcons();
+  if (animateIcon) {
+    ['btn-theme-toggle', 'btn-theme-toggle-mob'].forEach((id) => {
+      const svg = document.querySelector(`#${id} svg`);
+      if (svg) {
+        svg.classList.remove('icon-theme-spin');
+        void svg.offsetWidth;
+        svg.classList.add('icon-theme-spin');
+      }
+    });
   }
 }
 
-function toggleTheme() {
-  applyTheme((document.documentElement.getAttribute('data-theme') || 'dark') === 'dark' ? 'light' : 'dark');
+function toggleTheme(evt = null) {
+  const next = (document.documentElement.getAttribute('data-theme') || 'dark') === 'dark' ? 'light' : 'dark';
+  const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  // Radial View Transition radiating smoothly from the clicked toggle button!
+  if (!prefersReduced && typeof document.startViewTransition === 'function') {
+    const btn = evt?.currentTarget || document.getElementById('btn-theme-toggle');
+    const rect = btn?.getBoundingClientRect();
+    const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    const y = rect ? rect.top + rect.height / 2 : 28;
+    const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+
+    const transition = document.startViewTransition(() => {
+      applyTheme(next, { animateIcon: true });
+    });
+
+    transition.ready.then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${endRadius}px at ${x}px ${y}px)`
+          ]
+        },
+        {
+          duration: 460,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          pseudoElement: '::view-transition-new(root)'
+        }
+      );
+    }).catch(() => {});
+    return;
+  }
+
+  // Smooth CSS fallback for browsers without View Transitions
+  document.documentElement.classList.add('theme-smooth');
+  applyTheme(next, { animateIcon: true });
+  setTimeout(() => document.documentElement.classList.remove('theme-smooth'), 360);
 }
 
 function switchNav(navId) {
@@ -2773,7 +3201,8 @@ function bindGlobalEvents() {
   document.getElementById('sidebar-backdrop').addEventListener('click', () => toggleMob(false));
   document.querySelectorAll('[data-mob-nav]').forEach((b) => b.addEventListener('click', () => switchNav(b.dataset.mobNav)));
 
-  document.getElementById('btn-theme-toggle').addEventListener('click', toggleTheme);
+  document.getElementById('btn-theme-toggle').addEventListener('click', (e) => toggleTheme(e));
+  document.getElementById('btn-theme-toggle-mob')?.addEventListener('click', (e) => toggleTheme(e));
   document.getElementById('btn-open-cmd').addEventListener('click', openCmdPalette);
   document.getElementById('btn-send-digest-top').addEventListener('click', sendTelegramDigest);
 
@@ -2901,6 +3330,7 @@ function bindGlobalEvents() {
       return;
     }
     if (e.key === 'Escape') {
+      if (state.csel.open) { closeCustomSelect(); return; }
       if (state.dtp.open) { closeDateTimePicker(); return; }
       closeCaptureModal();
       closeCmdPalette();
@@ -2928,6 +3358,7 @@ function bindGlobalEvents() {
    ========================================================================== */
 function boot() {
   applyTheme(localStorage.getItem('tino_task_theme') || 'dark');
+  bindCustomSelectEvents();
   bindDateTimePickerEvents();
   bindGlobalEvents();
   bindCaptureEvents();
