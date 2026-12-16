@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tino-task-pwa-v4';
+const CACHE_NAME = 'tino-task-pwa-v5';
 const CORE_ASSETS = [
   './index.html',
   './styles.css',

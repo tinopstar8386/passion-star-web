@@ -50,12 +50,17 @@ const state = {
   departments: [...DEFAULT_DEPARTMENTS],
   settings: { ...DEFAULT_SETTINGS },
 
-  nav: 'today', // today | stale | quick5 | blocked | done | archived | space:personal | space:company | project:<id>
-  view: 'list', // list (Any.do default) | kanban | calendar
+  nav: 'next7', // myday | next7 | all | calendar | stale | quick5 | blocked | done | archived | space:personal | space:company | project:<id>
+  view: 'next7', // next7 (Any.do 7-day columns) | list | kanban | calendar
   spaceFilter: 'all',
   onlyQuick: false,
   onlyHigh: false,
   searchQuery: '',
+
+  // Next 7 Days board & Any.do state
+  inlineAddDay: null, // YYYY-MM-DD when adding inline inside a day column
+  mobDayIndex: 0, // 0..6 or 'all' on mobile Next 7 Days
+  wallpaper: 'fuji', // fuji | aurora | pine | none
 
   // Any.do inline composer & collapsible section state
   anydoQuick: {
@@ -901,8 +906,17 @@ function getBaseNavTasks() {
       .filter((t) => t.status === 'done')
       .sort((a, b) => (b.completedAt || b.updatedAt || 0) - (a.completedAt || a.updatedAt || 0));
   }
-  if (state.nav === 'today') {
-    // Any.do principle: show 100% of ALL open tasks (both Personal & Company) + today's completed tasks so NO active task is ever hidden!
+  if (state.nav === 'myday' || state.nav === 'today') {
+    return nonArchived.filter((t) => {
+      if (t.status === 'done') {
+        return t.completedAt && formatYmd(new Date(t.completedAt)) === todayStr;
+      }
+      const diff = getDaysUntilDeadline(t.deadlineDate);
+      return t.status === 'blocked' || t.myDayDate === todayStr || (diff !== null && diff <= 0);
+    });
+  }
+  if (state.nav === 'next7' || state.nav === 'all' || state.nav === 'calendar') {
+    // Include ALL non-archived open tasks (Personal & Company) + today's completed tasks
     return nonArchived.filter((t) => {
       if (t.status === 'done') {
         return t.completedAt && formatYmd(new Date(t.completedAt)) === todayStr;
@@ -989,14 +1003,25 @@ function renderSidebar() {
   const open = nonArchived.filter((t) => t.status !== 'done');
   const archived = state.tasks.filter((t) => t.archived);
 
-  const todayCount = open.length;
+  const todayStr = formatYmd();
+  const mydayCount = open.filter((t) => {
+    const diff = getDaysUntilDeadline(t.deadlineDate);
+    return t.status === 'blocked' || t.myDayDate === todayStr || (diff !== null && diff <= 0);
+  }).length;
+  const next7Count = open.filter((t) => {
+    const diff = getDaysUntilDeadline(t.deadlineDate);
+    return t.myDayDate === todayStr || (diff !== null && diff <= 6);
+  }).length;
+  const allOpenCount = open.length;
   const staleCount = open.filter((t) => isStale(t)).length;
   const quick5Count = open.filter((t) => t.duration === '5m').length;
   const blockedCount = open.filter((t) => t.status === 'blocked' || (t.blockedDept && t.blockedDept.trim())).length;
   const doneCount = nonArchived.filter((t) => t.status === 'done').length;
 
   const setBadge = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-  setBadge('badge-today', todayCount);
+  setBadge('badge-myday', mydayCount);
+  setBadge('badge-next7', next7Count);
+  setBadge('badge-all', allOpenCount);
   setBadge('badge-stale', staleCount);
   setBadge('badge-quick5', quick5Count);
   setBadge('badge-blocked', blockedCount);
@@ -1056,10 +1081,13 @@ function renderTopbar(filtered) {
   const chipEl = document.getElementById('page-space-chip');
   const countEl = document.getElementById('page-count');
 
-  let title = 'Hôm nay';
+  let title = '7 ngày tới';
   let spaceMode = 'all';
 
-  if (state.nav === 'today') title = 'Hôm nay & Đang làm';
+  if (state.nav === 'myday' || state.nav === 'today') title = 'Hôm nay';
+  else if (state.nav === 'next7') title = '7 ngày tới';
+  else if (state.nav === 'all') title = 'Tất cả công việc';
+  else if (state.nav === 'calendar') title = 'Lịch của tôi';
   else if (state.nav === 'stale') title = 'Radar việc bị bỏ quên';
   else if (state.nav === 'quick5') title = 'Dọn nhanh ≤ 5 phút';
   else if (state.nav === 'blocked') title = 'Đang kẹt ở bộ phận';
@@ -1090,8 +1118,14 @@ function renderTopbar(filtered) {
   });
 
   const isSpaceLocked = state.nav.startsWith('space:') || state.nav.startsWith('project:');
+  const divEl = document.getElementById('pill-space-divider');
+  const togEl = document.getElementById('pill-space-toggle');
+  if (divEl) divEl.style.display = isSpaceLocked ? 'none' : '';
+  if (togEl) togEl.style.display = isSpaceLocked ? 'none' : '';
   document.querySelectorAll('[data-space-filter]').forEach((btn) => {
-    btn.style.display = isSpaceLocked ? 'none' : 'inline-flex';
+    if (btn.classList.contains('pill-btn')) {
+      btn.style.display = isSpaceLocked ? 'none' : 'inline-flex';
+    }
     btn.classList.toggle('active', btn.dataset.spaceFilter === state.spaceFilter);
   });
 
@@ -1618,8 +1652,182 @@ function renderAnyDoDashboard(tasks) {
   `;
 }
 
+/* ==========================================================================
+   Any.do "Next 7 Days" Horizontal Day Columns Renderer
+   ========================================================================== */
+function getNext7DaysMeta() {
+  const dowFull = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+  const dowShort = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date();
+    d.setDate(d.getDate() + i);
+    const ymd = formatYmd(d);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dow = dowFull[d.getDay()];
+    days.push({
+      idx: i,
+      ymd,
+      primary: i === 0 ? 'Hôm nay' : (i === 1 ? 'Ngày mai' : dow),
+      secondary: i <= 1 ? dow : `${dd}/${mm}`,
+      shortDow: dowShort[d.getDay()],
+      dom: d.getDate()
+    });
+  }
+  return days;
+}
+
+function renderN7Card(task, idx = 0) {
+  const isDone = task.status === 'done';
+  const proj = state.projects.find((p) => p.id === task.projectId);
+  const spaceLabel = proj ? proj.name : (task.space === 'personal' ? 'Cá nhân' : 'Công ty');
+  const delay = Math.min(idx, 6) * 24;
+  return `
+    <article
+      class="n7-card ${isDone ? 'is-done' : ''} ${state.selectedTaskId === task.id ? 'selected' : ''}"
+      draggable="true"
+      data-task-id="${esc(task.id)}"
+      style="animation-delay:${delay}ms"
+    >
+      <button type="button" class="task-check ${isDone ? 'checked' : ''}" data-toggle-done="${esc(task.id)}" aria-label="Đánh dấu hoàn thành">
+        <i data-lucide="check"></i>
+      </button>
+      <div class="n7-card-body">
+        <div class="n7-card-title">${esc(task.title)}</div>
+        <div class="n7-card-meta">
+          <span class="n7-meta-item">
+            <span class="space-dot ${task.space === 'personal' ? 'personal' : 'company'}" style="width:6px;height:6px;"></span>
+            ${esc(spaceLabel)}
+          </span>
+          ${task.deadlineTime ? `<span class="n7-meta-item mono"><i data-lucide="bell"></i>${esc(task.deadlineTime)}</span>` : ''}
+          ${task.recurrence && task.recurrence !== 'none' ? `<span class="n7-meta-item" title="${esc(RECURRENCE_LABELS[task.recurrence])}"><i data-lucide="repeat"></i></span>` : ''}
+          ${task.status === 'blocked' ? `<span class="n7-meta-item danger"><i data-lucide="alert-triangle"></i>Kẹt: ${esc(task.blockedDept || task.department || 'BP')}</span>` : (task.department ? `<span class="n7-meta-item">${esc(task.department)}</span>` : '')}
+          ${task.priority === 'urgent' || task.priority === 'high' ? `<span class="n7-priority-bar ${task.priority}" title="Ưu tiên ${esc(PRIORITY_LABELS[task.priority])}"></span>` : ''}
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderNext7Days(tasks) {
+  const days = getNext7DaysMeta();
+  const todayStr = days[0].ymd;
+  const last7Str = days[6].ymd;
+
+  const open = tasks.filter((t) => t.status !== 'done');
+  const overdueTasks = open.filter((t) => t.deadlineDate && t.deadlineDate < todayStr);
+  const beyondOrNoDate = open.filter((t) => {
+    if (t.myDayDate === todayStr) return false;
+    return !t.deadlineDate || t.deadlineDate > last7Str;
+  });
+
+  // Bucket tasks into each of the 7 days
+  const bucketMap = new Map(days.map((d) => [d.ymd, []]));
+  tasks.forEach((t) => {
+    if (t.status === 'done') {
+      if (t.completedAt && formatYmd(new Date(t.completedAt)) === todayStr) {
+        bucketMap.get(todayStr).push(t);
+      }
+      return;
+    }
+    if (t.deadlineDate && bucketMap.has(t.deadlineDate)) {
+      bucketMap.get(t.deadlineDate).push(t);
+    } else if (t.myDayDate === todayStr) {
+      bucketMap.get(todayStr).push(t);
+    }
+  });
+
+  return `
+    <div class="view-animate" style="display:flex;flex-direction:column;height:100%;min-height:0;">
+      ${overdueTasks.length > 0 ? `
+        <div class="n7-overdue-strip">
+          <div style="display:flex;align-items:center;gap:8px;font-size:13px;">
+            <span class="chip overdue mono"><i data-lucide="alert-circle"></i>Quá hạn: ${overdueTasks.length}</span>
+            <span style="color:var(--text-secondary);">Có ${overdueTasks.length} công việc trễ deadline trước hôm nay</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn-secondary" id="btn-n7-move-overdue" style="height:28px;font-size:12px;">Dời hết sang Hôm nay</button>
+            <button type="button" class="btn-secondary" data-jump-nav="all" style="height:28px;font-size:12px;">Xem chi tiết</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- iPhone 1-Hand 7-Day Selector Bar -->
+      <div class="n7-mob-daybar">
+        ${days.map((d) => {
+          const cnt = (bucketMap.get(d.ymd) || []).filter((x) => x.status !== 'done').length;
+          const active = state.mobDayIndex === d.idx;
+          return `
+            <button type="button" class="n7-mob-day-pill ${active ? 'active' : ''}" data-n7-mob-day="${d.idx}">
+              <span class="dow">${esc(d.shortDow)}</span>
+              <span class="dom">${d.dom}</span>
+              ${cnt > 0 ? `<span class="dot-ind"></span>` : `<span style="height:5px;"></span>`}
+            </button>
+          `;
+        }).join('')}
+        <button type="button" class="n7-mob-day-pill ${state.mobDayIndex === 'all' ? 'active' : ''}" data-n7-mob-day="all">
+          <span class="dow">Xem</span>
+          <span class="dom" style="font-size:12px;">7 ng</span>
+          <span style="height:5px;"></span>
+        </button>
+      </div>
+
+      <!-- 7 Horizontal Day Columns (Desktop) / Selected Day or All (iPhone) -->
+      <div class="n7-board">
+        ${days.map((d) => {
+          const colTasks = bucketMap.get(d.ymd) || [];
+          const openCnt = colTasks.filter((x) => x.status !== 'done').length;
+          const isAdding = state.inlineAddDay === d.ymd;
+          const mobVis = state.mobDayIndex === 'all' || state.mobDayIndex === d.idx;
+          return `
+            <section class="n7-col ${d.idx === 0 ? 'is-today' : ''} ${mobVis ? 'mob-day-visible' : ''}" data-n7-day="${d.ymd}">
+              <div class="n7-col-head">
+                <div class="n7-col-title-wrap">
+                  <span class="n7-col-primary">${esc(d.primary)}</span>
+                  <span class="n7-col-secondary">${esc(d.secondary)}</span>
+                </div>
+                ${openCnt > 0 ? `<span class="n7-col-count">${openCnt}</span>` : ''}
+              </div>
+
+              <div class="n7-cards">
+                ${colTasks.map((t, i) => renderN7Card(t, i)).join('')}
+              </div>
+
+              ${isAdding ? `
+                <form class="n7-inline-form" data-n7-add-form="${d.ymd}">
+                  <input type="text" placeholder="Nhập việc cho ${esc(d.primary)}... (Enter)" autofocus required>
+                  <div class="inline-add-actions">
+                    <span style="font-size:11px;color:var(--text-muted);">${state.spaceFilter === 'personal' ? 'Cá nhân' : 'Công ty'}</span>
+                    <div style="display:flex;gap:4px;">
+                      <button type="button" class="btn-secondary" style="height:26px;padding:0 8px;font-size:12px;" data-n7-add-cancel>Hủy</button>
+                      <button type="submit" class="btn-primary" style="height:26px;padding:0 10px;font-size:12px;">Thêm</button>
+                    </div>
+                  </div>
+                </form>
+              ` : `
+                <button type="button" class="n7-add-btn" data-n7-add-open="${d.ymd}">
+                  <i data-lucide="plus"></i><span>Thêm việc</span>
+                </button>
+              `}
+            </section>
+          `;
+        }).join('')}
+      </div>
+
+      ${beyondOrNoDate.length > 0 ? `
+        <button type="button" class="n7-footer-link" data-jump-nav="all">
+          <i data-lucide="clipboard-list" style="width:14px;height:14px;"></i>
+          <span>Còn <strong>${beyondOrNoDate.length}</strong> việc sau 7 ngày / chưa đặt hạn — Xem trong Tất cả công việc</span>
+          <i data-lucide="arrow-right" style="width:13px;height:13px;"></i>
+        </button>
+      ` : ''}
+    </div>
+  `;
+}
+
 function renderListView(tasks) {
-  if (state.nav === 'today') return renderAnyDoDashboard(tasks);
+  if (state.nav === 'myday' || state.nav === 'today' || state.nav === 'all') return renderAnyDoDashboard(tasks);
   if (state.nav === 'blocked') return renderBlockedView(tasks);
 
   if (tasks.length === 0) {
@@ -1792,16 +2000,20 @@ function renderCalendarView(tasks) {
 function renderWorkspace(filtered) {
   const container = document.getElementById('workspace-content');
   const forceList = ['stale', 'quick5', 'blocked', 'done', 'archived'].includes(state.nav);
+  const useNext7 = state.view === 'next7' && !forceList;
   const useKanban = state.view === 'kanban' && !forceList;
-  container.classList.toggle('kanban-mode', useKanban);
+  const useCalendar = (state.view === 'calendar' || state.nav === 'calendar') && state.nav !== 'archived';
+  container.classList.toggle('kanban-mode', useKanban || useNext7);
 
   let html = '';
-  if (state.nav === 'today' && state.view !== 'calendar') {
+  if ((state.nav === 'myday' || state.nav === 'all') && !useCalendar && !useNext7) {
     html += renderTodaySummaryStrip();
   }
 
-  if (state.view === 'calendar' && state.nav !== 'archived') {
+  if (useCalendar) {
     html += renderCalendarView(filtered);
+  } else if (useNext7) {
+    html += renderNext7Days(filtered);
   } else if (useKanban) {
     html += renderKanban(filtered);
   } else {
@@ -1827,6 +2039,97 @@ function renderAll() {
 function bindWorkspaceInteractions(container) {
   container.querySelectorAll('[data-jump-nav]').forEach((el) => {
     el.addEventListener('click', () => switchNav(el.dataset.jumpNav));
+  });
+
+  // Next 7 Days Mobile Day Switcher, Overdue Batch Move, Inline Day Add & Drag-to-Reschedule
+  container.querySelectorAll('[data-n7-mob-day]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = btn.dataset.n7MobDay;
+      state.mobDayIndex = val === 'all' ? 'all' : Number(val);
+      renderAll();
+    });
+  });
+
+  container.querySelector('#btn-n7-move-overdue')?.addEventListener('click', () => {
+    const todayStr = formatYmd();
+    const overdue = getActiveTasks().filter((t) => t.status !== 'done' && t.deadlineDate && t.deadlineDate < todayStr);
+    overdue.forEach((t) => {
+      updateTask(t.id, { deadlineDate: todayStr }, { logText: 'Dời việc quá hạn sang Hôm nay' });
+    });
+    showToast(`Đã dời ${overdue.length} việc quá hạn sang Hôm nay`);
+  });
+
+  container.querySelectorAll('[data-n7-add-open]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.inlineAddDay = btn.dataset.n7AddOpen;
+      renderAll();
+      setTimeout(() => container.querySelector('[data-n7-add-form] input')?.focus(), 20);
+    });
+  });
+
+  container.querySelectorAll('[data-n7-add-cancel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.inlineAddDay = null;
+      renderAll();
+    });
+  });
+
+  container.querySelectorAll('[data-n7-add-form]').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = form.querySelector('input').value.trim();
+      if (!raw) return;
+      const ymd = form.dataset.n7AddForm;
+      const parsed = parseQuickInput(raw);
+      createTask({
+        title: parsed.title || raw,
+        space: parsed.space || getDefaultSpaceForCurrentNav(),
+        projectId: state.nav.startsWith('project:') ? state.nav.slice(8) : '',
+        duration: parsed.duration || '15m',
+        priority: parsed.priority || 'medium',
+        deadlineDate: ymd
+      });
+      state.inlineAddDay = null;
+      renderAll();
+      showToast(`Đã thêm việc vào ngày ${formatDateTimeVi(ymd)}`);
+    });
+  });
+
+  container.querySelectorAll('.n7-card').forEach((cardEl) => {
+    cardEl.addEventListener('dragstart', (e) => {
+      state.dragTaskId = cardEl.dataset.taskId;
+      cardEl.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', cardEl.dataset.taskId);
+    });
+    cardEl.addEventListener('dragend', () => {
+      cardEl.classList.remove('dragging');
+      state.dragTaskId = null;
+      container.querySelectorAll('.n7-col.drag-over').forEach((c) => c.classList.remove('drag-over'));
+    });
+  });
+
+  container.querySelectorAll('.n7-col').forEach((colEl) => {
+    colEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      colEl.classList.add('drag-over');
+    });
+    colEl.addEventListener('dragleave', (e) => {
+      if (!colEl.contains(e.relatedTarget)) colEl.classList.remove('drag-over');
+    });
+    colEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      colEl.classList.remove('drag-over');
+      const taskId = state.dragTaskId || e.dataTransfer.getData('text/plain');
+      const targetYmd = colEl.dataset.n7Day;
+      if (!taskId || !targetYmd) return;
+      const task = state.tasks.find((t) => t.id === taskId);
+      if (!task || task.deadlineDate === targetYmd) return;
+      updateTask(taskId, { deadlineDate: targetYmd, myDayDate: targetYmd === formatYmd() ? targetYmd : '' }, {
+        logText: `Kéo thả đổi deadline sang ${formatDateTimeVi(targetYmd)}`
+      });
+      showToast(`Đã dời sang ${formatDateTimeVi(targetYmd)}`);
+    });
   });
 
   // Any.do Dashboard interactions: collapse sections, inline quick-add, pin to Today, clear filters
@@ -3418,9 +3721,35 @@ function toggleTheme(evt = null) {
   setTimeout(() => document.documentElement.classList.remove('theme-smooth'), 360);
 }
 
+const WALLPAPERS = [
+  { id: 'fuji', label: 'Núi Phú Sĩ Hoàng Hôn' },
+  { id: 'aurora', label: 'Đêm Bắc Cực' },
+  { id: 'pine', label: 'Rừng Thông Tối' },
+  { id: 'none', label: 'Tối giản (Không nền)' }
+];
+
+function applyWallpaper(id) {
+  const valid = WALLPAPERS.some((w) => w.id === id) ? id : 'fuji';
+  state.wallpaper = valid;
+  localStorage.setItem('tino_task_wallpaper', valid);
+  document.getElementById('main-area')?.setAttribute('data-wallpaper', valid);
+}
+
+function cycleWallpaper() {
+  const idx = WALLPAPERS.findIndex((w) => w.id === state.wallpaper);
+  const next = WALLPAPERS[(idx + 1) % WALLPAPERS.length];
+  applyWallpaper(next.id);
+  showToast(`Hình nền: ${next.label}`);
+}
+
 function switchNav(navId) {
   state.nav = navId;
   state.inlineAddCol = null;
+  state.inlineAddDay = null;
+  if (navId === 'next7') state.view = 'next7';
+  else if (navId === 'calendar') state.view = 'calendar';
+  else if (navId === 'myday' || navId === 'all') state.view = 'list';
+
   document.getElementById('sidebar').classList.remove('mobile-open');
   document.getElementById('sidebar-backdrop').classList.remove('open');
   renderAll();
@@ -3470,6 +3799,7 @@ function bindGlobalEvents() {
     }
   });
 
+  document.getElementById('btn-wallpaper-cycle')?.addEventListener('click', cycleWallpaper);
   document.getElementById('btn-theme-toggle').addEventListener('click', (e) => toggleTheme(e));
   document.getElementById('btn-theme-toggle-mob')?.addEventListener('click', (e) => toggleTheme(e));
   document.getElementById('btn-open-cmd').addEventListener('click', openCmdPalette);
@@ -3616,9 +3946,10 @@ function bindGlobalEvents() {
     if (e.key.toLowerCase() === 'n') {
       e.preventDefault();
       openCaptureModal();
-    } else if (e.key === '1') { state.view = 'list'; renderAll(); }
-    else if (e.key === '2') { state.view = 'kanban'; renderAll(); }
-    else if (e.key === '3') { state.view = 'calendar'; renderAll(); }
+    } else if (e.key === '1') { state.view = 'next7'; renderAll(); }
+    else if (e.key === '2') { state.view = 'list'; renderAll(); }
+    else if (e.key === '3') { state.view = 'kanban'; renderAll(); }
+    else if (e.key === '4') { state.view = 'calendar'; renderAll(); }
   });
 }
 
@@ -3627,6 +3958,7 @@ function bindGlobalEvents() {
    ========================================================================== */
 function boot() {
   applyTheme(localStorage.getItem('tino_task_theme') || 'dark');
+  applyWallpaper(localStorage.getItem('tino_task_wallpaper') || 'fuji');
   bindCustomSelectEvents();
   bindDateTimePickerEvents();
   bindGlobalEvents();
