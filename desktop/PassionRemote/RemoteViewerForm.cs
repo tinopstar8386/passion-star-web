@@ -29,6 +29,8 @@ namespace PassionRemote
 
         private int _currentMonitor = 0;
         private QualityPreset _currentPreset;
+        private bool _viewOnly;
+        private readonly RoundButton _btnModeToggle;
         private bool _isFullscreen;
         private FormBorderStyle _savedBorder;
         private FormWindowState _savedState;
@@ -41,7 +43,8 @@ namespace PassionRemote
             string targetAddress,
             int targetPort,
             string pin,
-            Action<string, string, int> openChatCallback)
+            Action<string, string, int> openChatCallback,
+            bool viewOnly = false)
         {
             _config = config;
             _targetName = string.IsNullOrEmpty(targetName) ? targetAddress : targetName;
@@ -49,12 +52,13 @@ namespace PassionRemote
             _targetPort = targetPort > 0 ? targetPort : config.Port;
             _pin = pin;
             _openChatCallback = openChatCallback;
+            _viewOnly = viewOnly;
 
             _currentPreset = NetworkHelpers.IsWebSocketAddress(targetAddress)
                 ? QualityPreset.Balanced
                 : QualityPreset.UltraLan;
 
-            Text = "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
+            Text = (viewOnly ? "[CHỈ XEM] " : "") + "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
             Size = new Size(1240, 760);
             MinimumSize = new Size(760, 480);
             StartPosition = FormStartPosition.CenterScreen;
@@ -189,6 +193,27 @@ namespace PassionRemote
                     _openChatCallback(_targetName, _targetAddress, _targetPort);
             };
 
+            _btnModeToggle = new RoundButton
+            {
+                Text = _viewOnly ? "Chỉ xem" : "Điều khiển",
+                Font = Theme.FontSemiBold(8.3f),
+                NormalColor = _viewOnly ? Theme.Warning : Theme.Success,
+                HoverColor = _viewOnly ? Color.FromArgb(251, 191, 36) : Color.FromArgb(52, 211, 153),
+                Location = new Point(998, 7),
+                Size = new Size(84, 32)
+            };
+            _btnModeToggle.Click += (s, e) =>
+            {
+                _viewOnly = !_viewOnly;
+                _canvas.ViewOnly = _viewOnly;
+                _btnModeToggle.Text = _viewOnly ? "Chỉ xem" : "Điều khiển";
+                _btnModeToggle.NormalColor = _viewOnly ? Theme.Warning : Theme.Success;
+                _btnModeToggle.HoverColor = _viewOnly ? Color.FromArgb(251, 191, 36) : Color.FromArgb(52, 211, 153);
+                _btnModeToggle.Invalidate();
+                Text = (_viewOnly ? "[CHỈ XEM] " : "") + "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
+                _canvas.Focus();
+            };
+
             _btnFullscreen = new RoundButton
             {
                 Text = "F11",
@@ -196,8 +221,8 @@ namespace PassionRemote
                 NormalColor = Theme.BgElevated,
                 HoverColor = Theme.Border,
                 BorderColor = Theme.Border,
-                Location = new Point(998, 7),
-                Size = new Size(46, 32)
+                Location = new Point(1088, 7),
+                Size = new Size(44, 32)
             };
             _btnFullscreen.Click += (s, e) => { ToggleFullscreen(); _canvas.Focus(); };
 
@@ -207,22 +232,23 @@ namespace PassionRemote
                 Font = Theme.FontSemiBold(8.4f),
                 NormalColor = Color.FromArgb(185, 28, 28),
                 HoverColor = Theme.Danger,
-                Location = new Point(1050, 7),
-                Size = new Size(64, 32)
+                Location = new Point(1138, 7),
+                Size = new Size(60, 32)
             };
             btnDisconnect.Click += (s, e) => Close();
 
             _toolbar.Controls.AddRange(new Control[]
             {
                 _lblStats, _ddQuality, _ddMonitor, _ddShortcuts,
-                btnPushClip, btnPullClip, btnChat, _btnFullscreen, btnDisconnect
+                btnPushClip, btnPullClip, btnChat, _btnModeToggle, _btnFullscreen, btnDisconnect
             });
 
             // Canvas
             _canvas = new RemoteCanvasPanel
             {
                 Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(9, 13, 24)
+                BackColor = Color.FromArgb(9, 13, 24),
+                ViewOnly = _viewOnly
             };
 
             _lblOverlay = new Label
@@ -265,13 +291,13 @@ namespace PassionRemote
 
                     sess.ConnectRemote(_targetAddress, _targetPort, _pin, _currentPreset);
                     _session = sess;
-                    _config.UpsertSavedPeer(sess.RemoteHostId, sess.RemoteHostName, _targetAddress, _targetPort, _pin);
+                    _config.UpsertSavedPeer(sess.RemoteHostId, sess.RemoteHostName, _targetAddress, _targetPort, _pin, null, null, sess.RemoteDeviceCode, true);
 
                     BeginInvoke(new Action(() =>
                     {
                         if (IsDisposed) return;
                         _lblOverlay.Visible = false;
-                        Text = "PassionRemote — " + sess.RemoteHostName + " (" + _targetAddress + ")";
+                        Text = (_viewOnly ? "[CHỈ XEM] " : "") + "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
                         _canvas.AttachSession(sess);
 
                         if (sess.RemoteMonitors != null && sess.RemoteMonitors.Count > 0)
@@ -407,7 +433,7 @@ namespace PassionRemote
                 return true;
             }
 
-            if (_session != null && _session.IsConnected && _canvas.Focused)
+            if (_session != null && _session.IsConnected && _canvas.Focused && !_viewOnly)
             {
                 Keys keyCode = keyData & Keys.KeyCode;
                 if (keyCode == Keys.Tab || keyCode == Keys.Up || keyCode == Keys.Down ||
@@ -426,6 +452,7 @@ namespace PassionRemote
             private Rectangle _imageRect = Rectangle.Empty;
             private long _lastMoveSentTicks;
             private static readonly long MoveThrottleTicks = Stopwatch.Frequency / 60; // ~60Hz max
+            public bool ViewOnly { get; set; }
 
             public RemoteCanvasPanel()
             {
@@ -484,7 +511,7 @@ namespace PassionRemote
             protected override void OnMouseMove(MouseEventArgs e)
             {
                 base.OnMouseMove(e);
-                if (_session == null || !_session.IsConnected) return;
+                if (ViewOnly || _session == null || !_session.IsConnected) return;
                 long now = Stopwatch.GetTimestamp();
                 if (now - _lastMoveSentTicks < MoveThrottleTicks) return;
                 _lastMoveSentTicks = now;
@@ -498,7 +525,7 @@ namespace PassionRemote
             {
                 base.OnMouseDown(e);
                 Focus();
-                if (_session == null || !_session.IsConnected) return;
+                if (ViewOnly || _session == null || !_session.IsConnected) return;
                 ushort nx, ny;
                 if (!TryNormalizePoint(e.Location, out nx, out ny)) return;
 
@@ -510,7 +537,7 @@ namespace PassionRemote
             protected override void OnMouseUp(MouseEventArgs e)
             {
                 base.OnMouseUp(e);
-                if (_session == null || !_session.IsConnected) return;
+                if (ViewOnly || _session == null || !_session.IsConnected) return;
                 ushort nx, ny;
                 if (!TryNormalizePoint(e.Location, out nx, out ny)) return;
 
@@ -522,7 +549,7 @@ namespace PassionRemote
             protected override void OnMouseWheel(MouseEventArgs e)
             {
                 base.OnMouseWheel(e);
-                if (_session == null || !_session.IsConnected) return;
+                if (ViewOnly || _session == null || !_session.IsConnected) return;
                 ushort nx, ny;
                 if (TryNormalizePoint(e.Location, out nx, out ny))
                     _session.SendMouse(RemoteMouseEventType.Wheel, nx, ny, (short)e.Delta);
@@ -542,7 +569,7 @@ namespace PassionRemote
             protected override void OnKeyDown(KeyEventArgs e)
             {
                 base.OnKeyDown(e);
-                if (_session == null || !_session.IsConnected) return;
+                if (ViewOnly || _session == null || !_session.IsConnected) return;
                 if (e.KeyCode == Keys.F11) return;
                 _session.SendKey(RemoteKeyEventType.KeyDown, (ushort)e.KeyCode, 0, 0);
                 e.Handled = true;
@@ -551,7 +578,7 @@ namespace PassionRemote
             protected override void OnKeyUp(KeyEventArgs e)
             {
                 base.OnKeyUp(e);
-                if (_session == null || !_session.IsConnected) return;
+                if (ViewOnly || _session == null || !_session.IsConnected) return;
                 if (e.KeyCode == Keys.F11) return;
                 _session.SendKey(RemoteKeyEventType.KeyUp, (ushort)e.KeyCode, 0, 0);
                 e.Handled = true;
@@ -560,7 +587,7 @@ namespace PassionRemote
             protected override void OnKeyPress(KeyPressEventArgs e)
             {
                 base.OnKeyPress(e);
-                if (_session == null || !_session.IsConnected) return;
+                if (ViewOnly || _session == null || !_session.IsConnected) return;
                 // Forward non-ASCII characters (e.g., Vietnamese typed via local UniKey/EVKey) directly as Unicode
                 if (e.KeyChar > 127)
                 {

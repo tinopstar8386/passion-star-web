@@ -1,40 +1,34 @@
-# PassionRemote — App Điều Khiển & Nhắn Tin Máy Tính (1 File `.exe`)
+# PassionRemote v2 — Hệ thống Điều khiển 1 Chiều & Nhắn tin Nhanh (Host + Client)
 
-Ứng dụng gọn nhẹ (~150 KB, **không cần cài đặt**, chạy trực tiếp trên mọi máy Windows 10/11) giúp bạn:
+Gồm **2 file `.exe` độc lập (~220 KB mỗi file, không cần cài đặt)** chạy trực tiếp trên Windows 10/11:
 
-1. **Điều khiển máy tính từ xa cực mượt (không bị bóp tốc độ như AnyViewer)**:
-   - **Cùng mạng Wi-Fi / LAN**: Tự động tìm thấy các máy chạy `PassionRemote.exe` sau 1–3 giây, kết nối TCP trực tiếp máy-tới-máy (độ trễ chỉ ~5–15ms, 30–45 FPS).
-   - **Khác mạng qua Internet / 4G**: Bấm 1 nút **"Bật Internet"** để mở đường hầm Cloudflare Edge (có máy chủ ngay tại Hà Nội & TP.HCM), không cần mở port modem, không cần tài khoản, không giới hạn tốc độ.
-   - **Tối ưu Dirty-Tile + ACK Pacing**: Chỉ gửi những vùng màn hình thực sự thay đổi (0 KB/s khi đứng yên) và không bị dồn độ trễ trên mạng yếu.
-   - **Đầy đủ tính năng**: Đa màn hình, 3 mức chất lượng (`Siêu mượt LAN`, `Cân bằng`, `Tiết kiệm 4G`), đồng bộ Clipboard 2 chiều, phím tắt nhanh (`Win+D`, `Alt+Tab`, `Task Manager`, `Khóa máy`), toàn màn hình `F11`, bảo mật mã PIN + mã hóa AES-256-CBC.
+1. **[PassionRemote_Host.exe](../../PassionRemote_Host.exe)** — **File Host Chủ (Máy quản lý của bạn)**
+   - Có **Menu Thiết bị (Devices)** chuyên nghiệp 2 cột (tìm kiếm thiết bị, nhóm `Thiết bị của tôi` & `Kết nối gần đây`, hiển thị **Tên gợi nhớ** + **Mã thiết bị 9 số** `XXX XXX XXX`).
+   - Đầy đủ chức năng cho thiết bị đang chọn:
+     - **Điều khiển 1 chạm** (*One-click control*)
+     - **Xem màn hình** (*View screen* — chế độ **chỉ xem**, không gửi chuột/phím làm phiền máy con; có nút chuyển sang Điều khiển khi cần)
+     - **Gửi tệp** (*File transfer*) + **Khung kéo-thả tệp trực tiếp** ở cuối màn hình
+     - **Nhắn tin nhanh** (hiện thông báo nổi góc màn hình kèm tiếng ting & ô trả lời nhanh)
+     - **Gửi Clipboard** (đồng bộ clipboard 1 chạm sang máy con)
+     - **Thuộc tính** (*Properties* — xem OS/màn hình/uptime trực tiếp, **đổi tên gợi nhớ**, sửa IP/PIN, ghim hoặc xóa)
+     - **Khóa màn hình (Lock)** & **Nguồn (Power)**: Khởi động lại, Tắt máy, Đăng xuất từ xa
+   - **Bảo vệ 1 chiều**: Mặc định máy Host Chủ **chặn điều khiển ngược** từ các máy con (chỉ cho phép nhận tin nhắn trả lời).
 
-2. **Gửi lời nhắn nhỏ & tệp nhanh giữa các máy**:
-   - Chạy ngầm ở **khay hệ thống (System Tray)** — gửi/nhận tin nhắn ngay cả khi không mở màn hình remote.
-   - **Thông báo nổi góc màn hình (Toast)**: Kèm tiếng ting nhẹ, **ô trả lời nhanh ngay trên thông báo**, nút **Ghim** giữ trên màn hình như ghi chú dán (Sticky Note), không cướp con trỏ chuột/bàn phím khi bạn đang gõ.
-   - **Khung Chat mini 2 chiều**: Hỗ trợ dán nhanh clipboard và kéo thả gửi tệp (tối đa 25 MB).
+2. **[PassionRemote_Client.exe](../../PassionRemote_Client.exe)** — **File Máy Kết Nối (Chép lên các máy LAN / nhân viên)**
+   - **Chỉ 1 chiều**: Chỉ hiển thị tên gợi nhớ (cho phép đổi tên), Mã ID 9 số, IP LAN, Mã PIN, bật Internet (nếu dùng khác mạng) và nhận/trả lời tin nhắn từ Host Chủ. **Không có chức năng điều khiển máy khác**.
+   - **Mã ẩn mở khóa quyền Host Chủ (dự phòng khi bạn mượn máy LAN để chỉnh)**:
+     - Nhấn tổ hợp phím ẩn **`Ctrl + Shift + Alt + A`** hoặc bấm **5 lần liên tiếp** vào dòng chữ **`PassionRemote Client v2.0`** ở cuối cửa sổ.
+     - Nhập mã bí mật: **`PS8386`** (mã được kiểm tra qua hash SHA-256).
+     - Ngay lập tức mở khóa toàn bộ giao diện **Host Chủ** tạm thời ngay trên máy LAN đó. Khi bấm nút **Khóa** hoặc đóng cửa sổ quản trị, máy tự động quay về chế độ **Máy Con 1 chiều** (không lưu quyền Admin).
 
-## Cách sử dụng nhanh
+## Đổi tên gợi nhớ cho máy tính
+- **Trên máy con (`PassionRemote_Client.exe`)**: Bấm nút **Đổi tên** → tên mới sẽ tự phát lên máy Host Chủ ngay lập tức.
+- **Trên máy Host Chủ (`PassionRemote_Host.exe`)**: Chọn bất kỳ thiết bị nào → bấm nút **Đổi tên** cạnh tên thiết bị (hoặc vào **Thuộc tính**) để đặt tên gợi nhớ riêng (ví dụ `BEE - DESKTOP`, `LIVE 01`). Tên gợi nhớ và mã PIN được lưu theo `MachineId`, giữ nguyên kể cả khi IP LAN thay đổi.
 
-1. Chép duy nhất 1 file **`PassionRemote.exe`** sang các máy tính Windows cần kết nối rồi mở lên.
-   - Nếu Windows Firewall hỏi lần đầu, bấm **Allow access** (cho phép mạng Private/Public) để kết nối LAN hoạt động mượt nhất.
-2. **Trong cùng Wi-Fi / LAN**:
-   - Các máy đang mở `PassionRemote.exe` sẽ tự hiện trong danh sách.
-   - Bấm **Điều khiển** (nhập mã PIN 6 số 1 lần đầu, các lần sau tự nhớ) hoặc bấm **Nhắn tin** / gõ ở thanh **Gửi lời nhắn nhanh** phía dưới.
-3. **Khác mạng (qua Internet / 4G)**:
-   - Trên máy cần được điều khiển, bấm **"Bật Internet"** (lần đầu tiên sẽ tự tải `cloudflared.exe` chính chủ từ Cloudflare trong vài giây).
-   - Bấm **"Chép Link + PIN"** gửi sang máy kia.
-   - Trên máy điều khiển, dán link `https://xxx.trycloudflare.com` + mã PIN vào thanh kết nối rồi bấm **Điều khiển** hoặc **Nhắn tin**.
-
-## Tự biên dịch lại từ mã nguồn
-
-Chạy PowerShell trong thư mục gốc repo:
+## Tự biên dịch lại & kiểm thử tự động
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File "desktop\PassionRemote\build.ps1"
-```
-
-Chạy kiểm thử tự động toàn bộ hệ thống (Crypto, TCP, WebSocket, Remote Frame, Chat, File Transfer):
-
-```powershell
-.\PassionRemote.exe --self-test
+.\PassionRemote_Host.exe --self-test
+.\PassionRemote_Client.exe --self-test
 ```

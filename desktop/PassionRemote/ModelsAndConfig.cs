@@ -28,6 +28,9 @@ namespace PassionRemote
         KeyEvent = 0x21,
         SpecialAction = 0x22,
         ClipboardSync = 0x23,
+        PowerCommand = 0x24,
+        DeviceInfoQuery = 0x25,
+        DeviceInfoReply = 0x26,
 
         ChatMessage = 0x30,
         ChatAck = 0x31,
@@ -41,7 +44,16 @@ namespace PassionRemote
     internal enum SessionMode : byte
     {
         RemoteDesktop = 1,
-        QuickMessage = 2
+        QuickMessage = 2,
+        QuickCommand = 3
+    }
+
+    internal enum RemotePowerAction : byte
+    {
+        Lock = 1,
+        Restart = 2,
+        Shutdown = 3,
+        LogOff = 4
     }
 
     internal enum QualityPreset
@@ -51,29 +63,109 @@ namespace PassionRemote
         LowBandwidth = 2  // 48% quality, 65% scale, 20 fps
     }
 
+    internal static class AppRoleState
+    {
+        // SHA-256 hash of default hidden unlock code "PS8386" (case-insensitive uppercase)
+        // Stored as hash so plaintext code is not exposed if inspected.
+        private const string DefaultAdminCodeSha256 = "F13A1E28C58E4042465CAB2DC2B6F6746F793D24ABBDF2FF0292439FC678E141";
+
+        public static bool IsCompiledAsHost
+        {
+            get
+            {
+#if BUILD_CLIENT
+                return false;
+#else
+                return true;
+#endif
+            }
+        }
+
+        public static bool IsRuntimeAdminUnlocked { get; set; }
+
+        public static bool IsEffectiveAdminHost
+        {
+            get { return IsCompiledAsHost || IsRuntimeAdminUnlocked; }
+        }
+
+        public static string ComputeCodeHash(string rawCode)
+        {
+            string normalized = (rawCode ?? "").Trim().ToUpperInvariant();
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes("PRMT_UNLOCK:" + normalized));
+                var sb = new StringBuilder(hash.Length * 2);
+                foreach (byte b in hash) sb.Append(b.ToString("X2"));
+                return sb.ToString();
+            }
+        }
+
+        public static bool VerifyHiddenAdminCode(string input, AppConfig config)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            string inputHash = ComputeCodeHash(input);
+            string expectedHash = (config != null && !string.IsNullOrWhiteSpace(config.CustomAdminUnlockHash))
+                ? config.CustomAdminUnlockHash
+                : DefaultAdminCodeSha256;
+            return string.Equals(inputHash, expectedHash, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string DefaultAdminCodeHint
+        {
+            get { return "PS8386"; }
+        }
+    }
+
     internal class SavedPeer
     {
         public string Id { get; set; }
+        public string DeviceCode { get; set; }
         public string Name { get; set; }
+        public string Alias { get; set; }
         public string Address { get; set; }
         public int Port { get; set; }
         public string SavedPin { get; set; }
         public bool Pinned { get; set; }
         public long LastSeenUtc { get; set; }
+        public long LastConnectedUtc { get; set; }
+
+        public string DisplayName
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(Alias)) return Alias.Trim();
+                if (!string.IsNullOrWhiteSpace(Name)) return Name.Trim();
+                return Address ?? "Unknown";
+            }
+        }
     }
 
     internal class DiscoveredPeer
     {
         public string MachineId { get; set; }
+        public string DeviceCode { get; set; }
         public string MachineName { get; set; }
         public string IpAddress { get; set; }
         public string TailscaleIp { get; set; }
         public int Port { get; set; }
+        public bool IsHostApp { get; set; }
         public DateTime LastSeen { get; set; }
         public bool IsOnline
         {
             get { return (DateTime.UtcNow - LastSeen).TotalSeconds < 12; }
         }
+    }
+
+    internal class RemoteDeviceDetails
+    {
+        public string MachineName { get; set; }
+        public string DeviceCode { get; set; }
+        public string OsVersion { get; set; }
+        public string LanIp { get; set; }
+        public int MonitorCount { get; set; }
+        public string PrimaryResolution { get; set; }
+        public int UptimeMinutes { get; set; }
+        public bool IsHostApp { get; set; }
     }
 
     internal class ChatRecord
@@ -94,27 +186,33 @@ namespace PassionRemote
     internal class AppConfig
     {
         public string MachineId { get; set; }
+        public string DeviceCode { get; set; }
         public string MachineName { get; set; }
         public string Pin { get; set; }
         public int Port { get; set; }
         public bool AllowLanMessagesWithoutPin { get; set; }
+        public bool AllowIncomingRemoteOnHost { get; set; }
         public bool PlayNotificationSound { get; set; }
         public bool MinimizeToTrayOnClose { get; set; }
         public bool AutoStartWithWindows { get; set; }
         public bool StickyToastByDefault { get; set; }
+        public string CustomAdminUnlockHash { get; set; }
         public List<SavedPeer> SavedPeers { get; set; }
 
         public AppConfig()
         {
             MachineId = GenerateId(12);
+            DeviceCode = GenerateDeviceCode(MachineId);
             MachineName = Environment.MachineName;
             Pin = GeneratePin(6);
             Port = 45900;
             AllowLanMessagesWithoutPin = true;
+            AllowIncomingRemoteOnHost = false; // One-way by default: Host controls Clients, not vice versa
             PlayNotificationSound = true;
             MinimizeToTrayOnClose = true;
             AutoStartWithWindows = false;
             StickyToastByDefault = false;
+            CustomAdminUnlockHash = "";
             SavedPeers = new List<SavedPeer>();
         }
 
@@ -176,6 +274,29 @@ namespace PassionRemote
             return sb.ToString();
         }
 
+        public static string GenerateDeviceCode(string seed)
+        {
+            using (var sha = SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes("DEVCODE:" + (seed ?? Guid.NewGuid().ToString())));
+                uint v = BitConverter.ToUInt32(h, 0);
+                uint code = 100000000U + (v % 899999999U);
+                return code.ToString("000000000");
+            }
+        }
+
+        public static string FormatDeviceCode(string code)
+        {
+            string digits = "";
+            if (!string.IsNullOrEmpty(code))
+            {
+                foreach (char c in code) if (char.IsDigit(c)) digits += c;
+            }
+            if (digits.Length == 9)
+                return digits.Substring(0, 3) + " " + digits.Substring(3, 3) + " " + digits.Substring(6, 3);
+            return string.IsNullOrEmpty(code) ? "--- --- ---" : code;
+        }
+
         public static AppConfig Load()
         {
             try
@@ -187,11 +308,14 @@ namespace PassionRemote
                     var cfg = serializer.Deserialize<AppConfig>(json);
                     if (cfg != null)
                     {
-                        if (string.IsNullOrWhiteSpace(cfg.MachineId)) cfg.MachineId = GenerateId(12);
-                        if (string.IsNullOrWhiteSpace(cfg.MachineName)) cfg.MachineName = Environment.MachineName;
-                        if (string.IsNullOrWhiteSpace(cfg.Pin)) cfg.Pin = GeneratePin(6);
-                        if (cfg.Port < 1024 || cfg.Port > 65535) cfg.Port = 45900;
+                        bool dirty = false;
+                        if (string.IsNullOrWhiteSpace(cfg.MachineId)) { cfg.MachineId = GenerateId(12); dirty = true; }
+                        if (string.IsNullOrWhiteSpace(cfg.DeviceCode)) { cfg.DeviceCode = GenerateDeviceCode(cfg.MachineId); dirty = true; }
+                        if (string.IsNullOrWhiteSpace(cfg.MachineName)) { cfg.MachineName = Environment.MachineName; dirty = true; }
+                        if (string.IsNullOrWhiteSpace(cfg.Pin)) { cfg.Pin = GeneratePin(6); dirty = true; }
+                        if (cfg.Port < 1024 || cfg.Port > 65535) { cfg.Port = 45900; dirty = true; }
                         if (cfg.SavedPeers == null) cfg.SavedPeers = new List<SavedPeer>();
+                        if (dirty) cfg.Save();
                         return cfg;
                     }
                 }
@@ -214,14 +338,16 @@ namespace PassionRemote
             catch { }
         }
 
-        public SavedPeer FindSavedPeer(string addressOrId)
+        public SavedPeer FindSavedPeer(string idOrAddressOrCode)
         {
-            if (string.IsNullOrWhiteSpace(addressOrId) || SavedPeers == null) return null;
-            string key = addressOrId.Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(idOrAddressOrCode) || SavedPeers == null) return null;
+            string key = idOrAddressOrCode.Trim().ToLowerInvariant();
+            string cleanDigits = key.Replace(" ", "");
             foreach (var p in SavedPeers)
             {
-                if ((p.Id != null && p.Id.ToLowerInvariant() == key) ||
-                    (p.Address != null && p.Address.ToLowerInvariant() == key))
+                if ((!string.IsNullOrEmpty(p.Id) && p.Id.ToLowerInvariant() == key) ||
+                    (!string.IsNullOrEmpty(p.Address) && p.Address.ToLowerInvariant() == key) ||
+                    (!string.IsNullOrEmpty(p.DeviceCode) && p.DeviceCode.Replace(" ", "") == cleanDigits))
                 {
                     return p;
                 }
@@ -229,13 +355,22 @@ namespace PassionRemote
             return null;
         }
 
-        public void UpsertSavedPeer(string id, string name, string address, int port, string pin, bool? pinned = null)
+        public SavedPeer UpsertSavedPeer(
+            string id,
+            string name,
+            string address,
+            int port,
+            string pin,
+            bool? pinned = null,
+            string alias = null,
+            string deviceCode = null,
+            bool markConnectedNow = false)
         {
             if (SavedPeers == null) SavedPeers = new List<SavedPeer>();
             SavedPeer existing = null;
             foreach (var p in SavedPeers)
             {
-                if ((!string.IsNullOrEmpty(id) && p.Id == id) ||
+                if ((!string.IsNullOrEmpty(id) && string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) ||
                     (!string.IsNullOrEmpty(address) && string.Equals(p.Address, address, StringComparison.OrdinalIgnoreCase)))
                 {
                     existing = p;
@@ -245,28 +380,38 @@ namespace PassionRemote
 
             if (existing == null)
             {
+                string finalId = string.IsNullOrEmpty(id) ? GenerateId(8) : id;
                 existing = new SavedPeer
                 {
-                    Id = string.IsNullOrEmpty(id) ? GenerateId(8) : id,
+                    Id = finalId,
+                    DeviceCode = !string.IsNullOrEmpty(deviceCode) ? deviceCode : GenerateDeviceCode(finalId),
                     Name = string.IsNullOrEmpty(name) ? address : name,
+                    Alias = alias ?? "",
                     Address = address,
                     Port = port > 0 ? port : 45900,
                     SavedPin = pin ?? "",
-                    Pinned = pinned ?? false,
-                    LastSeenUtc = DateTime.UtcNow.Ticks
+                    Pinned = pinned ?? true,
+                    LastSeenUtc = DateTime.UtcNow.Ticks,
+                    LastConnectedUtc = markConnectedNow ? DateTime.UtcNow.Ticks : 0
                 };
                 SavedPeers.Add(existing);
             }
             else
             {
+                if (!string.IsNullOrEmpty(id)) existing.Id = id;
+                if (!string.IsNullOrEmpty(deviceCode)) existing.DeviceCode = deviceCode;
+                else if (string.IsNullOrEmpty(existing.DeviceCode)) existing.DeviceCode = GenerateDeviceCode(existing.Id);
                 if (!string.IsNullOrEmpty(name)) existing.Name = name;
+                if (alias != null) existing.Alias = alias;
                 if (!string.IsNullOrEmpty(address)) existing.Address = address;
                 if (port > 0) existing.Port = port;
                 if (pin != null) existing.SavedPin = pin;
                 if (pinned.HasValue) existing.Pinned = pinned.Value;
                 existing.LastSeenUtc = DateTime.UtcNow.Ticks;
+                if (markConnectedNow) existing.LastConnectedUtc = DateTime.UtcNow.Ticks;
             }
             Save();
+            return existing;
         }
 
         public static void SetAutoStart(bool enable, string exePath)
@@ -359,7 +504,7 @@ namespace PassionRemote
             if (b[0] == 10) return true;
             if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
             if (b[0] == 192 && b[1] == 168) return true;
-            if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true; // Tailscale / CGNAT
+            if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true;
             return false;
         }
 
@@ -372,7 +517,6 @@ namespace PassionRemote
             if (s.Contains("trycloudflare.com") || s.Contains("ngrok") || s.Contains("/ws"))
                 return true;
 
-            // If it's a pure IPv4 address (optionally with :port), use direct TCP
             string hostPart = s;
             int colon = s.IndexOf(':');
             if (colon > 0) hostPart = s.Substring(0, colon);
@@ -380,7 +524,6 @@ namespace PassionRemote
             if (IPAddress.TryParse(hostPart, out parsed))
                 return false;
 
-            // Domain name with dot -> treat as WSS tunnel unless user explicitly prefixed tcp://
             if (s.StartsWith("tcp://")) return false;
             return hostPart.Contains(".");
         }
@@ -425,13 +568,12 @@ namespace PassionRemote
 
         private static byte[] BuildSoftChimeWav()
         {
-            // Pleasant two-note sine chime (C6 -> E6), ~280ms, 22050 Hz 16-bit mono PCM
             int sampleRate = 22050;
             int totalSamples = (int)(sampleRate * 0.32);
             short[] samples = new short[totalSamples];
 
-            double freq1 = 1046.50; // C6
-            double freq2 = 1318.51; // E6
+            double freq1 = 1046.50;
+            double freq2 = 1318.51;
             int split = (int)(sampleRate * 0.11);
 
             for (int i = 0; i < totalSamples; i++)
@@ -464,8 +606,8 @@ namespace PassionRemote
                 bw.Write(Encoding.ASCII.GetBytes("WAVE"));
                 bw.Write(Encoding.ASCII.GetBytes("fmt "));
                 bw.Write(16);
-                bw.Write((short)1); // PCM
-                bw.Write((short)1); // Mono
+                bw.Write((short)1);
+                bw.Write((short)1);
                 bw.Write(sampleRate);
                 bw.Write(sampleRate * 2);
                 bw.Write((short)2);

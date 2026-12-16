@@ -88,7 +88,8 @@ namespace PassionRemote
                 HoverColor = Theme.AccentHover,
                 Size = new Size(92, 32),
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Location = new Point(header.Width - 106, 13)
+                Location = new Point(header.Width - 106, 13),
+                Visible = (_openRemoteCallback != null)
             };
             btnRemote.Click += (s, e) =>
             {

@@ -17,6 +17,8 @@ namespace PassionRemote
         public string ErrorMessage { get; set; }
         public string RemoteHostName { get; set; }
         public string RemoteHostId { get; set; }
+        public string RemoteDeviceCode { get; set; }
+        public RemoteDeviceDetails DeviceDetails { get; set; }
     }
 
     internal class ConnectionStats
@@ -48,6 +50,7 @@ namespace PassionRemote
 
         public string RemoteHostName { get; private set; }
         public string RemoteHostId { get; private set; }
+        public string RemoteDeviceCode { get; private set; }
         public List<string> RemoteMonitors { get; private set; }
         public bool IsConnected { get { return _running && _transport != null && _transport.IsConnected; } }
         public bool IsWebSocket { get { return _transport != null && _transport.IsWebSocket; } }
@@ -110,19 +113,20 @@ namespace PassionRemote
             string pin,
             out string hostName,
             out string hostId,
+            out string deviceCode,
             out List<string> monitors,
             out string errorReason,
             out bool authFailed)
         {
             hostName = "";
             hostId = "";
+            deviceCode = "";
             monitors = new List<string>();
             errorReason = "";
             authFailed = false;
 
             byte[] clientNonce = CryptoHelper.GenerateRandomBytes(16);
 
-            // 1. Send Hello
             using (var ms = new MemoryStream())
             using (var bw = new BinaryWriter(ms))
             {
@@ -134,7 +138,6 @@ namespace PassionRemote
                 transport.SendPacket(PacketType.Hello, ms.ToArray());
             }
 
-            // 2. Receive Challenge
             PacketFrame chal = transport.ReceivePacket();
             if (chal == null || chal.Type != PacketType.Challenge)
             {
@@ -144,13 +147,18 @@ namespace PassionRemote
 
             byte[] hostNonce;
             bool authRequired;
-            using (var br = new BinaryReader(new MemoryStream(chal.Payload)))
+            using (var ms = new MemoryStream(chal.Payload))
+            using (var br = new BinaryReader(ms))
             {
                 hostName = BinaryPacketIO.ReadString(br);
                 hostId = BinaryPacketIO.ReadString(br);
                 int nLen = br.ReadInt32();
                 hostNonce = br.ReadBytes(nLen);
                 authRequired = br.ReadByte() != 0;
+                if (ms.Position < ms.Length)
+                    deviceCode = BinaryPacketIO.ReadString(br);
+                else
+                    deviceCode = AppConfig.GenerateDeviceCode(hostId);
             }
 
             byte[] sessionKey = null;
@@ -167,7 +175,6 @@ namespace PassionRemote
                 sessionKey = CryptoHelper.DeriveSessionKey(pin, hostNonce, clientNonce);
             }
 
-            // 3. Receive AuthResult
             PacketFrame res = transport.ReceivePacket();
             if (res == null || res.Type != PacketType.AuthResult)
             {
@@ -189,7 +196,7 @@ namespace PassionRemote
 
             if (!ok)
             {
-                authFailed = true;
+                authFailed = authRequired;
                 return false;
             }
 
@@ -204,12 +211,12 @@ namespace PassionRemote
         public void ConnectRemote(string address, int port, string pin, QualityPreset initialPreset)
         {
             _transport = OpenTransport(address, port, 6000);
-            string hName, hId, err;
+            string hName, hId, devCode, err;
             List<string> mons;
             bool authFailed;
 
             if (!PerformHandshake(_transport, _config, SessionMode.RemoteDesktop, pin,
-                out hName, out hId, out mons, out err, out authFailed))
+                out hName, out hId, out devCode, out mons, out err, out authFailed))
             {
                 _transport.Dispose();
                 _transport = null;
@@ -218,6 +225,7 @@ namespace PassionRemote
 
             RemoteHostName = hName;
             RemoteHostId = hId;
+            RemoteDeviceCode = devCode;
             RemoteMonitors = mons;
             _running = true;
             _lastStatsTicks = Stopwatch.GetTimestamp();
@@ -229,6 +237,175 @@ namespace PassionRemote
 
             _pingThread = new Thread(PingLoop) { IsBackground = true, Name = "ClientPing" };
             _pingThread.Start();
+        }
+
+        public static QuickSendResult SendPowerCommand(
+            AppConfig config,
+            string targetAddress,
+            int targetPort,
+            string pin,
+            RemotePowerAction action)
+        {
+            IRemoteTransport transport = null;
+            try
+            {
+                transport = OpenTransport(targetAddress, targetPort, 5000);
+                string hName, hId, devCode, err;
+                List<string> mons;
+                bool authFailed;
+
+                if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
+                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                {
+                    return new QuickSendResult
+                    {
+                        Success = false,
+                        WrongPinOrAuthRequired = authFailed,
+                        ErrorMessage = err,
+                        RemoteHostName = hName,
+                        RemoteHostId = hId,
+                        RemoteDeviceCode = devCode
+                    };
+                }
+
+                transport.SendPacket(PacketType.PowerCommand, new[] { (byte)action });
+                PacketFrame ack = transport.ReceivePacket();
+                bool ok = ack != null && ack.Type == PacketType.ChatAck;
+                try { transport.SendPacket(PacketType.Disconnect, new byte[0]); } catch { }
+
+                return new QuickSendResult
+                {
+                    Success = ok,
+                    ErrorMessage = ok ? "" : "Không nhận được phản hồi lệnh nguồn.",
+                    RemoteHostName = hName,
+                    RemoteHostId = hId,
+                    RemoteDeviceCode = devCode
+                };
+            }
+            catch (Exception ex)
+            {
+                return new QuickSendResult { Success = false, ErrorMessage = ex.Message };
+            }
+            finally
+            {
+                if (transport != null) transport.Dispose();
+            }
+        }
+
+        public static QuickSendResult QueryRemoteDeviceInfo(
+            AppConfig config,
+            string targetAddress,
+            int targetPort,
+            string pin)
+        {
+            IRemoteTransport transport = null;
+            try
+            {
+                transport = OpenTransport(targetAddress, targetPort, 5000);
+                string hName, hId, devCode, err;
+                List<string> mons;
+                bool authFailed;
+
+                if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
+                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                {
+                    return new QuickSendResult
+                    {
+                        Success = false,
+                        WrongPinOrAuthRequired = authFailed,
+                        ErrorMessage = err,
+                        RemoteHostName = hName,
+                        RemoteHostId = hId,
+                        RemoteDeviceCode = devCode
+                    };
+                }
+
+                transport.SendPacket(PacketType.DeviceInfoQuery, new byte[0]);
+                PacketFrame rep = transport.ReceivePacket();
+                if (rep == null || rep.Type != PacketType.DeviceInfoReply)
+                {
+                    return new QuickSendResult { Success = false, ErrorMessage = "Không đọc được thông tin thiết bị." };
+                }
+
+                RemoteDeviceDetails info;
+                using (var br = new BinaryReader(new MemoryStream(rep.Payload)))
+                {
+                    info = new RemoteDeviceDetails
+                    {
+                        MachineName = BinaryPacketIO.ReadString(br),
+                        DeviceCode = BinaryPacketIO.ReadString(br),
+                        OsVersion = BinaryPacketIO.ReadString(br),
+                        LanIp = BinaryPacketIO.ReadString(br),
+                        MonitorCount = br.ReadInt32(),
+                        PrimaryResolution = BinaryPacketIO.ReadString(br),
+                        UptimeMinutes = br.ReadInt32(),
+                        IsHostApp = br.ReadByte() != 0
+                    };
+                }
+                try { transport.SendPacket(PacketType.Disconnect, new byte[0]); } catch { }
+
+                return new QuickSendResult
+                {
+                    Success = true,
+                    RemoteHostName = hName,
+                    RemoteHostId = hId,
+                    RemoteDeviceCode = devCode,
+                    DeviceDetails = info
+                };
+            }
+            catch (Exception ex)
+            {
+                return new QuickSendResult { Success = false, ErrorMessage = ex.Message };
+            }
+            finally
+            {
+                if (transport != null) transport.Dispose();
+            }
+        }
+
+        public static QuickSendResult SendQuickClipboard(
+            AppConfig config,
+            string targetAddress,
+            int targetPort,
+            string pin,
+            string clipboardText)
+        {
+            IRemoteTransport transport = null;
+            try
+            {
+                transport = OpenTransport(targetAddress, targetPort, 5000);
+                string hName, hId, devCode, err;
+                List<string> mons;
+                bool authFailed;
+
+                if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
+                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                {
+                    return new QuickSendResult
+                    {
+                        Success = false,
+                        WrongPinOrAuthRequired = authFailed,
+                        ErrorMessage = err,
+                        RemoteHostName = hName,
+                        RemoteHostId = hId,
+                        RemoteDeviceCode = devCode
+                    };
+                }
+
+                transport.SendPacket(PacketType.ClipboardSync, Encoding.UTF8.GetBytes(clipboardText ?? ""));
+                PacketFrame ack = transport.ReceivePacket();
+                bool ok = ack != null && ack.Type == PacketType.ChatAck;
+                try { transport.SendPacket(PacketType.Disconnect, new byte[0]); } catch { }
+                return new QuickSendResult { Success = ok, RemoteHostName = hName, RemoteHostId = hId, RemoteDeviceCode = devCode };
+            }
+            catch (Exception ex)
+            {
+                return new QuickSendResult { Success = false, ErrorMessage = ex.Message };
+            }
+            finally
+            {
+                if (transport != null) transport.Dispose();
+            }
         }
 
         public static QuickSendResult SendQuickMessage(
@@ -243,12 +420,12 @@ namespace PassionRemote
             try
             {
                 transport = OpenTransport(targetAddress, targetPort, 5000);
-                string hName, hId, err;
+                string hName, hId, devCode, err;
                 List<string> mons;
                 bool authFailed;
 
                 if (!PerformHandshake(transport, config, SessionMode.QuickMessage, pin,
-                    out hName, out hId, out mons, out err, out authFailed))
+                    out hName, out hId, out devCode, out mons, out err, out authFailed))
                 {
                     return new QuickSendResult
                     {
@@ -256,7 +433,8 @@ namespace PassionRemote
                         WrongPinOrAuthRequired = authFailed,
                         ErrorMessage = err,
                         RemoteHostName = hName,
-                        RemoteHostId = hId
+                        RemoteHostId = hId,
+                        RemoteDeviceCode = devCode
                     };
                 }
 
@@ -274,7 +452,6 @@ namespace PassionRemote
                     transport.SendPacket(PacketType.ChatMessage, ms.ToArray());
                 }
 
-                // Wait for ChatAck
                 PacketFrame ack = transport.ReceivePacket();
                 bool ok = ack != null && ack.Type == PacketType.ChatAck;
                 try { transport.SendPacket(PacketType.Disconnect, new byte[0]); } catch { }
@@ -284,7 +461,8 @@ namespace PassionRemote
                     Success = ok,
                     ErrorMessage = ok ? "" : "Không nhận được xác nhận từ máy đích.",
                     RemoteHostName = hName,
-                    RemoteHostId = hId
+                    RemoteHostId = hId,
+                    RemoteDeviceCode = devCode
                 };
             }
             catch (Exception ex)
@@ -321,12 +499,12 @@ namespace PassionRemote
             {
                 byte[] fileBytes = File.ReadAllBytes(filePath);
                 transport = OpenTransport(targetAddress, targetPort, 6000);
-                string hName, hId, err;
+                string hName, hId, devCode, err;
                 List<string> mons;
                 bool authFailed;
 
                 if (!PerformHandshake(transport, config, SessionMode.QuickMessage, pin,
-                    out hName, out hId, out mons, out err, out authFailed))
+                    out hName, out hId, out devCode, out mons, out err, out authFailed))
                 {
                     return new QuickSendResult
                     {
@@ -334,7 +512,8 @@ namespace PassionRemote
                         WrongPinOrAuthRequired = authFailed,
                         ErrorMessage = err,
                         RemoteHostName = hName,
-                        RemoteHostId = hId
+                        RemoteHostId = hId,
+                        RemoteDeviceCode = devCode
                     };
                 }
 
@@ -362,7 +541,8 @@ namespace PassionRemote
                     Success = ok,
                     ErrorMessage = ok ? "" : "Không nhận được xác nhận tệp.",
                     RemoteHostName = hName,
-                    RemoteHostId = hId
+                    RemoteHostId = hId,
+                    RemoteDeviceCode = devCode
                 };
             }
             catch (Exception ex)
@@ -468,27 +648,6 @@ namespace PassionRemote
             catch { }
         }
 
-        public void SendInSessionChat(string text, string replyAddress)
-        {
-            if (!IsConnected || string.IsNullOrEmpty(text)) return;
-            try
-            {
-                using (var ms = new MemoryStream())
-                using (var bw = new BinaryWriter(ms))
-                {
-                    BinaryPacketIO.WriteString(bw, AppConfig.GenerateId(10));
-                    BinaryPacketIO.WriteString(bw, _config.MachineName);
-                    BinaryPacketIO.WriteString(bw, _config.MachineId);
-                    BinaryPacketIO.WriteString(bw, replyAddress ?? NetworkHelpers.GetPrimaryLanIp());
-                    bw.Write((ushort)_config.Port);
-                    bw.Write(DateTime.UtcNow.Ticks);
-                    BinaryPacketIO.WriteString(bw, text);
-                    _transport.SendPacket(PacketType.ChatMessage, ms.ToArray());
-                }
-            }
-            catch { }
-        }
-
         public void RenderLatestFrame(Graphics g, Rectangle destRect)
         {
             lock (_frameLock)
@@ -571,7 +730,7 @@ namespace PassionRemote
                             break;
 
                         case PacketType.Disconnect:
-                            disconnectReason = "Máy chủ đã đóng kết nối.";
+                            disconnectReason = "Máy đích đã đóng kết nối.";
                             _running = false;
                             break;
                     }
@@ -595,7 +754,6 @@ namespace PassionRemote
             uint frameId = BitConverter.ToUInt32(payload, 0);
             int w = BitConverter.ToUInt16(payload, 4);
             int h = BitConverter.ToUInt16(payload, 6);
-            // payload[8] = monitorIdx
 
             using (var ms = new MemoryStream(payload, 9, payload.Length - 9))
             using (var decoded = new Bitmap(ms))
@@ -628,7 +786,7 @@ namespace PassionRemote
                 uint frameId = br.ReadUInt32();
                 int w = br.ReadUInt16();
                 int h = br.ReadUInt16();
-                br.ReadByte(); // monitorIdx
+                br.ReadByte();
                 int tileCount = br.ReadUInt16();
 
                 lock (_frameLock)
@@ -684,7 +842,6 @@ namespace PassionRemote
                     long nowMs = Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
                     _transport.SendPacket(PacketType.Ping, BitConverter.GetBytes(nowMs));
 
-                    // Compute 1s stats
                     long nowTicks = Stopwatch.GetTimestamp();
                     double sec = (double)(nowTicks - _lastStatsTicks) / Stopwatch.Frequency;
                     if (sec >= 1.0)

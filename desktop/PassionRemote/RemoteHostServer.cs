@@ -38,6 +38,7 @@ namespace PassionRemote
 
         public bool IsListening { get { return _running; } }
         public int ListeningPort { get; private set; }
+        public bool ForceAllowIncomingRemoteForTest { get; set; }
 
         public RemoteHostServer(AppConfig config)
         {
@@ -57,7 +58,7 @@ namespace PassionRemote
             _acceptThread.Start();
 
             StartLanDiscovery();
-            Log("Host sẵn sàng tại cổng " + ListeningPort + " (TCP trực tiếp + WebSocket)");
+            Log("Sẵn sàng tại cổng " + ListeningPort + " (TCP LAN + WebSocket)");
         }
 
         private void StartLanDiscovery()
@@ -94,7 +95,7 @@ namespace PassionRemote
             catch { }
         }
 
-        private void BroadcastBeaconOnce()
+        public void BroadcastBeaconOnce()
         {
             try
             {
@@ -104,8 +105,10 @@ namespace PassionRemote
                 {
                     { "t", "PRMT_BEACON" },
                     { "id", _config.MachineId },
+                    { "code", _config.DeviceCode },
                     { "name", _config.MachineName },
                     { "port", ListeningPort },
+                    { "host", AppRoleState.IsCompiledAsHost ? 1 : 0 },
                     { "ts", NetworkHelpers.GetTailscaleIp() }
                 };
                 byte[] bytes = Encoding.UTF8.GetBytes(serializer.Serialize(payload));
@@ -149,13 +152,18 @@ namespace PassionRemote
                     string id = dict.ContainsKey("id") ? Convert.ToString(dict["id"]) : "";
                     if (string.IsNullOrEmpty(id) || id == _config.MachineId) continue;
 
+                    string code = dict.ContainsKey("code") ? Convert.ToString(dict["code"]) : AppConfig.GenerateDeviceCode(id);
+                    bool isHostApp = dict.ContainsKey("host") && Convert.ToInt32(dict["host"]) == 1;
+
                     var peer = new DiscoveredPeer
                     {
                         MachineId = id,
+                        DeviceCode = code,
                         MachineName = dict.ContainsKey("name") ? Convert.ToString(dict["name"]) : remoteEp.Address.ToString(),
                         IpAddress = remoteEp.Address.ToString(),
                         TailscaleIp = dict.ContainsKey("ts") ? Convert.ToString(dict["ts"]) : "",
                         Port = dict.ContainsKey("port") ? Convert.ToInt32(dict["port"]) : ListeningPort,
+                        IsHostApp = isHostApp,
                         LastSeen = DateTime.UtcNow
                     };
 
@@ -221,7 +229,6 @@ namespace PassionRemote
                 }
                 else
                 {
-                    // Treat as HTTP / WebSocket upgrade
                     transport = HandleHttpOrWebSocketUpgrade(client, stream, peek);
                     if (transport == null)
                     {
@@ -230,7 +237,7 @@ namespace PassionRemote
                     }
                 }
 
-                client.ReceiveTimeout = 0; // Streaming mode
+                client.ReceiveTimeout = 0;
                 session = new ActiveHostSession(this, _config, transport);
                 lock (_sessionsLock) { _activeSessions.Add(session); }
                 session.Run();
@@ -254,7 +261,6 @@ namespace PassionRemote
 
         private IRemoteTransport HandleHttpOrWebSocketUpgrade(TcpClient client, NetworkStream stream, byte[] first4)
         {
-            // Read HTTP headers up to 16KB until \r\n\r\n
             using (var ms = new MemoryStream())
             {
                 ms.Write(first4, 0, first4.Length);
@@ -315,15 +321,14 @@ namespace PassionRemote
                     return new WebSocketServerTransport(client, forwardedIp);
                 }
 
-                // Normal browser visit -> friendly status page
                 string html =
-                    "<!doctype html><html><head><meta charset='utf-8'><title>PassionRemote Host</title>" +
+                    "<!doctype html><html><head><meta charset='utf-8'><title>PassionRemote</title>" +
                     "<style>body{font-family:Segoe UI,sans-serif;background:#0f172a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}" +
                     ".card{background:#1e293b;padding:28px 36px;border-radius:16px;border:1px solid #334155;max-width:460px;text-align:center}" +
                     "h2{margin:0 0 10px;color:#38bdf8}p{margin:6px 0;color:#94a3b8;line-height:1.5}</style></head>" +
                     "<body><div class='card'><h2>PassionRemote Đang Hoạt Động</h2>" +
-                    "<p>Máy chủ: <b>" + WebUtility.HtmlEncode(_config.MachineName) + "</b></p>" +
-                    "<p>Hãy dán địa chỉ này cùng mã PIN vào ứng dụng <b>PassionRemote.exe</b> để kết nối điều khiển hoặc gửi tin nhắn.</p>" +
+                    "<p>Thiết bị: <b>" + WebUtility.HtmlEncode(_config.MachineName) + "</b> (" + AppConfig.FormatDeviceCode(_config.DeviceCode) + ")</p>" +
+                    "<p>Dán địa chỉ này cùng mã PIN vào <b>PassionRemote_Host.exe</b> để kết nối.</p>" +
                     "</div></body></html>";
                 byte[] body = Encoding.UTF8.GetBytes(html);
                 string httpResp =
@@ -397,6 +402,7 @@ namespace PassionRemote
             private Thread _streamThread;
 
             public bool IsAuthenticatedRemote { get; private set; }
+            public bool IsAuthenticatedCommand { get; private set; }
 
             public ActiveHostSession(RemoteHostServer server, AppConfig config, IRemoteTransport transport)
             {
@@ -407,7 +413,6 @@ namespace PassionRemote
 
             public void Run()
             {
-                // 1. Expect Hello
                 PacketFrame hello = _transport.ReceivePacket();
                 if (hello == null || hello.Type != PacketType.Hello) return;
 
@@ -421,7 +426,18 @@ namespace PassionRemote
                     clientNonce = br.ReadBytes(nLen);
                 }
 
-                // Determine if PIN is required
+                // One-way protection: Host PC refuses remote control & power commands by default unless explicitly enabled
+                bool isHostLocked = AppRoleState.IsCompiledAsHost && !_config.AllowIncomingRemoteOnHost && !_server.ForceAllowIncomingRemoteForTest;
+                if (isHostLocked && (_mode == SessionMode.RemoteDesktop || _mode == SessionMode.QuickCommand))
+                {
+                    // Still complete Challenge -> AuthResult fail cleanly so client gets clear reason
+                    byte[] dummyNonce = CryptoHelper.GenerateRandomBytes(16);
+                    SendChallenge(dummyNonce, false);
+                    SendAuthResult(false, "Đây là máy Host Chủ (chế độ 1 chiều — không cho phép điều khiển ngược).");
+                    _server.Log("Đã chặn yêu cầu điều khiển ngược từ " + _clientName);
+                    return;
+                }
+
                 bool isDirectLan = !_transport.IsWebSocket && NetworkHelpers.IsPrivateLanAddress(_transport.RemoteIp);
                 bool authRequired = true;
                 if (_mode == SessionMode.QuickMessage && isDirectLan && _config.AllowLanMessagesWithoutPin)
@@ -430,20 +446,8 @@ namespace PassionRemote
                 }
 
                 byte[] hostNonce = CryptoHelper.GenerateRandomBytes(16);
+                SendChallenge(hostNonce, authRequired);
 
-                // 2. Send Challenge
-                using (var ms = new MemoryStream())
-                using (var bw = new BinaryWriter(ms))
-                {
-                    BinaryPacketIO.WriteString(bw, _config.MachineName);
-                    BinaryPacketIO.WriteString(bw, _config.MachineId);
-                    bw.Write(hostNonce.Length);
-                    bw.Write(hostNonce);
-                    bw.Write((byte)(authRequired ? 1 : 0));
-                    _transport.SendPacket(PacketType.Challenge, ms.ToArray());
-                }
-
-                // 3. Verify AuthResponse if required
                 byte[] sessionKey = null;
                 if (authRequired)
                 {
@@ -462,7 +466,6 @@ namespace PassionRemote
 
                 SendAuthResult(true, "OK");
 
-                // Enable AES-256 session encryption right after AuthResult!
                 if (sessionKey != null)
                 {
                     _transport.EnableEncryption(sessionKey);
@@ -471,18 +474,37 @@ namespace PassionRemote
                 if (_mode == SessionMode.RemoteDesktop)
                 {
                     IsAuthenticatedRemote = true;
+                    IsAuthenticatedCommand = true;
                     _server.NotifyRemoteCount();
-                    _server.Log("Đã kết nối Remote từ " + _clientName + " (" + _transport.RemoteLabel + ")");
+                    _server.Log("Máy chủ " + _clientName + " đang kết nối màn hình (" + _transport.RemoteLabel + ")");
                     _streamThread = new Thread(StreamLoop) { IsBackground = true, Name = "HostStream" };
                     _streamThread.Start();
                 }
+                else if (_mode == SessionMode.QuickCommand)
+                {
+                    IsAuthenticatedCommand = true;
+                }
 
-                // 4. Receive Loop
                 while (_running && _transport.IsConnected)
                 {
                     PacketFrame frame = _transport.ReceivePacket();
                     if (frame == null) break;
                     HandlePacket(frame);
+                }
+            }
+
+            private void SendChallenge(byte[] hostNonce, bool authRequired)
+            {
+                using (var ms = new MemoryStream())
+                using (var bw = new BinaryWriter(ms))
+                {
+                    BinaryPacketIO.WriteString(bw, _config.MachineName);
+                    BinaryPacketIO.WriteString(bw, _config.MachineId);
+                    bw.Write(hostNonce.Length);
+                    bw.Write(hostNonce);
+                    bw.Write((byte)(authRequired ? 1 : 0));
+                    BinaryPacketIO.WriteString(bw, _config.DeviceCode);
+                    _transport.SendPacket(PacketType.Challenge, ms.ToArray());
                 }
             }
 
@@ -555,8 +577,29 @@ namespace PassionRemote
                         }
                         break;
 
+                    case PacketType.PowerCommand:
+                        if (IsAuthenticatedCommand && frame.Payload.Length >= 1)
+                        {
+                            var action = (RemotePowerAction)frame.Payload[0];
+                            ExecutePowerAction(action);
+                            using (var ms = new MemoryStream())
+                            using (var bw = new BinaryWriter(ms))
+                            {
+                                BinaryPacketIO.WriteString(bw, "POWER_OK");
+                                _transport.SendPacket(PacketType.ChatAck, ms.ToArray());
+                            }
+                        }
+                        break;
+
+                    case PacketType.DeviceInfoQuery:
+                        if (IsAuthenticatedCommand)
+                        {
+                            SendDeviceInfoReply();
+                        }
+                        break;
+
                     case PacketType.ClipboardSync:
-                        if (IsAuthenticatedRemote)
+                        if (IsAuthenticatedRemote || IsAuthenticatedCommand)
                         {
                             string text = Encoding.UTF8.GetString(frame.Payload);
                             if (text == "__GET_CLIPBOARD__")
@@ -567,6 +610,15 @@ namespace PassionRemote
                             else
                             {
                                 InputInjector.SetClipboardTextSta(text);
+                                if (IsAuthenticatedCommand && !IsAuthenticatedRemote)
+                                {
+                                    using (var ms = new MemoryStream())
+                                    using (var bw = new BinaryWriter(ms))
+                                    {
+                                        BinaryPacketIO.WriteString(bw, "CLIP_OK");
+                                        _transport.SendPacket(PacketType.ChatAck, ms.ToArray());
+                                    }
+                                }
                             }
                         }
                         break;
@@ -586,6 +638,56 @@ namespace PassionRemote
                     case PacketType.Disconnect:
                         _running = false;
                         break;
+                }
+            }
+
+            private void ExecutePowerAction(RemotePowerAction action)
+            {
+                _server.Log("Nhận lệnh nguồn từ " + _clientName + ": " + action);
+                try
+                {
+                    switch (action)
+                    {
+                        case RemotePowerAction.Lock:
+                            NativeMethods.LockWorkStation();
+                            break;
+                        case RemotePowerAction.Restart:
+                            Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 3 /f") { CreateNoWindow = true, UseShellExecute = false });
+                            break;
+                        case RemotePowerAction.Shutdown:
+                            Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 3 /f") { CreateNoWindow = true, UseShellExecute = false });
+                            break;
+                        case RemotePowerAction.LogOff:
+                            Process.Start(new ProcessStartInfo("shutdown.exe", "/l") { CreateNoWindow = true, UseShellExecute = false });
+                            break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _server.Log("Lỗi thực thi lệnh nguồn: " + ex.Message);
+                }
+            }
+
+            private void SendDeviceInfoReply()
+            {
+                var monitors = ScreenCaptureEngine.GetMonitors();
+                string primaryRes = monitors.Count > 0
+                    ? (monitors[0].Bounds.Width + " x " + monitors[0].Bounds.Height)
+                    : "Unknown";
+                int uptimeMins = (int)Math.Max(0, Environment.TickCount / 60000);
+
+                using (var ms = new MemoryStream())
+                using (var bw = new BinaryWriter(ms))
+                {
+                    BinaryPacketIO.WriteString(bw, _config.MachineName);
+                    BinaryPacketIO.WriteString(bw, _config.DeviceCode);
+                    BinaryPacketIO.WriteString(bw, Environment.OSVersion.VersionString);
+                    BinaryPacketIO.WriteString(bw, NetworkHelpers.GetPrimaryLanIp());
+                    bw.Write(System.Windows.Forms.Screen.AllScreens.Length);
+                    BinaryPacketIO.WriteString(bw, primaryRes);
+                    bw.Write(uptimeMins);
+                    bw.Write((byte)(AppRoleState.IsCompiledAsHost ? 1 : 0));
+                    _transport.SendPacket(PacketType.DeviceInfoReply, ms.ToArray());
                 }
             }
 
@@ -618,7 +720,6 @@ namespace PassionRemote
                         Timestamp = DateTime.Now
                     };
 
-                    // Send ChatAck immediately
                     using (var ms = new MemoryStream())
                     using (var bw = new BinaryWriter(ms))
                     {
@@ -709,7 +810,6 @@ namespace PassionRemote
                             int sent = Volatile.Read(ref _lastSentFrameId);
                             int acked = Volatile.Read(ref _lastAckFrameId);
 
-                            // ACK pacing: max 2 frames in-flight so latency never builds up
                             if (sent > acked && (sent - acked) >= 2)
                             {
                                 long age = sw.ElapsedMilliseconds - Volatile.Read(ref _lastFrameSentTicks);
@@ -718,7 +818,6 @@ namespace PassionRemote
                                     Thread.Sleep(5);
                                     continue;
                                 }
-                                // Stale ack timeout -> allow recovery frame
                                 Interlocked.Exchange(ref _lastAckFrameId, sent - 1);
                             }
 

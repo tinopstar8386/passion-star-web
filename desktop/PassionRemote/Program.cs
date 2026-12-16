@@ -23,13 +23,17 @@ namespace PassionRemote
                 return RunSelfTests();
             }
 
+            string mutexName = AppRoleState.IsCompiledAsHost
+                ? "PassionRemote_Host_SingleInstance_v2"
+                : "PassionRemote_Client_SingleInstance_v2";
+
             bool createdNew;
-            _singleInstanceMutex = new Mutex(true, "PassionRemote_SingleInstance_Mutex_v1", out createdNew);
+            _singleInstanceMutex = new Mutex(true, mutexName, out createdNew);
             if (!createdNew)
             {
                 MessageBox.Show(
                     "PassionRemote đang chạy ngầm ở khay hệ thống (góc phải dưới thanh Taskbar).",
-                    "PassionRemote",
+                    AppRoleState.IsCompiledAsHost ? "PassionRemote Host" : "PassionRemote Client",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
                 return 0;
@@ -40,10 +44,18 @@ namespace PassionRemote
 
             bool startMinimized = args != null && args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
             var config = AppConfig.Load();
+
+#if BUILD_CLIENT
+            using (var clientForm = new ClientAgentForm(config, startMinimized))
+            {
+                Application.Run(clientForm);
+            }
+#else
             using (var mainForm = new MainDashboardForm(config, startMinimized))
             {
                 Application.Run(mainForm);
             }
+#endif
 
             try { _singleInstanceMutex.ReleaseMutex(); } catch { }
             return 0;
@@ -63,6 +75,19 @@ namespace PassionRemote
 
             try
             {
+                // 0. Build Role & Hidden Admin Unlock Code test
+                assert("Build role identification", true, AppRoleState.IsCompiledAsHost ? "HOST build" : "CLIENT build");
+                assert("Hidden admin code verify (accept PS8386, reject wrong)",
+                    AppRoleState.VerifyHiddenAdminCode("PS8386", null) &&
+                    AppRoleState.VerifyHiddenAdminCode("ps8386", null) &&
+                    !AppRoleState.VerifyHiddenAdminCode("WRONG123", null),
+                    "SHA-256 verified");
+
+                string devCode = AppConfig.GenerateDeviceCode("TEST_MACHINE_ID");
+                assert("9-digit Device Code formatting",
+                    devCode.Length == 9 && AppConfig.FormatDeviceCode(devCode).Length == 11,
+                    AppConfig.FormatDeviceCode(devCode));
+
                 // 1. Crypto AES-256 + HMAC test
                 byte[] n1 = CryptoHelper.GenerateRandomBytes(16);
                 byte[] n2 = CryptoHelper.GenerateRandomBytes(16);
@@ -73,7 +98,7 @@ namespace PassionRemote
                     CryptoHelper.FixedTimeEquals(h1, h2) && !CryptoHelper.FixedTimeEquals(h1, hBad), "");
 
                 byte[] key = CryptoHelper.DeriveSessionKey("123456", n1, n2);
-                byte[] plain = Encoding.UTF8.GetBytes("Xin chào PassionRemote — tiếng Việt có dấu 100%!");
+                byte[] plain = Encoding.UTF8.GetBytes("Xin chào PassionRemote v2 — tiếng Việt 100%!");
                 byte[] enc = CryptoHelper.EncryptAes(key, plain);
                 byte[] dec = CryptoHelper.DecryptAes(key, enc);
                 assert("AES-256-CBC round-trip",
@@ -93,20 +118,23 @@ namespace PassionRemote
                         f2 == null ? "0 KB idle (unchanged)" : (f2.Tiles.Count + " dirty tiles"));
                 }
 
-                // 3. Spin up ephemeral host on random high port
-                int testPort = 47931;
+                // 3. Spin up ephemeral server on high port
+                int testPort = AppRoleState.IsCompiledAsHost ? 47941 : 47951;
                 var hostCfg = new AppConfig
                 {
-                    MachineId = "TEST_HOST_01",
-                    MachineName = "SelfTestHost",
+                    MachineId = "TEST_NODE_01",
+                    DeviceCode = "707232644",
+                    MachineName = "BEE - DESKTOP",
                     Pin = "739204",
                     Port = testPort,
-                    AllowLanMessagesWithoutPin = false
+                    AllowLanMessagesWithoutPin = false,
+                    AllowIncomingRemoteOnHost = false
                 };
                 var clientCfg = new AppConfig
                 {
-                    MachineId = "TEST_CLIENT_01",
-                    MachineName = "SelfTestClient",
+                    MachineId = "TEST_ADMIN_01",
+                    DeviceCode = "177755227",
+                    MachineName = "ADMIN-PC",
                     Pin = "111111",
                     Port = testPort + 2
                 };
@@ -134,33 +162,60 @@ namespace PassionRemote
                     host.Start();
                     Thread.Sleep(200);
 
-                    // 3a. Wrong PIN rejected over Direct TCP
+                    if (AppRoleState.IsCompiledAsHost)
+                    {
+                        // Verify 1-way Host protection blocks incoming remote control by default!
+                        bool blocked = false;
+                        try
+                        {
+                            using (var sess = new RemoteClientSession(clientCfg))
+                            {
+                                sess.ConnectRemote("127.0.0.1", testPort, hostCfg.Pin, QualityPreset.UltraLan);
+                            }
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            blocked = ex.Message.Contains("1 chiều");
+                        }
+                        assert("One-way Host blocks reverse remote control", blocked, "Blocked cleanly");
+                    }
+
+                    // Enable test loopback remote for full protocol verification
+                    host.ForceAllowIncomingRemoteForTest = true;
+
+                    // 3a. Wrong PIN rejected
                     var badRes = RemoteClientSession.SendQuickMessage(clientCfg, "127.0.0.1", testPort, "000000", "Should fail", "127.0.0.1");
                     assert("TCP wrong PIN rejected", !badRes.Success && badRes.WrongPinOrAuthRequired, badRes.ErrorMessage);
 
-                    // 3b. Correct PIN Quick Message over Direct TCP
-                    var tcpMsgRes = RemoteClientSession.SendQuickMessage(clientCfg, "127.0.0.1", testPort, hostCfg.Pin, "Lời nhắn test qua TCP LAN!", "127.0.0.1");
-                    bool gotTcpChat = chatEvent.Wait(3000);
-                    assert("TCP Quick Message delivery", tcpMsgRes.Success && gotTcpChat && receivedMsgText == "Lời nhắn test qua TCP LAN!", receivedMsgText);
+                    // 3b. Query Remote Device Info (Properties dialog live stats!)
+                    var infoRes = RemoteClientSession.QueryRemoteDeviceInfo(clientCfg, "127.0.0.1", testPort, hostCfg.Pin);
+                    assert("Device Info Query (Properties)",
+                        infoRes.Success && infoRes.DeviceDetails != null && infoRes.DeviceDetails.MachineName == "BEE - DESKTOP" && infoRes.DeviceDetails.DeviceCode == "707232644",
+                        infoRes.DeviceDetails != null ? (infoRes.DeviceDetails.PrimaryResolution + ", " + infoRes.DeviceDetails.MonitorCount + " mon") : infoRes.ErrorMessage);
 
-                    // 3c. Correct PIN Quick Message over WebSocket (simulating Cloudflare Tunnel!)
+                    // 3c. TCP Quick Message
+                    var tcpMsgRes = RemoteClientSession.SendQuickMessage(clientCfg, "127.0.0.1", testPort, hostCfg.Pin, "Lời nhắn test TCP LAN!", "127.0.0.1");
+                    bool gotTcpChat = chatEvent.Wait(3000);
+                    assert("TCP Quick Message delivery", tcpMsgRes.Success && gotTcpChat && receivedMsgText == "Lời nhắn test TCP LAN!", receivedMsgText);
+
+                    // 3d. WebSocket Tunnel Quick Message
                     chatEvent.Reset();
                     receivedMsgText = null;
-                    var wsMsgRes = RemoteClientSession.SendQuickMessage(clientCfg, "ws://127.0.0.1:" + testPort + "/ws", testPort, hostCfg.Pin, "Lời nhắn test qua WebSocket Tunnel!", "127.0.0.1");
+                    var wsMsgRes = RemoteClientSession.SendQuickMessage(clientCfg, "ws://127.0.0.1:" + testPort + "/ws", testPort, hostCfg.Pin, "Lời nhắn test WebSocket!", "127.0.0.1");
                     bool gotWsChat = chatEvent.Wait(3000);
-                    assert("WebSocket Tunnel Quick Message", wsMsgRes.Success && gotWsChat && receivedMsgText == "Lời nhắn test qua WebSocket Tunnel!", receivedMsgText);
+                    assert("WebSocket Tunnel Quick Message", wsMsgRes.Success && gotWsChat && receivedMsgText == "Lời nhắn test WebSocket!", receivedMsgText);
 
-                    // 3d. File transfer over WebSocket
-                    string tmpSrc = Path.Combine(Path.GetTempPath(), "passionremote_test_sample.txt");
-                    File.WriteAllText(tmpSrc, "PassionRemote File Transfer OK — 2026!", Encoding.UTF8);
+                    // 3e. File Transfer over WebSocket
+                    string tmpSrc = Path.Combine(Path.GetTempPath(), "passionremote_v2_test.txt");
+                    File.WriteAllText(tmpSrc, "PassionRemote v2 DropZone Transfer OK!", Encoding.UTF8);
                     var fileRes = RemoteClientSession.SendQuickFile(clientCfg, "ws://127.0.0.1:" + testPort + "/ws", testPort, hostCfg.Pin, tmpSrc, "127.0.0.1");
                     bool gotFile = fileEvent.Wait(3000);
-                    bool fileMatches = gotFile && File.Exists(receivedFilePath) && File.ReadAllText(receivedFilePath, Encoding.UTF8) == "PassionRemote File Transfer OK — 2026!";
+                    bool fileMatches = gotFile && File.Exists(receivedFilePath) && File.ReadAllText(receivedFilePath, Encoding.UTF8) == "PassionRemote v2 DropZone Transfer OK!";
                     assert("WebSocket File Transfer integrity", fileRes.Success && fileMatches, receivedFilePath);
                     try { File.Delete(tmpSrc); } catch { }
                     try { if (!string.IsNullOrEmpty(receivedFilePath)) File.Delete(receivedFilePath); } catch { }
 
-                    // 3e. Full Remote Desktop streaming over Direct TCP
+                    // 3f. TCP & WebSocket Live Remote Frames
                     var gotTcpFrame = new ManualResetEventSlim(false);
                     using (var remoteSess = new RemoteClientSession(clientCfg))
                     {
@@ -171,7 +226,6 @@ namespace PassionRemote
                         assert("TCP Remote Desktop live frame", frameOk && sz.Width > 0 && sz.Height > 0, sz.Width + "x" + sz.Height);
                     }
 
-                    // 3f. Full Remote Desktop streaming over WebSocket
                     var gotWsFrame = new ManualResetEventSlim(false);
                     using (var wsSess = new RemoteClientSession(clientCfg))
                     {
@@ -188,7 +242,8 @@ namespace PassionRemote
                 assert("Unexpected exception", false, ex.ToString());
             }
 
-            string reportPath = Path.Combine(AppConfig.AppDataDir, "selftest_last.log");
+            string logName = AppRoleState.IsCompiledAsHost ? "selftest_host.log" : "selftest_client.log";
+            string reportPath = Path.Combine(AppConfig.AppDataDir, logName);
             File.WriteAllText(reportPath, log.ToString(), Encoding.UTF8);
             return failures == 0 ? 0 : 1;
         }
