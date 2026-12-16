@@ -110,6 +110,7 @@ export function normalizeTask(raw) {
     // Deadline (explicit deadline with countdown)
     deadlineDate: String(raw.deadlineDate || raw.dueDate || ''),
     deadlineTime: String(raw.deadlineTime || raw.dueTime || ''),
+    myDayDate: String(raw.myDayDate || ''),
 
     // Operational delegation & bottleneck tracking
     assignedBy: String(raw.assignedBy || ''),

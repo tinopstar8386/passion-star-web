@@ -50,12 +50,19 @@ const state = {
   departments: [...DEFAULT_DEPARTMENTS],
   settings: { ...DEFAULT_SETTINGS },
 
-  nav: 'today', // today | inbox | stale | quick5 | blocked | done | archived | space:personal | space:company | project:<id>
-  view: 'kanban', // kanban | list | calendar
+  nav: 'today', // today | stale | quick5 | blocked | done | archived | space:personal | space:company | project:<id>
+  view: 'list', // list (Any.do default) | kanban | calendar
   spaceFilter: 'all',
   onlyQuick: false,
   onlyHigh: false,
   searchQuery: '',
+
+  // Any.do inline composer & collapsible section state
+  anydoQuick: {
+    space: 'company',
+    when: 'today' // today | tomorrow | nodate
+  },
+  collapsedSections: new Set(['done_today']),
 
   calendarDate: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   selectedTaskId: null,
@@ -895,12 +902,12 @@ function getBaseNavTasks() {
       .sort((a, b) => (b.completedAt || b.updatedAt || 0) - (a.completedAt || a.updatedAt || 0));
   }
   if (state.nav === 'today') {
+    // Any.do principle: show 100% of ALL open tasks (both Personal & Company) + today's completed tasks so NO active task is ever hidden!
     return nonArchived.filter((t) => {
       if (t.status === 'done') {
         return t.completedAt && formatYmd(new Date(t.completedAt)) === todayStr;
       }
-      const diff = getDaysUntilDeadline(t.deadlineDate);
-      return t.status === 'blocked' || (diff !== null && diff <= 2) || !t.deadlineDate;
+      return true;
     });
   }
   if (state.nav === 'inbox') {
@@ -982,23 +989,19 @@ function renderSidebar() {
   const open = nonArchived.filter((t) => t.status !== 'done');
   const archived = state.tasks.filter((t) => t.archived);
 
-  const todayCount = open.filter((t) => {
-    const diff = getDaysUntilDeadline(t.deadlineDate);
-    return t.status === 'blocked' || (diff !== null && diff <= 2) || !t.deadlineDate;
-  }).length;
-  const inboxCount = open.filter((t) => t.isInbox).length;
+  const todayCount = open.length;
   const staleCount = open.filter((t) => isStale(t)).length;
   const quick5Count = open.filter((t) => t.duration === '5m').length;
   const blockedCount = open.filter((t) => t.status === 'blocked' || (t.blockedDept && t.blockedDept.trim())).length;
   const doneCount = nonArchived.filter((t) => t.status === 'done').length;
 
-  document.getElementById('badge-today').textContent = todayCount;
-  document.getElementById('badge-inbox').textContent = inboxCount;
-  document.getElementById('badge-stale').textContent = staleCount;
-  document.getElementById('badge-quick5').textContent = quick5Count;
-  document.getElementById('badge-blocked').textContent = blockedCount;
-  document.getElementById('badge-done').textContent = doneCount;
-  document.getElementById('badge-archived').textContent = archived.length;
+  const setBadge = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  setBadge('badge-today', todayCount);
+  setBadge('badge-stale', staleCount);
+  setBadge('badge-quick5', quick5Count);
+  setBadge('badge-blocked', blockedCount);
+  setBadge('badge-done', doneCount);
+  setBadge('badge-archived', archived.length);
 
   // Menu 1: Cá nhân
   const personalCount = open.filter((t) => t.space === 'personal').length;
@@ -1056,8 +1059,7 @@ function renderTopbar(filtered) {
   let title = 'Hôm nay';
   let spaceMode = 'all';
 
-  if (state.nav === 'today') title = 'Hôm nay';
-  else if (state.nav === 'inbox') title = 'Hộp thư nháp';
+  if (state.nav === 'today') title = 'Hôm nay & Đang làm';
   else if (state.nav === 'stale') title = 'Radar việc bị bỏ quên';
   else if (state.nav === 'quick5') title = 'Dọn nhanh ≤ 5 phút';
   else if (state.nav === 'blocked') title = 'Đang kẹt ở bộ phận';
@@ -1236,6 +1238,18 @@ function renderTaskRow(task, { mode = 'default' } = {}) {
 
       <div class="row-right">
         ${renderMetaChips(task, { showSpace: !state.nav.startsWith('project:') })}
+        ${mode === 'anydo' && !isDone ? `
+          <div class="stale-actions">
+            <button type="button" class="anydo-pin-btn ${task.myDayDate === formatYmd() ? 'pinned' : ''}" data-toggle-myday="${esc(task.id)}" title="${task.myDayDate === formatYmd() ? 'Bỏ ghim khỏi Hôm nay' : 'Đưa vào việc Hôm nay'}">
+              <i data-lucide="sun"></i><span>${task.myDayDate === formatYmd() ? 'Hôm nay' : '+ Hôm nay'}</span>
+            </button>
+            ${task.status !== 'blocked' ? `
+              <button type="button" class="stale-act-btn" data-quick-status="blocked" data-qid="${esc(task.id)}">Kẹt BP</button>
+            ` : `
+              <button type="button" class="stale-act-btn primary" data-quick-status="pending" data-qid="${esc(task.id)}">Gỡ kẹt</button>
+            `}
+          </div>
+        ` : ''}
         ${mode === 'stale' ? `
           <div class="stale-actions">
             <button type="button" class="stale-act-btn primary" data-stale-today="${esc(task.id)}">Làm hôm nay</button>
@@ -1442,7 +1456,170 @@ function renderKanban(tasks) {
   `;
 }
 
+function renderAnyDoDashboard(tasks) {
+  const todayStr = formatYmd();
+  const tomorrowStr = addDaysYmd(1);
+  const nowLabel = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: 'long' }).format(new Date());
+
+  const open = tasks.filter((t) => t.status !== 'done');
+  const companyOpen = open.filter((t) => t.space === 'company').length;
+  const personalOpen = open.filter((t) => t.space === 'personal').length;
+
+  // Partition ALL active tasks into crystal-clear Any.do time-horizon buckets (0 tasks ever hidden!)
+  const urgentOrBlocked = [];
+  const todayList = [];
+  const tomorrowList = [];
+  const upcomingList = [];
+  const noDateList = [];
+  const doneTodayList = [];
+
+  tasks.forEach((t) => {
+    if (t.status === 'done') {
+      doneTodayList.push(t);
+      return;
+    }
+    const diff = getDaysUntilDeadline(t.deadlineDate);
+    if (t.status === 'blocked' || (diff !== null && diff < 0)) {
+      urgentOrBlocked.push(t);
+    } else if (t.deadlineDate === todayStr || t.myDayDate === todayStr) {
+      todayList.push(t);
+    } else if (t.deadlineDate === tomorrowStr) {
+      tomorrowList.push(t);
+    } else if (diff !== null && diff > 1) {
+      upcomingList.push(t);
+    } else {
+      noDateList.push(t);
+    }
+  });
+
+  const sections = [
+    {
+      id: 'urgent_blocked',
+      title: 'Quá hạn & Kẹt ở bộ phận',
+      dot: 'var(--semantic-danger)',
+      items: urgentOrBlocked,
+      urgent: true,
+      alwaysShow: false
+    },
+    {
+      id: 'today',
+      title: 'Hôm nay cần làm',
+      dot: '#3b82f6',
+      items: todayList,
+      urgent: false,
+      alwaysShow: true,
+      emptyText: 'Chưa có việc nào được chốt cho hôm nay. Gõ ở thanh phía trên hoặc bấm "+ Hôm nay" ở các việc bên dưới.'
+    },
+    {
+      id: 'tomorrow',
+      title: 'Ngày mai',
+      dot: '#6366f1',
+      items: tomorrowList,
+      urgent: false,
+      alwaysShow: false
+    },
+    {
+      id: 'upcoming',
+      title: 'Sắp tới (Đang theo dõi)',
+      dot: '#14b8a6',
+      items: upcomingList,
+      urgent: false,
+      alwaysShow: false
+    },
+    {
+      id: 'nodate',
+      title: 'Chưa đặt hạn',
+      dot: 'var(--text-muted)',
+      items: noDateList,
+      urgent: false,
+      alwaysShow: false
+    },
+    {
+      id: 'done_today',
+      title: 'Đã hoàn thành hôm nay',
+      dot: 'var(--semantic-positive)',
+      items: doneTodayList,
+      urgent: false,
+      alwaysShow: false
+    }
+  ].filter((sec) => sec.alwaysShow || sec.items.length > 0);
+
+  const hasFilter = state.spaceFilter !== 'all' || state.onlyQuick || state.onlyHigh || state.searchQuery.trim();
+  const filterLabels = [];
+  if (state.spaceFilter === 'personal') filterLabels.push('Chỉ Cá nhân');
+  if (state.spaceFilter === 'company') filterLabels.push('Chỉ Công ty');
+  if (state.onlyQuick) filterLabels.push('Việc ≤ 5p');
+  if (state.onlyHigh) filterLabels.push('Ưu tiên cao');
+  if (state.searchQuery.trim()) filterLabels.push(`Từ khóa "${state.searchQuery.trim()}"`);
+
+  return `
+    <div class="view-animate">
+      <div class="anydo-header">
+        <div>
+          <div class="anydo-date-line">${esc(nowLabel)}</div>
+          <div class="anydo-sub-line">
+            Đang chạy <strong>${open.length}</strong> việc (${companyOpen} Công ty · ${personalOpen} Cá nhân) — hiển thị đầy đủ không ẩn bất kỳ việc nào
+          </div>
+        </div>
+      </div>
+
+      ${hasFilter ? `
+        <div class="active-filter-banner">
+          <span>Đang áp dụng bộ lọc: <strong>${esc(filterLabels.join(' · '))}</strong></span>
+          <button type="button" class="stale-act-btn primary" id="btn-reset-all-filters">Hiện tất cả</button>
+        </div>
+      ` : ''}
+
+      <form class="anydo-quick-add" id="anydo-quick-form">
+        <div class="anydo-quick-row">
+          <i data-lucide="plus" style="width:16px;height:16px;color:var(--text-muted);flex-shrink:0;"></i>
+          <input type="text" id="anydo-quick-input" placeholder="Thêm nhanh việc mới... (VD: Đổi email phụ công ty)" autocomplete="off">
+          <button type="submit" class="btn-primary" style="height:30px;padding:0 12px;font-size:12.5px;">Thêm</button>
+        </div>
+        <div class="anydo-quick-tools">
+          <div class="anydo-quick-pills">
+            <button type="button" class="anydo-mini-pill ${state.anydoQuick.space === 'company' ? 'active-company' : ''}" data-aq-space="company">
+              <span class="space-dot company"></span>Công ty
+            </button>
+            <button type="button" class="anydo-mini-pill ${state.anydoQuick.space === 'personal' ? 'active-personal' : ''}" data-aq-space="personal">
+              <span class="space-dot personal"></span>Cá nhân
+            </button>
+            <button type="button" class="anydo-mini-pill ${state.anydoQuick.when === 'today' ? 'active' : ''}" data-aq-when="today">Hôm nay</button>
+            <button type="button" class="anydo-mini-pill ${state.anydoQuick.when === 'tomorrow' ? 'active' : ''}" data-aq-when="tomorrow">Ngày mai</button>
+            <button type="button" class="anydo-mini-pill ${state.anydoQuick.when === 'nodate' ? 'active' : ''}" data-aq-when="nodate">Chưa đặt hạn</button>
+          </div>
+          <button type="button" class="anydo-mini-pill" id="btn-anydo-open-full">
+            <i data-lucide="sliders-horizontal" style="width:12px;height:12px;"></i>Chi tiết (Deadline, BP...)
+          </button>
+        </div>
+      </form>
+
+      ${sections.map((sec) => {
+        const isCollapsed = state.collapsedSections.has(sec.id);
+        return `
+          <section class="anydo-section ${sec.urgent ? 'is-urgent' : ''} ${isCollapsed ? 'collapsed' : ''}" data-sec-id="${sec.id}">
+            <button type="button" class="anydo-section-head" data-toggle-sec="${sec.id}">
+              <span class="anydo-section-left">
+                <i data-lucide="chevron-down" class="anydo-chevron"></i>
+                <span class="status-dot" style="background:${sec.dot}"></span>
+                <span>${esc(sec.title)}</span>
+              </span>
+              <span class="page-count">${sec.items.length}</span>
+            </button>
+            <div class="anydo-section-body">
+              ${sec.items.length === 0
+                ? `<div class="anydo-section-empty"><span>${esc(sec.emptyText || '')}</span></div>`
+                : sec.items.map((t) => renderTaskRow(t, { mode: sec.id === 'done_today' ? 'done' : 'anydo' })).join('')}
+            </div>
+          </section>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
 function renderListView(tasks) {
+  if (state.nav === 'today') return renderAnyDoDashboard(tasks);
   if (state.nav === 'blocked') return renderBlockedView(tasks);
 
   if (tasks.length === 0) {
@@ -1650,6 +1827,87 @@ function renderAll() {
 function bindWorkspaceInteractions(container) {
   container.querySelectorAll('[data-jump-nav]').forEach((el) => {
     el.addEventListener('click', () => switchNav(el.dataset.jumpNav));
+  });
+
+  // Any.do Dashboard interactions: collapse sections, inline quick-add, pin to Today, clear filters
+  container.querySelectorAll('[data-toggle-sec]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sid = btn.dataset.toggleSec;
+      if (state.collapsedSections.has(sid)) state.collapsedSections.delete(sid);
+      else state.collapsedSections.add(sid);
+      const secEl = container.querySelector(`.anydo-section[data-sec-id="${sid}"]`);
+      if (secEl) secEl.classList.toggle('collapsed', state.collapsedSections.has(sid));
+    });
+  });
+
+  container.querySelectorAll('[data-aq-space]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.anydoQuick.space = btn.dataset.aqSpace;
+      renderAll();
+      document.getElementById('anydo-quick-input')?.focus();
+    });
+  });
+
+  container.querySelectorAll('[data-aq-when]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.anydoQuick.when = btn.dataset.aqWhen;
+      renderAll();
+      document.getElementById('anydo-quick-input')?.focus();
+    });
+  });
+
+  container.querySelector('#btn-anydo-open-full')?.addEventListener('click', () => {
+    const typed = document.getElementById('anydo-quick-input')?.value.trim() || '';
+    const dl = state.anydoQuick.when === 'today' ? formatYmd() : (state.anydoQuick.when === 'tomorrow' ? addDaysYmd(1) : '');
+    openCaptureModal({ space: state.anydoQuick.space, deadlineDate: dl });
+    if (typed) {
+      document.getElementById('cap-title').value = typed;
+    }
+  });
+
+  container.querySelector('#anydo-quick-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = document.getElementById('anydo-quick-input');
+    const raw = input?.value.trim();
+    if (!raw) return;
+    const parsed = parseQuickInput(raw);
+    const dl = parsed.deadlineDate || (
+      state.anydoQuick.when === 'today' ? formatYmd() : (state.anydoQuick.when === 'tomorrow' ? addDaysYmd(1) : '')
+    );
+    createTask({
+      title: parsed.title || raw,
+      space: parsed.space || state.anydoQuick.space,
+      duration: parsed.duration || '15m',
+      priority: parsed.priority || 'medium',
+      deadlineDate: dl,
+      myDayDate: state.anydoQuick.when === 'today' ? formatYmd() : ''
+    });
+    showToast('Đã thêm vào danh sách và đồng bộ Firebase');
+  });
+
+  container.querySelectorAll('[data-toggle-myday]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.toggleMyday;
+      const t = state.tasks.find((x) => x.id === id);
+      if (!t) return;
+      const todayStr = formatYmd();
+      const pinning = t.myDayDate !== todayStr;
+      updateTask(id, { myDayDate: pinning ? todayStr : '' }, {
+        logText: pinning ? 'Ghim lên việc Hôm nay' : 'Bỏ ghim khỏi Hôm nay'
+      });
+      showToast(pinning ? 'Đã đưa việc lên mục Hôm nay' : 'Đã bỏ ghim khỏi Hôm nay');
+    });
+  });
+
+  container.querySelector('#btn-reset-all-filters')?.addEventListener('click', () => {
+    state.spaceFilter = 'all';
+    state.onlyQuick = false;
+    state.onlyHigh = false;
+    state.searchQuery = '';
+    const si = document.getElementById('inline-search');
+    if (si) si.value = '';
+    renderAll();
   });
 
   container.querySelectorAll('[data-mob-ktab]').forEach((btn) => {
@@ -3358,8 +3616,8 @@ function bindGlobalEvents() {
     if (e.key.toLowerCase() === 'n') {
       e.preventDefault();
       openCaptureModal();
-    } else if (e.key === '1') { state.view = 'kanban'; renderAll(); }
-    else if (e.key === '2') { state.view = 'list'; renderAll(); }
+    } else if (e.key === '1') { state.view = 'list'; renderAll(); }
+    else if (e.key === '2') { state.view = 'kanban'; renderAll(); }
     else if (e.key === '3') { state.view = 'calendar'; renderAll(); }
   });
 }
