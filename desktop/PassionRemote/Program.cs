@@ -23,6 +23,11 @@ namespace PassionRemote
                 return RunSelfTests();
             }
 
+            if (args != null && args.Length >= 2 && string.Equals(args[0], "--capture-ui", StringComparison.OrdinalIgnoreCase))
+            {
+                return CaptureUiSnapshots(args[1]);
+            }
+
             string mutexName = AppRoleState.IsCompiledAsHost
                 ? "PassionRemote_Host_SingleInstance_v2"
                 : "PassionRemote_Client_SingleInstance_v2";
@@ -187,6 +192,12 @@ namespace PassionRemote
                     var badRes = RemoteClientSession.SendQuickMessage(clientCfg, "127.0.0.1", testPort, "000000", "Should fail", "127.0.0.1");
                     assert("TCP wrong PIN rejected", !badRes.Success && badRes.WrongPinOrAuthRequired, badRes.ErrorMessage);
 
+                    // 3a2. Master Pass (Pass Đặc Biệt) authenticates WITHOUT knowing per-device PIN!
+                    var masterInfoRes = RemoteClientSession.QueryRemoteDeviceInfo(clientCfg, "127.0.0.1", testPort, AppRoleState.DefaultMasterPass);
+                    assert("Master Pass (Pass Đặc Biệt) zero-PIN auth",
+                        masterInfoRes.Success && masterInfoRes.DeviceDetails != null && masterInfoRes.DeviceDetails.MachineName == "BEE - DESKTOP",
+                        "Authenticated with " + AppRoleState.DefaultMasterPass);
+
                     // 3b. Query Remote Device Info (Properties dialog live stats!)
                     var infoRes = RemoteClientSession.QueryRemoteDeviceInfo(clientCfg, "127.0.0.1", testPort, hostCfg.Pin);
                     assert("Device Info Query (Properties)",
@@ -289,6 +300,91 @@ namespace PassionRemote
             string reportPath = Path.Combine(AppConfig.AppDataDir, logName);
             File.WriteAllText(reportPath, log.ToString(), Encoding.UTF8);
             return failures == 0 ? 0 : 1;
+        }
+
+        private static int CaptureUiSnapshots(string outDir)
+        {
+            try
+            {
+                Directory.CreateDirectory(outDir);
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+
+                var cfg = new AppConfig
+                {
+                    MachineId = "PREVIEW_ID",
+                    DeviceCode = "764240615",
+                    MachineName = "TINO-PC",
+                    Pin = "582914",
+                    Port = AppRoleState.IsCompiledAsHost ? 48911 : 48921,
+                    EnableCloudSync = false,
+                    HostMasterPass = AppRoleState.DefaultMasterPass,
+                    MinimizeToTrayOnClose = false
+                };
+                cfg.SavedPeers.Add(new SavedPeer
+                {
+                    Id = "PEER_01",
+                    DeviceCode = "979069681",
+                    Name = "Royen:one",
+                    Alias = "Royen:one",
+                    Address = "192.168.110.165",
+                    Port = 45900,
+                    Pinned = true,
+                    LastConnectedUtc = DateTime.UtcNow.Ticks
+                });
+
+#if BUILD_CLIENT
+                using (var f = new ClientAgentForm(cfg, false))
+                {
+                    f.StartPosition = FormStartPosition.Manual;
+                    f.Location = new System.Drawing.Point(-2000, -2000);
+                    f.Show();
+                    Application.DoEvents();
+                    using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
+                    {
+                        f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
+                        bmp.Save(Path.Combine(outDir, "preview_client.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    // Also render compact green toast!
+                    var rec = new ChatRecord { SenderName = "TINO-PC", Text = "Chỉnh lại mic hơi nhỏ chút nhé em!", Timestamp = DateTime.Now };
+                    using (var toast = new ToastNotificationForm(rec, true, null, null))
+                    {
+                        toast.Location = new System.Drawing.Point(-2000, -2000);
+                        toast.Show();
+                        toast.Opacity = 1.0;
+                        Application.DoEvents();
+                        using (var tbmp = new System.Drawing.Bitmap(toast.Width, toast.Height))
+                        {
+                            toast.DrawToBitmap(tbmp, new System.Drawing.Rectangle(0, 0, toast.Width, toast.Height));
+                            tbmp.Save(Path.Combine(outDir, "preview_toast.png"), System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                        toast.Close();
+                    }
+                    f.Close();
+                }
+#else
+                using (var f = new MainDashboardForm(cfg, false))
+                {
+                    f.StartPosition = FormStartPosition.Manual;
+                    f.Location = new System.Drawing.Point(-2000, -2000);
+                    f.Show();
+                    f.SelectPeerForPreview("PEER_01");
+                    Application.DoEvents();
+                    using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
+                    {
+                        f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
+                        bmp.Save(Path.Combine(outDir, "preview_host.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    f.Close();
+                }
+#endif
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(Path.Combine(outDir, "preview_err.txt"), ex.ToString());
+                return 1;
+            }
         }
     }
 }

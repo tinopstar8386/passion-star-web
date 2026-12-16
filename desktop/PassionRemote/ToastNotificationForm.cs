@@ -9,9 +9,8 @@ using System.Windows.Forms;
 namespace PassionRemote
 {
     /// <summary>
-    /// Floating bottom-right notification toast with inline Quick Reply,
-    /// Pin-as-Sticky-Note, Open File, and Open Chat actions.
-    /// Does not steal focus when appearing.
+    /// Compact, sleek corner toast notification (~296x108px).
+    /// Cleanly hides after ~2.2 seconds with smooth fade-out (pauses on hover, typing, or pin).
     /// </summary>
     internal class ToastNotificationForm : Form
     {
@@ -24,12 +23,12 @@ namespace PassionRemote
         private readonly TextBox _txtReply;
         private readonly RoundButton _btnSend;
         private readonly RoundButton _btnPin;
-        private readonly Label _lblStatus;
-        private readonly System.Windows.Forms.Timer _autoCloseTimer;
+        private readonly System.Windows.Forms.Timer _holdTimer;
         private readonly System.Windows.Forms.Timer _animTimer;
 
         private bool _isPinned;
         private bool _isHovered;
+        private bool _isFadingOut;
         private int _targetY;
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -63,114 +62,117 @@ namespace PassionRemote
             DoubleBuffered = true;
 
             bool hasFile = !string.IsNullOrEmpty(record.LocalFilePath);
-            int cardHeight = hasFile ? 204 : 176;
-            Size = new Size(372, cardHeight);
+            int cardW = 298;
+            int cardH = hasFile ? 136 : 108;
+            Size = new Size(cardW, cardH);
 
-            NativeMethods.ApplyDarkTitleBar(Handle, true);
+            NativeMethods.ApplyDarkTitleBar(Handle, true, Theme.IsDarkTheme);
 
-            // Top header row
+            // Compact top header
             var lblSender = new Label
             {
-                Text = "💬  " + (record.SenderName ?? "Máy khác"),
-                Font = Theme.FontBold(10f),
-                ForeColor = Theme.AccentHover,
-                Location = new Point(16, 12),
-                Size = new Size(210, 22),
+                Text = record.SenderName ?? "Tin nhắn mới",
+                Font = Theme.FontBold(9.2f),
+                ForeColor = Theme.Accent,
+                Location = new Point(12, 8),
+                Size = new Size(154, 18),
+                AutoEllipsis = true,
                 BackColor = Color.Transparent
             };
 
             var lblTime = new Label
             {
                 Text = record.Timestamp.ToString("HH:mm"),
-                Font = Theme.FontRegular(8.5f),
+                Font = Theme.FontRegular(7.8f),
                 ForeColor = Theme.TextMuted,
-                Location = new Point(228, 14),
-                Size = new Size(44, 18),
+                Location = new Point(168, 9),
+                Size = new Size(36, 16),
                 TextAlign = ContentAlignment.MiddleRight,
                 BackColor = Color.Transparent
             };
 
             _btnPin = new RoundButton
             {
-                Text = _isPinned ? "Đã ghim" : "Ghim",
-                Font = Theme.FontSemiBold(8f),
-                NormalColor = _isPinned ? Theme.Indigo : Theme.BgElevated,
-                HoverColor = Theme.IndigoHover,
+                Text = _isPinned ? "Ghim ✓" : "Ghim",
+                Font = Theme.FontSemiBold(7.5f),
+                NormalColor = _isPinned ? Theme.Accent : Theme.BgElevated,
+                HoverColor = Theme.AccentHover,
+                ForeColor = _isPinned ? Color.White : Theme.SecondaryBtnText,
                 BorderColor = Theme.Border,
-                CornerRadius = 6,
-                Location = new Point(276, 10),
-                Size = new Size(56, 24)
+                CornerRadius = 5,
+                Location = new Point(210, 6),
+                Size = new Size(50, 20)
             };
             _btnPin.Click += (s, e) =>
             {
                 _isPinned = !_isPinned;
-                _btnPin.Text = _isPinned ? "Đã ghim" : "Ghim";
-                _btnPin.NormalColor = _isPinned ? Theme.Indigo : Theme.BgElevated;
+                _btnPin.Text = _isPinned ? "Ghim ✓" : "Ghim";
+                _btnPin.NormalColor = _isPinned ? Theme.Accent : Theme.BgElevated;
+                _btnPin.ForeColor = _isPinned ? Color.White : Theme.SecondaryBtnText;
                 _btnPin.Invalidate();
+                if (_isPinned) { _isFadingOut = false; Opacity = 0.98; _holdTimer.Stop(); }
+                else { _holdTimer.Interval = 1800; _holdTimer.Start(); }
             };
 
             var btnClose = new RoundButton
             {
                 Text = "✕",
-                Font = Theme.FontBold(8.5f),
+                Font = Theme.FontBold(7.8f),
                 NormalColor = Theme.BgElevated,
                 HoverColor = Theme.Danger,
-                CornerRadius = 6,
-                Location = new Point(336, 10),
-                Size = new Size(24, 24)
+                ForeColor = Theme.SecondaryBtnText,
+                CornerRadius = 5,
+                Location = new Point(265, 6),
+                Size = new Size(22, 20)
             };
             btnClose.Click += (s, e) => Close();
 
-            // Message content
+            // Message content (crisp, 2 lines max)
             var lblMsg = new Label
             {
                 Text = record.Text ?? "",
-                Font = Theme.FontRegular(10f),
+                Font = Theme.FontRegular(9.3f),
                 ForeColor = Theme.TextPrimary,
-                Location = new Point(16, 40),
-                Size = new Size(340, 48),
+                Location = new Point(12, 30),
+                Size = new Size(cardW - 24, 34),
                 BackColor = Color.Transparent,
                 AutoEllipsis = true
             };
 
-            int nextY = 92;
+            int nextY = 68;
 
             if (hasFile)
             {
                 var btnOpenFile = new RoundButton
                 {
-                    Text = "📂  Mở tệp: " + Path.GetFileName(record.LocalFilePath),
-                    Font = Theme.FontSemiBold(8.5f),
-                    NormalColor = Color.FromArgb(30, 58, 95),
+                    Text = "📂 " + Path.GetFileName(record.LocalFilePath),
+                    Font = Theme.FontSemiBold(8f),
+                    NormalColor = Theme.BgElevated,
                     HoverColor = Theme.Accent,
+                    ForeColor = Theme.SecondaryBtnText,
                     BorderColor = Theme.Accent,
                     CornerRadius = 6,
-                    Location = new Point(16, nextY),
-                    Size = new Size(340, 26)
+                    Location = new Point(12, nextY),
+                    Size = new Size(cardW - 24, 24)
                 };
                 btnOpenFile.Click += (s, e) =>
                 {
-                    try
-                    {
-                        Process.Start("explorer.exe", "/select,\"" + record.LocalFilePath + "\"");
-                    }
-                    catch { }
+                    try { Process.Start("explorer.exe", "/select,\"" + record.LocalFilePath + "\""); } catch { }
                 };
                 Controls.Add(btnOpenFile);
-                nextY += 32;
+                nextY += 29;
             }
 
-            // Quick Reply Box
+            // Slim Inline Quick Reply Bar (NO clutter status line below!)
             _txtReply = new TextBox
             {
-                Location = new Point(16, nextY),
-                Size = new Size(216, 26),
-                Font = Theme.FontRegular(9.5f),
+                Location = new Point(12, nextY + 1),
+                Size = new Size(170, 23),
+                Font = Theme.FontRegular(8.8f),
                 BackColor = Theme.BgInput,
                 ForeColor = Theme.TextPrimary,
                 BorderStyle = BorderStyle.FixedSingle
             };
-            // Placeholder behavior
             const string placeholder = "Trả lời nhanh...";
             _txtReply.Text = placeholder;
             _txtReply.ForeColor = Theme.TextMuted;
@@ -181,7 +183,9 @@ namespace PassionRemote
                     _txtReply.Text = "";
                     _txtReply.ForeColor = Theme.TextPrimary;
                 }
-                _autoCloseTimer.Stop();
+                _isFadingOut = false;
+                Opacity = 0.98;
+                _holdTimer.Stop();
             };
             _txtReply.LostFocus += (s, e) =>
             {
@@ -189,43 +193,38 @@ namespace PassionRemote
                 {
                     _txtReply.Text = placeholder;
                     _txtReply.ForeColor = Theme.TextMuted;
+                    if (!_isPinned) { _holdTimer.Interval = 1400; _holdTimer.Start(); }
                 }
             };
             _txtReply.KeyDown += (s, e) =>
             {
-                if (e.KeyCode == Keys.Enter)
-                {
-                    e.SuppressKeyPress = true;
-                    TriggerQuickReply(placeholder);
-                }
-                else if (e.KeyCode == Keys.Escape)
-                {
-                    Close();
-                }
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; TriggerQuickReply(placeholder); }
+                else if (e.KeyCode == Keys.Escape) Close();
             };
 
             _btnSend = new RoundButton
             {
                 Text = "Gửi",
-                Font = Theme.FontSemiBold(8.8f),
+                Font = Theme.FontSemiBold(8.2f),
                 NormalColor = Theme.Accent,
                 HoverColor = Theme.AccentHover,
                 CornerRadius = 6,
-                Location = new Point(238, nextY - 1),
-                Size = new Size(52, 26)
+                Location = new Point(187, nextY),
+                Size = new Size(46, 24)
             };
             _btnSend.Click += (s, e) => TriggerQuickReply(placeholder);
 
             var btnOpenChat = new RoundButton
             {
                 Text = "Chat",
-                Font = Theme.FontSemiBold(8.5f),
+                Font = Theme.FontSemiBold(8.2f),
                 NormalColor = Theme.BgElevated,
-                HoverColor = Theme.Border,
+                HoverColor = Theme.BgSelected,
+                ForeColor = Theme.SecondaryBtnText,
                 BorderColor = Theme.Border,
                 CornerRadius = 6,
-                Location = new Point(295, nextY - 1),
-                Size = new Size(61, 26)
+                Location = new Point(238, nextY),
+                Size = new Size(48, 24)
             };
             btnOpenChat.Click += (s, e) =>
             {
@@ -234,74 +233,101 @@ namespace PassionRemote
                 Close();
             };
 
-            _lblStatus = new Label
+            Controls.AddRange(new Control[] { lblSender, lblTime, _btnPin, btnClose, lblMsg, _txtReply, _btnSend, btnOpenChat });
+
+            // Pause fade on hover, resume smooth fade when mouse leaves
+            EventHandler onEnter = (s, e) =>
             {
-                Text = "Từ " + (_record.SenderAddress ?? "LAN") + " • Bấm vào ô trên để trả lời ngay",
-                Font = Theme.FontRegular(8f),
-                ForeColor = Theme.TextMuted,
-                Location = new Point(16, nextY + 32),
-                Size = new Size(340, 18),
-                BackColor = Color.Transparent
+                _isHovered = true;
+                _isFadingOut = false;
+                Opacity = 0.98;
+                _holdTimer.Stop();
             };
-
-            Controls.AddRange(new Control[] { lblSender, lblTime, _btnPin, btnClose, lblMsg, _txtReply, _btnSend, btnOpenChat, _lblStatus });
-
-            // Hover detection on form & children to pause auto-dismiss
-            Action hookHover = () =>
+            EventHandler onLeave = (s, e) =>
             {
-                MouseEnter += (s, e) => _isHovered = true;
-                MouseLeave += (s, e) => _isHovered = false;
-                foreach (Control c in Controls)
+                if (!ClientRectangle.Contains(PointToClient(Cursor.Position)))
                 {
-                    c.MouseEnter += (s, e) => _isHovered = true;
-                    c.MouseLeave += (s, e) => _isHovered = false;
+                    _isHovered = false;
+                    if (!_isPinned && !_txtReply.Focused)
+                    {
+                        _holdTimer.Interval = 1200;
+                        _holdTimer.Start();
+                    }
                 }
             };
-            hookHover();
+            MouseEnter += onEnter;
+            MouseLeave += onLeave;
+            foreach (Control c in Controls)
+            {
+                c.MouseEnter += onEnter;
+                c.MouseLeave += onLeave;
+            }
 
-            // Positioning at bottom-right working area, stacked cleanly
+            // Stack bottom-right above taskbar
             var wa = Screen.PrimaryScreen.WorkingArea;
             int stackOffset = 0;
             foreach (var t in ActiveToasts)
             {
-                if (!t.IsDisposed) stackOffset += t.Height + 10;
+                if (!t.IsDisposed) stackOffset += t.Height + 8;
             }
-            _targetY = wa.Bottom - Height - 14 - stackOffset;
-            if (_targetY < wa.Top + 20) _targetY = wa.Bottom - Height - 14;
-            Location = new Point(wa.Right - Width - 16, _targetY + 26);
+            _targetY = wa.Bottom - Height - 12 - stackOffset;
+            if (_targetY < wa.Top + 20) _targetY = wa.Bottom - Height - 12;
+            Location = new Point(wa.Right - Width - 14, _targetY + 18);
             Opacity = 0.0;
 
             ActiveToasts.Add(this);
 
-            _animTimer = new System.Windows.Forms.Timer { Interval = 16 };
+            _animTimer = new System.Windows.Forms.Timer { Interval = 22 };
             _animTimer.Tick += (s, e) =>
             {
-                if (Opacity < 0.98) Opacity = Math.Min(0.98, Opacity + 0.12);
-                if (Top > _targetY) Top = Math.Max(_targetY, Top - 4);
-                if (Opacity >= 0.98 && Top <= _targetY) _animTimer.Stop();
+                if (_isFadingOut)
+                {
+                    if (_isPinned || _isHovered || _txtReply.Focused)
+                    {
+                        _isFadingOut = false;
+                        Opacity = 0.98;
+                        _animTimer.Stop();
+                        return;
+                    }
+                    double nextOp = Opacity - 0.075;
+                    if (nextOp <= 0.04)
+                    {
+                        _animTimer.Stop();
+                        Close();
+                    }
+                    else
+                    {
+                        Opacity = nextOp;
+                    }
+                }
+                else
+                {
+                    if (Opacity < 0.97) Opacity = Math.Min(0.97, Opacity + 0.16);
+                    if (Top > _targetY) Top = Math.Max(_targetY, Top - 3);
+                    if (Opacity >= 0.97 && Top <= _targetY) _animTimer.Stop();
+                }
             };
 
-            _autoCloseTimer = new System.Windows.Forms.Timer { Interval = 14000 };
-            _autoCloseTimer.Tick += (s, e) =>
+            // Hold ~2.2 seconds then trigger smooth fade-out!
+            _holdTimer = new System.Windows.Forms.Timer { Interval = 2200 };
+            _holdTimer.Tick += (s, e) =>
             {
-                if (_isPinned || _isHovered || _txtReply.Focused)
-                {
-                    _autoCloseTimer.Interval = 4000;
-                    return;
-                }
-                Close();
+                _holdTimer.Stop();
+                if (_isPinned || _isHovered || _txtReply.Focused) return;
+                _isFadingOut = true;
+                _animTimer.Start();
             };
 
             Shown += (s, e) =>
             {
                 _animTimer.Start();
-                if (!_isPinned) _autoCloseTimer.Start();
+                if (!_isPinned) _holdTimer.Start();
             };
 
             FormClosed += (s, e) =>
             {
                 _animTimer.Dispose();
-                _autoCloseTimer.Dispose();
+                _holdTimer.Dispose();
                 ActiveToasts.Remove(this);
                 RepositionToasts();
             };
@@ -313,21 +339,16 @@ namespace PassionRemote
             if (string.IsNullOrEmpty(reply) || reply == placeholder) return;
 
             _btnSend.Enabled = false;
-            _lblStatus.ForeColor = Theme.AccentHover;
-            _lblStatus.Text = "Đang gửi trả lời...";
+            _btnSend.Text = "✓";
+            _btnSend.NormalColor = Theme.Success;
+            _btnSend.Invalidate();
 
             if (_quickReplyCallback != null)
-            {
                 _quickReplyCallback(_record.SenderName, _record.SenderAddress, _record.SenderPort, reply);
-            }
 
-            _lblStatus.ForeColor = Theme.Success;
-            _lblStatus.Text = "Đã gửi trả lời ✓";
             _txtReply.Text = "";
-
-            var closeSoon = new System.Windows.Forms.Timer { Interval = 1100 };
-            closeSoon.Tick += (s, e) => { closeSoon.Stop(); closeSoon.Dispose(); if (!IsDisposed) Close(); };
-            closeSoon.Start();
+            _isFadingOut = true;
+            _animTimer.Start();
         }
 
         private static void RepositionToasts()
@@ -337,10 +358,10 @@ namespace PassionRemote
             foreach (var t in ActiveToasts)
             {
                 if (t.IsDisposed) continue;
-                int y = wa.Bottom - t.Height - 14 - offset;
-                if (y < wa.Top + 20) y = wa.Bottom - t.Height - 14;
+                int y = wa.Bottom - t.Height - 12 - offset;
+                if (y < wa.Top + 20) y = wa.Bottom - t.Height - 12;
                 t.Top = y;
-                offset += t.Height + 10;
+                offset += t.Height + 8;
             }
         }
 
@@ -348,15 +369,10 @@ namespace PassionRemote
         {
             base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var pen = new Pen(Theme.Accent, 1.5f))
-            {
+            using (var pen = new Pen(Theme.Border, 1.2f))
                 e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-            }
-            // Left accent bar
             using (var br = new SolidBrush(Theme.Accent))
-            {
                 e.Graphics.FillRectangle(br, 0, 0, 4, Height);
-            }
         }
     }
 }

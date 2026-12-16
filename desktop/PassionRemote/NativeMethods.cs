@@ -244,12 +244,12 @@ namespace PassionRemote
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-        public static void ApplyDarkTitleBar(IntPtr handle, bool rounded = true)
+        public static void ApplyDarkTitleBar(IntPtr handle, bool rounded = true, bool darkMode = true)
         {
             if (handle == IntPtr.Zero) return;
             try
             {
-                int dark = 1;
+                int dark = darkMode ? 1 : 0;
                 if (DwmSetWindowAttribute(handle, DWMWA_USE_IMMUTABLE_DARK_MODE, ref dark, sizeof(int)) != 0)
                 {
                     DwmSetWindowAttribute(handle, DWMWA_USE_IMMUTABLE_DARK_MODE_OLD, ref dark, sizeof(int));

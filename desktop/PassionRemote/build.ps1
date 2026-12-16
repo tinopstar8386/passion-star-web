@@ -70,10 +70,10 @@ function New-AppIcon([string]$path, [System.Drawing.Color]$c1, [System.Drawing.C
     $dot.Dispose(); $pen.Dispose(); $scr.Dispose(); $grad.Dispose(); $p.Dispose(); $g.Dispose(); $bmp.Dispose()
 }
 
-# Host icon: Indigo/Sky blue with emerald pulse dot
-New-AppIcon $hostIcoPath ([System.Drawing.Color]::FromArgb(14, 165, 233)) ([System.Drawing.Color]::FromArgb(79, 70, 229)) ([System.Drawing.Color]::FromArgb(52, 211, 153))
-# Client icon: Emerald/Teal with sky pulse dot (visually distinct on Desktop!)
-New-AppIcon $clientIcoPath ([System.Drawing.Color]::FromArgb(16, 185, 129)) ([System.Drawing.Color]::FromArgb(14, 116, 144)) ([System.Drawing.Color]::FromArgb(250, 204, 21))
+# Host icon: Bold Dark Violet / Amethyst with lavender pulse dot
+New-AppIcon $hostIcoPath ([System.Drawing.Color]::FromArgb(139, 92, 246)) ([System.Drawing.Color]::FromArgb(76, 29, 149)) ([System.Drawing.Color]::FromArgb(216, 180, 254))
+# Client icon: Soft Fresh Mint Green with clean white-mint pulse dot
+New-AppIcon $clientIcoPath ([System.Drawing.Color]::FromArgb(52, 211, 153)) ([System.Drawing.Color]::FromArgb(16, 185, 129)) ([System.Drawing.Color]::FromArgb(236, 253, 245))
 
 $sources = @(
     "NativeMethods.cs",

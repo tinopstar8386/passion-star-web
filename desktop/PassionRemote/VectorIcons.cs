@@ -254,10 +254,10 @@ namespace PassionRemote
 
             if (_hover || _pressed)
             {
-                Color bg = _pressed ? Color.FromArgb(30, 58, 95) : Theme.BgElevated;
+                Color bg = _pressed ? Theme.BgSelected : Theme.BgElevated;
                 using (var path = Theme.CreateRoundRect(rect, 12))
                 using (var br = new SolidBrush(bg))
-                using (var pen = new Pen(_hover ? Theme.Border : Color.Transparent, 1f))
+                using (var pen = new Pen(_hover ? Theme.BorderFocus : Color.Transparent, 1f))
                 {
                     e.Graphics.FillPath(br, path);
                     e.Graphics.DrawPath(pen, path);
@@ -265,17 +265,19 @@ namespace PassionRemote
             }
 
             Color ic = Enabled ? IconColor : Theme.TextMuted;
-            Color fc = Enabled ? ForeColor : Theme.TextMuted;
+            Color fc = Enabled ? Theme.TextPrimary : Theme.TextMuted;
 
-            float iconSize = 36f;
-            var iconRect = new RectangleF((Width - iconSize) / 2f, 14f, iconSize, iconSize);
+            float iconSize = Math.Max(26f, Math.Min(38f, Height * 0.36f));
+            float iconTop = Math.Max(8f, (Height - iconSize - 38f) / 2f);
+            var iconRect = new RectangleF((Width - iconSize) / 2f, iconTop, iconSize, iconSize);
             VectorIconRenderer.Draw(e.Graphics, IconKind, iconRect, ic);
 
+            int textTop = (int)(iconTop + iconSize + 6);
             TextRenderer.DrawText(
                 e.Graphics,
                 Text,
                 Font,
-                new Rectangle(4, 58, Width - 8, 22),
+                new Rectangle(4, textTop, Width - 8, 22),
                 fc,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
@@ -285,9 +287,9 @@ namespace PassionRemote
                     e.Graphics,
                     SubCaption,
                     Theme.FontRegular(7.6f),
-                    new Rectangle(4, 77, Width - 8, 16),
+                    new Rectangle(4, textTop + 19, Width - 8, 16),
                     Theme.TextMuted,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
         }
     }
@@ -329,9 +331,9 @@ namespace PassionRemote
             if (_active)
             {
                 using (var p = Theme.CreateRoundRect(new Rectangle(8, 4, Width - 16, Height - 8), 10))
-                using (var br = new SolidBrush(Color.FromArgb(24, 48, 78)))
+                using (var br = new SolidBrush(Theme.BgSelected))
                     e.Graphics.FillPath(br, p);
-                // Active blue left bar (just like reference image!)
+                // Active accent left bar
                 using (var bar = new SolidBrush(Theme.AccentHover))
                     e.Graphics.FillRectangle(bar, 0, 14, 3, Height - 28);
             }
@@ -409,7 +411,7 @@ namespace PassionRemote
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var rect = new Rectangle(1, 1, Width - 3, Height - 3);
-            Color fill = _dragHover ? Color.FromArgb(20, 52, 84) : (_mouseHover ? Theme.BgElevated : Theme.BgSurface);
+            Color fill = _dragHover ? Theme.BgSelected : (_mouseHover ? Theme.BgElevated : Theme.BgSurface);
             Color border = _dragHover ? Theme.AccentHover : (_mouseHover ? Theme.Accent : Theme.Border);
 
             using (var path = Theme.CreateRoundRect(rect, 10))

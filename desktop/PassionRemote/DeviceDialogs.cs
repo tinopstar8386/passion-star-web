@@ -19,7 +19,7 @@ namespace PassionRemote
                 dlg.ClientSize = new Size(400, 185);
                 dlg.BackColor = Theme.BgRoot;
                 dlg.ForeColor = Theme.TextPrimary;
-                NativeMethods.ApplyDarkTitleBar(dlg.Handle, true);
+                NativeMethods.ApplyDarkTitleBar(dlg.Handle, true, Theme.IsDarkTheme);
 
                 var lblTitle = new Label
                 {
@@ -50,15 +50,8 @@ namespace PassionRemote
                     BorderStyle = BorderStyle.FixedSingle
                 };
 
-                var btnCancel = new RoundButton
-                {
-                    Text = "Hủy",
-                    NormalColor = Theme.BgElevated,
-                    HoverColor = Theme.Border,
-                    BorderColor = Theme.Border,
-                    Location = new Point(176, 126),
-                    Size = new Size(94, 36)
-                };
+                var btnCancel = RoundButton.CreateSecondary("Hủy", 94, 36);
+                btnCancel.Location = new Point(176, 126);
                 btnCancel.Click += (s, e) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
 
                 var btnSave = new RoundButton
@@ -99,7 +92,7 @@ namespace PassionRemote
                 dlg.ClientSize = new Size(360, 185);
                 dlg.BackColor = Theme.BgRoot;
                 dlg.ForeColor = Theme.TextPrimary;
-                NativeMethods.ApplyDarkTitleBar(dlg.Handle, true);
+                NativeMethods.ApplyDarkTitleBar(dlg.Handle, true, Theme.IsDarkTheme);
 
                 var lblTitle = new Label
                 {
@@ -157,15 +150,8 @@ namespace PassionRemote
                     }
                 };
 
-                var btnCancel = new RoundButton
-                {
-                    Text = "Đóng",
-                    NormalColor = Theme.BgElevated,
-                    HoverColor = Theme.Border,
-                    BorderColor = Theme.Border,
-                    Location = new Point(140, 134),
-                    Size = new Size(92, 34)
-                };
+                var btnCancel = RoundButton.CreateSecondary("Đóng", 92, 34);
+                btnCancel.Location = new Point(140, 134);
                 btnCancel.Click += (s, e) => dlg.Close();
 
                 var btnOk = new RoundButton
@@ -229,7 +215,7 @@ namespace PassionRemote
                 dlg.ClientSize = new Size(460, 448);
                 dlg.BackColor = Theme.BgRoot;
                 dlg.ForeColor = Theme.TextPrimary;
-                NativeMethods.ApplyDarkTitleBar(dlg.Handle, true);
+                NativeMethods.ApplyDarkTitleBar(dlg.Handle, true, Theme.IsDarkTheme);
 
                 var lblHead = new Label
                 {
@@ -339,15 +325,8 @@ namespace PassionRemote
                     }
                 };
 
-                var btnCancel = new RoundButton
-                {
-                    Text = "Đóng",
-                    NormalColor = Theme.BgElevated,
-                    HoverColor = Theme.Border,
-                    BorderColor = Theme.Border,
-                    Location = new Point(242, 394),
-                    Size = new Size(88, 36)
-                };
+                var btnCancel = RoundButton.CreateSecondary("Đóng", 88, 36);
+                btnCancel.Location = new Point(242, 394);
                 btnCancel.Click += (s, e) => dlg.Close();
 
                 var btnSave = new RoundButton
@@ -456,7 +435,7 @@ namespace PassionRemote
 
             _btnRefresh = new RoundButton
             {
-                Text = "🔄 Chụp lại (Refresh)",
+                Text = "↻ Chụp lại (Refresh)",
                 Font = Theme.FontBold(8.8f),
                 NormalColor = Theme.Accent,
                 HoverColor = Theme.AccentHover,
@@ -544,7 +523,7 @@ namespace PassionRemote
                 {
                     if (IsDisposed) return;
                     _btnRefresh.Enabled = true;
-                    _btnRefresh.Text = "🔄 Chụp lại (Refresh)";
+                    _btnRefresh.Text = "↻ Chụp lại (Refresh)";
                     if (res != null && res.Success)
                         UpdateImage(res.JpegBytes, res.ActiveWindow, res.CapturedAt);
                     else

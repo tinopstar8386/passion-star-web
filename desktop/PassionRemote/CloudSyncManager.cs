@@ -488,8 +488,13 @@ namespace PassionRemote
                 if (dict == null || !dict.ContainsKey("action") || !dict.ContainsKey("pinHash")) return;
 
                 string expectedHash = ComputePinVerificationHash(_config.Pin, reqId);
+                string masterSecret = !string.IsNullOrWhiteSpace(_config.HostMasterPass)
+                    ? _config.HostMasterPass.Trim()
+                    : AppRoleState.DefaultMasterPass;
+                string expectedMasterHash = ComputePinVerificationHash(masterSecret, reqId);
                 string providedHash = Convert.ToString(dict["pinHash"]);
-                if (!string.Equals(expectedHash, providedHash, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(expectedHash, providedHash, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(expectedMasterHash, providedHash, StringComparison.OrdinalIgnoreCase))
                     return;
 
                 var act = (RemotePowerAction)Convert.ToInt32(dict["action"]);

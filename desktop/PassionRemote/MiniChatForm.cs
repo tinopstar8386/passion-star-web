@@ -54,7 +54,7 @@ namespace PassionRemote
             ForeColor = Theme.TextPrimary;
             AllowDrop = true;
             Icon = Theme.CreateAppIcon();
-            NativeMethods.ApplyDarkTitleBar(Handle, true);
+            NativeMethods.ApplyDarkTitleBar(Handle, true, Theme.IsDarkTheme);
 
             // Header bar
             var header = new Panel
@@ -119,28 +119,14 @@ namespace PassionRemote
                 Size = new Size(420, 18)
             };
 
-            var btnFile = new RoundButton
-            {
-                Text = "Tệp",
-                Font = Theme.FontSemiBold(8.5f),
-                NormalColor = Theme.BgElevated,
-                HoverColor = Theme.Border,
-                BorderColor = Theme.Border,
-                Location = new Point(12, 30),
-                Size = new Size(52, 36)
-            };
+            var btnFile = RoundButton.CreateSecondary("Tệp", 52, 36);
+            btnFile.Font = Theme.FontSemiBold(8.5f);
+            btnFile.Location = new Point(12, 30);
             btnFile.Click += (s, e) => PickAndSendFile();
 
-            var btnClip = new RoundButton
-            {
-                Text = "Dán",
-                Font = Theme.FontSemiBold(8.5f),
-                NormalColor = Theme.BgElevated,
-                HoverColor = Theme.Border,
-                BorderColor = Theme.Border,
-                Location = new Point(70, 30),
-                Size = new Size(50, 36)
-            };
+            var btnClip = RoundButton.CreateSecondary("Dán", 50, 36);
+            btnClip.Font = Theme.FontSemiBold(8.5f);
+            btnClip.Location = new Point(70, 30);
             btnClip.Click += (s, e) =>
             {
                 try
@@ -248,8 +234,8 @@ namespace PassionRemote
             var bubble = new CardPanel
             {
                 CornerRadius = 11,
-                FillColor = rec.IsOutgoing ? Theme.Indigo : Theme.BgElevated,
-                BorderColor = rec.IsOutgoing ? Color.FromArgb(129, 140, 248) : Theme.Border
+                FillColor = rec.IsOutgoing ? Theme.Accent : Theme.BgSurface,
+                BorderColor = rec.IsOutgoing ? Theme.AccentHover : Theme.Border
             };
 
             string bodyText = rec.Text ?? "";
@@ -269,7 +255,7 @@ namespace PassionRemote
             {
                 Text = bodyText,
                 Font = Theme.FontRegular(9.5f),
-                ForeColor = Color.White,
+                ForeColor = rec.IsOutgoing ? Color.White : Theme.TextPrimary,
                 Location = new Point(12, 8),
                 Size = new Size(bubbleW - 24, measured.Height + 4),
                 BackColor = Color.Transparent,

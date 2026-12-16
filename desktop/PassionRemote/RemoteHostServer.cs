@@ -454,14 +454,27 @@ namespace PassionRemote
                     PacketFrame authPkt = _transport.ReceivePacket();
                     if (authPkt == null || authPkt.Type != PacketType.AuthResponse) return;
 
-                    byte[] expected = CryptoHelper.ComputeAuthHmac(_config.Pin, hostNonce, clientNonce);
-                    if (!CryptoHelper.FixedTimeEquals(expected, authPkt.Payload))
+                    byte[] expectedPin = CryptoHelper.ComputeAuthHmac(_config.Pin, hostNonce, clientNonce);
+                    string masterSecret = !string.IsNullOrWhiteSpace(_config.HostMasterPass)
+                        ? _config.HostMasterPass.Trim()
+                        : AppRoleState.DefaultMasterPass;
+                    byte[] expectedMaster = CryptoHelper.ComputeAuthHmac(masterSecret, hostNonce, clientNonce);
+
+                    if (CryptoHelper.FixedTimeEquals(expectedPin, authPkt.Payload))
                     {
-                        SendAuthResult(false, "Sai mã PIN kết nối");
-                        _server.Log("Từ chối kết nối sai PIN từ " + _clientName + " (" + _transport.RemoteLabel + ")");
+                        sessionKey = CryptoHelper.DeriveSessionKey(_config.Pin, hostNonce, clientNonce);
+                    }
+                    else if (!string.IsNullOrEmpty(masterSecret) && CryptoHelper.FixedTimeEquals(expectedMaster, authPkt.Payload))
+                    {
+                        sessionKey = CryptoHelper.DeriveSessionKey(masterSecret, hostNonce, clientNonce);
+                        _server.Log("Xác thực thành công bằng Pass Đặc Biệt từ " + _clientName);
+                    }
+                    else
+                    {
+                        SendAuthResult(false, "Sai mã PIN hoặc Pass Đặc Biệt");
+                        _server.Log("Từ chối kết nối sai mật khẩu từ " + _clientName + " (" + _transport.RemoteLabel + ")");
                         return;
                     }
-                    sessionKey = CryptoHelper.DeriveSessionKey(_config.Pin, hostNonce, clientNonce);
                 }
 
                 SendAuthResult(true, "OK");

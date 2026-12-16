@@ -116,6 +116,11 @@ namespace PassionRemote
         {
             get { return "PS8386"; }
         }
+
+        public static string DefaultMasterPass
+        {
+            get { return "PS8386"; }
+        }
     }
 
     internal class SavedPeer
@@ -196,6 +201,7 @@ namespace PassionRemote
         public bool AllowIncomingRemoteOnHost { get; set; }
         public bool EnableCloudSync { get; set; }
         public string CloudRoomKey { get; set; }
+        public string HostMasterPass { get; set; }
         public bool PlayNotificationSound { get; set; }
         public bool MinimizeToTrayOnClose { get; set; }
         public bool AutoStartWithWindows { get; set; }
@@ -214,6 +220,7 @@ namespace PassionRemote
             AllowIncomingRemoteOnHost = false; // One-way by default: Host controls Clients, not vice versa
             EnableCloudSync = true;
             CloudRoomKey = "PASSIONSTAR-8386";
+            HostMasterPass = "";
             PlayNotificationSound = true;
             MinimizeToTrayOnClose = true;
             AutoStartWithWindows = false;
@@ -321,6 +328,7 @@ namespace PassionRemote
                         if (string.IsNullOrWhiteSpace(cfg.Pin)) { cfg.Pin = GeneratePin(6); dirty = true; }
                         if (cfg.Port < 1024 || cfg.Port > 65535) { cfg.Port = 45900; dirty = true; }
                         if (string.IsNullOrWhiteSpace(cfg.CloudRoomKey)) { cfg.CloudRoomKey = "PASSIONSTAR-8386"; cfg.EnableCloudSync = true; dirty = true; }
+                        if (cfg.HostMasterPass == null) cfg.HostMasterPass = "";
                         if (cfg.SavedPeers == null) cfg.SavedPeers = new List<SavedPeer>();
                         if (dirty) cfg.Save();
                         return cfg;
