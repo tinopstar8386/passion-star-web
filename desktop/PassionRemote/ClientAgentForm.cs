@@ -176,7 +176,12 @@ namespace PassionRemote
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38f));  // Bottom Toggles
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));  // Secret Version Footer
 
-            // 1. HEADER
+            // 1. HEADER (Title + 1-click Update button on right!)
+            var headerTbl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent };
+            headerTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            headerTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96f));
+            headerTbl.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
             var headerPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
             headerPanel.Controls.Add(new Label
             {
@@ -198,7 +203,17 @@ namespace PassionRemote
             };
             headerPanel.Controls.Add(_lblConnState);
             _lblConnState.BringToFront();
-            root.Controls.Add(headerPanel, 0, 0);
+
+            var btnSelfUpd = RoundButton.CreateSecondary("↻ Cập nhật", 90, 28);
+            btnSelfUpd.Font = Theme.FontSemiBold(8.2f);
+            btnSelfUpd.Dock = DockStyle.Top;
+            btnSelfUpd.Height = 28;
+            btnSelfUpd.Margin = new Padding(6, 2, 0, 0);
+            btnSelfUpd.Click += (s, e) => SelfUpdateThisClient(btnSelfUpd);
+
+            headerTbl.Controls.Add(headerPanel, 0, 0);
+            headerTbl.Controls.Add(btnSelfUpd, 1, 0);
+            root.Controls.Add(headerTbl, 0, 0);
 
             // 2. CARD 1: IDENTITY + RENAME + PIN
             var idCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 4, 0, 10) };
@@ -345,7 +360,7 @@ namespace PassionRemote
             // 6. DISCREET VERSION FOOTER (5-click secret trigger!)
             var lblVersion = new Label
             {
-                Text = "PassionRemote Client v2.2",
+                Text = "PassionRemote Client v" + AppRoleState.AppVersion + " • " + Screen.AllScreens.Length + " màn hình",
                 Font = Theme.FontRegular(8f),
                 ForeColor = Theme.TextMuted,
                 Dock = DockStyle.Fill,
@@ -355,6 +370,38 @@ namespace PassionRemote
             root.Controls.Add(lblVersion, 0, 5);
 
             Controls.Add(root);
+        }
+
+        private void SelfUpdateThisClient(RoundButton btn)
+        {
+            btn.Enabled = false;
+            btn.Text = "Đang tải...";
+            new Thread(() =>
+            {
+                try
+                {
+                    byte[] bytes = SelfUpdater.DownloadLatestBinary(false);
+                    string err;
+                    if (!SelfUpdater.ApplyUpdateBytesAndRestart(bytes, false, out err))
+                    {
+                        SafeUi(() =>
+                        {
+                            btn.Enabled = true;
+                            btn.Text = "↻ Cập nhật";
+                            MessageBox.Show(this, "Không thể cập nhật: " + err, "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    SafeUi(() =>
+                    {
+                        btn.Enabled = true;
+                        btn.Text = "↻ Cập nhật";
+                        MessageBox.Show(this, "Lỗi tải cập nhật: " + ex.Message, "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    });
+                }
+            }) { IsBackground = true }.Start();
         }
 
         private void AddMiniToggle(FlowLayoutPanel parent, string label, bool initial, Action<bool> onChange)

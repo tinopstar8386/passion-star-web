@@ -18,6 +18,8 @@ namespace PassionRemote
         public string LanIp { get; set; }
         public int Port { get; set; }
         public bool IsHostApp { get; set; }
+        public string AppVersion { get; set; }
+        public int MonitorCount { get; set; }
         public long LastSeenUnixMs { get; set; }
         public string ActiveWindow { get; set; }
 
@@ -93,6 +95,7 @@ namespace PassionRemote
         private string _lastHandledTunnelReq = "";
         private string _lastHandledMsgReq = "";
         private string _lastHandledPowerReq = "";
+        private string _lastHandledUpdateReq = "";
 
         public bool IsHostWindowVisible { get; set; }
         public string CollectionName { get { return ComputeCollectionName(_config.CloudRoomKey); } }
@@ -306,6 +309,8 @@ namespace PassionRemote
                 { "lanIp", NetworkHelpers.GetPrimaryLanIp() },
                 { "port", _config.Port },
                 { "isHost", AppRoleState.IsCompiledAsHost ? 1 : 0 },
+                { "ver", AppRoleState.AppVersion },
+                { "mons", System.Windows.Forms.Screen.AllScreens.Length },
                 { "lastSeenUtc", _lastHeartbeatMs },
                 { "winEnc", EncryptString(activeWin) }
             };
@@ -360,6 +365,15 @@ namespace PassionRemote
                 _lastHandledPowerReq = pwrReq;
                 HandleCloudPowerCommand(pwrReq, GetStr(rawDoc, "powerEnc"));
             }
+
+            // E. Cloud Remote Self-Update Command (PIN/MasterPass-verified, downloads official GitHub Client exe!)
+            string updReq = GetStr(rawDoc, "updateReqId");
+            string updDone = GetStr(rawDoc, "updateDoneId");
+            if (!string.IsNullOrEmpty(updReq) && updReq != updDone && updReq != _lastHandledUpdateReq)
+            {
+                _lastHandledUpdateReq = updReq;
+                HandleCloudUpdateCommand(updReq, GetStr(rawDoc, "updateEnc"));
+            }
         }
 
         private void HandleSnapshotCommand(string reqId)
@@ -369,7 +383,7 @@ namespace PassionRemote
                 byte[] jpeg;
                 using (var cap = new ScreenCaptureEngine())
                 {
-                    jpeg = cap.CaptureSnapshotJpeg(960, 56);
+                    jpeg = cap.CaptureSnapshotJpeg(1600, 56);
                 }
                 string activeWin = NativeMethods.GetActiveWindowTitle();
                 long now = UtcNowMs();
@@ -515,6 +529,48 @@ namespace PassionRemote
                 }
             }
             catch { }
+        }
+
+        private void HandleCloudUpdateCommand(string reqId, string updateEnc)
+        {
+            try
+            {
+                PatchFields(_config.MachineId, new Dictionary<string, object>
+                {
+                    { "updateDoneId", reqId },
+                    { "lastSeenUtc", UtcNowMs() }
+                });
+
+                if (AppRoleState.IsCompiledAsHost) return;
+
+                string json = DecryptString(updateEnc);
+                if (string.IsNullOrEmpty(json)) return;
+                var ser = new JavaScriptSerializer();
+                var dict = ser.Deserialize<Dictionary<string, object>>(json);
+                if (dict == null || !dict.ContainsKey("pinHash")) return;
+
+                string expectedPin = ComputePinVerificationHash(_config.Pin, reqId);
+                string masterSecret = !string.IsNullOrWhiteSpace(_config.HostMasterPass)
+                    ? _config.HostMasterPass.Trim()
+                    : AppRoleState.DefaultMasterPass;
+                string expectedMaster = ComputePinVerificationHash(masterSecret, reqId);
+                string provided = Convert.ToString(dict["pinHash"]);
+                if (!string.Equals(expectedPin, provided, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(expectedMaster, provided, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                Log("Host yêu cầu tự cập nhật qua Cloud — đang tải bản Client mới nhất...");
+                byte[] newBytes = SelfUpdater.DownloadLatestBinary(false);
+                string err;
+                if (!SelfUpdater.ApplyUpdateBytesAndRestart(newBytes, true, out err))
+                {
+                    Log("Lỗi tự cập nhật: " + err);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Lỗi Cloud update: " + ex.Message);
+            }
         }
 
         public static string ComputePinVerificationHash(string pin, string reqId)
@@ -707,6 +763,29 @@ namespace PassionRemote
             }
         }
 
+        public bool SendCloudUpdateCommand(string targetMachineId, string pinOrMaster)
+        {
+            try
+            {
+                string reqId = AppConfig.GenerateId(10);
+                var ser = new JavaScriptSerializer();
+                string json = ser.Serialize(new Dictionary<string, object>
+                {
+                    { "pinHash", ComputePinVerificationHash(pinOrMaster, reqId) }
+                });
+                PatchFields(targetMachineId, new Dictionary<string, object>
+                {
+                    { "updateReqId", reqId },
+                    { "updateEnc", EncryptString(json) }
+                });
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public void DeleteDocumentForTest(string docId)
         {
             try
@@ -779,6 +858,8 @@ namespace PassionRemote
                 LanIp = GetStr(f, "lanIp"),
                 Port = (int)GetLong(f, "port"),
                 IsHostApp = GetLong(f, "isHost") == 1,
+                AppVersion = GetStr(f, "ver"),
+                MonitorCount = (int)Math.Max(1, GetLong(f, "mons")),
                 LastSeenUnixMs = GetLong(f, "lastSeenUtc"),
                 ActiveWindow = DecryptString(GetStr(f, "winEnc")),
                 TunnelUrl = DecryptString(GetStr(f, "tunnelUrlEnc")),

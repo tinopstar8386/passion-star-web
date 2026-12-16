@@ -33,6 +33,7 @@ namespace PassionRemote
         DeviceInfoReply = 0x26,
         SnapshotQuery = 0x27,
         SnapshotReply = 0x28,
+        SelfUpdatePush = 0x29,
 
         ChatMessage = 0x30,
         ChatAck = 0x31,
@@ -67,6 +68,10 @@ namespace PassionRemote
 
     internal static class AppRoleState
     {
+        public const string AppVersion = "2.3.0";
+        public const string HostUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Host.exe";
+        public const string ClientUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Client.exe";
+
         // SHA-256 hash of default hidden unlock code "PS8386" (case-insensitive uppercase)
         // Stored as hash so plaintext code is not exposed if inspected.
         private const string DefaultAdminCodeSha256 = "F13A1E28C58E4042465CAB2DC2B6F6746F793D24ABBDF2FF0292439FC678E141";
@@ -129,12 +134,22 @@ namespace PassionRemote
         public string DeviceCode { get; set; }
         public string Name { get; set; }
         public string Alias { get; set; }
+        public string Group { get; set; } // "MC" or "TL" (Trợ lí)
         public string Address { get; set; }
         public int Port { get; set; }
         public string SavedPin { get; set; }
         public bool Pinned { get; set; }
         public long LastSeenUtc { get; set; }
         public long LastConnectedUtc { get; set; }
+
+        public string NormalizedGroup
+        {
+            get
+            {
+                if (string.Equals(Group, "TL", StringComparison.OrdinalIgnoreCase)) return "TL";
+                return "MC";
+            }
+        }
 
         public string DisplayName
         {
@@ -156,6 +171,8 @@ namespace PassionRemote
         public string TailscaleIp { get; set; }
         public int Port { get; set; }
         public bool IsHostApp { get; set; }
+        public string AppVersion { get; set; }
+        public int MonitorCount { get; set; }
         public DateTime LastSeen { get; set; }
         public bool IsOnline
         {
@@ -379,7 +396,8 @@ namespace PassionRemote
             bool? pinned = null,
             string alias = null,
             string deviceCode = null,
-            bool markConnectedNow = false)
+            bool markConnectedNow = false,
+            string group = null)
         {
             if (SavedPeers == null) SavedPeers = new List<SavedPeer>();
             SavedPeer existing = null;
@@ -402,6 +420,7 @@ namespace PassionRemote
                     DeviceCode = !string.IsNullOrEmpty(deviceCode) ? deviceCode : GenerateDeviceCode(finalId),
                     Name = string.IsNullOrEmpty(name) ? address : name,
                     Alias = alias ?? "",
+                    Group = string.IsNullOrEmpty(group) ? "MC" : group,
                     Address = address,
                     Port = port > 0 ? port : 45900,
                     SavedPin = pin ?? "",
@@ -418,6 +437,7 @@ namespace PassionRemote
                 else if (string.IsNullOrEmpty(existing.DeviceCode)) existing.DeviceCode = GenerateDeviceCode(existing.Id);
                 if (!string.IsNullOrEmpty(name)) existing.Name = name;
                 if (alias != null) existing.Alias = alias;
+                if (!string.IsNullOrEmpty(group)) existing.Group = group;
                 if (!string.IsNullOrEmpty(address)) existing.Address = address;
                 if (port > 0) existing.Port = port;
                 if (pin != null) existing.SavedPin = pin;

@@ -109,6 +109,8 @@ namespace PassionRemote
                     { "name", _config.MachineName },
                     { "port", ListeningPort },
                     { "host", AppRoleState.IsCompiledAsHost ? 1 : 0 },
+                    { "ver", AppRoleState.AppVersion },
+                    { "mons", System.Windows.Forms.Screen.AllScreens.Length },
                     { "ts", NetworkHelpers.GetTailscaleIp() }
                 };
                 byte[] bytes = Encoding.UTF8.GetBytes(serializer.Serialize(payload));
@@ -164,6 +166,8 @@ namespace PassionRemote
                         TailscaleIp = dict.ContainsKey("ts") ? Convert.ToString(dict["ts"]) : "",
                         Port = dict.ContainsKey("port") ? Convert.ToInt32(dict["port"]) : ListeningPort,
                         IsHostApp = isHostApp,
+                        AppVersion = dict.ContainsKey("ver") ? Convert.ToString(dict["ver"]) : "",
+                        MonitorCount = dict.ContainsKey("mons") ? Convert.ToInt32(dict["mons"]) : 1,
                         LastSeen = DateTime.UtcNow
                     };
 
@@ -618,6 +622,13 @@ namespace PassionRemote
                         }
                         break;
 
+                    case PacketType.SelfUpdatePush:
+                        if (IsAuthenticatedCommand && !AppRoleState.IsCompiledAsHost)
+                        {
+                            HandleSelfUpdatePush(frame.Payload);
+                        }
+                        break;
+
                     case PacketType.ClipboardSync:
                         if (IsAuthenticatedRemote || IsAuthenticatedCommand)
                         {
@@ -716,7 +727,7 @@ namespace PassionRemote
                 byte[] jpeg;
                 using (var cap = new ScreenCaptureEngine())
                 {
-                    jpeg = cap.CaptureSnapshotJpeg(960, 62);
+                    jpeg = cap.CaptureSnapshotJpeg(1600, 62);
                 }
                 string activeWin = NativeMethods.GetActiveWindowTitle();
                 using (var ms = new MemoryStream((jpeg != null ? jpeg.Length : 0) + 128))
@@ -727,6 +738,27 @@ namespace PassionRemote
                     if (jpeg != null && jpeg.Length > 0) bw.Write(jpeg);
                     _transport.SendPacket(PacketType.SnapshotReply, ms.ToArray());
                 }
+            }
+
+            private void HandleSelfUpdatePush(byte[] exeBytes)
+            {
+                string err;
+                bool valid = SelfUpdater.ValidatePeBinary(exeBytes, out err);
+                using (var ms = new MemoryStream())
+                using (var bw = new BinaryWriter(ms))
+                {
+                    BinaryPacketIO.WriteString(bw, valid ? "UPDATE_OK" : ("UPDATE_ERR:" + err));
+                    _transport.SendPacket(PacketType.ChatAck, ms.ToArray());
+                }
+                if (!valid) return;
+
+                _server.Log("Nhận bản cập nhật mới từ Host Chủ — đang tự cập nhật & khởi động lại...");
+                new Thread(() =>
+                {
+                    Thread.Sleep(350);
+                    string applyErr;
+                    SelfUpdater.ApplyUpdateBytesAndRestart(exeBytes, true, out applyErr);
+                }) { IsBackground = false }.Start();
             }
 
             private void HandleIncomingChat(byte[] payload)

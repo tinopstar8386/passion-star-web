@@ -11,55 +11,60 @@ namespace PassionRemote
     {
         public static bool IsDarkTheme = true;
 
-        // Dynamic palette (defaults to Host Dark Violet)
-        public static Color BgRoot = Color.FromArgb(11, 7, 20);          // #0B0714 Obsidian Violet
-        public static Color BgSurface = Color.FromArgb(20, 14, 36);      // #140E24 Deep Royal Night
-        public static Color BgElevated = Color.FromArgb(30, 22, 54);     // #1E1636 Velvet Purple
-        public static Color BgSelected = Color.FromArgb(46, 31, 84);     // #2E1F54 Active Violet
-        public static Color BgInput = Color.FromArgb(15, 10, 28);        // #0F0A1C
-        public static Color Border = Color.FromArgb(56, 41, 96);         // #382960 Amethyst Border
-        public static Color BorderFocus = Color.FromArgb(168, 85, 247);  // #A855F7 Electric Violet
+        // Modern Carbon Graphite + Ice Cyan sleek tech theme for Host
+        public static Color BgRoot = Color.FromArgb(9, 9, 11);           // #09090B Pure Carbon
+        public static Color BgSurface = Color.FromArgb(17, 17, 20);      // #111114 Matte Graphite
+        public static Color BgElevated = Color.FromArgb(26, 26, 31);     // #1A1A1F Zinc Elevated
+        public static Color BgSelected = Color.FromArgb(20, 35, 52);     // #142334 Frosted Cobalt
+        public static Color BgInput = Color.FromArgb(12, 12, 15);        // #0C0C0F
+        public static Color Border = Color.FromArgb(40, 40, 48);         // #282830 Hairline Neutral
+        public static Color BorderFocus = Color.FromArgb(56, 189, 248);  // #38BDF8 Ice Cyan
 
-        public static Color TextPrimary = Color.FromArgb(245, 243, 255); // #F5F3FF
-        public static Color TextSecondary = Color.FromArgb(184, 174, 214); // #B8AED6
-        public static Color TextMuted = Color.FromArgb(124, 112, 162);   // #7C70A2
+        public static Color TextPrimary = Color.FromArgb(250, 250, 250); // #FAFAFA Crisp White
+        public static Color TextSecondary = Color.FromArgb(161, 161, 170); // #A1A1AA Zinc-400
+        public static Color TextMuted = Color.FromArgb(113, 113, 122);   // #71717A Zinc-500
 
-        public static Color Accent = Color.FromArgb(139, 92, 246);       // #8B5CF6 Violet
-        public static Color AccentHover = Color.FromArgb(167, 139, 250); // #A78BFA Lavender
-        public static Color Indigo = Color.FromArgb(124, 58, 237);       // #7C3AED Deep Violet
-        public static Color IndigoHover = Color.FromArgb(159, 103, 255);
+        public static Color Accent = Color.FromArgb(14, 165, 233);       // #0EA5E9 Tech Sky
+        public static Color AccentHover = Color.FromArgb(56, 189, 248);  // #38BDF8 Ice Cyan
+        public static Color Indigo = Color.FromArgb(6, 182, 212);        // #06B6D4 Cyan-500
+        public static Color IndigoHover = Color.FromArgb(34, 211, 238);  // #22D3EE
         public static Color Success = Color.FromArgb(16, 185, 129);      // #10B981 Emerald
         public static Color Warning = Color.FromArgb(245, 158, 11);      // #F59E0B Amber
-        public static Color Danger = Color.FromArgb(239, 68, 68);        // #EF4444 Red
+        public static Color Danger = Color.FromArgb(239, 68, 68);        // #EF4444 Crimson
 
-        public static Color SecondaryBtnText = Color.FromArgb(245, 243, 255);
-        public static Color DisabledBg = Color.FromArgb(38, 30, 60);
+        public static Color SecondaryBtnText = Color.FromArgb(244, 244, 245);
+        public static Color DisabledBg = Color.FromArgb(28, 28, 34);
+
+        public static void ApplyHostModernDark()
+        {
+            IsDarkTheme = true;
+            BgRoot = Color.FromArgb(9, 9, 11);
+            BgSurface = Color.FromArgb(17, 17, 20);
+            BgElevated = Color.FromArgb(26, 26, 31);
+            BgSelected = Color.FromArgb(20, 35, 52);
+            BgInput = Color.FromArgb(12, 12, 15);
+            Border = Color.FromArgb(40, 40, 48);
+            BorderFocus = Color.FromArgb(56, 189, 248);
+
+            TextPrimary = Color.FromArgb(250, 250, 250);
+            TextSecondary = Color.FromArgb(161, 161, 170);
+            TextMuted = Color.FromArgb(113, 113, 122);
+
+            Accent = Color.FromArgb(14, 165, 233);
+            AccentHover = Color.FromArgb(56, 189, 248);
+            Indigo = Color.FromArgb(6, 182, 212);
+            IndigoHover = Color.FromArgb(34, 211, 238);
+            Success = Color.FromArgb(16, 185, 129);
+            Warning = Color.FromArgb(245, 158, 11);
+            Danger = Color.FromArgb(239, 68, 68);
+
+            SecondaryBtnText = Color.FromArgb(244, 244, 245);
+            DisabledBg = Color.FromArgb(28, 28, 34);
+        }
 
         public static void ApplyHostDarkViolet()
         {
-            IsDarkTheme = true;
-            BgRoot = Color.FromArgb(11, 7, 20);
-            BgSurface = Color.FromArgb(20, 14, 36);
-            BgElevated = Color.FromArgb(31, 22, 56);
-            BgSelected = Color.FromArgb(49, 32, 92);
-            BgInput = Color.FromArgb(14, 9, 26);
-            Border = Color.FromArgb(58, 42, 98);
-            BorderFocus = Color.FromArgb(168, 85, 247);
-
-            TextPrimary = Color.FromArgb(245, 243, 255);
-            TextSecondary = Color.FromArgb(186, 176, 218);
-            TextMuted = Color.FromArgb(126, 114, 166);
-
-            Accent = Color.FromArgb(139, 92, 246);
-            AccentHover = Color.FromArgb(167, 139, 250);
-            Indigo = Color.FromArgb(124, 58, 237);
-            IndigoHover = Color.FromArgb(156, 102, 255);
-            Success = Color.FromArgb(34, 197, 94);
-            Warning = Color.FromArgb(250, 204, 21);
-            Danger = Color.FromArgb(239, 68, 68);
-
-            SecondaryBtnText = Color.FromArgb(245, 243, 255);
-            DisabledBg = Color.FromArgb(38, 30, 60);
+            ApplyHostModernDark();
         }
 
         public static void ApplyClientSoftGreen()
@@ -130,9 +135,9 @@ namespace PassionRemote
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.Transparent);
 
-                Color c1 = IsDarkTheme ? Color.FromArgb(139, 92, 246) : Color.FromArgb(52, 211, 153);
-                Color c2 = IsDarkTheme ? Color.FromArgb(76, 29, 149) : Color.FromArgb(16, 185, 129);
-                Color dot = IsDarkTheme ? Color.FromArgb(216, 180, 254) : Color.FromArgb(236, 253, 245);
+                Color c1 = IsDarkTheme ? Color.FromArgb(14, 165, 233) : Color.FromArgb(52, 211, 153);
+                Color c2 = IsDarkTheme ? Color.FromArgb(24, 24, 27) : Color.FromArgb(16, 185, 129);
+                Color dot = IsDarkTheme ? Color.FromArgb(56, 189, 248) : Color.FromArgb(236, 253, 245);
 
                 using (var bgPath = CreateRoundRect(new Rectangle(2, 2, 60, 60), 16))
                 using (var bgBrush = new LinearGradientBrush(new Rectangle(0, 0, 64, 64), c1, c2, 45f))
@@ -298,7 +303,7 @@ namespace PassionRemote
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var track = new Rectangle(1, 2, Width - 3, Height - 5);
-            Color offColor = Theme.IsDarkTheme ? Color.FromArgb(62, 48, 96) : Color.FromArgb(182, 214, 198);
+            Color offColor = Theme.IsDarkTheme ? Color.FromArgb(52, 52, 62) : Color.FromArgb(182, 214, 198);
             Color trackColor = Checked ? Theme.Accent : offColor;
             using (var path = Theme.CreateRoundRect(track, track.Height / 2))
             using (var br = new SolidBrush(trackColor))

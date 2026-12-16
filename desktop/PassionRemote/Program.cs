@@ -93,6 +93,12 @@ namespace PassionRemote
                     devCode.Length == 9 && AppConfig.FormatDeviceCode(devCode).Length == 11,
                     AppConfig.FormatDeviceCode(devCode));
 
+                string valErr;
+                byte[] selfExeBytes = File.ReadAllBytes(Application.ExecutablePath);
+                assert("SelfUpdater PE binary validator",
+                    SelfUpdater.ValidatePeBinary(selfExeBytes, out valErr) && !SelfUpdater.ValidatePeBinary(new byte[] { 1, 2, 3 }, out valErr),
+                    (selfExeBytes.Length / 1024) + " KB valid PE");
+
                 // 1. Crypto AES-256 + HMAC test
                 byte[] n1 = CryptoHelper.GenerateRandomBytes(16);
                 byte[] n2 = CryptoHelper.GenerateRandomBytes(16);

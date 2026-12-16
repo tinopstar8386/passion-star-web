@@ -1,30 +1,34 @@
-# PassionRemote v2.2 — Điều khiển 1 Chiều, Pass Đặc Biệt, Cloud Tự Động & Giám sát
+# PassionRemote v2.3.0 — Quản lý Máy MC & Trợ lí, Chụp Đa Màn Hình & Tự Cập Nhật 1 Chạm
 
-Gồm **2 file `.exe` độc lập (~271 KB mỗi file, không cần cài đặt, không cần Tailscale)** chạy trực tiếp trên Windows 10/11:
+Gồm **2 file `.exe` độc lập (~294 KB mỗi file, không cần cài đặt, không cần Tailscale)** chạy trực tiếp trên Windows 10/11:
 
-- 🟣 **[PassionRemote_Host.exe](../../PassionRemote_Host.exe)** — **Host Chủ** (giao diện **Tím Đen Pro**, font **Bahnschrift** mạnh mẽ, tự thu phóng mượt)
-- 🟢 **[PassionRemote_Client.exe](../../PassionRemote_Client.exe)** — **Máy Kết Nối LAN / MC** (giao diện **Xanh Lá Nhẹ dịu mắt**, chỉ 1 chiều, có mã ẩn mở quyền Host)
+- 💠 **[PassionRemote_Host.exe](../../PassionRemote_Host.exe)** — **Host Chủ** (giao diện hiện đại **Carbon Graphite + Ice Cyan**, phân loại 2 menu **Máy MC** & **Trợ lí**)
+- 🟢 **[PassionRemote_Client.exe](../../PassionRemote_Client.exe)** — **Máy Con LAN / MC / Trợ lí** (giao diện **Xanh Lá Nhẹ**, 1 chiều, nút `↻ Cập nhật`, mã ẩn `PS8386`)
 
 ---
 
-## Điểm nổi bật bản v2.2
+## Tính năng nổi bật bản v2.3.0
 
-1. **Pass Đặc Biệt (Master Pass — Kết nối mọi máy không cần thu thập PIN)**:
-   - Trên `PassionRemote_Host.exe`, bấm nút **`★ Nhập Pass Chủ`** (góc trên bên phải thanh Thiết bị) hoặc vào **Cài đặt → Pass Đặc Biệt** rồi nhập **`PS8386`**.
-   - Từ lúc đó bạn bấm **Điều khiển 1 chạm / Xem màn hình / Chụp màn hình / Khóa máy / Tắt máy** tới **bất kỳ máy con nào** là vào thẳng ngay lập tức, **không cần xin PIN từng máy, không hiện hộp hỏi cho phép**.
+1. **Giao diện Host hiện đại (Carbon Graphite + Ice Cyan)**:
+   - Tông màu đen than sạch sang trọng (`#09090B` / `#111114`), viền hairline tinh tế và điểm nhấn xanh băng (`#0EA5E9` / `#38BDF8`) kết hợp font tiêu đề **Bahnschrift** sắc nét, thu phóng cửa sổ tự do ở mọi mức DPI.
 
-2. **Thông báo tin nhắn gọn nhẹ (tự mờ sau ~2 giây)**:
-   - Khung thông báo góc màn hình máy MC được thu gọn (`298 × 108px`), bỏ dòng địa chỉ IP thừa ở dưới.
-   - Hiện gọn ~2,2 giây rồi **tự mờ dần biến mất** (nếu di chuột vào, bấm trả lời nhanh hoặc bấm **Ghim** thì sẽ tạm giữ lại).
+2. **Phân loại riêng 2 nhóm: `Máy MC` và `Máy Trợ lí`**:
+   - **2 menu riêng biệt** trên thanh bên trái Host: **`Máy MC`** và **`Trợ lí`**.
+   - Chọn bất kỳ máy con nào → bấm 1 chạm **`[ Máy MC ]`** hoặc **`[ Máy Trợ lí ]`** ngay trên khung chi tiết để phân loại (lưu bền vững theo `MachineId`).
+   - Tab **`Giám sát`** cũng tách rõ 2 khu vực **MÁY MC** và **MÁY TRỢ LÍ** kèm bộ lọc nhanh `[ Tất cả máy | Chỉ Máy MC | Chỉ Trợ lí ]`.
+   - Tab **`Tin nhắn`** hỗ trợ gửi riêng cho **Tất cả Máy MC**, **Tất cả Máy Trợ lí**, hoặc **Tất cả máy Online**.
 
-3. **Giao diện thu phóng linh hoạt & 2 bảng màu phân biệt rõ ràng**:
-   - **Host**: Tím đen mạnh mẽ + thanh chia `SplitContainer` kéo giãn tùy ý, co giãn mượt ở mọi kích thước màn hình & mọi mức DPI Windows (không mất chữ, không cắt nút).
-   - **Client**: Xanh lá mint nhẹ nhàng, sạch sẽ, cho phép kéo đổi kích thước cửa sổ thoải mái.
+3. **Chụp trọn bộ 2+ màn hình cho máy MC đa màn hình**:
+   - Khi máy con có **2 màn hình trở lên**, ảnh chụp Giám sát tự động chụp **toàn bộ Virtual Desktop** (ghép cả **M1** và **M2** cạnh nhau rõ nét kèm đường ngăn & nhãn `M1`/`M2`, tối đa `1600px` ngang). Thẻ giám sát của máy 2 màn tự mở rộng để nhìn rõ cả 2 màn.
 
-4. **Kết nối Nhà ↔ Công ty tự động (Cloud Sync mã hóa AES-256) & Giám sát Refresh**:
-   - Máy công ty ở chế độ chờ thông minh (không mở đường hầm liên tục).
-   - Tab **Giám sát** cho phép bấm **Chụp tất cả (Refresh)** để lấy ảnh màn hình + tên cửa sổ đang mở của từng máy con.
-   - Khi bấm **Điều khiển 1 chạm** từ nhà, Host tự đánh thức máy công ty mở đường hầm Cloudflare Edge VN và kết nối tự động.
+4. **Tự cập nhật 1 chạm — Không bao giờ phải copy file thủ công sang máy Client nữa!**:
+   - **Từ máy Host**:
+     - Bấm **`↑ Cập nhật Client`** trên từng máy, HOẶC vào **Cài đặt → `↑ Cập nhật TẤT CẢ máy con`** (trên LAN đẩy thẳng file mới qua TCP chỉ mất ~1 giây; máy ở xa qua Internet tự tải từ GitHub Raw). Máy con tự thay file `.exe` và khởi động lại ngầm trong **2 giây**.
+     - Bấm **`↻ Cập nhật máy Host này`** để tự tải bản Host mới nhất từ GitHub.
+   - **Trên máy Client**: Bấm nút **`↻ Cập nhật`** góc trên bên phải để tự tải bản mới nhất từ GitHub & khởi động lại ngay.
+   - *(Lưu ý: Cần chép bản **v2.3.0** này sang các máy Client **1 lần cuối cùng** để các máy có sẵn tính năng tự cập nhật; từ bản v2.4+ trở đi chỉ cần bấm nút cập nhật trên Host là xong!)*
 
-5. **Mã ẩn mở khóa Host trên máy con (`PassionRemote_Client.exe`)**:
-   - Nhấn **`Ctrl + Shift + Alt + A`** hoặc bấm **5 lần liên tiếp** vào dòng **`PassionRemote Client v2.2`** → nhập **`PS8386`** để mở tạm giao diện Host Chủ ngay trên máy LAN. Đóng cửa sổ tự khóa lại chế độ Client.
+5. **Pass Đặc Biệt (`PS8386`) & Thông báo gọn tự mờ sau 2 giây**:
+   - Nhập `PS8386` vào **`★ Nhập Pass Chủ`** trên Host để điều khiển/chụp ảnh/khóa/cập nhật mọi máy con không cần xin PIN từng máy.
+   - Thông báo tin nhắn bên máy MC hiện gọn (`298 × 108px`), tự mờ dần sau ~2,2 giây.
+   - Mã ẩn mở tạm giao diện Host trên máy Client: **`Ctrl + Shift + Alt + A`** hoặc bấm 5 lần dòng phiên bản → nhập **`PS8386`**.

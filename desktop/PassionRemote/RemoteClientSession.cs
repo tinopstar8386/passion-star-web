@@ -418,6 +418,68 @@ namespace PassionRemote
             }
         }
 
+        public static QuickSendResult PushSelfUpdate(
+            AppConfig config,
+            string targetAddress,
+            int targetPort,
+            string pin,
+            byte[] newClientExeBytes)
+        {
+            string valErr;
+            if (!SelfUpdater.ValidatePeBinary(newClientExeBytes, out valErr))
+                return new QuickSendResult { Success = false, ErrorMessage = valErr };
+
+            IRemoteTransport transport = null;
+            try
+            {
+                transport = OpenTransport(targetAddress, targetPort, 6000);
+                string hName, hId, devCode, err;
+                List<string> mons;
+                bool authFailed;
+
+                if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
+                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                {
+                    return new QuickSendResult
+                    {
+                        Success = false,
+                        WrongPinOrAuthRequired = authFailed,
+                        ErrorMessage = err,
+                        RemoteHostName = hName,
+                        RemoteHostId = hId,
+                        RemoteDeviceCode = devCode
+                    };
+                }
+
+                transport.SendPacket(PacketType.SelfUpdatePush, newClientExeBytes);
+                PacketFrame ack = transport.ReceivePacket();
+                string ackText = "";
+                if (ack != null && ack.Type == PacketType.ChatAck && ack.Payload.Length >= 4)
+                {
+                    using (var br = new BinaryReader(new MemoryStream(ack.Payload)))
+                        ackText = BinaryPacketIO.ReadString(br);
+                }
+                bool ok = ackText == "UPDATE_OK";
+                try { transport.SendPacket(PacketType.Disconnect, new byte[0]); } catch { }
+                return new QuickSendResult
+                {
+                    Success = ok,
+                    ErrorMessage = ok ? "" : (string.IsNullOrEmpty(ackText) ? "Máy con chưa hỗ trợ nhận cập nhật tự động (cần chép bản v2.3 lần cuối này)." : ackText),
+                    RemoteHostName = hName,
+                    RemoteHostId = hId,
+                    RemoteDeviceCode = devCode
+                };
+            }
+            catch (Exception ex)
+            {
+                return new QuickSendResult { Success = false, ErrorMessage = ex.Message };
+            }
+            finally
+            {
+                if (transport != null) transport.Dispose();
+            }
+        }
+
         public static QuickSendResult SendQuickClipboard(
             AppConfig config,
             string targetAddress,

@@ -9,6 +9,8 @@ namespace PassionRemote
     {
         NavConnect,
         NavDevices,
+        NavMc,
+        NavAssistant,
         NavMonitor,
         NavMessages,
         NavSettings,
@@ -60,6 +62,21 @@ namespace PassionRemote
                             using (var bg = new SolidBrush(Theme.BgSurface)) g.FillPath(bg, p2);
                             g.DrawPath(pen, p2);
                         }
+                        break;
+
+                    case VectorIconKind.NavMc:
+                        // Crisp studio microphone icon for Máy MC
+                        using (var mic = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + w * 0.34f, y + h * 0.12f, w * 0.32f, h * 0.44f)), 5))
+                            g.DrawPath(pen, mic);
+                        g.DrawArc(pen, x + w * 0.22f, y + h * 0.30f, w * 0.56f, h * 0.42f, 0, 180);
+                        g.DrawLine(pen, x + w * 0.50f, y + h * 0.72f, x + w * 0.50f, y + h * 0.88f);
+                        g.DrawLine(pen, x + w * 0.34f, y + h * 0.88f, x + w * 0.66f, y + h * 0.88f);
+                        break;
+
+                    case VectorIconKind.NavAssistant:
+                        // Crisp user + desk / headset icon for Máy Trợ lí
+                        g.DrawEllipse(pen, x + w * 0.32f, y + h * 0.14f, w * 0.36f, h * 0.36f);
+                        g.DrawArc(pen, x + w * 0.16f, y + h * 0.54f, w * 0.68f, h * 0.48f, 180, 180);
                         break;
 
                     case VectorIconKind.NavMonitor:

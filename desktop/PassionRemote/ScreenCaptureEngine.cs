@@ -410,19 +410,65 @@ namespace PassionRemote
             }
         }
 
+        public static Rectangle GetAllMonitorsVirtualBounds()
+        {
+            var screens = Screen.AllScreens;
+            if (screens.Length <= 1) return GetMonitorBounds(0);
+
+            int vx = NativeMethods.GetSystemMetrics(NativeMethods.SM_XVIRTUALSCREEN);
+            int vy = NativeMethods.GetSystemMetrics(NativeMethods.SM_YVIRTUALSCREEN);
+            int vw = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXVIRTUALSCREEN);
+            int vh = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYVIRTUALSCREEN);
+            if (vw > 0 && vh > 0)
+                return new Rectangle(vx, vy, vw, vh);
+            return GetMonitorBounds(0);
+        }
+
         public byte[] CaptureSnapshotJpeg(int maxWidth, int jpegQuality)
         {
-            Rectangle bounds = GetMonitorBounds(0);
+            var screens = Screen.AllScreens;
+            bool multiMonitor = screens.Length > 1;
+            Rectangle bounds = multiMonitor ? GetAllMonitorsVirtualBounds() : GetMonitorBounds(0);
             if (bounds.Width <= 0 || bounds.Height <= 0) return null;
 
-            double scale = (bounds.Width > maxWidth) ? ((double)maxWidth / bounds.Width) : 1.0;
+            // Automatically give multi-monitor PCs wider resolution so BOTH monitors stay crisp & readable!
+            int targetMaxW = multiMonitor ? Math.Max(maxWidth, 1600) : Math.Max(maxWidth, 1080);
+            double scale = (bounds.Width > targetMaxW) ? ((double)targetMaxW / bounds.Width) : 1.0;
             int dstW = Math.Max(320, ((int)Math.Round(bounds.Width * scale)) & ~1);
             int dstH = Math.Max(180, ((int)Math.Round(bounds.Height * scale)) & ~1);
 
             using (var raw = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
             {
+                if (multiMonitor)
+                {
+                    using (var gClear = Graphics.FromImage(raw))
+                        gClear.Clear(Color.FromArgb(12, 12, 16));
+                }
+
                 if (!CaptureRawWithBitBlt(bounds, raw)) return null;
                 DrawCursorOnBitmap(raw, bounds);
+
+                // Draw clean subtle monitor separator & corner tag M1 / M2 when multi-monitor
+                if (multiMonitor)
+                {
+                    using (var g = Graphics.FromImage(raw))
+                    using (var badgeBg = new SolidBrush(Color.FromArgb(170, 9, 9, 11)))
+                    using (var badgeFg = new SolidBrush(Color.FromArgb(56, 189, 248)))
+                    using (var divPen = new Pen(Color.FromArgb(180, 56, 189, 248), 3f))
+                    using (var fnt = new Font("Segoe UI", 16f, FontStyle.Bold))
+                    {
+                        for (int i = 0; i < screens.Length; i++)
+                        {
+                            var sb = screens[i].Bounds;
+                            int rx = sb.X - bounds.X;
+                            int ry = sb.Y - bounds.Y;
+                            if (i > 0)
+                                g.DrawLine(divPen, rx, ry, rx, ry + sb.Height);
+                            g.FillRectangle(badgeBg, rx + 10, ry + 10, 56, 32);
+                            g.DrawString("M" + (i + 1), fnt, badgeFg, rx + 18, ry + 12);
+                        }
+                    }
+                }
 
                 if (dstW == bounds.Width && dstH == bounds.Height)
                 {
