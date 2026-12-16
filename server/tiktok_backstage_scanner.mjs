@@ -23,6 +23,7 @@ const BROWSER_CANDIDATES = [
 ];
 
 let browserProc = null;
+let browserIsHeadless = false;
 
 export const scanProgress = {
     scanning: false,
@@ -69,11 +70,41 @@ async function fetchCdpTargets() {
     }
 }
 
-async function ensureBrowserRunning(initialUrl = 'https://live-backstage.tiktok.com/') {
+async function closeExistingCdpBrowser() {
+    const targets = await fetchCdpTargets();
+    if (!targets || !Array.isArray(targets)) return;
+    const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+    if (page) {
+        const tmp = new CdpClient(page.webSocketDebuggerUrl);
+        try {
+            await tmp.connect();
+            await tmp.send('Browser.close').catch(() => {});
+        } catch (_) {}
+        finally { tmp.close(); }
+    }
+    try { browserProc?.kill(); } catch (_) {}
+    browserProc = null;
+    browserIsHeadless = false;
+    // Đợi tiến trình nhả lock profile
+    for (let i = 0; i < 15; i++) {
+        await sleep(200);
+        const check = await fetchCdpTargets();
+        if (!check) break;
+    }
+}
+
+async function ensureBrowserRunning(initialUrl = 'https://live-backstage.tiktok.com/', { headless = true } = {}) {
     let targets = await fetchCdpTargets();
     if (targets && Array.isArray(targets)) {
         const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
-        if (page) return page;
+        if (page) {
+            // Nếu yêu cầu cửa sổ hiển thị (để đăng nhập) nhưng đang chạy headless -> đóng headless và mở cửa sổ thật
+            if (!headless && browserIsHeadless) {
+                await closeExistingCdpBrowser();
+            } else {
+                return { page, launchedHere: false };
+            }
+        }
     }
 
     const exe = findBrowserExecutable();
@@ -82,29 +113,36 @@ async function ensureBrowserRunning(initialUrl = 'https://live-backstage.tiktok.
     }
 
     fs.mkdirSync(PROFILE_DIR, { recursive: true });
-    setProgress({ stage: 'launching', message: 'Đang mở cửa sổ trình duyệt TikTok Backstage...' });
+    setProgress({
+        stage: 'launching',
+        message: headless
+            ? 'Đang khởi chạy chế độ quét ngầm (ẩn hoàn toàn)...'
+            : 'Đang mở cửa sổ đăng nhập TikTok Backstage...'
+    });
 
     const args = [
+        ...(headless ? ['--headless=new', '--disable-gpu'] : []),
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${PROFILE_DIR}`,
         '--no-first-run',
         '--no-default-browser-check',
-        '--window-size=1280,860',
+        '--window-size=1280,900',
         initialUrl
     ];
 
     browserProc = spawn(exe, args, { detached: true, stdio: 'ignore' });
     browserProc.unref();
+    browserIsHeadless = Boolean(headless);
 
     for (let i = 0; i < 40; i++) {
         await sleep(300);
         targets = await fetchCdpTargets();
         if (targets && Array.isArray(targets)) {
             const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
-            if (page) return page;
+            if (page) return { page, launchedHere: true };
         }
     }
-    throw new Error('Không thể kết nối tới cửa sổ trình duyệt Backstage (CDP timeout). Hãy thử đóng cửa sổ Backstage cũ rồi bấm lại.');
+    throw new Error('Không thể kết nối tới trình duyệt Backstage (CDP timeout). Hãy thử đóng cửa sổ Backstage cũ rồi bấm lại.');
 }
 
 class CdpClient {
@@ -370,11 +408,17 @@ export async function getBackstageStatus() {
 
 export async function openBackstageLogin(username = '') {
     const targetUrl = buildBackstageUrl(username);
-    const page = await ensureBrowserRunning(targetUrl);
+    const { page } = await ensureBrowserRunning(targetUrl, { headless: false });
     const client = new CdpClient(page.webSocketDebuggerUrl);
     try {
         await client.connect();
         await client.send('Page.enable');
+        try {
+            const win = await client.send('Browser.getWindowForTarget');
+            if (win?.windowId) {
+                await client.send('Browser.setWindowBounds', { windowId: win.windowId, bounds: { windowState: 'normal' } });
+            }
+        } catch (_) {}
         await client.send('Page.bringToFront').catch(() => {});
         const cur = await client.evaluate('location.href').catch(() => '');
         if (!cur || !cur.includes('live-backstage.tiktok.com')) {
@@ -384,7 +428,7 @@ export async function openBackstageLogin(username = '') {
         return {
             ok: true,
             url: targetUrl,
-            message: 'Đã mở cửa sổ TikTok LIVE Backstage. Hãy đăng nhập trên cửa sổ đó rồi quay lại bấm Quét.'
+            message: 'Đã mở cửa sổ TikTok LIVE Backstage. Đăng nhập xong bạn có thể đóng cửa sổ đó — các lần quét sau sẽ tự chạy ngầm ẩn hoàn toàn.'
         };
     } finally {
         client.close();
@@ -664,13 +708,25 @@ export async function scanBackstageAccounts({ accounts = [], targetYear, targetM
     });
 
     let client = null;
+    let shouldCloseHeadlessOnExit = false;
     try {
         const firstUrl = buildBackstageUrl(list[0].username);
-        const page = await ensureBrowserRunning(firstUrl);
+        const { page, launchedHere } = await ensureBrowserRunning(firstUrl, { headless: true });
+        shouldCloseHeadlessOnExit = launchedHere && browserIsHeadless;
         client = new CdpClient(page.webSocketDebuggerUrl);
         await client.connect();
         await client.send('Page.enable');
         await client.send('Runtime.enable');
+
+        // Nếu đang tận dụng cửa sổ Edge cũ còn mở, tự thu nhỏ xuống thanh tác vụ để không che màn hình làm việc
+        if (!browserIsHeadless) {
+            try {
+                const win = await client.send('Browser.getWindowForTarget');
+                if (win?.windowId) {
+                    await client.send('Browser.setWindowBounds', { windowId: win.windowId, bounds: { windowState: 'minimized' } });
+                }
+            } catch (_) {}
+        }
 
         const results = [];
         for (let i = 0; i < list.length; i++) {
@@ -680,13 +736,21 @@ export async function scanBackstageAccounts({ accounts = [], targetYear, targetM
                 currentUsername: item.username,
                 currentDisplayName: item.displayName,
                 stage: 'scanning',
-                message: `Đang quét (${i + 1}/${list.length}): ${item.displayName} (@${item.username})...`
+                message: `Đang quét ngầm (${i + 1}/${list.length}): ${item.displayName} (@${item.username})...`
             });
 
             const res = await scanSingleAccountOnPage(client, item.username, targetMonthPrefix);
             results.push({ accountId: item.id, displayName: item.displayName, ...res });
 
             if (res.needsLogin) {
+                // Nếu quét ngầm phát hiện hết phiên đăng nhập -> tự mở cửa sổ thật để người dùng đăng nhập lại
+                if (browserIsHeadless) {
+                    client.close();
+                    client = null;
+                    shouldCloseHeadlessOnExit = false;
+                    await closeExistingCdpBrowser();
+                    await openBackstageLogin(item.username).catch(() => {});
+                }
                 setProgress({
                     scanning: false,
                     stage: 'needs_login',
@@ -705,7 +769,7 @@ export async function scanBackstageAccounts({ accounts = [], targetYear, targetM
         setProgress({
             scanning: false,
             stage: 'done',
-            message: `Đã quét xong ${results.length} tài khoản!`
+            message: `Đã quét ngầm xong ${results.length} tài khoản!`
         });
 
         return {
@@ -723,5 +787,8 @@ export async function scanBackstageAccounts({ accounts = [], targetYear, targetM
         throw err;
     } finally {
         if (client) client.close();
+        if (shouldCloseHeadlessOnExit) {
+            await closeExistingCdpBrowser().catch(() => {});
+        }
     }
 }

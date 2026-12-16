@@ -495,14 +495,28 @@ chrome.runtime.onConnect.addListener((port) => {
 
     isScanning = true;
     let helperTabId = null;
+    let helperWindowId = null;
     let keepTabOpenForLogin = false;
 
     try {
-      const windowId = port.sender?.tab?.windowId;
-      const createOpts = { url: buildBackstageUrl(list[0].username), active: false };
-      if (windowId !== undefined) createOpts.windowId = windowId;
-      const helperTab = await chrome.tabs.create(createOpts);
-      helperTabId = helperTab.id;
+      // Mở 1 cửa sổ popup ở trạng thái thu nhỏ (minimized) để hoàn toàn không cướp tiêu điểm hay làm rối thanh tab đang làm việc
+      try {
+        const helperWin = await chrome.windows.create({
+          url: buildBackstageUrl(list[0].username),
+          type: 'popup',
+          state: 'minimized'
+        });
+        helperWindowId = helperWin.id;
+        helperTabId = helperWin.tabs && helperWin.tabs[0] ? helperWin.tabs[0].id : null;
+      } catch (_) {
+        const windowId = port.sender?.tab?.windowId;
+        const createOpts = { url: buildBackstageUrl(list[0].username), active: false };
+        if (windowId !== undefined) createOpts.windowId = windowId;
+        const helperTab = await chrome.tabs.create(createOpts);
+        helperTabId = helperTab.id;
+      }
+
+      if (!helperTabId) throw new Error('Không khởi tạo được tab quét ngầm.');
 
       const results = [];
       for (let i = 0; i < list.length; i++) {
@@ -515,7 +529,7 @@ chrome.runtime.onConnect.addListener((port) => {
             total: list.length,
             currentUsername: item.username,
             currentDisplayName: item.displayName,
-            message: `Đang quét (${i + 1}/${list.length}): ${item.displayName} (@${item.username})...`
+            message: `Đang quét ngầm (${i + 1}/${list.length}): ${item.displayName} (@${item.username})...`
           }
         });
 
@@ -524,6 +538,9 @@ chrome.runtime.onConnect.addListener((port) => {
 
         if (res.needsLogin) {
           keepTabOpenForLogin = true;
+          if (helperWindowId) {
+            await chrome.windows.update(helperWindowId, { state: 'normal', focused: true }).catch(() => {});
+          }
           safePost({
             type: 'SCAN_RESULT',
             data: {
@@ -551,8 +568,12 @@ chrome.runtime.onConnect.addListener((port) => {
       safePost({ type: 'SCAN_ERROR', message: err?.message || 'Lỗi quét Backstage' });
     } finally {
       isScanning = false;
-      if (helperTabId && !keepTabOpenForLogin) {
-        chrome.tabs.remove(helperTabId).catch(() => {});
+      if (!keepTabOpenForLogin) {
+        if (helperWindowId) {
+          chrome.windows.remove(helperWindowId).catch(() => {});
+        } else if (helperTabId) {
+          chrome.tabs.remove(helperTabId).catch(() => {});
+        }
       }
     }
   });
