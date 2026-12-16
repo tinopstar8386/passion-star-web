@@ -215,8 +215,8 @@ export function detectDateOrderFromSamples(rawStrings, pageHint = '') {
     if (sawSecondOver12 && !sawFirstOver12) return 'MDY';
 
     const hint = String(pageHint || '').toLowerCase();
-    if (/phiên live|thời gian bắt đầu|thời lượng|phút|giây|vi\b/.test(hint)) return 'DMY';
-    if (/en-us/.test(hint) && !/phút|giây/.test(hint)) return 'MDY';
+    if (/phiên live|thời gian bắt đầu|thời lượng|phút|giây/.test(hint)) return 'DMY';
+    if (/live streams|information summary|first live|latest live|creator details|en-us|\ben\b/.test(hint)) return 'MDY';
     return 'DMY';
 }
 
@@ -397,27 +397,40 @@ const EXTRACT_PAGE_SCRIPT = `(() => {
     const bodyText = (document.body && document.body.innerText) ? document.body.innerText : '';
     const lowerText = bodyText.toLowerCase();
 
-    // Phát hiện trang yêu cầu đăng nhập hoặc xác minh/CAPTCHA
-    const isLoginUrl = /\\/login\\b|passport|accounts\\.tiktok|auth\\/login/i.test(href);
-    const hasCaptcha = Boolean(
-        document.querySelector('[class*="captcha"], [id*="captcha"], iframe[src*="captcha"], .secsdk-captcha-drag-wrapper')
-    );
-    const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
-    const hasBackstageHeader = /phiên live|tóm tắt thông tin|live sessions|buổi live mới nhất|直播场次|anchor/i.test(lowerText);
-    const needsLogin = isLoginUrl || hasCaptcha || (hasPasswordInput && !hasBackstageHeader);
+    // Phát hiện trang yêu cầu đăng nhập hoặc xác minh/CAPTCHA (CHỈ tính khi phần tử thực sự đang hiển thị)
+    const isVisibleEl = (el) => {
+        if (!el) return false;
+        const st = window.getComputedStyle(el);
+        if (!st || st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) < 0.1) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 120 && r.height > 120;
+    };
 
-    // Kiểm tra xem tab "Phiên LIVE" đã được chọn hay chưa
+    const isLoginUrl = /\\/login\\b|passport|accounts\\.tiktok|auth\\/login/i.test(href);
+    const captchaCandidates = Array.from(document.querySelectorAll(
+        '.secsdk-captcha-drag-wrapper, .captcha_verify_container, [class*="captcha-verify"], iframe[src*="captcha"], [role="dialog"][class*="captcha"]'
+    ));
+    const hasVisibleCaptcha = captchaCandidates.some(isVisibleEl);
+    const hasPasswordInput = Array.from(document.querySelectorAll('input[type="password"]')).some(el => {
+        const r = el.getBoundingClientRect();
+        return r.width > 40 && r.height > 16;
+    });
+    const hasBackstageHeader = /phiên live|tóm tắt thông tin|buổi live mới nhất|live streams|live sessions|information summary|creator details|first live|latest live|直播场次/i.test(lowerText);
+    const hasCaptcha = hasVisibleCaptcha && !hasBackstageHeader;
+    const needsLogin = isLoginUrl || hasVisibleCaptcha || (hasPasswordInput && !hasBackstageHeader);
+
+    // Kiểm tra xem tab "Phiên LIVE" / "LIVE streams" đã được chọn hay chưa
     let sessionsTabClicked = false;
     let hasSessionsTab = false;
     if (!needsLogin) {
-        const tabEls = Array.from(document.querySelectorAll('[role="tab"], .arco-tabs-header-title, [class*="tab-item"], button, a'));
+        const tabEls = Array.from(document.querySelectorAll('[role="tab"], .arco-tabs-header-title, [class*="tab-item"], button, a, div'));
         for (const el of tabEls) {
+            if (el.children && el.children.length > 2) continue;
             const txt = (el.innerText || '').trim();
-            if (/^(Phiên LIVE|LIVE sessions|直播场次|LIVE Sessions)$/i.test(txt)) {
+            if (/^(Phiên LIVE|LIVE streams|LIVE sessions|直播场次)$/i.test(txt)) {
                 hasSessionsTab = true;
-                const isActive = el.getAttribute('aria-selected') === 'true'
-                    || el.className.includes('active')
-                    || (el.parentElement && el.parentElement.className.includes('active'));
+                const cls = String(el.className || '') + ' ' + String(el.parentElement?.className || '');
+                const isActive = el.getAttribute('aria-selected') === 'true' || /active|selected/i.test(cls);
                 if (!isActive) {
                     el.click();
                     sessionsTabClicked = true;
@@ -542,6 +555,10 @@ async function scanSingleAccountOnPage(client, username, targetMonthPrefix) {
         if (snap.sessionsTabClicked) {
             await sleep(700);
             continue;
+        }
+        if (snap.hasBackstageHeader && (!snap.rawRows || snap.rawRows.length === 0) && attempt === 3) {
+            // Cuộn nhẹ xuống khu vực bảng LIVE streams đề phòng Backstage lazy-load bảng
+            await client.evaluate('window.scrollTo(0, 650)').catch(() => {});
         }
         if (snap.rawRows && snap.rawRows.length > 0) {
             // Chờ thêm 400ms để chắc chắn bảng đã render đủ các dòng
