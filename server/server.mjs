@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { SINGLE_OPT_IN_PUBLICATIONS, subscribeAll } from './auto_subscribe.mjs';
 import { queryFirebaseCloudMonitoring } from '../api/firebase-usage.js';
+import { getBackstageStatus, openBackstageLogin, scanBackstageAccounts } from './tiktok_backstage_scanner.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -682,10 +683,11 @@ function handleLongPoll(req, res, queue, waiters, getLatestSeq, since) {
 }
 
 const server = http.createServer(async (req, res) => {
-    // CORS headers
+    // CORS headers (bao gồm Private Network Access để bản HTTPS gọi được bridge 127.0.0.1)
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
 
     if (req.method === 'OPTIONS') {
         res.writeHead(204);
@@ -1031,6 +1033,45 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
+    // ================= API: TIKTOK LIVE BACKSTAGE SCANNER (/api/backstage/*) =================
+    if (pathname === '/api/backstage/status' && req.method === 'GET') {
+        try {
+            const st = await getBackstageStatus();
+            sendJson(res, 200, st);
+        } catch (err) {
+            sendJson(res, 500, { ok: false, message: err.message });
+        }
+        return;
+    }
+
+    if (pathname === '/api/backstage/open-login' && req.method === 'POST') {
+        try {
+            const bodyStr = await readRequestBody(req);
+            const body = JSON.parse(bodyStr || '{}');
+            const out = await openBackstageLogin(body.username || '');
+            sendJson(res, 200, out);
+        } catch (err) {
+            sendJson(res, 500, { ok: false, message: err.message });
+        }
+        return;
+    }
+
+    if (pathname === '/api/backstage/scan' && req.method === 'POST') {
+        try {
+            const bodyStr = await readRequestBody(req);
+            const body = JSON.parse(bodyStr || '{}');
+            const out = await scanBackstageAccounts({
+                accounts: body.accounts || [],
+                targetYear: Number(body.targetYear) || undefined,
+                targetMonth: Number(body.targetMonth) || undefined
+            });
+            sendJson(res, 200, out);
+        } catch (err) {
+            sendJson(res, 500, { ok: false, message: err.message });
+        }
+        return;
+    }
+
     // ================= API: POST /api/auto-subscribe =================
     if (pathname === '/api/auto-subscribe' && req.method === 'POST') {
         try {
@@ -1107,6 +1148,7 @@ server.listen(PORT, () => {
     console.log(`🛡️  Passion 2FA Desktop: http://127.0.0.1:${PORT}/2fa.html?desktop=1`);
     console.log(`⚔️  Aram Mayhem Desktop: http://127.0.0.1:${PORT}/AramMayhem/index.html?desktop=1`);
     console.log(`🌐 Trình Kích Hoạt Mail: http://localhost:${PORT}/mail_activator.html`);
+    console.log(`📡 TikTok LIVE KPI + Backstage Sync: http://127.0.0.1:${PORT}/tiktok-live-kpi.html`);
     console.log(`⚡ Proxy GAS API: http://127.0.0.1:${PORT}/api/proxy`);
     console.log(`=============================================================\n`);
 });
