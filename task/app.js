@@ -1282,22 +1282,22 @@ function renderTodaySummaryStrip() {
   return `
     <div class="summary-strip">
       <div class="stat-card" data-jump-nav="today">
-        <div class="stat-card-top"><span>Trễ / Sắp tới Deadline</span><i data-lucide="alarm-clock"></i></div>
+        <div class="stat-card-top"><span class="stat-label-full">Trễ / Sắp tới Deadline</span><span class="stat-label-mob">Sắp hạn</span><i data-lucide="alarm-clock"></i></div>
         <div class="stat-card-num ${overdueCount > 0 ? 'danger' : (dueSoonCount > 0 ? 'warn' : 'positive')}">${overdueCount + dueSoonCount}</div>
         <div class="stat-card-sub">${overdueCount > 0 ? `${overdueCount} trễ hạn · ${dueSoonCount} sắp tới` : `${dueSoonCount} việc còn ≤ 2 ngày`}</div>
       </div>
       <div class="stat-card" data-jump-nav="blocked">
-        <div class="stat-card-top"><span>Đang kẹt ở bộ phận</span><i data-lucide="building-2"></i></div>
+        <div class="stat-card-top"><span class="stat-label-full">Đang kẹt ở bộ phận</span><span class="stat-label-mob">Kẹt BP</span><i data-lucide="building-2"></i></div>
         <div class="stat-card-num ${blockedCount > 0 ? 'danger' : ''}">${blockedCount}</div>
         <div class="stat-card-sub">Theo dõi điểm nghẽn & KQ</div>
       </div>
       <div class="stat-card" data-jump-nav="stale">
-        <div class="stat-card-top"><span>Bị bỏ quên (Radar)</span><i data-lucide="radar"></i></div>
+        <div class="stat-card-top"><span class="stat-label-full">Bị bỏ quên (Radar)</span><span class="stat-label-mob">Bỏ quên</span><i data-lucide="radar"></i></div>
         <div class="stat-card-num ${open.filter(isStale).length > 0 ? 'warn' : ''}">${open.filter(isStale).length}</div>
         <div class="stat-card-sub">Yên ắng ≥ ${state.settings.staleWarnDays || 2} ngày</div>
       </div>
       <div class="stat-card" data-jump-nav="quick5">
-        <div class="stat-card-top"><span>Việc nhỏ ≤ 5 phút</span><i data-lucide="zap"></i></div>
+        <div class="stat-card-top"><span class="stat-label-full">Việc nhỏ ≤ 5 phút</span><span class="stat-label-mob">Việc ≤ 5p</span><i data-lucide="zap"></i></div>
         <div class="stat-card-num ${quickCount > 0 ? 'quick' : ''}">${quickCount}</div>
         <div class="stat-card-sub">Gom dọn sạch một lượt</div>
       </div>
@@ -3166,6 +3166,9 @@ function switchNav(navId) {
   document.getElementById('sidebar').classList.remove('mobile-open');
   document.getElementById('sidebar-backdrop').classList.remove('open');
   renderAll();
+  if (window.innerWidth <= 768) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
 }
 
 function bindGlobalEvents() {
@@ -3200,6 +3203,14 @@ function bindGlobalEvents() {
   document.getElementById('btn-mob-menu-tab').addEventListener('click', () => toggleMob(true));
   document.getElementById('sidebar-backdrop').addEventListener('click', () => toggleMob(false));
   document.querySelectorAll('[data-mob-nav]').forEach((b) => b.addEventListener('click', () => switchNav(b.dataset.mobNav)));
+  document.getElementById('btn-mob-search-toggle')?.addEventListener('click', () => {
+    const tb = document.getElementById('toolbar');
+    const open = tb.classList.toggle('mob-search-open');
+    document.getElementById('btn-mob-search-toggle').classList.toggle('active', open);
+    if (open) {
+      setTimeout(() => document.getElementById('inline-search')?.focus(), 40);
+    }
+  });
 
   document.getElementById('btn-theme-toggle').addEventListener('click', (e) => toggleTheme(e));
   document.getElementById('btn-theme-toggle-mob')?.addEventListener('click', (e) => toggleTheme(e));
