@@ -325,6 +325,15 @@ namespace PassionRemote
                     return new WebSocketServerTransport(client, forwardedIp);
                 }
 
+                // Pure-LAN Client Auto-Update endpoint: GET /update/client.exe (no GitHub/Internet needed!)
+                string requestLine = lines[0];
+                if (AppRoleState.IsCompiledAsHost &&
+                    requestLine.IndexOf("/update/client.exe", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    ServeLocalClientBinary(stream);
+                    return null;
+                }
+
                 string html =
                     "<!doctype html><html><head><meta charset='utf-8'><title>PassionRemote</title>" +
                     "<style>body{font-family:Segoe UI,sans-serif;background:#0f172a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}" +
@@ -346,6 +355,43 @@ namespace PassionRemote
                 stream.Flush();
                 return null;
             }
+        }
+
+        private void ServeLocalClientBinary(NetworkStream stream)
+        {
+            try
+            {
+                string exeDir = Path.GetDirectoryName(System.Windows.Forms.Application.ExecutablePath) ?? "";
+                string clientPath = Path.Combine(exeDir, "PassionRemote_Client.exe");
+                if (File.Exists(clientPath))
+                {
+                    byte[] data = File.ReadAllBytes(clientPath);
+                    string hdr =
+                        "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: application/octet-stream\r\n" +
+                        "X-Passion-Version: " + AppRoleState.AppVersion + "\r\n" +
+                        "Content-Length: " + data.Length + "\r\n" +
+                        "Connection: close\r\n\r\n";
+                    byte[] hb = Encoding.ASCII.GetBytes(hdr);
+                    stream.Write(hb, 0, hb.Length);
+                    stream.Write(data, 0, data.Length);
+                    stream.Flush();
+                    Log("Đã gửi bản PassionRemote_Client.exe (v" + AppRoleState.AppVersion + ") qua LAN cho máy con tự cập nhật.");
+                    return;
+                }
+            }
+            catch { }
+
+            byte[] notFound = Encoding.UTF8.GetBytes("PassionRemote_Client.exe not found next to Host exe.");
+            string nfHdr =
+                "HTTP/1.1 404 Not Found\r\n" +
+                "Content-Type: text/plain; charset=utf-8\r\n" +
+                "Content-Length: " + notFound.Length + "\r\n" +
+                "Connection: close\r\n\r\n";
+            byte[] nfb = Encoding.ASCII.GetBytes(nfHdr);
+            stream.Write(nfb, 0, nfb.Length);
+            stream.Write(notFound, 0, notFound.Length);
+            stream.Flush();
         }
 
         internal void NotifyRemoteCount()

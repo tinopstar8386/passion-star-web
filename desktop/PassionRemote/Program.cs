@@ -175,6 +175,23 @@ namespace PassionRemote
 
                     if (AppRoleState.IsCompiledAsHost)
                     {
+                        // Verify pure-LAN HTTP update server serves PassionRemote_Client.exe
+                        try
+                        {
+                            using (var wc = new WebClient())
+                            {
+                                byte[] lanClientBytes = wc.DownloadData("http://127.0.0.1:" + testPort + "/update/client.exe");
+                                string peErr;
+                                assert("Pure-LAN HTTP /update/client.exe server",
+                                    SelfUpdater.ValidatePeBinary(lanClientBytes, out peErr),
+                                    (lanClientBytes.Length / 1024) + " KB served over LAN");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            assert("Pure-LAN HTTP /update/client.exe server", false, ex.Message);
+                        }
+
                         // Verify 1-way Host protection blocks incoming remote control by default!
                         bool blocked = false;
                         try

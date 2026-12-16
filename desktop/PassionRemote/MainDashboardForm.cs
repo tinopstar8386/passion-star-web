@@ -1220,7 +1220,7 @@ namespace PassionRemote
             updTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f));
 
             updTbl.Controls.Add(new Label { Text = "CẬP NHẬT TỰ ĐỘNG (KHÔNG CẦN COPY FILE SANG CÁC MÁY CON)", Font = Theme.FontDisplay(9.2f), ForeColor = Theme.AccentHover, Dock = DockStyle.Fill, BackColor = Color.Transparent }, 0, 0);
-            _lblUpdateStatus = new Label { Text = "Phiên bản hiện tại: v" + AppRoleState.AppVersion + " • Đẩy file trực tiếp qua LAN hoặc tự tải từ GitHub cho máy ở xa.", Font = Theme.FontRegular(8.4f), ForeColor = Theme.TextSecondary, Dock = DockStyle.Fill, BackColor = Color.Transparent };
+            _lblUpdateStatus = new Label { Text = "Phiên bản v" + AppRoleState.AppVersion + " • Đẩy trực tiếp qua Wi-Fi/LAN từ máy Host này (không cần GitHub hay Internet trên máy con).", Font = Theme.FontRegular(8.4f), ForeColor = Theme.TextSecondary, Dock = DockStyle.Fill, BackColor = Color.Transparent };
             updTbl.Controls.Add(_lblUpdateStatus, 0, 1);
 
             var updBtns = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, BackColor = Color.Transparent };

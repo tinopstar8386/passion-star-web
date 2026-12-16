@@ -38,6 +38,8 @@ namespace PassionRemote
         private string _lastSenderName = "";
         private string _lastSenderAddress = "";
         private int _lastSenderPort = 45900;
+        private string _discoveredHostLanIp = "";
+        private int _discoveredHostPort = 45900;
 
         private bool _pinVisible = true;
         private bool _reallyExiting;
@@ -97,6 +99,14 @@ namespace PassionRemote
                 });
             };
             _hostServer.ChatMessageReceived += OnIncomingChat;
+            _hostServer.PeerDiscovered += peer =>
+            {
+                if (peer != null && peer.IsHostApp && !string.IsNullOrEmpty(peer.IpAddress))
+                {
+                    _discoveredHostLanIp = peer.IpAddress;
+                    _discoveredHostPort = peer.Port > 0 ? peer.Port : _config.Port;
+                }
+            };
             _cloudSync.CloudChatReceived += OnIncomingChat;
             _cloudSync.CloudStatusLog += msg =>
             {
@@ -380,7 +390,41 @@ namespace PassionRemote
             {
                 try
                 {
-                    byte[] bytes = SelfUpdater.DownloadLatestBinary(false);
+                    byte[] bytes = null;
+                    string sourceUsed = "";
+
+                    // Priority 1: Pull directly from Host PC in the same Wi-Fi/LAN (0.2s, zero Internet/GitHub needed!)
+                    if (string.IsNullOrEmpty(_discoveredHostLanIp))
+                    {
+                        _hostServer.SendDiscoveryProbe();
+                        Thread.Sleep(600);
+                    }
+
+                    string hostIp = !string.IsNullOrEmpty(_discoveredHostLanIp)
+                        ? _discoveredHostLanIp
+                        : (!string.IsNullOrEmpty(_lastSenderAddress) && !_lastSenderAddress.StartsWith("cloud://", StringComparison.OrdinalIgnoreCase) ? _lastSenderAddress : "");
+
+                    if (!string.IsNullOrEmpty(hostIp))
+                    {
+                        try
+                        {
+                            using (var wc = new System.Net.WebClient())
+                            {
+                                string lanUrl = "http://" + hostIp + ":" + _discoveredHostPort + "/update/client.exe?t=" + DateTime.UtcNow.Ticks;
+                                bytes = wc.DownloadData(lanUrl);
+                                sourceUsed = "LAN Host (" + hostIp + ")";
+                            }
+                        }
+                        catch { bytes = null; }
+                    }
+
+                    // Priority 2: Automatic fallback to public repo URL if Host is not currently reachable on LAN
+                    if (bytes == null)
+                    {
+                        bytes = SelfUpdater.DownloadLatestBinary(false);
+                        sourceUsed = "Internet";
+                    }
+
                     string err;
                     if (!SelfUpdater.ApplyUpdateBytesAndRestart(bytes, false, out err))
                     {
@@ -388,7 +432,7 @@ namespace PassionRemote
                         {
                             btn.Enabled = true;
                             btn.Text = "↻ Cập nhật";
-                            MessageBox.Show(this, "Không thể cập nhật: " + err, "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            MessageBox.Show(this, "Không thể cập nhật từ " + sourceUsed + ": " + err, "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         });
                     }
                 }
@@ -398,7 +442,7 @@ namespace PassionRemote
                     {
                         btn.Enabled = true;
                         btn.Text = "↻ Cập nhật";
-                        MessageBox.Show(this, "Lỗi tải cập nhật: " + ex.Message, "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show(this, "Không tìm thấy bản cập nhật mới từ máy Host trong LAN:\n" + ex.Message + "\n\nĐảm bảo máy Host đang mở PassionRemote_Host.exe (nằm cùng thư mục với PassionRemote_Client.exe mới).", "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     });
                 }
             }) { IsBackground = true }.Start();
