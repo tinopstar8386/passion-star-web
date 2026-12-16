@@ -409,4 +409,148 @@ namespace PassionRemote
             }
         }
     }
+
+    internal class SnapshotLightboxForm : Form
+    {
+        private readonly PictureBox _pic;
+        private readonly Label _lblInfo;
+        private readonly RoundButton _btnRefresh;
+        private readonly Func<Action<SnapshotResult>, bool> _refreshTrigger;
+
+        public SnapshotLightboxForm(
+            string deviceName,
+            byte[] initialJpeg,
+            string activeWindow,
+            DateTime capturedAt,
+            Func<Action<SnapshotResult>, bool> refreshTrigger,
+            Action connectControlAction)
+        {
+            _refreshTrigger = refreshTrigger;
+
+            Text = "Ảnh chụp màn hình — " + deviceName;
+            Size = new Size(1060, 680);
+            MinimumSize = new Size(680, 440);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(9, 13, 24);
+            ForeColor = Theme.TextPrimary;
+            Icon = Theme.CreateAppIcon();
+            NativeMethods.ApplyDarkTitleBar(Handle, true);
+
+            var topBar = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 52,
+                BackColor = Theme.BgSurface,
+                Padding = new Padding(14, 8, 14, 8)
+            };
+
+            _lblInfo = new Label
+            {
+                Font = Theme.FontSemiBold(9.2f),
+                ForeColor = Theme.TextPrimary,
+                Location = new Point(14, 15),
+                Size = new Size(640, 22),
+                AutoEllipsis = true,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            };
+
+            _btnRefresh = new RoundButton
+            {
+                Text = "🔄 Chụp lại (Refresh)",
+                Font = Theme.FontBold(8.8f),
+                NormalColor = Theme.Accent,
+                HoverColor = Theme.AccentHover,
+                Location = new Point(680, 9),
+                Size = new Size(156, 34),
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            _btnRefresh.Click += (s, e) => TriggerRefresh();
+
+            var btnConnect = new RoundButton
+            {
+                Text = "Kết nối điều khiển",
+                Font = Theme.FontBold(8.8f),
+                NormalColor = Theme.Success,
+                HoverColor = Color.FromArgb(52, 211, 153),
+                Location = new Point(844, 9),
+                Size = new Size(156, 34),
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Visible = (connectControlAction != null)
+            };
+            btnConnect.Click += (s, e) =>
+            {
+                if (connectControlAction != null) connectControlAction();
+                Close();
+            };
+
+            topBar.Controls.AddRange(new Control[] { _lblInfo, _btnRefresh, btnConnect });
+
+            _pic = new PictureBox
+            {
+                Dock = DockStyle.Fill,
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = Color.FromArgb(9, 13, 24)
+            };
+
+            Controls.Add(_pic);
+            Controls.Add(topBar);
+
+            UpdateImage(initialJpeg, activeWindow, capturedAt);
+
+            FormClosed += (s, e) =>
+            {
+                if (_pic.Image != null)
+                {
+                    var old = _pic.Image;
+                    _pic.Image = null;
+                    old.Dispose();
+                }
+            };
+        }
+
+        private void UpdateImage(byte[] jpeg, string activeWin, DateTime at)
+        {
+            if (IsDisposed) return;
+            _lblInfo.Text = string.Format("Chụp lúc {0}   •   Đang mở: {1}",
+                at == DateTime.MinValue ? "--:--:--" : at.ToString("HH:mm:ss dd/MM"),
+                string.IsNullOrWhiteSpace(activeWin) ? "(Không rõ cửa sổ)" : activeWin);
+
+            if (jpeg != null && jpeg.Length > 0)
+            {
+                try
+                {
+                    using (var ms = new System.IO.MemoryStream(jpeg))
+                    using (var tmp = Image.FromStream(ms))
+                    {
+                        var clone = new Bitmap(tmp);
+                        var old = _pic.Image;
+                        _pic.Image = clone;
+                        if (old != null) old.Dispose();
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private void TriggerRefresh()
+        {
+            if (_refreshTrigger == null) return;
+            _btnRefresh.Enabled = false;
+            _btnRefresh.Text = "Đang chụp...";
+            _refreshTrigger(res =>
+            {
+                if (IsDisposed) return;
+                BeginInvoke(new Action(() =>
+                {
+                    if (IsDisposed) return;
+                    _btnRefresh.Enabled = true;
+                    _btnRefresh.Text = "🔄 Chụp lại (Refresh)";
+                    if (res != null && res.Success)
+                        UpdateImage(res.JpegBytes, res.ActiveWindow, res.CapturedAt);
+                    else
+                        _lblInfo.Text = "Chụp thất bại: " + (res != null ? res.ErrorMessage : "Lỗi kết nối");
+                }));
+            });
+        }
+    }
 }

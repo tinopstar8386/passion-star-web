@@ -83,6 +83,7 @@ $sources = @(
     "InputInjector.cs",
     "RemoteHostServer.cs",
     "CloudflareTunnelManager.cs",
+    "CloudSyncManager.cs",
     "RemoteClientSession.cs",
     "ModernUI.cs",
     "VectorIcons.cs",

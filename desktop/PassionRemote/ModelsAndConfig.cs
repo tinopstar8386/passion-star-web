@@ -31,6 +31,8 @@ namespace PassionRemote
         PowerCommand = 0x24,
         DeviceInfoQuery = 0x25,
         DeviceInfoReply = 0x26,
+        SnapshotQuery = 0x27,
+        SnapshotReply = 0x28,
 
         ChatMessage = 0x30,
         ChatAck = 0x31,
@@ -192,6 +194,8 @@ namespace PassionRemote
         public int Port { get; set; }
         public bool AllowLanMessagesWithoutPin { get; set; }
         public bool AllowIncomingRemoteOnHost { get; set; }
+        public bool EnableCloudSync { get; set; }
+        public string CloudRoomKey { get; set; }
         public bool PlayNotificationSound { get; set; }
         public bool MinimizeToTrayOnClose { get; set; }
         public bool AutoStartWithWindows { get; set; }
@@ -208,6 +212,8 @@ namespace PassionRemote
             Port = 45900;
             AllowLanMessagesWithoutPin = true;
             AllowIncomingRemoteOnHost = false; // One-way by default: Host controls Clients, not vice versa
+            EnableCloudSync = true;
+            CloudRoomKey = "PASSIONSTAR-8386";
             PlayNotificationSound = true;
             MinimizeToTrayOnClose = true;
             AutoStartWithWindows = false;
@@ -314,6 +320,7 @@ namespace PassionRemote
                         if (string.IsNullOrWhiteSpace(cfg.MachineName)) { cfg.MachineName = Environment.MachineName; dirty = true; }
                         if (string.IsNullOrWhiteSpace(cfg.Pin)) { cfg.Pin = GeneratePin(6); dirty = true; }
                         if (cfg.Port < 1024 || cfg.Port > 65535) { cfg.Port = 45900; dirty = true; }
+                        if (string.IsNullOrWhiteSpace(cfg.CloudRoomKey)) { cfg.CloudRoomKey = "PASSIONSTAR-8386"; cfg.EnableCloudSync = true; dirty = true; }
                         if (cfg.SavedPeers == null) cfg.SavedPeers = new List<SavedPeer>();
                         if (dirty) cfg.Save();
                         return cfg;

@@ -9,6 +9,7 @@ namespace PassionRemote
     {
         NavConnect,
         NavDevices,
+        NavMonitor,
         NavMessages,
         NavSettings,
         WinGrid,
@@ -19,6 +20,7 @@ namespace PassionRemote
         QuickMessage,
         ClipboardSync,
         Properties,
+        SnapshotCamera,
         Lock,
         Power,
         EditPencil
@@ -58,6 +60,25 @@ namespace PassionRemote
                             using (var bg = new SolidBrush(Theme.BgSurface)) g.FillPath(bg, p2);
                             g.DrawPath(pen, p2);
                         }
+                        break;
+
+                    case VectorIconKind.NavMonitor:
+                        // 2x2 grid monitor wall icon
+                        using (var g1 = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + w * 0.10f, y + h * 0.12f, w * 0.35f, h * 0.34f)), 2)) g.DrawPath(pen, g1);
+                        using (var g2 = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + w * 0.55f, y + h * 0.12f, w * 0.35f, h * 0.34f)), 2)) g.DrawPath(pen, g2);
+                        using (var g3 = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + w * 0.10f, y + h * 0.56f, w * 0.35f, h * 0.34f)), 2)) g.DrawPath(pen, g3);
+                        using (var g4 = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + w * 0.55f, y + h * 0.56f, w * 0.35f, h * 0.34f)), 2)) g.DrawPath(pen, g4);
+                        break;
+
+                    case VectorIconKind.SnapshotCamera:
+                        // Crisp camera icon
+                        using (var cam = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + w * 0.10f, y + h * 0.26f, w * 0.80f, h * 0.58f)), 5))
+                            g.DrawPath(pen, cam);
+                        g.DrawLine(pen, x + w * 0.32f, y + h * 0.26f, x + w * 0.40f, y + h * 0.14f);
+                        g.DrawLine(pen, x + w * 0.40f, y + h * 0.14f, x + w * 0.60f, y + h * 0.14f);
+                        g.DrawLine(pen, x + w * 0.60f, y + h * 0.14f, x + w * 0.68f, y + h * 0.26f);
+                        float lr = Math.Min(w, h) * 0.17f;
+                        g.DrawEllipse(pen, x + w * 0.50f - lr, y + h * 0.55f - lr, lr * 2, lr * 2);
                         break;
 
                     case VectorIconKind.NavMessages:

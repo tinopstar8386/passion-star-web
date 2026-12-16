@@ -14,6 +14,7 @@ namespace PassionRemote
         private readonly Func<string> _replyAddressProvider;
         private readonly Action<string, string, int> _openRemoteCallback;
         private readonly Action<ChatRecord> _onSentRecord;
+        private readonly Func<string, bool> _cloudSendOverride;
 
         public string PeerName { get; private set; }
         public string PeerAddress { get; private set; }
@@ -33,7 +34,8 @@ namespace PassionRemote
             List<ChatRecord> history,
             Func<string> replyAddressProvider,
             Action<string, string, int> openRemoteCallback,
-            Action<ChatRecord> onSentRecord)
+            Action<ChatRecord> onSentRecord,
+            Func<string, bool> cloudSendOverride = null)
         {
             _config = config;
             PeerName = string.IsNullOrEmpty(peerName) ? peerAddress : peerName;
@@ -42,6 +44,7 @@ namespace PassionRemote
             _replyAddressProvider = replyAddressProvider;
             _openRemoteCallback = openRemoteCallback;
             _onSentRecord = onSentRecord;
+            _cloudSendOverride = cloudSendOverride;
 
             Text = "Nhắn tin — " + PeerName;
             Size = new Size(460, 560);
@@ -349,6 +352,40 @@ namespace PassionRemote
         private void SendTextAsync(string text, string overridePin)
         {
             SetStatus("Đang gửi tới " + PeerName + "...", Theme.AccentHover);
+
+            if (_cloudSendOverride != null)
+            {
+                new Thread(() =>
+                {
+                    bool ok = _cloudSendOverride(text);
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (ok)
+                        {
+                            var rec = new ChatRecord
+                            {
+                                Id = AppConfig.GenerateId(10),
+                                PeerKey = PeerAddress,
+                                SenderName = _config.MachineName,
+                                SenderAddress = PeerAddress,
+                                SenderPort = PeerPort,
+                                Text = text,
+                                IsOutgoing = true,
+                                Timestamp = DateTime.Now
+                            };
+                            AppendMessageBubble(rec);
+                            if (_onSentRecord != null) _onSentRecord(rec);
+                            SetStatus("Đã gửi qua Cloud Internet ✓", Theme.Success);
+                        }
+                        else
+                        {
+                            SetStatus("Lỗi gửi qua Cloud Internet.", Theme.Danger);
+                        }
+                    }));
+                }) { IsBackground = true }.Start();
+                return;
+            }
+
             var saved = _config.FindSavedPeer(PeerAddress);
             string pin = overridePin ?? (saved != null ? saved.SavedPin : "");
             string replyAddr = _replyAddressProvider != null ? _replyAddressProvider() : NetworkHelpers.GetPrimaryLanIp();

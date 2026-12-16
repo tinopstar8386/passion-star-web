@@ -219,6 +219,28 @@ namespace PassionRemote
         [DllImport("user32.dll")]
         public static extern bool LockWorkStation();
 
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+
+        public static string GetActiveWindowTitle()
+        {
+            try
+            {
+                IntPtr hWnd = GetForegroundWindow();
+                if (hWnd == IntPtr.Zero) return "";
+                var sb = new StringBuilder(256);
+                int len = GetWindowText(hWnd, sb, sb.Capacity);
+                return len > 0 ? sb.ToString().Trim() : "";
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 

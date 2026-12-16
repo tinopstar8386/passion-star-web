@@ -598,6 +598,13 @@ namespace PassionRemote
                         }
                         break;
 
+                    case PacketType.SnapshotQuery:
+                        if (IsAuthenticatedCommand)
+                        {
+                            SendSnapshotReply();
+                        }
+                        break;
+
                     case PacketType.ClipboardSync:
                         if (IsAuthenticatedRemote || IsAuthenticatedCommand)
                         {
@@ -688,6 +695,24 @@ namespace PassionRemote
                     bw.Write(uptimeMins);
                     bw.Write((byte)(AppRoleState.IsCompiledAsHost ? 1 : 0));
                     _transport.SendPacket(PacketType.DeviceInfoReply, ms.ToArray());
+                }
+            }
+
+            private void SendSnapshotReply()
+            {
+                byte[] jpeg;
+                using (var cap = new ScreenCaptureEngine())
+                {
+                    jpeg = cap.CaptureSnapshotJpeg(960, 62);
+                }
+                string activeWin = NativeMethods.GetActiveWindowTitle();
+                using (var ms = new MemoryStream((jpeg != null ? jpeg.Length : 0) + 128))
+                using (var bw = new BinaryWriter(ms))
+                {
+                    BinaryPacketIO.WriteString(bw, activeWin);
+                    bw.Write(jpeg != null ? jpeg.Length : 0);
+                    if (jpeg != null && jpeg.Length > 0) bw.Write(jpeg);
+                    _transport.SendPacket(PacketType.SnapshotReply, ms.ToArray());
                 }
             }
 

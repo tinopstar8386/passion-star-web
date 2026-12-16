@@ -363,6 +363,61 @@ namespace PassionRemote
             }
         }
 
+        public static SnapshotResult CaptureLanSnapshot(
+            AppConfig config,
+            string targetAddress,
+            int targetPort,
+            string pin)
+        {
+            IRemoteTransport transport = null;
+            try
+            {
+                transport = OpenTransport(targetAddress, targetPort, 4000);
+                string hName, hId, devCode, err;
+                List<string> mons;
+                bool authFailed;
+
+                if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
+                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                {
+                    return new SnapshotResult
+                    {
+                        Success = false,
+                        ErrorMessage = authFailed ? "NEED_PIN:" + err : err
+                    };
+                }
+
+                transport.SendPacket(PacketType.SnapshotQuery, new byte[0]);
+                PacketFrame rep = transport.ReceivePacket();
+                if (rep == null || rep.Type != PacketType.SnapshotReply)
+                    return new SnapshotResult { Success = false, ErrorMessage = "Không nhận được ảnh chụp màn hình." };
+
+                using (var br = new BinaryReader(new MemoryStream(rep.Payload)))
+                {
+                    string activeWin = BinaryPacketIO.ReadString(br);
+                    int len = br.ReadInt32();
+                    byte[] jpeg = len > 0 ? br.ReadBytes(len) : null;
+                    try { transport.SendPacket(PacketType.Disconnect, new byte[0]); } catch { }
+                    return new SnapshotResult
+                    {
+                        Success = jpeg != null && jpeg.Length > 0,
+                        JpegBytes = jpeg,
+                        ActiveWindow = activeWin,
+                        CapturedAt = DateTime.Now,
+                        ViaCloud = false
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                return new SnapshotResult { Success = false, ErrorMessage = ex.Message };
+            }
+            finally
+            {
+                if (transport != null) transport.Dispose();
+            }
+        }
+
         public static QuickSendResult SendQuickClipboard(
             AppConfig config,
             string targetAddress,

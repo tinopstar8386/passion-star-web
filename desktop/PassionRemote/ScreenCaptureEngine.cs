@@ -410,6 +410,39 @@ namespace PassionRemote
             }
         }
 
+        public byte[] CaptureSnapshotJpeg(int maxWidth, int jpegQuality)
+        {
+            Rectangle bounds = GetMonitorBounds(0);
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+
+            double scale = (bounds.Width > maxWidth) ? ((double)maxWidth / bounds.Width) : 1.0;
+            int dstW = Math.Max(320, ((int)Math.Round(bounds.Width * scale)) & ~1);
+            int dstH = Math.Max(180, ((int)Math.Round(bounds.Height * scale)) & ~1);
+
+            using (var raw = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
+            {
+                if (!CaptureRawWithBitBlt(bounds, raw)) return null;
+                DrawCursorOnBitmap(raw, bounds);
+
+                if (dstW == bounds.Width && dstH == bounds.Height)
+                {
+                    return EncodeJpeg(raw, jpegQuality);
+                }
+
+                using (var scaled = new Bitmap(dstW, dstH, PixelFormat.Format24bppRgb))
+                {
+                    using (var g = Graphics.FromImage(scaled))
+                    {
+                        g.CompositingMode = CompositingMode.SourceCopy;
+                        g.CompositingQuality = CompositingQuality.HighSpeed;
+                        g.InterpolationMode = InterpolationMode.Bilinear;
+                        g.DrawImage(raw, new Rectangle(0, 0, dstW, dstH), new Rectangle(0, 0, bounds.Width, bounds.Height), GraphicsUnit.Pixel);
+                    }
+                    return EncodeJpeg(scaled, jpegQuality);
+                }
+            }
+        }
+
         public void Dispose()
         {
             if (_rawBitmap != null) { _rawBitmap.Dispose(); _rawBitmap = null; }

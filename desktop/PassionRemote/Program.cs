@@ -193,6 +193,49 @@ namespace PassionRemote
                         infoRes.Success && infoRes.DeviceDetails != null && infoRes.DeviceDetails.MachineName == "BEE - DESKTOP" && infoRes.DeviceDetails.DeviceCode == "707232644",
                         infoRes.DeviceDetails != null ? (infoRes.DeviceDetails.PrimaryResolution + ", " + infoRes.DeviceDetails.MonitorCount + " mon") : infoRes.ErrorMessage);
 
+                    // 3b2. Direct LAN On-Demand Snapshot test
+                    var lanSnap = RemoteClientSession.CaptureLanSnapshot(clientCfg, "127.0.0.1", testPort, hostCfg.Pin);
+                    assert("Direct LAN On-Demand Snapshot",
+                        lanSnap.Success && lanSnap.JpegBytes != null && lanSnap.JpegBytes.Length > 1000,
+                        lanSnap.Success ? ((lanSnap.JpegBytes.Length / 1024) + " KB, win=" + lanSnap.ActiveWindow) : lanSnap.ErrorMessage);
+
+                    // 3b3. Real Firestore Cloud Sync + On-Demand Encrypted Snapshot + Cloud Message test
+                    if (AppRoleState.IsCompiledAsHost)
+                    {
+                        string testRoom = "SELFTEST-ROOM-" + AppConfig.GenerateId(6);
+                        var cloudClientCfg = new AppConfig { MachineId = "TEST_CLOUD_CLI", DeviceCode = "888111222", MachineName = "OFFICE-PC-TEST", Pin = "556677", Port = testPort, EnableCloudSync = true, CloudRoomKey = testRoom };
+                        var cloudHostCfg = new AppConfig { MachineId = "TEST_CLOUD_HST", DeviceCode = "999111222", MachineName = "HOME-HOST-TEST", Pin = "112233", Port = testPort + 2, EnableCloudSync = true, CloudRoomKey = testRoom };
+                        var gotCloudMsg = new ManualResetEventSlim(false);
+                        string cloudMsgText = "";
+
+                        using (var cliCloud = new CloudSyncManager(cloudClientCfg, null, null, false))
+                        using (var hstCloud = new CloudSyncManager(cloudHostCfg, null, null, true))
+                        {
+                            cliCloud.CloudChatReceived += a => { cloudMsgText = a.Record.Text; gotCloudMsg.Set(); };
+                            cliCloud.TriggerFastPollWindow(30);
+                            cliCloud.Start();
+                            Thread.Sleep(2500);
+
+                            var devs = hstCloud.FetchAllDevicesNow();
+                            bool foundInCloud = devs.Any(d => d.MachineId == "TEST_CLOUD_CLI" && d.IsOnlineCloud);
+                            assert("Firestore Cloud Auto-Discovery", foundInCloud, devs.Count + " doc(s)");
+
+                            var cSnap = hstCloud.RequestCloudSnapshot("TEST_CLOUD_CLI", 18);
+                            assert("Firestore Encrypted On-Demand Snapshot",
+                                cSnap.Success && cSnap.JpegBytes != null && cSnap.JpegBytes.Length > 1000,
+                                cSnap.Success ? ((cSnap.JpegBytes.Length / 1024) + " KB AES-256") : cSnap.ErrorMessage);
+
+                            bool sentCloudMsg = hstCloud.SendCloudMessage("TEST_CLOUD_CLI", "Xin chào từ ở nhà qua Cloud!");
+                            bool recvCloudMsg = gotCloudMsg.Wait(10000);
+                            assert("Firestore Encrypted Cloud Message",
+                                sentCloudMsg && recvCloudMsg && cloudMsgText == "Xin chào từ ở nhà qua Cloud!",
+                                cloudMsgText);
+
+                            hstCloud.DeleteDocumentForTest("TEST_CLOUD_CLI");
+                            hstCloud.DeleteDocumentForTest("TEST_CLOUD_HST");
+                        }
+                    }
+
                     // 3c. TCP Quick Message
                     var tcpMsgRes = RemoteClientSession.SendQuickMessage(clientCfg, "127.0.0.1", testPort, hostCfg.Pin, "Lời nhắn test TCP LAN!", "127.0.0.1");
                     bool gotTcpChat = chatEvent.Wait(3000);
