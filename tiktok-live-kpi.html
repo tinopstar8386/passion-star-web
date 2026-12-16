@@ -1430,7 +1430,7 @@
                 <i class="fa-solid fa-arrows-rotate"></i> Kiểm tra
               </button>
               <button type="button" class="btn btn-xs btn-primary" id="bsOpenLoginBtn" onclick="openBackstageLoginWindow()">
-                <i class="fa-solid fa-right-to-bracket"></i> Mở cửa sổ đăng nhập Backstage
+                <i class="fa-solid fa-arrow-up-right-from-square"></i> Mở TikTok Backstage
               </button>
             </div>
           </div>
@@ -1478,7 +1478,7 @@
             <button type="button" class="btn btn-primary" id="bsStartScanBtn" onclick="startBackstageAutoScan()">
               <i class="fa-solid fa-bolt"></i> Quét Backstage ngay
             </button>
-            <span style="font-size:0.73rem;color:var(--text-muted);">Lần đầu bấm <strong>Mở cửa sổ đăng nhập Backstage</strong> và đăng nhập 1 lần — phiên đăng nhập sẽ tự lưu lại cho các lần sau.</span>
+            <span id="bsScanHintText" style="font-size:0.73rem;color:var(--text-muted);">Chỉ cần đã đăng nhập TikTok LIVE Backstage trên trình duyệt này — bấm Quét là tự lấy dữ liệu.</span>
           </div>
         </div>
 
@@ -4334,12 +4334,96 @@
     const BS_AUTO_APPLY_KEY = 'ps_tt_backstage_auto_apply_v1';
     let bsActiveTab = 'auto';
     let bsBridgeOnline = false;
+    let bsTransportMode = 'none'; // 'extension' | 'bridge' | 'none'
+    let bsExtVersion = '';
     let bsSelectedAccIds = new Set();
     let bsPasteAccId = '';
     let bsLastScanResults = null;
     let bsCurrentPlan = [];
     let bsLastUndoSnapshot = null;
     let bsScanPollingTimer = null;
+    let bsExtReqSeq = 1;
+    const bsExtPending = new Map();
+
+    window.addEventListener('message', (event) => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (!msg || msg.source !== 'ps-backstage-ext') return;
+
+      if (msg.type === 'EXT_READY') {
+        bsExtVersion = msg.version || '1.0.0';
+        if (document.getElementById('backstageModal')?.classList.contains('open')) {
+          checkBackstageBridge();
+        }
+        return;
+      }
+
+      const pending = msg.requestId ? bsExtPending.get(msg.requestId) : null;
+      if (!pending) return;
+
+      if (msg.type === 'PONG') {
+        bsExtPending.delete(msg.requestId);
+        pending.resolve(msg);
+      } else if (msg.type === 'OPEN_LOGIN_RESULT') {
+        bsExtPending.delete(msg.requestId);
+        pending.resolve(msg);
+      } else if (msg.type === 'SCAN_PROGRESS') {
+        if (typeof pending.onProgress === 'function') pending.onProgress(msg.progress);
+      } else if (msg.type === 'SCAN_RESULT') {
+        bsExtPending.delete(msg.requestId);
+        pending.resolve(msg.data);
+      } else if (msg.type === 'SCAN_ERROR') {
+        bsExtPending.delete(msg.requestId);
+        pending.reject(new Error(msg.message || 'Lỗi Extension'));
+      }
+    });
+
+    function pingBackstageExtension(timeoutMs = 500) {
+      return new Promise((resolve) => {
+        const requestId = 'ping_' + (bsExtReqSeq++);
+        const timer = setTimeout(() => {
+          bsExtPending.delete(requestId);
+          resolve(null);
+        }, timeoutMs);
+        bsExtPending.set(requestId, {
+          resolve: (res) => { clearTimeout(timer); resolve(res); },
+          reject: () => { clearTimeout(timer); resolve(null); }
+        });
+        window.postMessage({ source: 'ps-kpi-page', type: 'PING', requestId }, '*');
+      });
+    }
+
+    function openBackstageViaExtension(username) {
+      return new Promise((resolve, reject) => {
+        const requestId = 'login_' + (bsExtReqSeq++);
+        const timer = setTimeout(() => {
+          bsExtPending.delete(requestId);
+          reject(new Error('Extension không phản hồi'));
+        }, 4000);
+        bsExtPending.set(requestId, {
+          resolve: (res) => { clearTimeout(timer); resolve(res); },
+          reject: (err) => { clearTimeout(timer); reject(err); }
+        });
+        window.postMessage({ source: 'ps-kpi-page', type: 'OPEN_LOGIN', requestId, username }, '*');
+      });
+    }
+
+    function scanBackstageViaExtension(payload, onProgress) {
+      return new Promise((resolve, reject) => {
+        const requestId = 'scan_' + (bsExtReqSeq++);
+        bsExtPending.set(requestId, { resolve, reject, onProgress });
+        window.postMessage({ source: 'ps-kpi-page', type: 'SCAN_ACCOUNTS', requestId, ...payload }, '*');
+      });
+    }
+
+    function copyBackstageExtPath() {
+      const p = 'z:\\Passion Star Code\\extensions\\tiktok-backstage-sync';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(p).then(() => showToast('Đã copy đường dẫn thư mục Extension!', 'ok', 2500)).catch(() => {});
+      } else {
+        showToast('Thư mục Extension: ' + p, 'ok', 4000);
+      }
+    }
 
     function getBackstageBridgeBase() {
       const origin = window.location.origin || '';
@@ -4472,59 +4556,92 @@
       const info = document.getElementById('bsBridgeInfo');
       const scanBtn = document.getElementById('bsStartScanBtn');
       const loginBtn = document.getElementById('bsOpenLoginBtn');
-      const base = getBackstageBridgeBase();
+      const hintEl = document.getElementById('bsScanHintText');
 
+      // 1) Ưu tiên kiểm tra Chrome/Edge Extension trước (không cần Local Bridge hay server)
+      const pong = await pingBackstageExtension(450);
+      if (pong && pong.ok) {
+        bsTransportMode = 'extension';
+        bsBridgeOnline = true;
+        bsExtVersion = pong.version || document.documentElement.getAttribute('data-ps-bs-ext') || '1.0.0';
+        if (bar) { bar.classList.remove('offline'); bar.classList.add('online'); }
+        if (info) {
+          info.innerHTML = `<strong style="color:#059669;"><i class="fa-solid fa-puzzle-piece"></i> Extension sẵn sàng (v${escHtml(bsExtVersion)})</strong><span style="color:var(--text-muted);"> • Quét trực tiếp bằng trình duyệt này (không cần Local Bridge!)</span>`;
+        }
+        if (hintEl) hintEl.textContent = 'Đang dùng Chrome/Edge Extension — tự dùng phiên đăng nhập TikTok Backstage sẵn có trên trình duyệt này.';
+        if (scanBtn) scanBtn.disabled = false;
+        if (loginBtn) loginBtn.disabled = false;
+        return;
+      }
+
+      // 2) Dự phòng: kiểm tra Local Bridge (nếu người dùng đang chạy server/server.mjs)
+      const base = getBackstageBridgeBase();
       try {
         const controller = new AbortController();
-        const t = setTimeout(() => controller.abort(), 2200);
+        const t = setTimeout(() => controller.abort(), 1800);
         const resp = await fetch(`${base}/api/backstage/status`, { signal: controller.signal });
         clearTimeout(t);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const data = await resp.json();
+        bsTransportMode = 'bridge';
         bsBridgeOnline = Boolean(data && data.ok);
         if (bar) { bar.classList.remove('offline'); bar.classList.add('online'); }
         const browserNote = data.browserOpen
           ? ' • Cửa sổ Backstage đang mở'
-          : ' • Chưa mở cửa sổ Backstage (sẽ tự mở khi bấm Quét / Đăng nhập)';
+          : ' • Sẽ tự mở cửa sổ Backstage khi bấm Quét';
         if (info) {
           info.innerHTML = `<strong style="color:#059669;"><i class="fa-solid fa-circle-check"></i> Local Bridge sẵn sàng</strong><span style="color:var(--text-muted);">${browserNote}</span>`;
         }
+        if (hintEl) hintEl.textContent = 'Đang dùng Local Bridge. Mẹo: cài Extension 1 lần để khỏi cần bật Local Bridge nữa.';
         if (scanBtn) scanBtn.disabled = false;
         if (loginBtn) loginBtn.disabled = false;
       } catch (err) {
+        bsTransportMode = 'none';
         bsBridgeOnline = false;
         if (bar) { bar.classList.remove('online'); bar.classList.add('offline'); }
         if (info) {
           info.innerHTML = `
-            <strong style="color:#d97706;"><i class="fa-solid fa-plug-circle-xmark"></i> Chưa bật Local Bridge (${escHtml(base)})</strong>
-            <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">
-              Chạy file <code>bat/start_tiktok_live_kpi.bat</code> (hoặc <code>node server/server.mjs</code>) trên máy tính rồi bấm <strong>Kiểm tra</strong>, hoặc dùng tab <strong>Dán bảng Backstage</strong> bên cạnh.
+            <strong style="color:#d97706;"><i class="fa-solid fa-puzzle-piece"></i> Chưa cài Extension Quét Backstage</strong>
+            <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;line-height:1.5;">
+              Cài <strong>1 lần duy nhất</strong> (khỏi cần bật server mỗi lần quét):<br>
+              1. Mở <code>edge://extensions</code> (hoặc <code>chrome://extensions</code>) → bật <strong>Chế độ nhà phát triển (Developer mode)</strong><br>
+              2. Bấm <strong>Tải tiện ích đã giải nén (Load unpacked)</strong> → chọn thư mục <code>extensions\\tiktok-backstage-sync</code>
+              <button type="button" class="btn btn-xs" style="margin-left:4px;padding:2px 7px;font-size:0.68rem;" onclick="copyBackstageExtPath()"><i class="fa-regular fa-copy"></i> Copy đường dẫn</button><br>
+              3. Tải lại trang này (F5) rồi bấm <strong>Quét Backstage ngay</strong>!
             </div>`;
         }
         if (scanBtn) scanBtn.disabled = true;
-        if (loginBtn) loginBtn.disabled = true;
+        if (loginBtn) loginBtn.disabled = false;
       }
     }
 
     async function openBackstageLoginWindow() {
-      const base = getBackstageBridgeBase();
       const accounts = getScopedAccounts();
       const firstSel = accounts.find(a => bsSelectedAccIds.has(a.id)) || accounts[0];
       const username = firstSel ? String(firstSel.accountName || '').trim().replace(/^@+/, '') : '';
       const btn = document.getElementById('bsOpenLoginBtn');
       if (btn) btn.disabled = true;
       try {
-        const resp = await fetch(`${base}/api/backstage/open-login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username })
-        });
-        const data = await resp.json();
-        if (!resp.ok || !data.ok) throw new Error(data.message || 'Không mở được cửa sổ Backstage');
-        showToast(data.message || 'Đã mở cửa sổ đăng nhập TikTok LIVE Backstage!', 'ok', 4200);
-        checkBackstageBridge();
+        if (bsTransportMode === 'extension') {
+          const data = await openBackstageViaExtension(username);
+          if (!data || !data.ok) throw new Error(data?.message || 'Không mở được tab Backstage');
+          showToast(data.message || 'Đã mở tab TikTok LIVE Backstage!', 'ok', 4000);
+        } else if (bsTransportMode === 'bridge') {
+          const base = getBackstageBridgeBase();
+          const resp = await fetch(`${base}/api/backstage/open-login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username })
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.ok) throw new Error(data.message || 'Không mở được cửa sổ Backstage');
+          showToast(data.message || 'Đã mở cửa sổ đăng nhập TikTok LIVE Backstage!', 'ok', 4200);
+          checkBackstageBridge();
+        } else {
+          window.open(getBackstageAccountUrl(username), '_blank', 'noopener');
+        }
       } catch (err) {
-        showToast('Lỗi mở cửa sổ Backstage: ' + err.message, 'warn', 4200);
+        showToast('Lỗi mở Backstage: ' + err.message, 'warn', 4200);
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -4541,7 +4658,7 @@
       if (!bsBridgeOnline) {
         await checkBackstageBridge();
         if (!bsBridgeOnline) {
-          showToast('Vui lòng chạy bat/start_tiktok_live_kpi.bat trước khi quét tự động', 'warn', 4000);
+          showToast('Vui lòng cài Extension (extensions\\tiktok-backstage-sync) rồi F5 trang này', 'warn', 4200);
           return;
         }
       }
@@ -4551,13 +4668,20 @@
         return;
       }
 
-      const base = getBackstageBridgeBase();
       const scanBtn = document.getElementById('bsStartScanBtn');
       const progBox = document.getElementById('bsProgressBox');
       const progText = document.getElementById('bsProgressText');
       const progPct = document.getElementById('bsProgressPct');
       const progFill = document.getElementById('bsProgressFill');
       const loginAlert = document.getElementById('bsNeedsLoginAlert');
+
+      const updateProgressBar = (p) => {
+        if (!p) return;
+        const pct = p.total > 0 ? Math.min(95, Math.max(8, Math.round((p.currentIndex / p.total) * 100))) : 15;
+        if (progText) progText.textContent = p.message || 'Đang quét...';
+        if (progPct) progPct.textContent = pct + '%';
+        if (progFill) progFill.style.width = pct + '%';
+      };
 
       if (loginAlert) loginAlert.style.display = 'none';
       if (scanBtn) {
@@ -4569,40 +4693,43 @@
       if (progPct) progPct.textContent = '5%';
       if (progFill) progFill.style.width = '5%';
 
+      const payload = {
+        accounts: accounts.map(a => ({
+          id: a.id,
+          username: String(a.accountName || '').trim().replace(/^@+/, ''),
+          displayName: getDisplayName(a)
+        })),
+        targetYear: currentYear,
+        targetMonth: currentMonth + 1
+      };
+
       stopBackstageProgressPolling();
-      bsScanPollingTimer = setInterval(async () => {
-        try {
-          const r = await fetch(`${base}/api/backstage/status`);
-          const st = await r.json();
-          const p = st && st.progress;
-          if (p && p.scanning) {
-            const pct = p.total > 0 ? Math.min(95, Math.max(8, Math.round((p.currentIndex / p.total) * 100))) : 15;
-            if (progText) progText.textContent = p.message || 'Đang quét...';
-            if (progPct) progPct.textContent = pct + '%';
-            if (progFill) progFill.style.width = pct + '%';
-          }
-        } catch (_) {}
-      }, 650);
 
       try {
-        const payload = {
-          accounts: accounts.map(a => ({
-            id: a.id,
-            username: String(a.accountName || '').trim().replace(/^@+/, ''),
-            displayName: getDisplayName(a)
-          })),
-          targetYear: currentYear,
-          targetMonth: currentMonth + 1
-        };
+        let data;
+        if (bsTransportMode === 'extension') {
+          data = await scanBackstageViaExtension(payload, updateProgressBar);
+        } else {
+          const base = getBackstageBridgeBase();
+          bsScanPollingTimer = setInterval(async () => {
+            try {
+              const r = await fetch(`${base}/api/backstage/status`);
+              const st = await r.json();
+              if (st && st.progress && st.progress.scanning) updateProgressBar(st.progress);
+            } catch (_) {}
+          }, 650);
 
-        const resp = await fetch(`${base}/api/backstage/scan`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await resp.json();
-
-        stopBackstageProgressPolling();
+          const resp = await fetch(`${base}/api/backstage/scan`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          data = await resp.json();
+          stopBackstageProgressPolling();
+          if (!resp.ok && !(data && data.needsLogin)) {
+            throw new Error(data?.message || 'Quét Backstage thất bại');
+          }
+        }
 
         if (data && data.needsLogin) {
           if (progBox) progBox.style.display = 'none';
@@ -4610,14 +4737,14 @@
             loginAlert.style.display = 'block';
             loginAlert.innerHTML = `
               <div style="font-weight:800;margin-bottom:4px;"><i class="fa-solid fa-lock" style="color:#d97706;margin-right:5px;"></i>Cần đăng nhập / xác minh TikTok LIVE Backstage</div>
-              <div>${escHtml(data.message || 'Vui lòng đăng nhập trên cửa sổ Backstage vừa mở rồi bấm Quét Backstage ngay.')}</div>`;
+              <div>${escHtml(data.message || 'Vui lòng đăng nhập trên tab Backstage vừa mở rồi bấm Quét Backstage ngay.')}</div>`;
           }
-          showToast('Vui lòng hoàn tất đăng nhập trên cửa sổ Backstage rồi bấm Quét lại', 'warn', 4500);
+          showToast('Vui lòng hoàn tất đăng nhập trên tab Backstage rồi bấm Quét lại', 'warn', 4500);
           return;
         }
 
-        if (!resp.ok || !data.ok) {
-          throw new Error(data.message || 'Quét Backstage thất bại');
+        if (!data || !data.ok) {
+          throw new Error(data?.message || 'Quét Backstage thất bại');
         }
 
         if (progText) progText.textContent = `Quét xong ${data.results.length} tài khoản!`;
