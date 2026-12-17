@@ -62,6 +62,7 @@ namespace PassionRemote
 
         public event Action FrameUpdated;
         public event Action<ConnectionStats> StatsUpdated;
+        public event Action<byte[]> AudioChunkReceived;
         public event Action<string> ClipboardReceived;
         public event Action<ChatRecord> ChatReceived;
         public event Action<string> Disconnected;
@@ -347,7 +348,8 @@ namespace PassionRemote
                 }
 
                 RemoteDeviceDetails info;
-                using (var br = new BinaryReader(new MemoryStream(rep.Payload)))
+                using (var ms = new MemoryStream(rep.Payload))
+                using (var br = new BinaryReader(ms))
                 {
                     info = new RemoteDeviceDetails
                     {
@@ -358,7 +360,8 @@ namespace PassionRemote
                         MonitorCount = br.ReadInt32(),
                         PrimaryResolution = BinaryPacketIO.ReadString(br),
                         UptimeMinutes = br.ReadInt32(),
-                        IsHostApp = br.ReadByte() != 0
+                        IsHostApp = br.ReadByte() != 0,
+                        MacAddress = (ms.Position < ms.Length) ? NetworkHelpers.NormalizeMacAddress(BinaryPacketIO.ReadString(br)) : ""
                     };
                 }
                 try { transport.SendPacket(PacketType.Disconnect, new byte[0]); } catch { }
@@ -731,6 +734,16 @@ namespace PassionRemote
             catch { }
         }
 
+        public void SetRemoteAudioEnabled(bool enabled)
+        {
+            if (!IsConnected) return;
+            try
+            {
+                _transport.SendPacket(PacketType.AudioControl, new byte[] { (byte)(enabled ? 1 : 0) });
+            }
+            catch { }
+        }
+
         public void SendMouse(RemoteMouseEventType evt, ushort nx, ushort ny, short wheelDelta)
         {
             if (!IsConnected) return;
@@ -826,6 +839,12 @@ namespace PassionRemote
 
                         case PacketType.FrameTiles:
                             HandleTilesFrame(frame.Payload);
+                            break;
+
+                        case PacketType.AudioChunk:
+                            var audioHandler = AudioChunkReceived;
+                            if (audioHandler != null && frame.Payload != null && frame.Payload.Length > 0)
+                                audioHandler(frame.Payload);
                             break;
 
                         case PacketType.Pong:

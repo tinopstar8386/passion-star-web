@@ -428,6 +428,7 @@ namespace PassionRemote
         public bool Deleted { get; set; }
         public string Alias { get; set; }
         public string Address { get; set; }
+        public string MacAddress { get; set; }
         public string Pin { get; set; }
         public bool Pinned { get; set; }
     }
@@ -446,7 +447,8 @@ namespace PassionRemote
             string savedPin,
             bool pinned,
             bool isOnline,
-            bool isLocalSelf)
+            bool isLocalSelf,
+            string macAddress = "")
         {
             var result = new DevicePropertiesResult();
             using (var dlg = new Form())
@@ -456,7 +458,7 @@ namespace PassionRemote
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
-                dlg.ClientSize = new Size(460, 448);
+                dlg.ClientSize = new Size(460, 504);
                 dlg.BackColor = Theme.BgRoot;
                 dlg.ForeColor = Theme.TextPrimary;
                 NativeMethods.ApplyDarkTitleBar(dlg.Handle, true, Theme.IsDarkTheme);
@@ -484,7 +486,7 @@ namespace PassionRemote
                 var card = new CardPanel
                 {
                     Location = new Point(20, 74),
-                    Size = new Size(420, 200)
+                    Size = new Size(420, 256)
                 };
 
                 var lblAlias = new Label { Text = "Tên gợi nhớ (hiển thị trong danh sách):", Font = Theme.FontRegular(8.6f), ForeColor = Theme.TextSecondary, Location = new Point(16, 14), AutoSize = true, BackColor = Color.Transparent };
@@ -493,36 +495,40 @@ namespace PassionRemote
                 var lblAddr = new Label { Text = "Địa chỉ IP LAN hoặc Link Internet:", Font = Theme.FontRegular(8.6f), ForeColor = Theme.TextSecondary, Location = new Point(16, 70), AutoSize = true, BackColor = Color.Transparent };
                 var txtAddr = new TextBox { Text = address ?? "", Location = new Point(16, 90), Size = new Size(220, 28), Font = Theme.FontMono(9.8f), BackColor = Theme.BgInput, ForeColor = Theme.TextPrimary, BorderStyle = BorderStyle.FixedSingle, ReadOnly = isLocalSelf };
 
-                var lblPin = new Label { Text = "Mã PIN đã lưu:", Font = Theme.FontRegular(8.6f), ForeColor = Theme.TextSecondary, Location = new Point(248, 70), AutoSize = true, BackColor = Color.Transparent };
+                var lblPin = new Label { Text = "Mã bảo mật đã lưu:", Font = Theme.FontRegular(8.6f), ForeColor = Theme.TextSecondary, Location = new Point(248, 70), AutoSize = true, BackColor = Color.Transparent };
                 var txtPin = new TextBox { Text = savedPin ?? "", Location = new Point(248, 90), Size = new Size(156, 28), Font = Theme.FontMono(10f), BackColor = Theme.BgInput, ForeColor = Theme.Warning, BorderStyle = BorderStyle.FixedSingle, ReadOnly = isLocalSelf };
+
+                var lblMac = new Label { Text = "Địa chỉ MAC card mạng LAN (dùng để bật máy Wake-on-LAN):", Font = Theme.FontRegular(8.6f), ForeColor = Theme.TextSecondary, Location = new Point(16, 126), AutoSize = true, BackColor = Color.Transparent };
+                string initialMac = isLocalSelf ? NetworkHelpers.GetPrimaryMacAddress() : (macAddress ?? "");
+                var txtMac = new TextBox { Text = initialMac, Location = new Point(16, 146), Size = new Size(388, 28), Font = Theme.FontMono(9.8f), BackColor = Theme.BgInput, ForeColor = Theme.AccentHover, BorderStyle = BorderStyle.FixedSingle, ReadOnly = isLocalSelf };
 
                 var lblReal = new Label
                 {
                     Text = "Tên máy gốc (Hostname): " + machineName,
                     Font = Theme.FontRegular(8.5f),
                     ForeColor = Theme.TextMuted,
-                    Location = new Point(16, 128),
+                    Location = new Point(16, 184),
                     Size = new Size(388, 20),
                     BackColor = Color.Transparent
                 };
 
-                var swPin = new ToggleSwitch { Location = new Point(16, 158), Checked = pinned, Enabled = !isLocalSelf };
+                var swPin = new ToggleSwitch { Location = new Point(16, 214), Checked = pinned, Enabled = !isLocalSelf };
                 var lblSwPin = new Label
                 {
                     Text = "Ghim trong mục 'Thiết bị của tôi'",
                     Font = Theme.FontRegular(8.8f),
                     ForeColor = Theme.TextPrimary,
-                    Location = new Point(66, 161),
+                    Location = new Point(66, 217),
                     AutoSize = true,
                     BackColor = Color.Transparent
                 };
 
-                card.Controls.AddRange(new Control[] { lblAlias, txtAlias, lblAddr, txtAddr, lblPin, txtPin, lblReal, swPin, lblSwPin });
+                card.Controls.AddRange(new Control[] { lblAlias, txtAlias, lblAddr, txtAddr, lblPin, txtPin, lblMac, txtMac, lblReal, swPin, lblSwPin });
 
                 // Live hardware/OS details card
                 var infoCard = new CardPanel
                 {
-                    Location = new Point(20, 286),
+                    Location = new Point(20, 342),
                     Size = new Size(420, 92)
                 };
                 var lblInfoTitle = new Label
@@ -556,7 +562,7 @@ namespace PassionRemote
                     NormalColor = Theme.BgElevated,
                     HoverColor = Theme.Danger,
                     BorderColor = Theme.Border,
-                    Location = new Point(20, 394),
+                    Location = new Point(20, 450),
                     Size = new Size(106, 36),
                     Visible = !isLocalSelf
                 };
@@ -570,7 +576,7 @@ namespace PassionRemote
                 };
 
                 var btnCancel = RoundButton.CreateSecondary("Đóng", 88, 36);
-                btnCancel.Location = new Point(242, 394);
+                btnCancel.Location = new Point(242, 450);
                 btnCancel.Click += (s, e) => dlg.Close();
 
                 var btnSave = new RoundButton
@@ -578,7 +584,7 @@ namespace PassionRemote
                     Text = "Lưu thay đổi",
                     NormalColor = Theme.Accent,
                     HoverColor = Theme.AccentHover,
-                    Location = new Point(338, 394),
+                    Location = new Point(338, 450),
                     Size = new Size(102, 36)
                 };
                 btnSave.Click += (s, e) =>
@@ -586,6 +592,7 @@ namespace PassionRemote
                     result.Saved = true;
                     result.Alias = txtAlias.Text.Trim();
                     result.Address = txtAddr.Text.Trim();
+                    result.MacAddress = NetworkHelpers.NormalizeMacAddress(txtMac.Text.Trim());
                     result.Pin = txtPin.Text.Trim();
                     result.Pinned = swPin.Checked;
                     dlg.Close();
@@ -614,6 +621,8 @@ namespace PassionRemote
                                             lblLiveInfo.Text = string.Format(
                                                 "Hệ điều hành: {0}\nMàn hình: {1} ({2})  •  Hoạt động: {3} phút",
                                                 d.OsVersion, d.MonitorCount, d.PrimaryResolution, d.UptimeMinutes);
+                                            if (string.IsNullOrWhiteSpace(txtMac.Text) && !string.IsNullOrWhiteSpace(d.MacAddress))
+                                                txtMac.Text = d.MacAddress;
                                         }
                                         else
                                         {

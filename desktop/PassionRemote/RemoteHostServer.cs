@@ -177,7 +177,8 @@ namespace PassionRemote
                     { "host", AppRoleState.IsCompiledAsHost ? 1 : 0 },
                     { "ver", AppRoleState.AppVersion },
                     { "mons", System.Windows.Forms.Screen.AllScreens.Length },
-                    { "ts", NetworkHelpers.GetTailscaleIp() }
+                    { "ts", NetworkHelpers.GetTailscaleIp() },
+                    { "mac", NetworkHelpers.GetPrimaryMacAddress() }
                 };
                 byte[] bytes = Encoding.UTF8.GetBytes(serializer.Serialize(payload));
                 SendUdpToAllSubnets(bytes);
@@ -230,6 +231,7 @@ namespace PassionRemote
                         MachineName = dict.ContainsKey("name") ? Convert.ToString(dict["name"]) : remoteEp.Address.ToString(),
                         IpAddress = remoteEp.Address.ToString(),
                         TailscaleIp = dict.ContainsKey("ts") ? Convert.ToString(dict["ts"]) : "",
+                        MacAddress = dict.ContainsKey("mac") ? NetworkHelpers.NormalizeMacAddress(Convert.ToString(dict["mac"])) : "",
                         Port = dict.ContainsKey("port") ? Convert.ToInt32(dict["port"]) : ListeningPort,
                         IsHostApp = isHostApp,
                         AppVersion = dict.ContainsKey("ver") ? Convert.ToString(dict["ver"]) : "",
@@ -524,6 +526,8 @@ namespace PassionRemote
             private int _lastAckFrameId;
             private long _lastFrameSentTicks;
             private Thread _streamThread;
+            private WasapiLoopbackCapturer _audioCapturer;
+            private readonly object _audioLock = new object();
 
             public bool IsAuthenticatedRemote { get; private set; }
             public bool IsAuthenticatedCommand { get; private set; }
@@ -727,6 +731,14 @@ namespace PassionRemote
                         }
                         break;
 
+                    case PacketType.AudioControl:
+                        if (IsAuthenticatedRemote && frame.Payload.Length >= 1)
+                        {
+                            bool enableAudio = frame.Payload[0] != 0;
+                            SetAudioStreaming(enableAudio);
+                        }
+                        break;
+
                     case PacketType.MouseEvent:
                         if (IsAuthenticatedRemote && frame.Payload.Length >= 7)
                         {
@@ -880,6 +892,7 @@ namespace PassionRemote
                     BinaryPacketIO.WriteString(bw, primaryRes);
                     bw.Write(uptimeMins);
                     bw.Write((byte)(AppRoleState.IsCompiledAsHost ? 1 : 0));
+                    BinaryPacketIO.WriteString(bw, NetworkHelpers.GetPrimaryMacAddress());
                     _transport.SendPacket(PacketType.DeviceInfoReply, ms.ToArray());
                 }
             }
@@ -1114,9 +1127,37 @@ namespace PassionRemote
                 }
             }
 
+            private void SetAudioStreaming(bool enable)
+            {
+                lock (_audioLock)
+                {
+                    if (!enable)
+                    {
+                        if (_audioCapturer != null)
+                        {
+                            try { _audioCapturer.Dispose(); } catch { }
+                            _audioCapturer = null;
+                        }
+                        return;
+                    }
+
+                    if (!_running || !_transport.IsConnected) return;
+                    if (_audioCapturer != null) return;
+
+                    _audioCapturer = new WasapiLoopbackCapturer(encoded =>
+                    {
+                        if (!_running || !_transport.IsConnected || encoded == null || encoded.Length == 0) return;
+                        try { _transport.SendPacket(PacketType.AudioChunk, encoded); }
+                        catch { }
+                    });
+                    _audioCapturer.Start();
+                }
+            }
+
             public void Dispose()
             {
                 _running = false;
+                SetAudioStreaming(false);
                 try { _transport.Dispose(); } catch { }
             }
         }

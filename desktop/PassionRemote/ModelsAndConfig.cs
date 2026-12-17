@@ -23,6 +23,8 @@ namespace PassionRemote
         FrameTiles = 0x11,
         FrameAck = 0x12,
         StreamSettings = 0x13,
+        AudioControl = 0x14,
+        AudioChunk = 0x15,
 
         MouseEvent = 0x20,
         KeyEvent = 0x21,
@@ -68,7 +70,7 @@ namespace PassionRemote
 
     internal static class AppRoleState
     {
-        public const string AppVersion = "2.5.2";
+        public const string AppVersion = "2.6.0";
         public const string HostUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Host.exe";
         public const string ClientUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Client.exe";
 
@@ -136,6 +138,7 @@ namespace PassionRemote
         public string Alias { get; set; }
         public string Group { get; set; } // "MC" or "TL" (Trợ lí)
         public string Address { get; set; }
+        public string MacAddress { get; set; }
         public int Port { get; set; }
         public string SavedPin { get; set; }
         public bool Pinned { get; set; }
@@ -169,6 +172,7 @@ namespace PassionRemote
         public string MachineName { get; set; }
         public string IpAddress { get; set; }
         public string TailscaleIp { get; set; }
+        public string MacAddress { get; set; }
         public int Port { get; set; }
         public bool IsHostApp { get; set; }
         public string AppVersion { get; set; }
@@ -186,6 +190,7 @@ namespace PassionRemote
         public string DeviceCode { get; set; }
         public string OsVersion { get; set; }
         public string LanIp { get; set; }
+        public string MacAddress { get; set; }
         public int MonitorCount { get; set; }
         public string PrimaryResolution { get; set; }
         public int UptimeMinutes { get; set; }
@@ -426,7 +431,8 @@ namespace PassionRemote
             string alias = null,
             string deviceCode = null,
             bool markConnectedNow = false,
-            string group = null)
+            string group = null,
+            string macAddress = null)
         {
             if (SavedPeers == null) SavedPeers = new List<SavedPeer>();
             SavedPeer existing = null;
@@ -440,6 +446,7 @@ namespace PassionRemote
                 }
             }
 
+            string cleanMac = NetworkHelpers.NormalizeMacAddress(macAddress);
             if (existing == null)
             {
                 string finalId = string.IsNullOrEmpty(id) ? GenerateId(8) : id;
@@ -451,6 +458,7 @@ namespace PassionRemote
                     Alias = alias ?? "",
                     Group = string.IsNullOrEmpty(group) ? "MC" : group,
                     Address = address,
+                    MacAddress = cleanMac,
                     Port = port > 0 ? port : 45900,
                     SavedPin = pin ?? "",
                     Pinned = pinned ?? true,
@@ -468,6 +476,7 @@ namespace PassionRemote
                 if (alias != null) existing.Alias = alias;
                 if (!string.IsNullOrEmpty(group)) existing.Group = group;
                 if (!string.IsNullOrEmpty(address)) existing.Address = address;
+                if (!string.IsNullOrEmpty(cleanMac)) existing.MacAddress = cleanMac;
                 if (port > 0) existing.Port = port;
                 if (pin != null) existing.SavedPin = pin;
                 if (pinned.HasValue) existing.Pinned = pinned.Value;
@@ -663,6 +672,158 @@ namespace PassionRemote
             if (!s.EndsWith("/ws", StringComparison.OrdinalIgnoreCase))
                 s += "/ws";
             return s;
+        }
+
+        public static string NormalizeMacAddress(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            var hex = new StringBuilder(12);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))
+                    hex.Append(char.ToUpperInvariant(c));
+            }
+            if (hex.Length != 12) return "";
+            string s = hex.ToString();
+            return s.Substring(0, 2) + "-" + s.Substring(2, 2) + "-" + s.Substring(4, 2) + "-" +
+                   s.Substring(6, 2) + "-" + s.Substring(8, 2) + "-" + s.Substring(10, 2);
+        }
+
+        public static bool TryParseMacBytes(string mac, out byte[] macBytes)
+        {
+            macBytes = null;
+            string norm = NormalizeMacAddress(mac);
+            if (string.IsNullOrEmpty(norm)) return false;
+            string[] parts = norm.Split('-');
+            if (parts.Length != 6) return false;
+            macBytes = new byte[6];
+            for (int i = 0; i < 6; i++)
+                macBytes[i] = Convert.ToByte(parts[i], 16);
+            return true;
+        }
+
+        public static string GetPrimaryMacAddress()
+        {
+            try
+            {
+                string primaryIp = GetPrimaryLanIp();
+                string bestEthernetUp = "";
+                string bestAnyUp = "";
+                string bestEthernetAny = "";
+
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                        ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    string desc = (ni.Description ?? "").ToLowerInvariant();
+                    string name = (ni.Name ?? "").ToLowerInvariant();
+                    if (desc.Contains("virtualbox") || desc.Contains("vmware") || desc.Contains("hyper-v") ||
+                        desc.Contains("tap-") || desc.Contains("tailscale") || desc.Contains("zerotier") ||
+                        desc.Contains("bluetooth") || name.Contains("vethernet"))
+                        continue;
+
+                    byte[] bytes = ni.GetPhysicalAddress().GetAddressBytes();
+                    if (bytes == null || bytes.Length != 6) continue;
+                    bool allZero = true;
+                    for (int i = 0; i < 6; i++) if (bytes[i] != 0) { allZero = false; break; }
+                    if (allZero) continue;
+
+                    string mac = string.Format("{0:X2}-{1:X2}-{2:X2}-{3:X2}-{4:X2}-{5:X2}",
+                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]);
+
+                    bool isEth = (ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet ||
+                                  ni.NetworkInterfaceType == NetworkInterfaceType.GigabitEthernet ||
+                                  ni.NetworkInterfaceType == NetworkInterfaceType.FastEthernetT);
+
+                    if (ni.OperationalStatus == OperationalStatus.Up)
+                    {
+                        // Exact match with the primary active LAN IP wins immediately (unless wireless while ethernet is up)
+                        var props = ni.GetIPProperties();
+                        foreach (var ua in props.UnicastAddresses)
+                        {
+                            if (ua.Address.AddressFamily == AddressFamily.InterNetwork &&
+                                string.Equals(ua.Address.ToString(), primaryIp, StringComparison.Ordinal))
+                            {
+                                if (isEth) return mac;
+                                if (string.IsNullOrEmpty(bestAnyUp)) bestAnyUp = mac;
+                            }
+                        }
+                        if (isEth && string.IsNullOrEmpty(bestEthernetUp)) bestEthernetUp = mac;
+                        if (string.IsNullOrEmpty(bestAnyUp)) bestAnyUp = mac;
+                    }
+                    else if (isEth && string.IsNullOrEmpty(bestEthernetAny))
+                    {
+                        bestEthernetAny = mac;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(bestEthernetUp)) return bestEthernetUp;
+                if (!string.IsNullOrEmpty(bestAnyUp)) return bestAnyUp;
+                if (!string.IsNullOrEmpty(bestEthernetAny)) return bestEthernetAny;
+            }
+            catch { }
+            return "";
+        }
+
+        public static byte[] BuildWakeOnLanMagicPacket(string macAddress)
+        {
+            byte[] macBytes;
+            if (!TryParseMacBytes(macAddress, out macBytes)) return null;
+            byte[] packet = new byte[6 + 16 * 6];
+            for (int i = 0; i < 6; i++) packet[i] = 0xFF;
+            for (int i = 0; i < 16; i++)
+                Buffer.BlockCopy(macBytes, 0, packet, 6 + i * 6, 6);
+            return packet;
+        }
+
+        public static int SendWakeOnLanMagicPacket(string macAddress, string targetLanIpHint = null)
+        {
+            byte[] magic = BuildWakeOnLanMagicPacket(macAddress);
+            if (magic == null) return 0;
+
+            var targets = new List<IPAddress>();
+            targets.Add(IPAddress.Broadcast);
+            foreach (var b in GetDirectedBroadcastAddresses())
+            {
+                if (!targets.Contains(b)) targets.Add(b);
+            }
+
+            // If target LAN IP is known (e.g. 192.168.1.45), also compute its /24 broadcast 192.168.1.255
+            IPAddress hintIp;
+            if (!string.IsNullOrWhiteSpace(targetLanIpHint) && IPAddress.TryParse(targetLanIpHint.Trim(), out hintIp) &&
+                hintIp.AddressFamily == AddressFamily.InterNetwork)
+            {
+                byte[] b = hintIp.GetAddressBytes();
+                b[3] = 255;
+                var subBcast = new IPAddress(b);
+                if (!targets.Contains(subBcast)) targets.Add(subBcast);
+            }
+
+            int sentCount = 0;
+            int[] ports = new int[] { 9, 7 };
+
+            using (var udp = new UdpClient())
+            {
+                udp.EnableBroadcast = true;
+                for (int round = 0; round < 3; round++)
+                {
+                    foreach (var ip in targets)
+                    {
+                        foreach (int port in ports)
+                        {
+                            try
+                            {
+                                udp.Send(magic, magic.Length, new IPEndPoint(ip, port));
+                                sentCount++;
+                            }
+                            catch { }
+                        }
+                    }
+                    if (round < 2) System.Threading.Thread.Sleep(90);
+                }
+            }
+            return sentCount;
         }
     }
 

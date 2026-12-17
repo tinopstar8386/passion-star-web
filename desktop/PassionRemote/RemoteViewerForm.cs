@@ -27,8 +27,12 @@ namespace PassionRemote
         private readonly PillDropdown _ddMonitor;
         private readonly PillDropdown _ddShortcuts;
         private readonly RoundButton _btnFullscreen;
+        private readonly RoundButton _btnAudio;
+        private readonly PillDropdown _ddVolume;
         private readonly Label _lblOverlay;
 
+        private WaveOutAudioPlayer _audioPlayer;
+        private bool _audioEnabled = false; // Mặc định tắt tiếng khi mở xem màn hình
         private int _currentMonitor = 0;
         private QualityPreset _currentPreset;
         private bool _viewOnly;
@@ -65,13 +69,15 @@ namespace PassionRemote
                 : QualityPreset.UltraLan;
 
             Text = (silentMode ? "[NGẦM] " : (viewOnly ? "[CHỈ XEM] " : "")) + "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
-            Size = new Size(1240, 760);
-            MinimumSize = new Size(760, 480);
+            Size = new Size(1260, 760);
+            MinimumSize = new Size(920, 480);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(14, 16, 20);
             KeyPreview = true;
             Icon = Theme.CreateAppIcon();
             NativeMethods.ApplyDarkTitleBar(Handle, true, Theme.IsDarkTheme);
+
+            _audioPlayer = new WaveOutAudioPlayer { Muted = true, Volume = 0.85f };
 
             // Top Toolbar
             _toolbar = new Panel
@@ -85,17 +91,17 @@ namespace PassionRemote
             _lblStats = new Label
             {
                 Text = "Đang kết nối tới " + _targetName + "...",
-                Font = Theme.FontSemiBold(8.8f),
+                Font = Theme.FontSemiBold(8.6f),
                 ForeColor = Theme.AccentHover,
-                Location = new Point(12, 13),
-                Size = new Size(275, 22),
+                Location = new Point(10, 13),
+                Size = new Size(216, 22),
                 AutoEllipsis = true
             };
 
             _ddQuality = new PillDropdown
             {
-                Location = new Point(296, 7),
-                Size = new Size(158, 32)
+                Location = new Point(230, 7),
+                Size = new Size(134, 32)
             };
             _ddQuality.SetItems(new[]
             {
@@ -112,8 +118,8 @@ namespace PassionRemote
 
             _ddMonitor = new PillDropdown
             {
-                Location = new Point(462, 7),
-                Size = new Size(154, 32)
+                Location = new Point(370, 7),
+                Size = new Size(120, 32)
             };
             _ddMonitor.SetItems(new[] { new PillDropdownItem("0", "Màn hình 1", Theme.Indigo, 0) }, 0);
             _ddMonitor.SelectionChanged += item =>
@@ -125,8 +131,8 @@ namespace PassionRemote
 
             _ddShortcuts = new PillDropdown
             {
-                Location = new Point(624, 7),
-                Size = new Size(116, 32),
+                Location = new Point(496, 7),
+                Size = new Size(94, 32),
                 PrefixLabel = "Phím tắt",
                 ShowSelectionInText = false
             };
@@ -144,9 +150,38 @@ namespace PassionRemote
                 _canvas.Focus();
             };
 
-            var btnPushClip = RoundButton.CreateSecondary("Gửi Clip", 76, 32);
-            btnPushClip.Font = Theme.FontSemiBold(8.4f);
-            btnPushClip.Location = new Point(748, 7);
+            _btnAudio = RoundButton.CreateSecondary("Loa: Tắt", 86, 32);
+            _btnAudio.Font = Theme.FontSemiBold(8.3f);
+            _btnAudio.Location = new Point(596, 7);
+            _btnAudio.Click += (s, e) =>
+            {
+                ToggleRemoteAudio();
+                _canvas.Focus();
+            };
+
+            _ddVolume = new PillDropdown
+            {
+                Location = new Point(686, 7),
+                Size = new Size(76, 32)
+            };
+            _ddVolume.SetItems(new[]
+            {
+                new PillDropdownItem("100", "100%", Theme.Success, 1.0f),
+                new PillDropdownItem("85", "85%", Theme.Success, 0.85f),
+                new PillDropdownItem("60", "60%", Theme.Accent, 0.60f),
+                new PillDropdownItem("35", "35%", Theme.Warning, 0.35f),
+                new PillDropdownItem("15", "15%", Theme.Warning, 0.15f)
+            }, 1);
+            _ddVolume.SelectionChanged += item =>
+            {
+                if (_audioPlayer != null) _audioPlayer.Volume = (float)item.Tag;
+                if (!_audioEnabled) ToggleRemoteAudio();
+                _canvas.Focus();
+            };
+
+            var btnPushClip = RoundButton.CreateSecondary("Gửi Clip", 68, 32);
+            btnPushClip.Font = Theme.FontSemiBold(8.2f);
+            btnPushClip.Location = new Point(768, 7);
             btnPushClip.Click += (s, e) =>
             {
                 if (_session != null)
@@ -161,9 +196,9 @@ namespace PassionRemote
                 _canvas.Focus();
             };
 
-            var btnPullClip = RoundButton.CreateSecondary("Lấy Clip", 76, 32);
-            btnPullClip.Font = Theme.FontSemiBold(8.4f);
-            btnPullClip.Location = new Point(830, 7);
+            var btnPullClip = RoundButton.CreateSecondary("Lấy Clip", 68, 32);
+            btnPullClip.Font = Theme.FontSemiBold(8.2f);
+            btnPullClip.Location = new Point(840, 7);
             btnPullClip.Click += (s, e) =>
             {
                 if (_session != null) _session.PullClipboardFromRemote();
@@ -173,11 +208,11 @@ namespace PassionRemote
             var btnChat = new RoundButton
             {
                 Text = "Nhắn tin",
-                Font = Theme.FontSemiBold(8.4f),
+                Font = Theme.FontSemiBold(8.2f),
                 NormalColor = Theme.Indigo,
                 HoverColor = Theme.IndigoHover,
                 Location = new Point(914, 7),
-                Size = new Size(78, 32)
+                Size = new Size(68, 32)
             };
             btnChat.Click += (s, e) =>
             {
@@ -188,11 +223,11 @@ namespace PassionRemote
             _btnModeToggle = new RoundButton
             {
                 Text = _viewOnly ? "Chỉ xem" : "Điều khiển",
-                Font = Theme.FontSemiBold(8.3f),
+                Font = Theme.FontSemiBold(8.2f),
                 NormalColor = _viewOnly ? Theme.Warning : Theme.Success,
                 HoverColor = _viewOnly ? Color.FromArgb(251, 191, 36) : Color.FromArgb(52, 211, 153),
-                Location = new Point(998, 7),
-                Size = new Size(84, 32)
+                Location = new Point(988, 7),
+                Size = new Size(80, 32)
             };
             _btnModeToggle.Click += (s, e) =>
             {
@@ -206,25 +241,25 @@ namespace PassionRemote
                 _canvas.Focus();
             };
 
-            _btnFullscreen = RoundButton.CreateSecondary("F11", 44, 32);
-            _btnFullscreen.Font = Theme.FontSemiBold(8.4f);
-            _btnFullscreen.Location = new Point(1088, 7);
+            _btnFullscreen = RoundButton.CreateSecondary("F11", 42, 32);
+            _btnFullscreen.Font = Theme.FontSemiBold(8.2f);
+            _btnFullscreen.Location = new Point(1074, 7);
             _btnFullscreen.Click += (s, e) => { ToggleFullscreen(); _canvas.Focus(); };
 
             var btnDisconnect = new RoundButton
             {
                 Text = "Ngắt",
-                Font = Theme.FontSemiBold(8.4f),
+                Font = Theme.FontSemiBold(8.2f),
                 NormalColor = Color.FromArgb(185, 28, 28),
                 HoverColor = Theme.Danger,
-                Location = new Point(1138, 7),
-                Size = new Size(60, 32)
+                Location = new Point(1122, 7),
+                Size = new Size(56, 32)
             };
             btnDisconnect.Click += (s, e) => Close();
 
             _toolbar.Controls.AddRange(new Control[]
             {
-                _lblStats, _ddQuality, _ddMonitor, _ddShortcuts,
+                _lblStats, _ddQuality, _ddMonitor, _ddShortcuts, _btnAudio, _ddVolume,
                 btnPushClip, btnPullClip, btnChat, _btnModeToggle, _btnFullscreen, btnDisconnect
             });
 
@@ -256,10 +291,47 @@ namespace PassionRemote
             {
                 if (_session != null)
                 {
+                    try { _session.SetRemoteAudioEnabled(false); } catch { }
                     _session.Dispose();
                     _session = null;
                 }
+                if (_audioPlayer != null)
+                {
+                    _audioPlayer.Dispose();
+                    _audioPlayer = null;
+                }
             };
+        }
+
+        private void ToggleRemoteAudio()
+        {
+            _audioEnabled = !_audioEnabled;
+            if (_audioPlayer != null)
+            {
+                _audioPlayer.Muted = !_audioEnabled;
+                if (!_audioEnabled) _audioPlayer.ResetPlayback();
+            }
+            if (_session != null) _session.SetRemoteAudioEnabled(_audioEnabled);
+
+            if (_audioEnabled)
+            {
+                _btnAudio.Text = "Loa: Bật";
+                _btnAudio.NormalColor = Theme.Success;
+                _btnAudio.HoverColor = Color.FromArgb(52, 211, 153);
+                _btnAudio.BorderColor = Color.Transparent;
+                _btnAudio.ForeColor = Color.White;
+                FlashStatus("Đã bật nghe âm thanh từ " + _targetName, Theme.Success);
+            }
+            else
+            {
+                _btnAudio.Text = "Loa: Tắt";
+                _btnAudio.NormalColor = Theme.BgElevated;
+                _btnAudio.HoverColor = Theme.Border;
+                _btnAudio.BorderColor = Theme.Border;
+                _btnAudio.ForeColor = Theme.TextPrimary;
+                FlashStatus("Đã tắt âm thanh", Theme.TextSecondary);
+            }
+            _btnAudio.Invalidate();
         }
 
         private void StartConnectAsync()
@@ -284,11 +356,18 @@ namespace PassionRemote
                     var sess = new RemoteClientSession(_config);
                     sess.FrameUpdated += OnFrameUpdated;
                     sess.StatsUpdated += OnStatsUpdated;
+                    sess.AudioChunkReceived += chunk =>
+                    {
+                        var player = _audioPlayer;
+                        if (player != null && _audioEnabled)
+                            player.FeedEncodedPacket(chunk);
+                    };
                     sess.ClipboardReceived += OnClipboardReceived;
                     sess.Disconnected += OnSessionDisconnected;
 
                     sess.ConnectRemote(_targetAddress, _targetPort, _pin, _currentPreset, _silentMode);
                     _session = sess;
+                    if (_audioEnabled) sess.SetRemoteAudioEnabled(true);
                     string pinToStore = (_rememberPinOnSuccess && _pin != RemoteClientSession.PartnerApprovalToken) ? _pin : null;
                     _config.UpsertSavedPeer(sess.RemoteHostId, sess.RemoteHostName, _targetAddress, _targetPort, pinToStore, null, null, sess.RemoteDeviceCode, true);
 

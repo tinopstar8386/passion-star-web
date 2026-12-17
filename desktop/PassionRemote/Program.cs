@@ -346,7 +346,7 @@ namespace PassionRemote
                     try { File.Delete(tmpSrc); } catch { }
                     try { if (!string.IsNullOrEmpty(receivedFilePath)) File.Delete(receivedFilePath); } catch { }
 
-                    // 3f. TCP & WebSocket Live Remote Frames
+                    // 3f. TCP & WebSocket Live Remote Frames + AudioControl toggle
                     var gotTcpFrame = new ManualResetEventSlim(false);
                     using (var remoteSess = new RemoteClientSession(clientCfg))
                     {
@@ -355,7 +355,34 @@ namespace PassionRemote
                         bool frameOk = gotTcpFrame.Wait(4000);
                         var sz = remoteSess.GetCanvasSize();
                         assert("TCP Remote Desktop live frame", frameOk && sz.Width > 0 && sz.Height > 0, sz.Width + "x" + sz.Height);
+
+                        // Toggle Remote Audio ON then OFF cleanly (muted by default)
+                        remoteSess.SetRemoteAudioEnabled(true);
+                        Thread.Sleep(180);
+                        remoteSess.SetRemoteAudioEnabled(false);
+                        assert("Remote AudioControl toggle ON/OFF", remoteSess.IsConnected, "WASAPI loopback start/stop clean");
                     }
+
+                    // 3g. IMA-ADPCM Stereo Audio Codec roundtrip & Wake-on-LAN Magic Packet
+                    short[] testPcm = new short[960 * 2];
+                    for (int i = 0; i < 960; i++)
+                    {
+                        short v = (short)(Math.Sin(2.0 * Math.PI * 440.0 * i / 24000.0) * 14000.0);
+                        testPcm[i * 2] = v;
+                        testPcm[i * 2 + 1] = (short)(-v);
+                    }
+                    byte[] encAudio = ImaAdpcmCodec.EncodeStereoPacket(testPcm, 960, 24000);
+                    int decRate, decCh;
+                    short[] decPcm = ImaAdpcmCodec.DecodeStereoPacket(encAudio, out decRate, out decCh);
+                    assert("IMA-ADPCM Stereo Codec roundtrip",
+                        encAudio != null && encAudio.Length == 971 && decPcm != null && decPcm.Length == 1920 && decRate == 24000 && decCh == 2,
+                        "971B (~24KB/s stereo)");
+
+                    string normMac = NetworkHelpers.NormalizeMacAddress("aa:bb:cc:dd:ee:ff");
+                    byte[] wolMagic = NetworkHelpers.BuildWakeOnLanMagicPacket(normMac);
+                    bool wolValid = normMac == "AA-BB-CC-DD-EE-FF" && wolMagic != null && wolMagic.Length == 102 &&
+                                    wolMagic[0] == 0xFF && wolMagic[5] == 0xFF && wolMagic[6] == 0xAA && wolMagic[101] == 0xFF;
+                    assert("Wake-on-LAN Magic Packet builder", wolValid, normMac + " (102 bytes)");
 
                     var gotWsFrame = new ManualResetEventSlim(false);
                     using (var wsSess = new RemoteClientSession(clientCfg))

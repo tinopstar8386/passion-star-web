@@ -239,14 +239,19 @@ namespace PassionRemote
                     _lanPeers[peer.MachineId] = peer;
 
                     var saved = _config.FindSavedPeer(peer.MachineId);
-                    if (saved != null && (saved.Address != peer.IpAddress || saved.Port != peer.Port || saved.Name != peer.MachineName || saved.DeviceCode != peer.DeviceCode))
+                    if (saved != null && (saved.Address != peer.IpAddress || saved.Port != peer.Port || saved.Name != peer.MachineName || saved.DeviceCode != peer.DeviceCode || (!string.IsNullOrEmpty(peer.MacAddress) && saved.MacAddress != peer.MacAddress)))
                     {
                         saved.Address = peer.IpAddress;
                         if (peer.Port > 0) saved.Port = peer.Port;
                         saved.Name = peer.MachineName;
                         if (!string.IsNullOrEmpty(peer.DeviceCode)) saved.DeviceCode = peer.DeviceCode;
+                        if (!string.IsNullOrEmpty(peer.MacAddress)) saved.MacAddress = peer.MacAddress;
                         saved.LastSeenUtc = DateTime.UtcNow.Ticks;
                         _config.Save();
+                    }
+                    else if (saved == null && !string.IsNullOrEmpty(peer.MacAddress))
+                    {
+                        _config.UpsertSavedPeer(peer.MachineId, peer.MachineName, peer.IpAddress, peer.Port, null, true, null, peer.DeviceCode, false, null, peer.MacAddress);
                     }
                     if (isNew) RefreshDevicesUi();
                 });
@@ -260,6 +265,19 @@ namespace PassionRemote
                     foreach (var rec in list)
                     {
                         _cloudPeers[rec.MachineId] = rec;
+                        if (!string.IsNullOrEmpty(rec.MacAddress))
+                        {
+                            var saved = _config.FindSavedPeer(rec.MachineId);
+                            if (saved != null && saved.MacAddress != rec.MacAddress)
+                            {
+                                saved.MacAddress = rec.MacAddress;
+                                _config.Save();
+                            }
+                            else if (saved == null)
+                            {
+                                _config.UpsertSavedPeer(rec.MachineId, rec.MachineName, !string.IsNullOrEmpty(rec.LanIp) ? rec.LanIp : ("cloud://" + rec.MachineId), rec.Port, null, true, null, rec.DeviceCode, false, null, rec.MacAddress);
+                            }
+                        }
                         if (rec.SnapshotJpeg != null && rec.SnapshotJpeg.Length > 0)
                         {
                             SnapshotCacheEntry cur;
@@ -964,18 +982,31 @@ namespace PassionRemote
             gridPanel.Controls.Add(tileMsg, 1, 1);
             gridPanel.Controls.Add(tileProps, 2, 1);
 
-            var powerRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Color.Transparent, Margin = new Padding(4, 2, 4, 6) };
-            powerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
-            powerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
-            powerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34f));
+            var powerRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, BackColor = Color.Transparent, Margin = new Padding(4, 2, 4, 6) };
+            powerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+            powerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+            powerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+            powerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
             powerRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            var btnWakeUp = new RoundButton
+            {
+                Text = "Bật máy (WoL)",
+                Font = Theme.FontSemiBold(8.5f),
+                NormalColor = Theme.Success,
+                HoverColor = Color.FromArgb(52, 211, 153),
+                ForeColor = Color.White,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, 5, 0)
+            };
+            btnWakeUp.Click += (s, e) => ActionWakeUpSelectedDevice();
 
             var btnLock = RoundButton.CreateSecondary("Khóa màn hình");
             btnLock.Dock = DockStyle.Fill;
-            btnLock.Margin = new Padding(0, 0, 5, 0);
+            btnLock.Margin = new Padding(2, 0, 5, 0);
             btnLock.Click += (s, e) => ExecuteRemotePowerAction(RemotePowerAction.Lock, "Khóa màn hình");
 
-            var ddPower = new PillDropdown { PrefixLabel = "Nguồn (Power)", ShowSelectionInText = false, Dock = DockStyle.Fill, Margin = new Padding(3, 0, 5, 0) };
+            var ddPower = new PillDropdown { PrefixLabel = "Nguồn (Power)", ShowSelectionInText = false, Dock = DockStyle.Fill, Margin = new Padding(2, 0, 5, 0) };
             ddPower.SetItems(new[]
             {
                 new PillDropdownItem("restart", "Khởi động lại (Restart)", Theme.Warning, RemotePowerAction.Restart),
@@ -986,12 +1017,13 @@ namespace PassionRemote
 
             var btnUpdateClient = RoundButton.CreateOutlineBlue("↑ Cập nhật Client");
             btnUpdateClient.Dock = DockStyle.Fill;
-            btnUpdateClient.Margin = new Padding(3, 0, 0, 0);
+            btnUpdateClient.Margin = new Padding(2, 0, 0, 0);
             btnUpdateClient.Click += (s, e) => PushUpdateToSelectedDevice();
 
-            powerRow.Controls.Add(btnLock, 0, 0);
-            powerRow.Controls.Add(ddPower, 1, 0);
-            powerRow.Controls.Add(btnUpdateClient, 2, 0);
+            powerRow.Controls.Add(btnWakeUp, 0, 0);
+            powerRow.Controls.Add(btnLock, 1, 0);
+            powerRow.Controls.Add(ddPower, 2, 0);
+            powerRow.Controls.Add(btnUpdateClient, 3, 0);
 
             _dropZone = new DashedDropZonePanel { Dock = DockStyle.Fill, Margin = new Padding(4, 4, 4, 4) };
             _dropZone.BrowseClicked += () => ActionBrowseAndSendFile();
@@ -1898,6 +1930,7 @@ namespace PassionRemote
                     DisplayName = !string.IsNullOrWhiteSpace(alias) ? alias : p.MachineName,
                     Address = p.IpAddress,
                     TailscaleIp = p.TailscaleIp,
+                    MacAddress = !string.IsNullOrEmpty(p.MacAddress) ? p.MacAddress : (saved != null ? (saved.MacAddress ?? "") : ""),
                     Port = p.Port,
                     SavedPin = saved != null ? saved.SavedPin : "",
                     AppVersion = p.AppVersion,
@@ -1921,6 +1954,7 @@ namespace PassionRemote
                     existing.IsOnlineCloud = cp.IsOnlineCloud;
                     existing.ActiveWindow = cp.ActiveWindow;
                     if (string.IsNullOrEmpty(existing.TailscaleIp) && !string.IsNullOrEmpty(cp.TailscaleIp)) existing.TailscaleIp = cp.TailscaleIp;
+                    if (string.IsNullOrEmpty(existing.MacAddress) && !string.IsNullOrEmpty(cp.MacAddress)) existing.MacAddress = cp.MacAddress;
                     if (cp.MonitorCount > existing.MonitorCount) existing.MonitorCount = cp.MonitorCount;
                     if (string.IsNullOrEmpty(existing.AppVersion) && !string.IsNullOrEmpty(cp.AppVersion)) existing.AppVersion = cp.AppVersion;
                     if (string.IsNullOrEmpty(existing.DeviceCode) && !string.IsNullOrEmpty(cp.DeviceCode)) existing.DeviceCode = cp.DeviceCode;
@@ -1942,6 +1976,7 @@ namespace PassionRemote
                         DisplayName = !string.IsNullOrWhiteSpace(alias) ? alias : cp.MachineName,
                         Address = !string.IsNullOrEmpty(cp.LanIp) ? cp.LanIp : ("cloud://" + cp.MachineId),
                         TailscaleIp = cp.TailscaleIp,
+                        MacAddress = !string.IsNullOrEmpty(cp.MacAddress) ? cp.MacAddress : (saved != null ? (saved.MacAddress ?? "") : ""),
                         Port = cp.Port > 0 ? cp.Port : _config.Port,
                         SavedPin = saved != null ? saved.SavedPin : "",
                         AppVersion = cp.AppVersion,
@@ -1974,6 +2009,7 @@ namespace PassionRemote
                     Group = sp.NormalizedGroup,
                     DisplayName = sp.DisplayName,
                     Address = sp.Address,
+                    MacAddress = sp.MacAddress ?? "",
                     Port = sp.Port > 0 ? sp.Port : _config.Port,
                     SavedPin = sp.SavedPin ?? "",
                     MonitorCount = 1,
@@ -2174,9 +2210,10 @@ namespace PassionRemote
                 SnapshotCacheEntry snap = null;
                 if (!string.IsNullOrEmpty(sel.MachineId)) _snapshots.TryGetValue(sel.MachineId, out snap);
                 string win = (snap != null && !string.IsNullOrEmpty(snap.ActiveWindow)) ? snap.ActiveWindow : sel.ActiveWindow;
+                string macHint = !string.IsNullOrEmpty(sel.MacAddress) ? ("  •  MAC: " + sel.MacAddress) : "";
                 _lblDetailActiveWin.Text = string.IsNullOrWhiteSpace(win)
-                    ? ("IP LAN: " + sel.Address)
-                    : ("Đang mở: " + win + (snap != null && snap.CapturedAt > DateTime.MinValue ? ("  •  Ảnh lúc " + snap.CapturedAt.ToString("HH:mm:ss")) : ""));
+                    ? ("IP LAN: " + sel.Address + macHint)
+                    : ("Đang mở: " + win + (snap != null && snap.CapturedAt > DateTime.MinValue ? ("  •  Ảnh lúc " + snap.CapturedAt.ToString("HH:mm:ss")) : "") + macHint);
 
                 _lblSilentBadge.Text = (sel.Group == "TL")
                     ? "● Chế độ Trợ lí: Chụp màn hình & Xem màn hình chạy hoàn toàn ngầm (không hiện thông báo trên máy con)"
@@ -2447,7 +2484,7 @@ namespace PassionRemote
 
             var res = DevicePropertiesDialog.Show(
                 this, _config, sel.MachineId, sel.MachineName, sel.Alias, sel.DeviceCode,
-                sel.Address, sel.Port, sel.SavedPin, sel.InMyDevices, sel.IsAnyOnline, sel.IsSelf);
+                sel.Address, sel.Port, sel.SavedPin, sel.InMyDevices, sel.IsAnyOnline, sel.IsSelf, sel.MacAddress);
 
             if (res.Deleted)
             {
@@ -2462,9 +2499,93 @@ namespace PassionRemote
                 {
                     if (!string.IsNullOrWhiteSpace(res.Alias)) { _config.MachineName = res.Alias; _config.Save(); _hostServer.BroadcastBeaconOnce(); _cloudSync.TriggerImmediateHeartbeat(); }
                 }
-                else _config.UpsertSavedPeer(sel.MachineId, sel.MachineName, res.Address, sel.Port, res.Pin, res.Pinned, res.Alias, sel.DeviceCode, false, sel.Group);
+                else _config.UpsertSavedPeer(sel.MachineId, sel.MachineName, res.Address, sel.Port, res.Pin, res.Pinned, res.Alias, sel.DeviceCode, false, sel.Group, res.MacAddress);
                 RefreshDevicesUi();
             }
+        }
+
+        private void ActionWakeUpSelectedDevice()
+        {
+            var sel = GetSelectedDevice();
+            if (sel == null || sel.IsSelf) return;
+
+            string mac = NetworkHelpers.NormalizeMacAddress(sel.MacAddress);
+            if (string.IsNullOrEmpty(mac))
+            {
+                string entered = RenameDeviceDialog.Show(
+                    this,
+                    "Nhập địa chỉ MAC để bật máy (Wake-on-LAN)",
+                    "Máy '" + sel.DisplayName + "' chưa đồng bộ MAC (cần chạy bản v2.6+ ít nhất 1 lần hoặc chép MAC từ công cụ PassionRemote_EnableWoL.exe). Ví dụ: AA-BB-CC-DD-EE-FF",
+                    "");
+                mac = NetworkHelpers.NormalizeMacAddress(entered);
+                if (string.IsNullOrEmpty(mac))
+                {
+                    if (!string.IsNullOrWhiteSpace(entered))
+                    {
+                        _lblDetailFeedback.ForeColor = Theme.Danger;
+                        _lblDetailFeedback.Text = "Địa chỉ MAC không hợp lệ (phải gồm 12 ký tự hex, VD: AA-BB-CC-DD-EE-FF).";
+                    }
+                    return;
+                }
+                sel.MacAddress = mac;
+                _config.UpsertSavedPeer(sel.MachineId, sel.MachineName, sel.Address, sel.Port, null, null, null, sel.DeviceCode, false, sel.Group, mac);
+                RefreshDevicesUi();
+            }
+
+            _lblDetailFeedback.ForeColor = Theme.Accent;
+            _lblDetailFeedback.Text = "Đang gửi tín hiệu Wake-on-LAN tới " + sel.DisplayName + " (" + mac + ")...";
+
+            var snapshotModels = _currentDeviceModels.ToList();
+            string targetId = sel.MachineId;
+            string targetAddr = sel.Address;
+            string targetDisplay = sel.DisplayName;
+
+            new Thread(() =>
+            {
+                int lanSent = NetworkHelpers.SendWakeOnLanMagicPacket(mac, targetAddr);
+                int cloudRelays = 0;
+
+                if (_config.EnableCloudSync && _cloudSync != null)
+                {
+                    // Pick up to 3 online peers in the same Cloud Room (preferring same /24 subnet as targetAddr)
+                    string targetPrefix = "";
+                    if (!string.IsNullOrEmpty(targetAddr))
+                    {
+                        int lastDot = targetAddr.LastIndexOf('.');
+                        if (lastDot > 0) targetPrefix = targetAddr.Substring(0, lastDot + 1);
+                    }
+
+                    var candidates = snapshotModels
+                        .Where(x => !x.IsSelf && x.IsOnlineCloud && !string.IsNullOrEmpty(x.MachineId) && x.MachineId != targetId)
+                        .OrderByDescending(x => !string.IsNullOrEmpty(targetPrefix) && (x.Address ?? "").StartsWith(targetPrefix))
+                        .Take(3)
+                        .ToList();
+
+                    foreach (var relay in candidates)
+                    {
+                        if (_cloudSync.SendCloudWakeOnLanRelay(relay.MachineId, mac, targetAddr))
+                            cloudRelays++;
+                    }
+                }
+
+                SafeUi(() =>
+                {
+                    if (lanSent > 0 || cloudRelays > 0)
+                    {
+                        string via = cloudRelays > 0
+                            ? ("LAN + " + cloudRelays + " máy trung gian Cloud")
+                            : "mạng LAN trực tiếp";
+                        _lblDetailFeedback.ForeColor = Theme.Success;
+                        _lblDetailFeedback.Text = "Đã gửi lệnh bật máy (WoL) tới " + mac + " qua " + via + " ✓ Chờ 15-40 giây để máy khởi động.";
+                        SetFooter("Đã gửi gói Wake-on-LAN tới " + targetDisplay + " (" + mac + ")", Theme.Success);
+                    }
+                    else
+                    {
+                        _lblDetailFeedback.ForeColor = Theme.Danger;
+                        _lblDetailFeedback.Text = "Không thể gửi gói Wake-on-LAN (kiểm tra lại kết nối mạng).";
+                    }
+                });
+            }) { IsBackground = true }.Start();
         }
 
         private void ExecuteRemotePowerAction(RemotePowerAction action, string actionLabel, string overridePin = null)
@@ -2828,6 +2949,7 @@ namespace PassionRemote
             public string DisplayName { get; set; }
             public string Address { get; set; }
             public string TailscaleIp { get; set; }
+            public string MacAddress { get; set; }
             public int Port { get; set; }
             public string SavedPin { get; set; }
             public string ActiveWindow { get; set; }

@@ -17,6 +17,7 @@ namespace PassionRemote
         public string MachineName { get; set; }
         public string LanIp { get; set; }
         public string TailscaleIp { get; set; }
+        public string MacAddress { get; set; }
         public int Port { get; set; }
         public bool IsHostApp { get; set; }
         public string AppVersion { get; set; }
@@ -97,6 +98,7 @@ namespace PassionRemote
         private string _lastHandledMsgReq = "";
         private string _lastHandledPowerReq = "";
         private string _lastHandledUpdateReq = "";
+        private string _lastHandledWolReq = "";
 
         public bool IsHostWindowVisible { get; set; }
         public string CollectionName { get { return ComputeCollectionName(_config.CloudRoomKey); } }
@@ -310,6 +312,7 @@ namespace PassionRemote
                 { "machineName", _config.MachineName },
                 { "lanIp", NetworkHelpers.GetPrimaryLanIp() },
                 { "tailscaleIp", NetworkHelpers.GetTailscaleIp() },
+                { "macAddress", NetworkHelpers.GetPrimaryMacAddress() },
                 { "port", actualPort },
                 { "isHost", AppRoleState.IsCompiledAsHost ? 1 : 0 },
                 { "ver", AppRoleState.AppVersion },
@@ -376,6 +379,15 @@ namespace PassionRemote
             {
                 _lastHandledUpdateReq = updReq;
                 HandleCloudUpdateCommand(updReq, GetStr(rawDoc, "updateEnc"));
+            }
+
+            // F. Cloud Wake-on-LAN Relay Command (wakes another powered-off PC on this same LAN silently)
+            string wolReq = GetStr(rawDoc, "wolReqId");
+            string wolDone = GetStr(rawDoc, "wolDoneId");
+            if (!string.IsNullOrEmpty(wolReq) && wolReq != wolDone && wolReq != _lastHandledWolReq)
+            {
+                _lastHandledWolReq = wolReq;
+                HandleCloudWolRelayCommand(wolReq, GetStr(rawDoc, "wolEnc"));
             }
         }
 
@@ -577,6 +589,29 @@ namespace PassionRemote
             {
                 Log("Lỗi Cloud update: " + ex.Message);
             }
+        }
+
+        private void HandleCloudWolRelayCommand(string reqId, string wolEnc)
+        {
+            try
+            {
+                PatchFields(_config.MachineId, new Dictionary<string, object>
+                {
+                    { "wolDoneId", reqId },
+                    { "lastSeenUtc", UtcNowMs() }
+                });
+
+                string json = DecryptString(wolEnc);
+                if (string.IsNullOrEmpty(json)) return;
+                var ser = new JavaScriptSerializer();
+                var dict = ser.Deserialize<Dictionary<string, object>>(json);
+                if (dict == null || !dict.ContainsKey("mac")) return;
+
+                string mac = Convert.ToString(dict["mac"]);
+                string lanIp = dict.ContainsKey("lanIp") ? Convert.ToString(dict["lanIp"]) : "";
+                NetworkHelpers.SendWakeOnLanMagicPacket(mac, lanIp);
+            }
+            catch { }
         }
 
         public static string ComputePinVerificationHash(string pin, string reqId)
@@ -792,6 +827,33 @@ namespace PassionRemote
             }
         }
 
+        public bool SendCloudWakeOnLanRelay(string relayMachineId, string targetMacAddress, string targetLanIpHint = null)
+        {
+            try
+            {
+                string normMac = NetworkHelpers.NormalizeMacAddress(targetMacAddress);
+                if (string.IsNullOrEmpty(relayMachineId) || string.IsNullOrEmpty(normMac)) return false;
+
+                string reqId = AppConfig.GenerateId(10);
+                var ser = new JavaScriptSerializer();
+                string json = ser.Serialize(new Dictionary<string, object>
+                {
+                    { "mac", normMac },
+                    { "lanIp", targetLanIpHint ?? "" }
+                });
+                PatchFields(relayMachineId, new Dictionary<string, object>
+                {
+                    { "wolReqId", reqId },
+                    { "wolEnc", EncryptString(json) }
+                });
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public void DeleteDocumentForTest(string docId)
         {
             try
@@ -863,6 +925,7 @@ namespace PassionRemote
                 MachineName = GetStr(f, "machineName"),
                 LanIp = GetStr(f, "lanIp"),
                 TailscaleIp = GetStr(f, "tailscaleIp"),
+                MacAddress = NetworkHelpers.NormalizeMacAddress(GetStr(f, "macAddress")),
                 Port = (int)GetLong(f, "port"),
                 IsHostApp = GetLong(f, "isHost") == 1,
                 AppVersion = GetStr(f, "ver"),

@@ -4,8 +4,10 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $rootDir = Resolve-Path (Join-Path $scriptDir "..\..")
 $outHostExe = Join-Path $rootDir "PassionRemote_Host.exe"
 $outClientExe = Join-Path $rootDir "PassionRemote_Client.exe"
+$outWolExe = Join-Path $rootDir "PassionRemote_EnableWoL.exe"
 $hostIcoPath = Join-Path $scriptDir "PassionRemote_Host.ico"
 $clientIcoPath = Join-Path $scriptDir "PassionRemote_Client.ico"
+$wolIcoPath = Join-Path $scriptDir "PassionRemote_EnableWoL.ico"
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 if (-not (Test-Path $csc)) {
@@ -14,7 +16,7 @@ if (-not (Test-Path $csc)) {
 
 Add-Type -AssemblyName System.Drawing
 
-function New-PassionStarIcon([string]$path, [bool]$isHost) {
+function New-PassionStarIcon([string]$path, [string]$variant) {
     $sz = 64
     $bmp = New-Object System.Drawing.Bitmap $sz, $sz
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -33,8 +35,19 @@ function New-PassionStarIcon([string]$path, [bool]$isHost) {
     $p.AddArc($pad, $pad + $w - $d, $d, $d, 90, 90)
     $p.CloseFigure()
 
-    $bg1 = if ($isHost) { [System.Drawing.Color]::FromArgb(255, 107, 74) } else { [System.Drawing.Color]::FromArgb(56, 189, 248) }
-    $bg2 = if ($isHost) { [System.Drawing.Color]::FromArgb(236, 36, 98) } else { [System.Drawing.Color]::FromArgb(37, 99, 235) }
+    if ($variant -eq "host") {
+        $bg1 = [System.Drawing.Color]::FromArgb(255, 107, 74)
+        $bg2 = [System.Drawing.Color]::FromArgb(236, 36, 98)
+        $cDark = [System.Drawing.Color]::FromArgb(255, 218, 228)
+    } elseif ($variant -eq "wol") {
+        $bg1 = [System.Drawing.Color]::FromArgb(52, 211, 153)
+        $bg2 = [System.Drawing.Color]::FromArgb(5, 150, 105)
+        $cDark = [System.Drawing.Color]::FromArgb(209, 250, 229)
+    } else {
+        $bg1 = [System.Drawing.Color]::FromArgb(56, 189, 248)
+        $bg2 = [System.Drawing.Color]::FromArgb(37, 99, 235)
+        $cDark = [System.Drawing.Color]::FromArgb(214, 232, 255)
+    }
     $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.Rectangle $pad, $pad, $w, $w), $bg1, $bg2, 135.0
     $g.FillPath($grad, $p)
 
@@ -53,7 +66,6 @@ function New-PassionStarIcon([string]$path, [bool]$isHost) {
     $center = New-Object System.Drawing.PointF ([float]$cx), ([float]$cy)
     $cLight = [System.Drawing.Color]::White
     $cMid   = [System.Drawing.Color]::FromArgb(245, 247, 255)
-    $cDark  = if ($isHost) { [System.Drawing.Color]::FromArgb(255, 218, 228) } else { [System.Drawing.Color]::FromArgb(214, 232, 255) }
     for ($i = 0; $i -lt 5; $i++) {
         $tip = $i * 2
         $lv = ($tip + 9) % 10
@@ -90,15 +102,17 @@ function New-PassionStarIcon([string]$path, [bool]$isHost) {
     $grad.Dispose(); $p.Dispose(); $g.Dispose(); $bmp.Dispose()
 }
 
-# Passion Star minimal high-contrast multi-size icons (Host: Coral-Pink; Client: Sky-Blue)
-New-PassionStarIcon $hostIcoPath $true
-New-PassionStarIcon $clientIcoPath $false
+# Passion Star minimal high-contrast icons (Host: Coral-Pink; Client: Sky-Blue; WoL USB Tool: Emerald-Green)
+New-PassionStarIcon $hostIcoPath "host"
+New-PassionStarIcon $clientIcoPath "client"
+New-PassionStarIcon $wolIcoPath "wol"
 
 $sources = @(
     "NativeMethods.cs",
     "ModelsAndConfig.cs",
     "CryptoAndTransport.cs",
     "ScreenCaptureEngine.cs",
+    "RemoteAudioEngine.cs",
     "InputInjector.cs",
     "RemoteHostServer.cs",
     "CloudflareTunnelManager.cs",
@@ -145,3 +159,27 @@ function Compile-Target([string]$outExe, [string]$defineFlag, [string]$icoPath, 
 
 Compile-Target $outHostExe   "BUILD_HOST"   $hostIcoPath   "PassionRemote_Host.exe (Host Chủ / Admin)"
 Compile-Target $outClientExe "BUILD_CLIENT" $clientIcoPath "PassionRemote_Client.exe (Máy kết nối 1 chiều + Mã ẩn)"
+
+Write-Host "Compiling PassionRemote_EnableWoL.exe (USB Auto Wake-on-LAN Tool)..." -ForegroundColor Cyan
+$wolSrc = Join-Path $scriptDir "EnableWoLTool\EnableWoLProgram.cs"
+$wolManifest = Join-Path $scriptDir "EnableWoLTool\app.manifest"
+$wolArgs = @(
+    "/nologo",
+    "/target:winexe",
+    "/platform:anycpu",
+    "/optimize+",
+    "/win32icon:$wolIcoPath",
+    "/win32manifest:$wolManifest",
+    "/out:$outWolExe",
+    "/r:System.dll",
+    "/r:System.Core.dll",
+    "/r:System.Drawing.dll",
+    "/r:System.Windows.Forms.dll",
+    $wolSrc
+)
+& $csc @wolArgs
+if ($LASTEXITCODE -ne 0) {
+    throw "Compilation failed for PassionRemote_EnableWoL.exe with exit code $LASTEXITCODE"
+}
+$wfi = Get-Item $outWolExe
+Write-Host ("  OK: {0} ({1:N0} bytes)" -f $wfi.FullName, $wfi.Length) -ForegroundColor Green
