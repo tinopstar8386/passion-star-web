@@ -10,6 +10,11 @@ using System.Threading;
 
 namespace PassionRemote
 {
+    internal class RemoteAuthFailedException : InvalidOperationException
+    {
+        public RemoteAuthFailedException(string message) : base(message) { }
+    }
+
     internal class QuickSendResult
     {
         public bool Success { get; set; }
@@ -106,6 +111,8 @@ namespace PassionRemote
             return new TcpRawTransport(tcp, true);
         }
 
+        public const string PartnerApprovalToken = "__ASK_PARTNER__";
+
         private static bool PerformHandshake(
             IRemoteTransport transport,
             AppConfig config,
@@ -116,7 +123,8 @@ namespace PassionRemote
             out string deviceCode,
             out List<string> monitors,
             out string errorReason,
-            out bool authFailed)
+            out bool authFailed,
+            bool silentMode = false)
         {
             hostName = "";
             hostId = "";
@@ -135,6 +143,7 @@ namespace PassionRemote
                 BinaryPacketIO.WriteString(bw, config.MachineId);
                 bw.Write(clientNonce.Length);
                 bw.Write(clientNonce);
+                bw.Write((byte)(silentMode ? 1 : 0));
                 transport.SendPacket(PacketType.Hello, ms.ToArray());
             }
 
@@ -167,12 +176,20 @@ namespace PassionRemote
                 if (string.IsNullOrEmpty(pin))
                 {
                     authFailed = true;
-                    errorReason = "Máy đích yêu cầu mã PIN kết nối.";
+                    errorReason = "Máy đích yêu cầu mã bảo mật hoặc sự chấp thuận.";
                     return false;
                 }
-                byte[] hmac = CryptoHelper.ComputeAuthHmac(pin, hostNonce, clientNonce);
-                transport.SendPacket(PacketType.AuthResponse, hmac);
-                sessionKey = CryptoHelper.DeriveSessionKey(pin, hostNonce, clientNonce);
+                if (pin == PartnerApprovalToken)
+                {
+                    transport.SendPacket(PacketType.AuthResponse, new byte[] { 0xFF });
+                    sessionKey = CryptoHelper.DeriveSessionKey("APPROVED:" + config.MachineId, hostNonce, clientNonce);
+                }
+                else
+                {
+                    byte[] hmac = CryptoHelper.ComputeAuthHmac(pin, hostNonce, clientNonce);
+                    transport.SendPacket(PacketType.AuthResponse, hmac);
+                    sessionKey = CryptoHelper.DeriveSessionKey(pin, hostNonce, clientNonce);
+                }
             }
 
             PacketFrame res = transport.ReceivePacket();
@@ -208,7 +225,7 @@ namespace PassionRemote
             return true;
         }
 
-        public void ConnectRemote(string address, int port, string pin, QualityPreset initialPreset)
+        public void ConnectRemote(string address, int port, string pin, QualityPreset initialPreset, bool silentMode = false)
         {
             _transport = OpenTransport(address, port, 6000);
             string hName, hId, devCode, err;
@@ -216,11 +233,13 @@ namespace PassionRemote
             bool authFailed;
 
             if (!PerformHandshake(_transport, _config, SessionMode.RemoteDesktop, pin,
-                out hName, out hId, out devCode, out mons, out err, out authFailed))
+                out hName, out hId, out devCode, out mons, out err, out authFailed, silentMode))
             {
                 _transport.Dispose();
                 _transport = null;
-                throw new InvalidOperationException(string.IsNullOrEmpty(err) ? "Xác thực thất bại." : err);
+                string msg = string.IsNullOrEmpty(err) ? "Xác thực thất bại." : err;
+                if (authFailed) throw new RemoteAuthFailedException(msg);
+                throw new InvalidOperationException(msg);
             }
 
             RemoteHostName = hName;
@@ -255,7 +274,7 @@ namespace PassionRemote
                 bool authFailed;
 
                 if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
-                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                    out hName, out hId, out devCode, out mons, out err, out authFailed, true))
                 {
                     return new QuickSendResult
                     {
@@ -307,7 +326,7 @@ namespace PassionRemote
                 bool authFailed;
 
                 if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
-                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                    out hName, out hId, out devCode, out mons, out err, out authFailed, true))
                 {
                     return new QuickSendResult
                     {
@@ -378,7 +397,7 @@ namespace PassionRemote
                 bool authFailed;
 
                 if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
-                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                    out hName, out hId, out devCode, out mons, out err, out authFailed, true))
                 {
                     return new SnapshotResult
                     {
@@ -438,7 +457,7 @@ namespace PassionRemote
                 bool authFailed;
 
                 if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
-                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                    out hName, out hId, out devCode, out mons, out err, out authFailed, true))
                 {
                     return new QuickSendResult
                     {
@@ -496,7 +515,7 @@ namespace PassionRemote
                 bool authFailed;
 
                 if (!PerformHandshake(transport, config, SessionMode.QuickCommand, pin,
-                    out hName, out hId, out devCode, out mons, out err, out authFailed))
+                    out hName, out hId, out devCode, out mons, out err, out authFailed, true))
                 {
                     return new QuickSendResult
                     {
@@ -677,17 +696,24 @@ namespace PassionRemote
             byte quality = 80;
             byte scale = 100;
             byte fps = 40;
+            bool isInternet = IsWebSocket;
 
             switch (preset)
             {
                 case QualityPreset.UltraLan:
-                    quality = 82; scale = 100; fps = 45;
+                    quality = isInternet ? (byte)70 : (byte)82;
+                    scale = isInternet ? (byte)88 : (byte)100;
+                    fps = isInternet ? (byte)35 : (byte)45;
                     break;
                 case QualityPreset.Balanced:
-                    quality = 68; scale = 85; fps = 30;
+                    quality = isInternet ? (byte)54 : (byte)70;
+                    scale = isInternet ? (byte)76 : (byte)88;
+                    fps = isInternet ? (byte)30 : (byte)35;
                     break;
                 case QualityPreset.LowBandwidth:
-                    quality = 48; scale = 65; fps = 20;
+                    quality = isInternet ? (byte)42 : (byte)48;
+                    scale = isInternet ? (byte)62 : (byte)65;
+                    fps = (byte)24;
                     break;
             }
 
@@ -869,6 +895,9 @@ namespace PassionRemote
         {
             if (payload.Length < 10) return;
             uint frameId = BitConverter.ToUInt32(payload, 0);
+            // Send ACK immediately before JPEG decode/blit so WAN RTT pipeline stays full!
+            SendAck(frameId);
+
             int w = BitConverter.ToUInt16(payload, 4);
             int h = BitConverter.ToUInt16(payload, 6);
 
@@ -890,7 +919,6 @@ namespace PassionRemote
                 }
             }
 
-            SendAck(frameId);
             Interlocked.Increment(ref _framesInWindow);
             var hUpd = FrameUpdated;
             if (hUpd != null) hUpd();
@@ -901,6 +929,9 @@ namespace PassionRemote
             using (var br = new BinaryReader(new MemoryStream(payload)))
             {
                 uint frameId = br.ReadUInt32();
+                // Send ACK immediately before JPEG decode/blit so WAN RTT pipeline stays full!
+                SendAck(frameId);
+
                 int w = br.ReadUInt16();
                 int h = br.ReadUInt16();
                 br.ReadByte();
@@ -934,7 +965,6 @@ namespace PassionRemote
                     }
                 }
 
-                SendAck(frameId);
                 Interlocked.Increment(ref _framesInWindow);
                 var hUpd = FrameUpdated;
                 if (hUpd != null) hUpd();

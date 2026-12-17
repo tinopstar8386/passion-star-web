@@ -2,12 +2,19 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Text;
 using System.Windows.Forms;
 
 namespace PassionRemote
 {
     internal static class SelfUpdater
     {
+        /// <summary>
+        /// Registered by the active main form to gracefully close sockets, tunnels, tray icon,
+        /// and single-instance mutex BEFORE self-update exits and relaunches.
+        /// </summary>
+        public static Action BeforeExitCleanup;
+
         public static bool ValidatePeBinary(byte[] bytes, out string error)
         {
             error = "";
@@ -56,28 +63,50 @@ namespace PassionRemote
 
                 int pid = Process.GetCurrentProcess().Id;
                 string batPath = Path.Combine(Path.GetTempPath(), "prmt_selfupdate_" + pid + ".cmd");
-                string launchArgs = relaunchMinimized ? " --minimized" : "";
+                string launchArgs = relaunchMinimized ? " --restarted --minimized" : " --restarted";
 
+                // Wait for old PID to exit cleanly, replace exe, pause briefly so TCP port 45900 is released, then relaunch
                 string script =
                     "@echo off\r\n" +
                     "setlocal\r\n" +
-                    "timeout /t 1 /nobreak >nul\r\n" +
+                    "set /a waitpid=0\r\n" +
+                    ":waitexit\r\n" +
+                    "tasklist /fi \"PID eq " + pid + "\" 2>nul | find \"" + pid + "\" >nul\r\n" +
+                    "if not errorlevel 1 (\r\n" +
+                    "  set /a waitpid+=1\r\n" +
+                    "  if %waitpid% LSS 20 (\r\n" +
+                    "    ping -n 2 127.0.0.1 >nul\r\n" +
+                    "    goto waitexit\r\n" +
+                    "  )\r\n" +
+                    "  taskkill /f /pid " + pid + " >nul 2>&1\r\n" +
+                    "  ping -n 2 127.0.0.1 >nul\r\n" +
+                    ")\r\n" +
                     "set /a tries=0\r\n" +
                     ":retry\r\n" +
                     "move /y \"" + newExePath + "\" \"" + currentExe + "\" >nul 2>&1\r\n" +
                     "if errorlevel 1 (\r\n" +
                     "  set /a tries+=1\r\n" +
-                    "  if %tries% LSS 20 (\r\n" +
-                    "    timeout /t 1 /nobreak >nul\r\n" +
+                    "  if %tries% LSS 25 (\r\n" +
+                    "    ping -n 2 127.0.0.1 >nul\r\n" +
                     "    goto retry\r\n" +
                     "  )\r\n" +
                     "  goto cleanup\r\n" +
                     ")\r\n" +
+                    "ping -n 2 127.0.0.1 >nul\r\n" +
                     "start \"\" \"" + currentExe + "\"" + launchArgs + "\r\n" +
                     ":cleanup\r\n" +
                     "del \"%~f0\" >nul 2>&1\r\n";
 
-                File.WriteAllText(batPath, script, System.Text.Encoding.Default);
+                File.WriteAllText(batPath, script, Encoding.Default);
+
+                // Release listening sockets & mutex BEFORE spawning & exiting so port 45900 is free immediately
+                try
+                {
+                    var cleanup = BeforeExitCleanup;
+                    if (cleanup != null) cleanup();
+                }
+                catch { }
+                Program.ReleaseSingleInstanceMutex();
 
                 var psi = new ProcessStartInfo
                 {
@@ -89,7 +118,6 @@ namespace PassionRemote
                 };
                 Process.Start(psi);
 
-                // Exit cleanly so the updater script can overwrite the .exe immediately
                 Environment.Exit(0);
                 return true;
             }

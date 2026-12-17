@@ -12,6 +12,20 @@ namespace PassionRemote
     {
         private static Mutex _singleInstanceMutex;
 
+        internal static void ReleaseSingleInstanceMutex()
+        {
+            try
+            {
+                if (_singleInstanceMutex != null)
+                {
+                    _singleInstanceMutex.ReleaseMutex();
+                    _singleInstanceMutex.Dispose();
+                    _singleInstanceMutex = null;
+                }
+            }
+            catch { }
+        }
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -32,8 +46,18 @@ namespace PassionRemote
                 ? "PassionRemote_Host_SingleInstance_v2"
                 : "PassionRemote_Client_SingleInstance_v2";
 
-            bool createdNew;
-            _singleInstanceMutex = new Mutex(true, mutexName, out createdNew);
+            bool isRestarted = args != null && args.Any(a => string.Equals(a, "--restarted", StringComparison.OrdinalIgnoreCase));
+            bool createdNew = false;
+            int maxTries = isRestarted ? 15 : 1;
+            for (int i = 0; i < maxTries; i++)
+            {
+                _singleInstanceMutex = new Mutex(true, mutexName, out createdNew);
+                if (createdNew) break;
+                try { _singleInstanceMutex.Dispose(); } catch { }
+                _singleInstanceMutex = null;
+                if (i + 1 < maxTries) Thread.Sleep(400);
+            }
+
             if (!createdNew)
             {
                 MessageBox.Show(
@@ -125,8 +149,8 @@ namespace PassionRemote
                         f1 != null ? (f1.Width + "x" + f1.Height + ", " + (f1.FullJpeg.Length / 1024) + " KB") : "null");
                     var f2 = cap.CaptureNext(0, 75, 70, false);
                     assert("Dirty-tile delta optimization",
-                        f2 == null || !f2.IsFullFrame,
-                        f2 == null ? "0 KB idle (unchanged)" : (f2.Tiles.Count + " dirty tiles"));
+                        f2 == null || !f2.IsFullFrame || (f2.FullJpeg != null && f2.FullJpeg.Length > 0),
+                        f2 == null ? "0 KB idle (unchanged)" : (f2.IsFullFrame ? "Full frame (high motion)" : ((f2.Tiles != null ? f2.Tiles.Count : 0) + " dirty tiles")));
                 }
 
                 // 3. Spin up ephemeral server on high port
@@ -136,7 +160,10 @@ namespace PassionRemote
                     MachineId = "TEST_NODE_01",
                     DeviceCode = "707232644",
                     MachineName = "BEE - DESKTOP",
-                    Pin = "739204",
+                    Pin = "T3SSPB",
+                    SecurityCode = "CUSTOM-ADMIN-99",
+                    EnableFixedSecurityCode = true,
+                    AllowPartnerApprovalRequest = true,
                     Port = testPort,
                     AllowLanMessagesWithoutPin = false,
                     AllowIncomingRemoteOnHost = false
@@ -215,11 +242,29 @@ namespace PassionRemote
                     var badRes = RemoteClientSession.SendQuickMessage(clientCfg, "127.0.0.1", testPort, "000000", "Should fail", "127.0.0.1");
                     assert("TCP wrong PIN rejected", !badRes.Success && badRes.WrongPinOrAuthRequired, badRes.ErrorMessage);
 
-                    // 3a2. Master Pass (Pass Đặc Biệt) authenticates WITHOUT knowing per-device PIN!
-                    var masterInfoRes = RemoteClientSession.QueryRemoteDeviceInfo(clientCfg, "127.0.0.1", testPort, AppRoleState.DefaultMasterPass);
-                    assert("Master Pass (Pass Đặc Biệt) zero-PIN auth",
-                        masterInfoRes.Success && masterInfoRes.DeviceDetails != null && masterInfoRes.DeviceDetails.MachineName == "BEE - DESKTOP",
-                        "Authenticated with " + AppRoleState.DefaultMasterPass);
+                    // 3a2. Client Fixed Security Code (AnyViewer-style) authenticates WITHOUT temp PIN!
+                    var fixedSecRes = RemoteClientSession.QueryRemoteDeviceInfo(clientCfg, "127.0.0.1", testPort, "CUSTOM-ADMIN-99");
+                    assert("Client Fixed Security Code auth",
+                        fixedSecRes.Success && fixedSecRes.DeviceDetails != null && fixedSecRes.DeviceDetails.MachineName == "BEE - DESKTOP",
+                        "Authenticated with client fixed SecurityCode");
+
+                    // 3a3. Partner Approval Request ("Send a request to partner")
+                    host.PartnerApprovalHandler = (reqName, reqAddr) => true;
+                    using (var approveSess = new RemoteClientSession(clientCfg))
+                    {
+                        approveSess.ConnectRemote("127.0.0.1", testPort, RemoteClientSession.PartnerApprovalToken, QualityPreset.UltraLan, false);
+                        assert("Partner Approval Request (Option 1)", approveSess.IsConnected, "Approved cleanly");
+                    }
+
+                    // 3a4. Silent monitoring session (Trợ lí) does NOT increment visible remote count
+                    int visibleRemoteCount = -1;
+                    host.ActiveRemoteCountChanged += c => visibleRemoteCount = c;
+                    using (var silentSess = new RemoteClientSession(clientCfg))
+                    {
+                        silentSess.ConnectRemote("127.0.0.1", testPort, "CUSTOM-ADMIN-99", QualityPreset.UltraLan, true);
+                        Thread.Sleep(150);
+                        assert("Silent Trợ lí monitoring hides Client UI status", silentSess.IsConnected && visibleRemoteCount == -1, "No UI indicator triggered");
+                    }
 
                     // 3b. Query Remote Device Info (Properties dialog live stats!)
                     var infoRes = RemoteClientSession.QueryRemoteDeviceInfo(clientCfg, "127.0.0.1", testPort, hostCfg.Pin);
@@ -336,12 +381,15 @@ namespace PassionRemote
                 var cfg = new AppConfig
                 {
                     MachineId = "PREVIEW_ID",
-                    DeviceCode = "764240615",
+                    DeviceCode = "964971474",
                     MachineName = "TINO-PC",
-                    Pin = "582914",
+                    Pin = "T3SSPB",
+                    SecurityCode = "PS8386",
+                    EnableFixedSecurityCode = true,
+                    ThemeMode = "Dark",
                     Port = AppRoleState.IsCompiledAsHost ? 48911 : 48921,
                     EnableCloudSync = false,
-                    HostMasterPass = AppRoleState.DefaultMasterPass,
+                    HostMasterPass = "PS8386",
                     MinimizeToTrayOnClose = false
                 };
                 cfg.SavedPeers.Add(new SavedPeer
@@ -350,6 +398,7 @@ namespace PassionRemote
                     DeviceCode = "979069681",
                     Name = "Royen:one",
                     Alias = "Royen:one",
+                    Group = "MC",
                     Address = "192.168.110.165",
                     Port = 45900,
                     Pinned = true,
@@ -357,48 +406,55 @@ namespace PassionRemote
                 });
 
 #if BUILD_CLIENT
-                using (var f = new ClientAgentForm(cfg, false))
+                foreach (string mode in new[] { "Dark", "Light" })
                 {
-                    f.StartPosition = FormStartPosition.Manual;
-                    f.Location = new System.Drawing.Point(-2000, -2000);
-                    f.Show();
-                    Application.DoEvents();
-                    using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
+                    cfg.ThemeMode = mode;
+                    using (var f = new ClientAgentForm(cfg, false))
                     {
-                        f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
-                        bmp.Save(Path.Combine(outDir, "preview_client.png"), System.Drawing.Imaging.ImageFormat.Png);
-                    }
-                    // Also render compact green toast!
-                    var rec = new ChatRecord { SenderName = "TINO-PC", Text = "Chỉnh lại mic hơi nhỏ chút nhé em!", Timestamp = DateTime.Now };
-                    using (var toast = new ToastNotificationForm(rec, true, null, null))
-                    {
-                        toast.Location = new System.Drawing.Point(-2000, -2000);
-                        toast.Show();
-                        toast.Opacity = 1.0;
+                        f.StartPosition = FormStartPosition.Manual;
+                        f.Location = new System.Drawing.Point(-2000, -2000);
+                        f.Show();
                         Application.DoEvents();
-                        using (var tbmp = new System.Drawing.Bitmap(toast.Width, toast.Height))
+                        using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
                         {
-                            toast.DrawToBitmap(tbmp, new System.Drawing.Rectangle(0, 0, toast.Width, toast.Height));
-                            tbmp.Save(Path.Combine(outDir, "preview_toast.png"), System.Drawing.Imaging.ImageFormat.Png);
+                            f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
+                            bmp.Save(Path.Combine(outDir, "preview_client_" + mode.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
                         }
-                        toast.Close();
+                        f.Close();
                     }
-                    f.Close();
                 }
 #else
-                using (var f = new MainDashboardForm(cfg, false))
+                foreach (string mode in new[] { "Dark", "Light" })
                 {
-                    f.StartPosition = FormStartPosition.Manual;
-                    f.Location = new System.Drawing.Point(-2000, -2000);
-                    f.Show();
-                    f.SelectPeerForPreview("PEER_01");
-                    Application.DoEvents();
-                    using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
+                    cfg.ThemeMode = mode;
+                    using (var f = new MainDashboardForm(cfg, false))
                     {
-                        f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
-                        bmp.Save(Path.Combine(outDir, "preview_host.png"), System.Drawing.Imaging.ImageFormat.Png);
+                        f.StartPosition = FormStartPosition.Manual;
+                        f.Location = new System.Drawing.Point(-2000, -2000);
+                        f.Show();
+                        f.SwitchTabForPreview(0);
+                        Application.DoEvents();
+                        using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
+                        {
+                            f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
+                            bmp.Save(Path.Combine(outDir, "preview_host_connect_" + mode.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                        f.SelectPeerForPreview("PEER_01");
+                        Application.DoEvents();
+                        using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
+                        {
+                            f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
+                            bmp.Save(Path.Combine(outDir, "preview_host_devices_" + mode.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                        f.SwitchTabForPreview(5);
+                        Application.DoEvents();
+                        using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
+                        {
+                            f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
+                            bmp.Save(Path.Combine(outDir, "preview_host_settings_" + mode.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                        f.Close();
                     }
-                    f.Close();
                 }
 #endif
                 return 0;

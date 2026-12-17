@@ -70,10 +70,9 @@ function New-AppIcon([string]$path, [System.Drawing.Color]$c1, [System.Drawing.C
     $dot.Dispose(); $pen.Dispose(); $scr.Dispose(); $grad.Dispose(); $p.Dispose(); $g.Dispose(); $bmp.Dispose()
 }
 
-# Host icon: Sleek Modern Carbon Graphite + Ice Cyan
-New-AppIcon $hostIcoPath ([System.Drawing.Color]::FromArgb(14, 165, 233)) ([System.Drawing.Color]::FromArgb(24, 24, 27)) ([System.Drawing.Color]::FromArgb(56, 189, 248))
-# Client icon: Soft Fresh Mint Green with clean white-mint pulse dot
-New-AppIcon $clientIcoPath ([System.Drawing.Color]::FromArgb(52, 211, 153)) ([System.Drawing.Color]::FromArgb(16, 185, 129)) ([System.Drawing.Color]::FromArgb(236, 253, 245))
+# AnyViewer-inspired Royal Blue icons (Host: Royal Blue + Deep Slate; Client: Royal Blue + Bright Sky)
+New-AppIcon $hostIcoPath ([System.Drawing.Color]::FromArgb(47, 107, 255)) ([System.Drawing.Color]::FromArgb(24, 34, 68)) ([System.Drawing.Color]::FromArgb(96, 165, 250))
+New-AppIcon $clientIcoPath ([System.Drawing.Color]::FromArgb(59, 130, 246)) ([System.Drawing.Color]::FromArgb(37, 99, 235)) ([System.Drawing.Color]::FromArgb(239, 246, 255))
 
 $sources = @(
     "NativeMethods.cs",

@@ -2,14 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Threading;
 using System.Windows.Forms;
 
 namespace PassionRemote
 {
     /// <summary>
-    /// Locked-down 1-way LAN & Cloud Agent UI (PassionRemote_Client.exe).
-    /// Soft Mint Green calming theme, 100% responsive & resizable TableLayoutPanel layout.
+    /// AnyViewer V6-inspired 1-way Client Agent (PassionRemote_Client.exe).
+    /// Supports System / Light / Dark themes, Temporary & Fixed Security Codes,
+    /// Partner Approval Requests, 100% Silent Monitoring for Trợ lí, and 1-click Auto-Update.
     /// Hidden Admin Unlock: Ctrl+Shift+Alt+A or 5-click version label + hidden code.
     /// </summary>
     internal class ClientAgentForm : Form
@@ -19,21 +21,32 @@ namespace PassionRemote
         private readonly CloudflareTunnelManager _tunnelManager;
         private readonly CloudSyncManager _cloudSync;
         private readonly NotifyIcon _trayIcon;
-        private readonly Icon _appIcon;
+        private Icon _appIcon;
 
         private readonly Dictionary<string, List<ChatRecord>> _chatHistories = new Dictionary<string, List<ChatRecord>>();
         private readonly Dictionary<string, MiniChatForm> _openChats = new Dictionary<string, MiniChatForm>();
 
-        private Label _lblMachineName;
+        private SidebarNavButton _navConnect;
+        private SidebarNavButton _navMessages;
+        private SidebarNavButton _navSettings;
+
+        private Panel _pageConnect;
+        private Panel _pageMessages;
+        private Panel _pageSettings;
+
+        private int _activeTab = 0;
+        private int _activeSettingTab = 0; // 0: Bảo mật, 1: Mạng & Cloud, 2: Cơ bản
+
         private Label _lblDeviceCode;
-        private Label _lblLanIp;
-        private Label _lblPinValue;
+        private Label _lblTempCode;
+        private Label _lblFixedCodeBadge;
         private Label _lblConnState;
         private Label _lblTunnelStatus;
         private RoundButton _btnToggleTunnel;
         private RoundButton _btnCopyTunnel;
         private Label _lblLastMsg;
         private RoundButton _btnReplyLast;
+        private Label _lblSecurityHint;
 
         private string _lastSenderName = "";
         private string _lastSenderAddress = "";
@@ -41,7 +54,6 @@ namespace PassionRemote
         private string _discoveredHostLanIp = "";
         private int _discoveredHostPort = 45900;
 
-        private bool _pinVisible = true;
         private bool _reallyExiting;
         private int _secretTapCount;
         private long _lastSecretTapTicks;
@@ -49,17 +61,17 @@ namespace PassionRemote
 
         public ClientAgentForm(AppConfig config, bool startMinimized)
         {
-            Theme.ApplyClientSoftGreen();
-
             _config = config;
+            Theme.ApplyThemeMode(_config.ThemeMode);
             _appIcon = Theme.CreateAppIcon();
+
             _hostServer = new RemoteHostServer(_config);
             _tunnelManager = new CloudflareTunnelManager();
             _cloudSync = new CloudSyncManager(_config, _hostServer, _tunnelManager, false);
 
-            Text = "PassionRemote Client — " + _config.MachineName;
-            Size = new Size(510, 610);
-            MinimumSize = new Size(440, 540);
+            Text = "PassionRemote — " + _config.MachineName;
+            Size = new Size(680, 560);
+            MinimumSize = new Size(600, 500);
             FormBorderStyle = FormBorderStyle.Sizable;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Theme.BgRoot;
@@ -67,9 +79,9 @@ namespace PassionRemote
             KeyPreview = true;
             DoubleBuffered = true;
             Icon = _appIcon;
-            NativeMethods.ApplyDarkTitleBar(Handle, true, false);
+            NativeMethods.ApplyDarkTitleBar(Handle, true, Theme.IsDarkTheme);
 
-            BuildLayout();
+            BuildShell();
 
             _trayIcon = new NotifyIcon
             {
@@ -80,21 +92,45 @@ namespace PassionRemote
             };
             _trayIcon.DoubleClick += (s, e) => RestoreFromTray();
 
+            SelfUpdater.BeforeExitCleanup = () =>
+            {
+                try { _cloudSync.Dispose(); } catch { }
+                try { _tunnelManager.Dispose(); } catch { }
+                try { _hostServer.Dispose(); } catch { }
+                try { if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); } } catch { }
+            };
+
+            _hostServer.PartnerApprovalHandler = (reqName, reqAddr) =>
+            {
+                bool allowed = false;
+                try
+                {
+                    if (!IsDisposed)
+                    {
+                        Invoke(new Action(() =>
+                        {
+                            allowed = PartnerApprovalDialog.Show(this, reqName, reqAddr);
+                        }));
+                    }
+                }
+                catch { }
+                return allowed;
+            };
+
             _hostServer.ActiveRemoteCountChanged += count =>
             {
                 SafeUi(() =>
                 {
+                    if (_lblConnState == null) return;
                     if (count > 0)
                     {
                         _lblConnState.ForeColor = Theme.Warning;
-                        _lblConnState.Text = "● Máy Chủ đang kết nối màn hình máy này (" + count + ")";
+                        _lblConnState.Text = "● Đang có phiên điều khiển từ xa (" + count + ")";
                     }
                     else
                     {
                         _lblConnState.ForeColor = Theme.Success;
-                        _lblConnState.Text = _config.EnableCloudSync
-                            ? "● Sẵn sàng (LAN + Cloud Chờ — Chỉ kết nối khi Máy Chủ gọi)"
-                            : "● Trực tuyến LAN — Sẵn sàng nhận kết nối từ Máy Chủ";
+                        _lblConnState.Text = "● Sẵn sàng kết nối • IP LAN: " + NetworkHelpers.GetPrimaryLanIp();
                     }
                 });
             };
@@ -110,6 +146,8 @@ namespace PassionRemote
             _cloudSync.CloudChatReceived += OnIncomingChat;
             _cloudSync.CloudStatusLog += msg =>
             {
+                // Ignore silent monitoring logs
+                if (_tunnelManager.SilentMode) return;
                 SafeUi(() =>
                 {
                     if (_lblTunnelStatus != null && !_tunnelManager.IsRunning)
@@ -119,267 +157,696 @@ namespace PassionRemote
 
             _tunnelManager.StatusChanged += status =>
             {
+                if (_tunnelManager.SilentMode) return;
                 SafeUi(() =>
                 {
-                    _lblTunnelStatus.Text = status;
-                    _lblTunnelStatus.ForeColor = _tunnelManager.IsRunning ? Theme.Success : Theme.TextSecondary;
+                    if (_lblTunnelStatus != null)
+                    {
+                        _lblTunnelStatus.Text = status;
+                        _lblTunnelStatus.ForeColor = _tunnelManager.IsRunning ? Theme.Success : Theme.TextSecondary;
+                    }
                 });
             };
             _tunnelManager.TunnelReady += url =>
             {
+                _cloudSync.TriggerImmediateHeartbeat();
+                if (_tunnelManager.SilentMode) return;
                 SafeUi(() =>
                 {
-                    _lblTunnelStatus.Text = "Đang mở Internet: " + url;
-                    _lblTunnelStatus.ForeColor = Theme.Success;
-                    _btnToggleTunnel.Text = "Tắt Internet";
-                    _btnToggleTunnel.NormalColor = Theme.Danger;
-                    _btnToggleTunnel.HoverColor = Color.FromArgb(185, 28, 28);
-                    _btnToggleTunnel.Enabled = true;
-                    _btnCopyTunnel.Enabled = true;
-                    _btnToggleTunnel.Invalidate();
-                    _cloudSync.TriggerImmediateHeartbeat();
+                    if (_lblTunnelStatus != null) { _lblTunnelStatus.Text = "Đang mở: " + url; _lblTunnelStatus.ForeColor = Theme.Success; }
+                    if (_btnToggleTunnel != null)
+                    {
+                        _btnToggleTunnel.Text = "Tắt Internet";
+                        _btnToggleTunnel.NormalColor = Theme.Danger;
+                        _btnToggleTunnel.HoverColor = Color.FromArgb(185, 28, 28);
+                        _btnToggleTunnel.Enabled = true;
+                        _btnToggleTunnel.Invalidate();
+                    }
+                    if (_btnCopyTunnel != null) _btnCopyTunnel.Enabled = true;
                 });
             };
             _tunnelManager.TunnelStopped += reason =>
             {
+                if (_tunnelManager.SilentMode) return;
                 SafeUi(() =>
                 {
-                    _lblTunnelStatus.Text = _config.EnableCloudSync
-                        ? "Chế độ chờ thông minh — Tự bật khi Máy Chủ gọi"
-                        : "Đang tắt (chỉ dùng trong LAN / Wi-Fi)";
-                    _lblTunnelStatus.ForeColor = Theme.TextSecondary;
-                    _btnToggleTunnel.Text = "Bật Internet";
-                    _btnToggleTunnel.NormalColor = Theme.Accent;
-                    _btnToggleTunnel.HoverColor = Theme.AccentHover;
-                    _btnToggleTunnel.Enabled = true;
-                    _btnCopyTunnel.Enabled = false;
-                    _btnToggleTunnel.Invalidate();
+                    if (_lblTunnelStatus != null)
+                    {
+                        _lblTunnelStatus.Text = _config.EnableCloudSync
+                            ? "Chế độ chờ thông minh — Tự bật khi Host kết nối từ xa"
+                            : "Đang tắt (chỉ dùng trong LAN)";
+                        _lblTunnelStatus.ForeColor = Theme.TextSecondary;
+                    }
+                    if (_btnToggleTunnel != null)
+                    {
+                        _btnToggleTunnel.Text = "Bật Internet";
+                        _btnToggleTunnel.NormalColor = Theme.Accent;
+                        _btnToggleTunnel.HoverColor = Theme.AccentHover;
+                        _btnToggleTunnel.Enabled = true;
+                        _btnToggleTunnel.Invalidate();
+                    }
+                    if (_btnCopyTunnel != null) _btnCopyTunnel.Enabled = false;
                 });
             };
 
             try { _hostServer.Start(); }
             catch (Exception ex)
             {
-                MessageBox.Show("Không thể mở cổng " + _config.Port + ": " + ex.Message, "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                SafeUi(() =>
+                {
+                    if (_lblConnState != null)
+                    {
+                        _lblConnState.ForeColor = Theme.Warning;
+                        _lblConnState.Text = "Cảnh báo cổng mạng: " + ex.Message;
+                    }
+                });
             }
 
             if (_config.EnableCloudSync) _cloudSync.Start();
 
+            SwitchTab(0);
             if (startMinimized) Shown += (s, e) => Hide();
         }
 
-        private void BuildLayout()
+        private void RebuildThemeUi()
         {
-            var root = new TableLayoutPanel
+            Theme.ApplyThemeMode(_config.ThemeMode);
+            BackColor = Theme.BgRoot;
+            ForeColor = Theme.TextPrimary;
+            NativeMethods.ApplyDarkTitleBar(Handle, true, Theme.IsDarkTheme);
+
+            int keepTab = _activeTab;
+            int keepSet = _activeSettingTab;
+
+            SuspendLayout();
+            Controls.Clear();
+            BuildShell();
+            _activeSettingTab = keepSet;
+            SwitchTab(keepTab);
+            ResumeLayout(true);
+            Invalidate(true);
+        }
+
+        private void BuildShell()
+        {
+            // Left slim AnyViewer icon rail
+            var sidebar = new Panel
             {
-                Dock = DockStyle.Fill,
-                ColumnCount = 1,
-                RowCount = 6,
-                Padding = new Padding(18, 14, 18, 10),
-                BackColor = Theme.BgRoot
+                Dock = DockStyle.Left,
+                Width = 76,
+                BackColor = Theme.BgSidebar
             };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52f));  // Header
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 206f)); // Card 1: Identity & PIN
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 112f)); // Card 2: Cloud & Internet
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));  // Card 3: Messages from Host
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38f));  // Bottom Toggles
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));  // Secret Version Footer
-
-            // 1. HEADER (Title + 1-click Update button on right!)
-            var headerTbl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent };
-            headerTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            headerTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96f));
-            headerTbl.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-
-            var headerPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
-            headerPanel.Controls.Add(new Label
+            sidebar.Paint += (s, pe) =>
             {
-                Text = "PASSION REMOTE   •   MÁY KẾT NỐI",
-                Font = Theme.FontDisplay(13f),
-                ForeColor = Theme.AccentHover,
-                Dock = DockStyle.Top,
-                Height = 26
-            });
-            _lblConnState = new Label
-            {
-                Text = _config.EnableCloudSync
-                    ? "● Sẵn sàng (LAN + Cloud Chờ — Chỉ kết nối khi Máy Chủ gọi)"
-                    : "● Trực tuyến LAN — Sẵn sàng nhận kết nối từ Máy Chủ",
-                Font = Theme.FontSemiBold(8.4f),
-                ForeColor = Theme.Success,
-                Dock = DockStyle.Fill,
-                AutoEllipsis = true
+                using (var pen = new Pen(Theme.Border, 1f))
+                    pe.Graphics.DrawLine(pen, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
             };
-            headerPanel.Controls.Add(_lblConnState);
-            _lblConnState.BringToFront();
 
-            var btnSelfUpd = RoundButton.CreateSecondary("↻ Cập nhật", 90, 28);
-            btnSelfUpd.Font = Theme.FontSemiBold(8.2f);
-            btnSelfUpd.Dock = DockStyle.Top;
-            btnSelfUpd.Height = 28;
-            btnSelfUpd.Margin = new Padding(6, 2, 0, 0);
-            btnSelfUpd.Click += (s, e) => SelfUpdateThisClient(btnSelfUpd);
-
-            headerTbl.Controls.Add(headerPanel, 0, 0);
-            headerTbl.Controls.Add(btnSelfUpd, 1, 0);
-            root.Controls.Add(headerTbl, 0, 0);
-
-            // 2. CARD 1: IDENTITY + RENAME + PIN
-            var idCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 4, 0, 10) };
-            var idTbl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Color.Transparent };
-            idTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 50f)); // Name + Rename
-            idTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f)); // Device Code
-            idTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 32f)); // LAN IP
-            idTbl.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); // PIN Row
-
-            var nameRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent };
-            nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88f));
-            nameRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-
-            var nameStack = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
-            nameStack.Controls.Add(new Label { Text = "TÊN GỢI NHỚ CỦA MÁY NÀY", Font = Theme.FontSemiBold(7.6f), ForeColor = Theme.TextMuted, Dock = DockStyle.Top, Height = 15, BackColor = Color.Transparent });
-            _lblMachineName = new Label { Text = _config.MachineName, Font = Theme.FontDisplay(13.5f), ForeColor = Theme.TextPrimary, Dock = DockStyle.Fill, AutoEllipsis = true, BackColor = Color.Transparent };
-            nameStack.Controls.Add(_lblMachineName);
-            _lblMachineName.BringToFront();
-
-            var btnRename = RoundButton.CreateSecondary("Đổi tên", 80, 30);
-            btnRename.Font = Theme.FontSemiBold(8.4f);
-            btnRename.Dock = DockStyle.Fill;
-            btnRename.Margin = new Padding(6, 8, 0, 8);
-            btnRename.Click += (s, e) => RenameThisComputer();
-            nameRow.Controls.Add(nameStack, 0, 0);
-            nameRow.Controls.Add(btnRename, 1, 0);
-            idTbl.Controls.Add(nameRow, 0, 0);
-
-            var idRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Color.Transparent };
-            idRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 106f));
-            idRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            idRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88f));
-            idRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            idRow.Controls.Add(new Label { Text = "Mã thiết bị:", Font = Theme.FontRegular(8.8f), ForeColor = Theme.TextSecondary, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.Transparent }, 0, 0);
-            _lblDeviceCode = new Label { Text = AppConfig.FormatDeviceCode(_config.DeviceCode), Font = Theme.FontMono(11.5f), ForeColor = Theme.AccentHover, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.Transparent };
-            var btnCopyInfo = RoundButton.CreateSecondary("Sao chép", 80, 28);
-            btnCopyInfo.Font = Theme.FontSemiBold(8.2f);
-            btnCopyInfo.Dock = DockStyle.Fill;
-            btnCopyInfo.Margin = new Padding(6, 3, 0, 3);
-            btnCopyInfo.Click += (s, e) => CopySafe(NetworkHelpers.GetPrimaryLanIp() + " | ID: " + AppConfig.FormatDeviceCode(_config.DeviceCode) + " | PIN: " + _config.Pin);
-            idRow.Controls.Add(_lblDeviceCode, 1, 0);
-            idRow.Controls.Add(btnCopyInfo, 2, 0);
-            idTbl.Controls.Add(idRow, 0, 1);
-
-            var ipRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent };
-            ipRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 106f));
-            ipRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            ipRow.Controls.Add(new Label { Text = "Địa chỉ IP LAN:", Font = Theme.FontRegular(8.8f), ForeColor = Theme.TextSecondary, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.Transparent }, 0, 0);
-            _lblLanIp = new Label { Text = NetworkHelpers.GetPrimaryLanIp(), Font = Theme.FontMono(10.5f), ForeColor = Theme.TextPrimary, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.Transparent };
-            ipRow.Controls.Add(_lblLanIp, 1, 0);
-            idTbl.Controls.Add(ipRow, 0, 2);
-
-            var pinRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, BackColor = Color.Transparent };
-            pinRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 106f));
-            pinRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            pinRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58f));
-            pinRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 86f));
-            pinRow.Controls.Add(new Label { Text = "Mã PIN riêng:", Font = Theme.FontRegular(8.8f), ForeColor = Theme.TextSecondary, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.Transparent }, 0, 0);
-            _lblPinValue = new Label { Text = FormatPin(_config.Pin), Font = Theme.FontMono(13.5f), ForeColor = Theme.Warning, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.Transparent };
-
-            var btnHidePin = RoundButton.CreateSecondary("Ẩn", 52, 28);
-            btnHidePin.Font = Theme.FontSemiBold(8.2f);
-            btnHidePin.Dock = DockStyle.Fill;
-            btnHidePin.Margin = new Padding(4, 8, 4, 8);
-            btnHidePin.Click += (s, e) => { _pinVisible = !_pinVisible; _lblPinValue.Text = _pinVisible ? FormatPin(_config.Pin) : "••• •••"; btnHidePin.Text = _pinVisible ? "Ẩn" : "Hiện"; };
-
-            var btnNewPin = RoundButton.CreateSecondary("Đổi PIN", 80, 28);
-            btnNewPin.Font = Theme.FontSemiBold(8.2f);
-            btnNewPin.Dock = DockStyle.Fill;
-            btnNewPin.Margin = new Padding(4, 8, 0, 8);
-            btnNewPin.Click += (s, e) => { _config.Pin = AppConfig.GeneratePin(6); _config.Save(); if (_pinVisible) _lblPinValue.Text = FormatPin(_config.Pin); };
-
-            pinRow.Controls.Add(_lblPinValue, 1, 0);
-            pinRow.Controls.Add(btnHidePin, 2, 0);
-            pinRow.Controls.Add(btnNewPin, 3, 0);
-            idTbl.Controls.Add(pinRow, 0, 3);
-            idCard.Controls.Add(idTbl);
-            root.Controls.Add(idCard, 0, 1);
-
-            // 3. CARD 2: CLOUD & INTERNET
-            var netCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 10, 16, 10), Margin = new Padding(0, 0, 0, 10) };
-            var netTbl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Color.Transparent };
-            netTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 18f));
-            netTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 22f));
-            netTbl.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-
-            netTbl.Controls.Add(new Label { Text = "KẾT NỐI TỪ XA QUA INTERNET (TỰ ĐỘNG THEO YÊU CẦU)", Font = Theme.FontDisplay(8.2f), ForeColor = Theme.AccentHover, Dock = DockStyle.Fill, BackColor = Color.Transparent }, 0, 0);
-            _lblTunnelStatus = new Label
+            var lblBrand = new Label
             {
-                Text = _config.EnableCloudSync ? "Chế độ chờ thông minh — Tự bật khi Máy Chủ gọi" : "Đang tắt Cloud Sync (chỉ LAN)",
-                Font = Theme.FontRegular(8.4f),
-                ForeColor = Theme.TextSecondary,
-                Dock = DockStyle.Fill,
-                AutoEllipsis = true,
+                Text = "Passion",
+                Font = Theme.FontSemiBold(9.5f),
+                ForeColor = Theme.TextPrimary,
+                Location = new Point(0, 14),
+                Size = new Size(75, 20),
+                TextAlign = ContentAlignment.MiddleCenter,
                 BackColor = Color.Transparent
             };
-            netTbl.Controls.Add(_lblTunnelStatus, 0, 1);
 
-            var netBtns = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, BackColor = Color.Transparent };
-            _btnToggleTunnel = new RoundButton { Text = "Bật Internet", Font = Theme.FontSemiBold(8.4f), NormalColor = Theme.Accent, HoverColor = Theme.AccentHover, Size = new Size(106, 28), Margin = new Padding(0, 4, 8, 0) };
-            _btnToggleTunnel.Click += (s, e) => ToggleInternetTunnel();
-
-            _btnCopyTunnel = RoundButton.CreateSecondary("Chép Link", 90, 28);
-            _btnCopyTunnel.Font = Theme.FontSemiBold(8.3f);
-            _btnCopyTunnel.Margin = new Padding(0, 4, 14, 0);
-            _btnCopyTunnel.Enabled = false;
-            _btnCopyTunnel.Click += (s, e) => { if (_tunnelManager.IsRunning) CopySafe(_tunnelManager.PublicUrl + " | PIN: " + _config.Pin); };
-
-            var swCloud = new ToggleSwitch { Checked = _config.EnableCloudSync, Margin = new Padding(0, 6, 4, 0) };
-            swCloud.CheckedChanged += (s, e) => { _config.EnableCloudSync = swCloud.Checked; _config.Save(); if (swCloud.Checked) _cloudSync.Start(); };
-            var lblCloud = new Label { Text = "Cloud Tự Động", Font = Theme.FontSemiBold(8.4f), ForeColor = Theme.TextPrimary, AutoSize = true, Margin = new Padding(0, 9, 0, 0), BackColor = Color.Transparent };
-
-            netBtns.Controls.AddRange(new Control[] { _btnToggleTunnel, _btnCopyTunnel, swCloud, lblCloud });
-            netTbl.Controls.Add(netBtns, 0, 2);
-            netCard.Controls.Add(netTbl);
-            root.Controls.Add(netCard, 0, 2);
-
-            // 4. CARD 3: MESSAGES FROM HOST
-            var msgCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 10, 16, 10), Margin = new Padding(0, 0, 0, 8) };
-            var msgTbl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, BackColor = Color.Transparent };
-            msgTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            msgTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88f));
-            msgTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 20f));
-            msgTbl.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-
-            msgTbl.Controls.Add(new Label { Text = "LỜI NHẮN TỪ MÁY CHỦ", Font = Theme.FontDisplay(8.2f), ForeColor = Theme.AccentHover, Dock = DockStyle.Fill, BackColor = Color.Transparent }, 0, 0);
-            _lblLastMsg = new Label { Text = "Chưa có lời nhắn nào. Tin mới sẽ hiện gọn góc màn hình rồi tự mờ sau 2 giây.", Font = Theme.FontRegular(8.8f), ForeColor = Theme.TextSecondary, Dock = DockStyle.Fill, BackColor = Color.Transparent };
-            _btnReplyLast = new RoundButton { Text = "Mở Chat", Font = Theme.FontSemiBold(8.4f), NormalColor = Theme.Accent, HoverColor = Theme.AccentHover, Dock = DockStyle.Top, Height = 30, Margin = new Padding(8, 4, 0, 0), Enabled = false };
-            _btnReplyLast.Click += (s, e) => { if (!string.IsNullOrEmpty(_lastSenderAddress)) OpenChatWithPeer(_lastSenderName, _lastSenderAddress, _lastSenderPort); };
-
-            msgTbl.Controls.Add(_lblLastMsg, 0, 1);
-            msgTbl.Controls.Add(_btnReplyLast, 1, 1);
-            msgCard.Controls.Add(msgTbl);
-            root.Controls.Add(msgCard, 0, 3);
-
-            // 5. BOTTOM TOGGLES (Responsive Flow)
-            var toggleFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, BackColor = Color.Transparent };
-            AddMiniToggle(toggleFlow, "Cùng Windows", _config.AutoStartWithWindows, v => { _config.AutoStartWithWindows = v; _config.Save(); AppConfig.SetAutoStart(v, Application.ExecutablePath); });
-            AddMiniToggle(toggleFlow, "Âm báo", _config.PlayNotificationSound, v => { _config.PlayNotificationSound = v; _config.Save(); });
-            AddMiniToggle(toggleFlow, "Chạy ngầm khay", _config.MinimizeToTrayOnClose, v => { _config.MinimizeToTrayOnClose = v; _config.Save(); });
-            root.Controls.Add(toggleFlow, 0, 4);
-
-            // 6. DISCREET VERSION FOOTER (5-click secret trigger!)
-            var lblVersion = new Label
+            var lblVer = new Label
             {
-                Text = "PassionRemote Client v" + AppRoleState.AppVersion + " • " + Screen.AllScreens.Length + " màn hình",
-                Font = Theme.FontRegular(8f),
+                Text = "v" + AppRoleState.AppVersion,
+                Font = Theme.FontRegular(7.8f),
                 ForeColor = Theme.TextMuted,
-                Dock = DockStyle.Fill,
+                Location = new Point(0, 34),
+                Size = new Size(75, 16),
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent,
+                Cursor = Cursors.Hand
+            };
+            lblVer.Click += (s, e) => OnSecretVersionTapped();
+
+            var wifiPanel = new Panel { Location = new Point(26, 54), Size = new Size(22, 18), BackColor = Color.Transparent };
+            wifiPanel.Paint += (s, pe) => VectorIconRenderer.Draw(pe.Graphics, VectorIconKind.WifiSignal, new RectangleF(1, 0, 20, 18), Theme.Accent);
+
+            var avatar = new Panel { Location = new Point(20, 84), Size = new Size(36, 36), BackColor = Color.Transparent };
+            avatar.Paint += (s, pe) =>
+            {
+                pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var br = new LinearGradientBrush(new Rectangle(0, 0, 36, 36), Theme.Accent, Color.FromArgb(29, 78, 216), 45f))
+                    pe.Graphics.FillEllipse(br, 1, 1, 34, 34);
+                string init = string.IsNullOrWhiteSpace(_config.MachineName) ? "CL" : _config.MachineName.Substring(0, Math.Min(2, _config.MachineName.Length)).ToUpperInvariant();
+                TextRenderer.DrawText(pe.Graphics, init, Theme.FontBold(9.5f), new Rectangle(0, 0, 36, 36), Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            };
+
+            _navConnect = new SidebarNavButton { Text = "Kết nối", IconKind = VectorIconKind.NavConnect, Location = new Point(2, 138), Size = new Size(72, 58) };
+            _navMessages = new SidebarNavButton { Text = "Tin nhắn", IconKind = VectorIconKind.NavMessages, Location = new Point(2, 204), Size = new Size(72, 58) };
+            _navSettings = new SidebarNavButton { Text = "Cài đặt", IconKind = VectorIconKind.NavSettings, Location = new Point(2, 270), Size = new Size(72, 58) };
+
+            _navConnect.Click += (s, e) => SwitchTab(0);
+            _navMessages.Click += (s, e) => SwitchTab(1);
+            _navSettings.Click += (s, e) => SwitchTab(2);
+
+            sidebar.Controls.AddRange(new Control[] { lblBrand, lblVer, wifiPanel, avatar, _navConnect, _navMessages, _navSettings });
+
+            var content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot };
+            _pageConnect = BuildConnectPage();
+            _pageMessages = BuildMessagesPage();
+            _pageSettings = BuildSettingsPage();
+            content.Controls.AddRange(new Control[] { _pageConnect, _pageMessages, _pageSettings });
+
+            Controls.Add(content);
+            Controls.Add(sidebar);
+        }
+
+        private void SwitchTab(int idx)
+        {
+            _activeTab = idx;
+            _navConnect.Active = (idx == 0);
+            _navMessages.Active = (idx == 1);
+            _navSettings.Active = (idx == 2);
+
+            _pageConnect.Visible = (idx == 0);
+            _pageMessages.Visible = (idx == 1);
+            _pageSettings.Visible = (idx == 2);
+        }
+
+        // ============================================================
+        // TAB 0: ACCEPT CONTROL (AnyViewer Hero Screen)
+        // ============================================================
+        private Panel BuildConnectPage()
+        {
+            var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot, Padding = new Padding(32, 20, 32, 18) };
+
+            var center = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot };
+
+            var heroCanvas = new Panel { Size = new Size(340, 108), BackColor = Color.Transparent };
+            heroCanvas.Paint += (s, pe) =>
+            {
+                float w = 120f, h = 92f;
+                VectorIconRenderer.DrawPaperPlaneHero(pe.Graphics, new RectangleF((heroCanvas.Width - w) / 2f, 8f, w, h), true);
+            };
+
+            var lblHeroTitle = new Label
+            {
+                Text = "Chấp nhận điều khiển",
+                Font = Theme.FontSemiBold(15.5f),
+                ForeColor = Theme.TextPrimary,
+                Size = new Size(340, 32),
                 TextAlign = ContentAlignment.MiddleCenter
             };
-            lblVersion.Click += (s, e) => OnSecretVersionTapped();
-            root.Controls.Add(lblVersion, 0, 5);
 
-            Controls.Add(root);
+            // Centered info stack matching AnyViewer left column
+            var infoBlock = new Panel { Size = new Size(340, 270), BackColor = Color.Transparent };
+            Action layoutCenter = () =>
+            {
+                int cx = Math.Max(16, (center.ClientSize.Width - 340) / 2);
+                heroCanvas.Location = new Point(cx, 12);
+                lblHeroTitle.Location = new Point(cx, 124);
+                infoBlock.Location = new Point(cx, 170);
+            };
+            center.Resize += (s, e) => layoutCenter();
+            layoutCenter();
+
+            infoBlock.Controls.Add(new Label
+            {
+                Text = "ID thiết bị này:",
+                Font = Theme.FontRegular(9f),
+                ForeColor = Theme.TextSecondary,
+                Location = new Point(0, 0),
+                Size = new Size(340, 20)
+            });
+
+            _lblDeviceCode = new Label
+            {
+                Text = AppConfig.FormatDeviceCode(_config.DeviceCode),
+                Font = new Font("Segoe UI", 22f, FontStyle.Bold),
+                ForeColor = Theme.TextPrimary,
+                Location = new Point(0, 22),
+                Size = new Size(240, 42)
+            };
+
+            var btnCopyId = new Panel { Location = new Point(246, 30), Size = new Size(28, 28), Cursor = Cursors.Hand, BackColor = Color.Transparent };
+            btnCopyId.Paint += (s, pe) => VectorIconRenderer.Draw(pe.Graphics, VectorIconKind.CopyDoc, new RectangleF(3, 3, 22, 22), Theme.Accent);
+            btnCopyId.Click += (s, e) =>
+            {
+                CopySafe(AppConfig.FormatDeviceCode(_config.DeviceCode) + " | PIN: " + _config.Pin + " | IP: " + NetworkHelpers.GetPrimaryLanIp());
+                if (_lblConnState != null) { _lblConnState.ForeColor = Theme.Accent; _lblConnState.Text = "✓ Đã sao chép ID & mã bảo mật tạm thời"; }
+            };
+
+            infoBlock.Controls.Add(new Label
+            {
+                Text = "Mã bảo mật tạm thời:",
+                Font = Theme.FontRegular(9f),
+                ForeColor = Theme.TextSecondary,
+                Location = new Point(0, 74),
+                Size = new Size(340, 20)
+            });
+
+            _lblTempCode = new Label
+            {
+                Text = _config.Pin,
+                Font = new Font("Segoe UI", 15f, FontStyle.Bold),
+                ForeColor = Theme.TextPrimary,
+                Location = new Point(0, 96),
+                Size = new Size(160, 32)
+            };
+
+            var btnRefreshPin = RoundButton.CreateOutlineBlue("Đổi mã", 72, 26);
+            btnRefreshPin.Font = Theme.FontSemiBold(8.2f);
+            btnRefreshPin.Location = new Point(168, 99);
+            btnRefreshPin.Click += (s, e) =>
+            {
+                _config.Pin = AppConfig.GenerateTempSecurityCode(6);
+                _config.Save();
+                _lblTempCode.Text = _config.Pin;
+            };
+
+            var btnCopyPin = RoundButton.CreateSecondary("Chép", 58, 26);
+            btnCopyPin.Font = Theme.FontSemiBold(8.2f);
+            btnCopyPin.Location = new Point(246, 99);
+            btnCopyPin.Click += (s, e) => CopySafe(_config.Pin);
+
+            // Fixed Security Code status pill (clicks into Settings -> Bảo mật)
+            bool hasFixed = _config.EnableFixedSecurityCode && !string.IsNullOrWhiteSpace(_config.SecurityCode);
+            _lblFixedCodeBadge = new Label
+            {
+                Text = hasFixed
+                    ? "● Mã bảo mật cố định: ĐÃ BẬT (Bấm để đổi)"
+                    : "○ Mã bảo mật cố định: Chưa đặt — Bấm để cài đặt",
+                Font = Theme.FontSemiBold(8.6f),
+                ForeColor = hasFixed ? Theme.Accent : Theme.TextSecondary,
+                Location = new Point(0, 144),
+                Size = new Size(340, 24),
+                Cursor = Cursors.Hand
+            };
+            _lblFixedCodeBadge.Click += (s, e) => { _activeSettingTab = 0; RebuildThemeUi(); SwitchTab(2); };
+
+            // Bottom Accept Control status icon strip (matching Image 5 & 7!)
+            infoBlock.Controls.Add(new Label
+            {
+                Text = "Trạng thái chấp nhận điều khiển:",
+                Font = Theme.FontRegular(8.6f),
+                ForeColor = Theme.TextSecondary,
+                Location = new Point(0, 182),
+                Size = new Size(340, 20)
+            });
+
+            var iconStrip = new Panel { Location = new Point(0, 206), Size = new Size(340, 34), BackColor = Color.Transparent };
+            iconStrip.Paint += (s, pe) =>
+            {
+                var kinds = new[] { VectorIconKind.OneClickControl, VectorIconKind.ShieldCheck, VectorIconKind.WifiSignal, VectorIconKind.QuickMessage };
+                bool[] states = new[] { _config.AllowPartnerApprovalRequest, hasFixed, _config.EnableCloudSync, true };
+                for (int i = 0; i < kinds.Length; i++)
+                {
+                    int x = i * 44;
+                    VectorIconRenderer.Draw(pe.Graphics, kinds[i], new RectangleF(x, 4, 20, 20), states[i] ? Theme.TextPrimary : Theme.TextMuted);
+                    if (states[i])
+                    {
+                        using (var br = new SolidBrush(Theme.Accent))
+                            pe.Graphics.FillRectangle(br, x + 5, 28, 10, 2);
+                    }
+                }
+            };
+
+            infoBlock.Controls.AddRange(new Control[] { _lblDeviceCode, btnCopyId, _lblTempCode, btnRefreshPin, btnCopyPin, _lblFixedCodeBadge, iconStrip });
+
+            // Bottom subtle connection status bar
+            _lblConnState = new Label
+            {
+                Text = "● Sẵn sàng kết nối • IP LAN: " + NetworkHelpers.GetPrimaryLanIp() + " • " + _config.MachineName,
+                Font = Theme.FontRegular(8.5f),
+                ForeColor = Theme.Success,
+                Dock = DockStyle.Bottom,
+                Height = 26,
+                TextAlign = ContentAlignment.MiddleCenter
+            };
+
+            center.Controls.AddRange(new Control[] { heroCanvas, lblHeroTitle, infoBlock });
+            page.Controls.Add(center);
+            page.Controls.Add(_lblConnState);
+            return page;
+        }
+
+        // ============================================================
+        // TAB 1: MESSAGES
+        // ============================================================
+        private Panel BuildMessagesPage()
+        {
+            var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot, Padding = new Padding(26, 22, 26, 20), Visible = false };
+            page.Controls.Add(new Label { Text = "Tin nhắn từ Máy Chủ", Font = Theme.FontBold(13.5f), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 34 });
+
+            var card = new CardPanel { Dock = DockStyle.Top, Height = 150, Padding = new Padding(18) };
+            _lblLastMsg = new Label
+            {
+                Text = string.IsNullOrEmpty(_lastSenderName)
+                    ? "Chưa có lời nhắn nào. Tin nhắn mới từ Host sẽ hiện gọn góc màn hình và tự mờ sau 2 giây."
+                    : ("Tin gần nhất từ " + _lastSenderName),
+                Font = Theme.FontRegular(9.5f),
+                ForeColor = Theme.TextSecondary,
+                Dock = DockStyle.Top,
+                Height = 72,
+                BackColor = Color.Transparent
+            };
+
+            _btnReplyLast = new RoundButton
+            {
+                Text = "Mở cửa sổ Chat",
+                NormalColor = Theme.Accent,
+                HoverColor = Theme.AccentHover,
+                Size = new Size(150, 34),
+                Location = new Point(18, 96),
+                Enabled = !string.IsNullOrEmpty(_lastSenderAddress)
+            };
+            _btnReplyLast.Click += (s, e) => { if (!string.IsNullOrEmpty(_lastSenderAddress)) OpenChatWithPeer(_lastSenderName, _lastSenderAddress, _lastSenderPort); };
+
+            card.Controls.Add(_btnReplyLast);
+            card.Controls.Add(_lblLastMsg);
+            page.Controls.Add(card);
+            card.BringToFront();
+            return page;
+        }
+
+        // ============================================================
+        // TAB 2: SETTINGS (AnyViewer Two-Pane Settings matching Image 6!)
+        // ============================================================
+        private Panel BuildSettingsPage()
+        {
+            var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot, Visible = false };
+
+            // Left Settings sub-nav
+            var subNav = new Panel { Dock = DockStyle.Left, Width = 148, BackColor = Theme.BgSubNav, Padding = new Padding(0, 18, 0, 12) };
+            subNav.Paint += (s, pe) =>
+            {
+                using (var pen = new Pen(Theme.Border, 1f))
+                    pe.Graphics.DrawLine(pen, subNav.Width - 1, 0, subNav.Width - 1, subNav.Height);
+            };
+
+            var lblSetTitle = new Label
+            {
+                Text = "Cài đặt",
+                Font = Theme.FontBold(13.5f),
+                ForeColor = Theme.TextPrimary,
+                Location = new Point(18, 18),
+                Size = new Size(120, 30),
+                BackColor = Color.Transparent
+            };
+            subNav.Controls.Add(lblSetTitle);
+
+            var rightHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot, Padding = new Padding(26, 22, 26, 18), AutoScroll = true };
+
+            string[] names = new[] { "Bảo mật", "Mạng & Cloud", "Cơ bản" };
+            var subBtns = new List<Label>();
+            Action<int> selectSub = idx =>
+            {
+                _activeSettingTab = idx;
+                for (int i = 0; i < subBtns.Count; i++)
+                {
+                    subBtns[i].BackColor = (i == idx) ? Theme.BgSelected : Color.Transparent;
+                    subBtns[i].ForeColor = (i == idx) ? Theme.Accent : Theme.TextSecondary;
+                }
+                rightHost.Controls.Clear();
+                if (idx == 0) rightHost.Controls.Add(BuildSecuritySettingsPane());
+                else if (idx == 1) rightHost.Controls.Add(BuildNetworkSettingsPane());
+                else rightHost.Controls.Add(BuildBasicSettingsPane());
+            };
+
+            for (int i = 0; i < names.Length; i++)
+            {
+                int idx = i;
+                var item = new Label
+                {
+                    Text = names[i],
+                    UseMnemonic = false,
+                    Font = Theme.FontSemiBold(9.5f),
+                    ForeColor = Theme.TextSecondary,
+                    Location = new Point(0, 64 + i * 38),
+                    Size = new Size(147, 36),
+                    Padding = new Padding(18, 0, 0, 0),
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Cursor = Cursors.Hand
+                };
+                item.Click += (s, e) => selectSub(idx);
+                subBtns.Add(item);
+                subNav.Controls.Add(item);
+            }
+
+            page.Controls.Add(rightHost);
+            page.Controls.Add(subNav);
+
+            selectSub(_activeSettingTab);
+            return page;
+        }
+
+        private Control BuildSecuritySettingsPane()
+        {
+            var p = new Panel { Dock = DockStyle.Top, AutoSize = true, BackColor = Color.Transparent };
+            int y = 0;
+
+            var swFixed = new ToggleSwitch { Location = new Point(0, y), Checked = _config.EnableFixedSecurityCode };
+            var lblFixed = new Label
+            {
+                Text = "Đặt Mã bảo mật cố định (Mã đặc biệt)",
+                Font = Theme.FontSemiBold(9.5f),
+                ForeColor = Theme.TextPrimary,
+                Location = new Point(52, y + 2),
+                AutoSize = true,
+                Cursor = Cursors.Hand
+            };
+            lblFixed.Click += (s, e) => swFixed.Checked = !swFixed.Checked;
+            y += 30;
+
+            var lblDesc = new Label
+            {
+                Text = "Khi đặt mã này, máy Host Admin nhập đúng mã sẽ kết nối ngay không cần hỏi.\nNếu máy Host không biết mã, Host phải gửi yêu cầu hoặc nhập mã PIN tạm thời.",
+                Font = Theme.FontRegular(8.5f),
+                ForeColor = Theme.TextSecondary,
+                Location = new Point(0, y),
+                Size = new Size(400, 38)
+            };
+            y += 44;
+
+            var txtSec = new TextBox
+            {
+                Text = _config.SecurityCode ?? "",
+                Location = new Point(0, y),
+                Size = new Size(270, 30),
+                Font = Theme.FontMono(10.5f),
+                BackColor = Theme.BgInput,
+                ForeColor = Theme.TextPrimary,
+                BorderStyle = BorderStyle.FixedSingle,
+                UseSystemPasswordChar = true
+            };
+
+            var btnSaveSec = RoundButton.CreateOutlineBlue("Lưu", 78, 30);
+            btnSaveSec.Location = new Point(278, y - 1);
+
+            var btnShowSec = RoundButton.CreateSecondary("Hiện", 56, 30);
+            btnShowSec.Font = Theme.FontSemiBold(8.2f);
+            btnShowSec.Location = new Point(362, y - 1);
+            btnShowSec.Click += (s, e) =>
+            {
+                txtSec.UseSystemPasswordChar = !txtSec.UseSystemPasswordChar;
+                btnShowSec.Text = txtSec.UseSystemPasswordChar ? "Hiện" : "Ẩn";
+            };
+            y += 38;
+
+            _lblSecurityHint = new Label
+            {
+                Text = _config.EnableFixedSecurityCode && !string.IsNullOrWhiteSpace(_config.SecurityCode)
+                    ? "● Đang bật Mã bảo mật cố định."
+                    : "○ Chưa đặt Mã bảo mật cố định.",
+                Font = Theme.FontRegular(8.4f),
+                ForeColor = (_config.EnableFixedSecurityCode && !string.IsNullOrWhiteSpace(_config.SecurityCode)) ? Theme.Success : Theme.TextMuted,
+                Location = new Point(0, y),
+                Size = new Size(400, 22)
+            };
+            y += 36;
+
+            swFixed.CheckedChanged += (s, e) =>
+            {
+                _config.EnableFixedSecurityCode = swFixed.Checked;
+                _config.Save();
+                UpdateFixedCodeLabels();
+            };
+
+            btnSaveSec.Click += (s, e) =>
+            {
+                string code = txtSec.Text.Trim();
+                _config.SecurityCode = code;
+                _config.EnableFixedSecurityCode = !string.IsNullOrEmpty(code);
+                swFixed.Checked = _config.EnableFixedSecurityCode;
+                _config.Save();
+                UpdateFixedCodeLabels();
+                _lblSecurityHint.ForeColor = Theme.Success;
+                _lblSecurityHint.Text = _config.EnableFixedSecurityCode
+                    ? "✓ Đã lưu Mã bảo mật cố định!"
+                    : "✓ Đã tắt Mã bảo mật cố định.";
+            };
+
+            var swApprove = new ToggleSwitch { Location = new Point(0, y), Checked = _config.AllowPartnerApprovalRequest };
+            swApprove.CheckedChanged += (s, e) => { _config.AllowPartnerApprovalRequest = swApprove.Checked; _config.Save(); };
+            var lblApprove = new Label
+            {
+                Text = "Cho phép nhận yêu cầu kết nối (hiện nút Chấp nhận / Từ chối)",
+                Font = Theme.FontRegular(9.2f),
+                ForeColor = Theme.TextPrimary,
+                Location = new Point(52, y + 2),
+                Size = new Size(360, 24),
+                Cursor = Cursors.Hand
+            };
+            lblApprove.Click += (s, e) => swApprove.Checked = !swApprove.Checked;
+
+            p.Controls.AddRange(new Control[] { swFixed, lblFixed, lblDesc, txtSec, btnSaveSec, btnShowSec, _lblSecurityHint, swApprove, lblApprove });
+            return p;
+        }
+
+        private void UpdateFixedCodeLabels()
+        {
+            bool hasFixed = _config.EnableFixedSecurityCode && !string.IsNullOrWhiteSpace(_config.SecurityCode);
+            if (_lblFixedCodeBadge != null)
+            {
+                _lblFixedCodeBadge.Text = hasFixed
+                    ? "● Mã bảo mật cố định: ĐÃ BẬT (Bấm để đổi)"
+                    : "○ Mã bảo mật cố định: Chưa đặt — Bấm để cài đặt";
+                _lblFixedCodeBadge.ForeColor = hasFixed ? Theme.Accent : Theme.TextSecondary;
+            }
+            if (_lblSecurityHint != null)
+            {
+                _lblSecurityHint.ForeColor = hasFixed ? Theme.Success : Theme.TextMuted;
+                _lblSecurityHint.Text = hasFixed ? "● Đang bật Mã bảo mật cố định." : "○ Chưa đặt Mã bảo mật cố định.";
+            }
+        }
+
+        private Control BuildNetworkSettingsPane()
+        {
+            var p = new Panel { Dock = DockStyle.Top, AutoSize = true, BackColor = Color.Transparent };
+            int y = 0;
+
+            var swCloud = new ToggleSwitch { Location = new Point(0, y), Checked = _config.EnableCloudSync };
+            swCloud.CheckedChanged += (s, e) => { _config.EnableCloudSync = swCloud.Checked; _config.Save(); if (swCloud.Checked) _cloudSync.Start(); };
+            var lblCloud = new Label { Text = "Đồng bộ Cloud tự động (kết nối khác mạng LAN)", Font = Theme.FontSemiBold(9.3f), ForeColor = Theme.TextPrimary, Location = new Point(52, y + 2), AutoSize = true, Cursor = Cursors.Hand };
+            lblCloud.Click += (s, e) => swCloud.Checked = !swCloud.Checked;
+            y += 38;
+
+            p.Controls.Add(new Label { Text = "Mã nhóm Cloud (phải khớp với máy Host để nhận diện nhau):", Font = Theme.FontRegular(8.8f), ForeColor = Theme.TextSecondary, Location = new Point(0, y), Size = new Size(400, 20) });
+            y += 24;
+
+            var txtRoom = new TextBox { Text = _config.CloudRoomKey ?? "PASSIONSTAR-8386", Location = new Point(0, y), Size = new Size(290, 30), Font = Theme.FontMono(10f), BackColor = Theme.BgInput, ForeColor = Theme.TextPrimary, BorderStyle = BorderStyle.FixedSingle };
+            var btnSaveRoom = RoundButton.CreateOutlineBlue("Lưu", 78, 30);
+            btnSaveRoom.Location = new Point(298, y - 1);
+            btnSaveRoom.Click += (s, e) =>
+            {
+                string rk = txtRoom.Text.Trim();
+                if (string.IsNullOrEmpty(rk)) return;
+                _config.CloudRoomKey = rk;
+                _config.Save();
+                _cloudSync.TriggerImmediateHeartbeat();
+                if (_lblTunnelStatus != null) { _lblTunnelStatus.ForeColor = Theme.Success; _lblTunnelStatus.Text = "✓ Đã lưu Mã nhóm Cloud: " + rk; }
+            };
+            y += 46;
+
+            p.Controls.Add(new Label { Text = "Đường hầm Internet dự phòng (Cloudflare Tunnel):", Font = Theme.FontSemiBold(9.2f), ForeColor = Theme.TextPrimary, Location = new Point(0, y), Size = new Size(400, 20) });
+            y += 22;
+
+            _lblTunnelStatus = new Label
+            {
+                Text = _tunnelManager.IsRunning && !_tunnelManager.SilentMode ? ("Đang mở: " + _tunnelManager.PublicUrl) : "Chế độ chờ thông minh — Tự bật khi Host kết nối từ xa",
+                Font = Theme.FontRegular(8.5f),
+                ForeColor = Theme.TextSecondary,
+                Location = new Point(0, y),
+                Size = new Size(400, 22),
+                AutoEllipsis = true
+            };
+            y += 28;
+
+            _btnToggleTunnel = new RoundButton
+            {
+                Text = (_tunnelManager.IsRunning && !_tunnelManager.SilentMode) ? "Tắt Internet" : "Bật Internet",
+                NormalColor = (_tunnelManager.IsRunning && !_tunnelManager.SilentMode) ? Theme.Danger : Theme.Accent,
+                HoverColor = (_tunnelManager.IsRunning && !_tunnelManager.SilentMode) ? Color.FromArgb(185, 28, 28) : Theme.AccentHover,
+                Location = new Point(0, y),
+                Size = new Size(116, 32)
+            };
+            _btnToggleTunnel.Click += (s, e) => ToggleInternetTunnel();
+
+            _btnCopyTunnel = RoundButton.CreateSecondary("Chép Link", 98, 32);
+            _btnCopyTunnel.Location = new Point(124, y);
+            _btnCopyTunnel.Enabled = _tunnelManager.IsRunning && !_tunnelManager.SilentMode;
+            _btnCopyTunnel.Click += (s, e) => { if (_tunnelManager.IsRunning) CopySafe(_tunnelManager.PublicUrl + " | PIN: " + _config.Pin); };
+
+            p.Controls.AddRange(new Control[] { swCloud, lblCloud, txtRoom, btnSaveRoom, _lblTunnelStatus, _btnToggleTunnel, _btnCopyTunnel });
+            return p;
+        }
+
+        private Control BuildBasicSettingsPane()
+        {
+            var p = new Panel { Dock = DockStyle.Top, AutoSize = true, BackColor = Color.Transparent };
+            int y = 0;
+
+            p.Controls.Add(new Label { Text = "Tên thiết bị", Font = Theme.FontRegular(9f), ForeColor = Theme.TextSecondary, Location = new Point(0, y), Size = new Size(380, 20) });
+            y += 24;
+
+            var txtName = new TextBox { Text = _config.MachineName, Location = new Point(0, y), Size = new Size(290, 30), Font = Theme.FontRegular(10f), BackColor = Theme.BgInput, ForeColor = Theme.TextPrimary, BorderStyle = BorderStyle.FixedSingle };
+            var btnSaveName = RoundButton.CreateOutlineBlue("Lưu", 78, 30);
+            btnSaveName.Location = new Point(298, y - 1);
+            btnSaveName.Click += (s, e) =>
+            {
+                string nn = txtName.Text.Trim();
+                if (string.IsNullOrEmpty(nn)) return;
+                _config.MachineName = nn;
+                _config.Save();
+                Text = "PassionRemote — " + nn;
+                if (_trayIcon != null) _trayIcon.Text = "PassionRemote Client — " + nn;
+                _hostServer.BroadcastBeaconOnce();
+                _cloudSync.TriggerImmediateHeartbeat();
+                if (_lblConnState != null) _lblConnState.Text = "● Đã lưu tên thiết bị: " + nn;
+            };
+            y += 46;
+
+            // Theme selector (matching Image 6!)
+            p.Controls.Add(new Label { Text = "Giao diện (Theme)", Font = Theme.FontRegular(9f), ForeColor = Theme.TextSecondary, Location = new Point(0, y), Size = new Size(380, 20) });
+            y += 24;
+
+            var ddTheme = new PillDropdown { Location = new Point(0, y), Size = new Size(290, 32), ShowDot = false };
+            int selIdx = string.Equals(_config.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase) ? 1
+                : (string.Equals(_config.ThemeMode, "Dark", StringComparison.OrdinalIgnoreCase) ? 2 : 0);
+            ddTheme.SetItems(new[]
+            {
+                new PillDropdownItem("System", "Theo hệ thống (System default)", Theme.Accent, "System"),
+                new PillDropdownItem("Light", "Chế độ sáng (Light mode)", Theme.Accent, "Light"),
+                new PillDropdownItem("Dark", "Chế độ tối (Dark mode)", Theme.Accent, "Dark")
+            }, selIdx);
+            ddTheme.SelectionChanged += item =>
+            {
+                _config.ThemeMode = Convert.ToString(item.Tag);
+                _config.Save();
+                RebuildThemeUi();
+            };
+            y += 48;
+
+            y = AddSettingToggle(p, y, "Khởi động cùng Windows", _config.AutoStartWithWindows, v => { _config.AutoStartWithWindows = v; _config.Save(); AppConfig.SetAutoStart(v, Application.ExecutablePath); });
+            y = AddSettingToggle(p, y, "Thu nhỏ xuống khay hệ thống khi bấm X", _config.MinimizeToTrayOnClose, v => { _config.MinimizeToTrayOnClose = v; _config.Save(); });
+            y = AddSettingToggle(p, y, "Phát âm thanh khi có tin nhắn từ Host", _config.PlayNotificationSound, v => { _config.PlayNotificationSound = v; _config.Save(); });
+
+            y += 12;
+            var btnUpdate = new RoundButton { Text = "↻ Cập nhật bản mới nhất", NormalColor = Theme.Accent, HoverColor = Theme.AccentHover, Location = new Point(0, y), Size = new Size(206, 34) };
+            btnUpdate.Click += (s, e) => SelfUpdateThisClient(btnUpdate);
+
+            p.Controls.AddRange(new Control[] { txtName, btnSaveName, ddTheme, btnUpdate });
+            return p;
+        }
+
+        private int AddSettingToggle(Panel parent, int y, string label, bool initial, Action<bool> onChange)
+        {
+            var sw = new ToggleSwitch { Location = new Point(0, y), Checked = initial };
+            sw.CheckedChanged += (s, e) => onChange(sw.Checked);
+            var lbl = new Label { Text = label, Font = Theme.FontRegular(9.2f), ForeColor = Theme.TextPrimary, Location = new Point(52, y + 2), Size = new Size(340, 22), Cursor = Cursors.Hand };
+            lbl.Click += (s, e) => sw.Checked = !sw.Checked;
+            parent.Controls.Add(sw);
+            parent.Controls.Add(lbl);
+            return y + 34;
         }
 
         private void SelfUpdateThisClient(RoundButton btn)
@@ -393,7 +860,6 @@ namespace PassionRemote
                     byte[] bytes = null;
                     string sourceUsed = "";
 
-                    // Priority 1: Pull directly from Host PC in the same Wi-Fi/LAN (0.2s, zero Internet/GitHub needed!)
                     if (string.IsNullOrEmpty(_discoveredHostLanIp))
                     {
                         _hostServer.SendDiscoveryProbe();
@@ -418,7 +884,6 @@ namespace PassionRemote
                         catch { bytes = null; }
                     }
 
-                    // Priority 2: Automatic fallback to public repo URL if Host is not currently reachable on LAN
                     if (bytes == null)
                     {
                         bytes = SelfUpdater.DownloadLatestBinary(false);
@@ -431,7 +896,7 @@ namespace PassionRemote
                         SafeUi(() =>
                         {
                             btn.Enabled = true;
-                            btn.Text = "↻ Cập nhật";
+                            btn.Text = "↻ Cập nhật bản mới nhất";
                             MessageBox.Show(this, "Không thể cập nhật từ " + sourceUsed + ": " + err, "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         });
                     }
@@ -441,21 +906,11 @@ namespace PassionRemote
                     SafeUi(() =>
                     {
                         btn.Enabled = true;
-                        btn.Text = "↻ Cập nhật";
-                        MessageBox.Show(this, "Không tìm thấy bản cập nhật mới từ máy Host trong LAN:\n" + ex.Message + "\n\nĐảm bảo máy Host đang mở PassionRemote_Host.exe (nằm cùng thư mục với PassionRemote_Client.exe mới).", "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        btn.Text = "↻ Cập nhật bản mới nhất";
+                        MessageBox.Show(this, "Không tìm thấy bản cập nhật mới:\n" + ex.Message, "PassionRemote Client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     });
                 }
             }) { IsBackground = true }.Start();
-        }
-
-        private void AddMiniToggle(FlowLayoutPanel parent, string label, bool initial, Action<bool> onChange)
-        {
-            var sw = new ToggleSwitch { Checked = initial, Margin = new Padding(0, 5, 4, 0) };
-            sw.CheckedChanged += (s, e) => onChange(sw.Checked);
-            var lbl = new Label { Text = label, Font = Theme.FontSemiBold(8.4f), ForeColor = Theme.TextSecondary, AutoSize = true, Margin = new Padding(0, 8, 14, 0), Cursor = Cursors.Hand };
-            lbl.Click += (s, e) => sw.Checked = !sw.Checked;
-            parent.Controls.Add(sw);
-            parent.Controls.Add(lbl);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -497,11 +952,10 @@ namespace PassionRemote
                     {
                         SafeUi(() =>
                         {
-                            Theme.ApplyClientSoftGreen();
                             _elevatedAdminForm = null;
                             if (!IsDisposed && !_reallyExiting)
                             {
-                                _lblMachineName.Text = _config.MachineName;
+                                RebuildThemeUi();
                                 Show();
                                 BringToFront();
                             }
@@ -511,28 +965,12 @@ namespace PassionRemote
             }
         }
 
-        private void RenameThisComputer()
-        {
-            string newName = RenameDeviceDialog.Show(this, "Đổi tên gợi nhớ cho máy tính này", "Tên mới sẽ hiển thị ngay trên máy Host Chủ:", _config.MachineName);
-            if (string.IsNullOrWhiteSpace(newName)) return;
-
-            _config.MachineName = newName;
-            _config.Save();
-            _lblMachineName.Text = newName;
-            Text = "PassionRemote Client — " + newName;
-            _trayIcon.Text = "PassionRemote Client — " + newName;
-            _hostServer.BroadcastBeaconOnce();
-            _cloudSync.TriggerImmediateHeartbeat();
-        }
-
         private void OnIncomingChat(IncomingChatEventArgs args)
         {
             SafeUi(() =>
             {
                 if (_elevatedAdminForm != null && !_elevatedAdminForm.IsDisposed && _elevatedAdminForm.Visible)
                     return;
-
-                Theme.ApplyClientSoftGreen();
 
                 var rec = args.Record;
                 string key = (rec.SenderAddress ?? "").Trim().ToLowerInvariant();
@@ -541,9 +979,12 @@ namespace PassionRemote
                 _lastSenderName = rec.SenderName;
                 _lastSenderAddress = rec.SenderAddress;
                 _lastSenderPort = rec.SenderPort;
-                _lblLastMsg.ForeColor = Theme.TextPrimary;
-                _lblLastMsg.Text = rec.SenderName + " (" + rec.Timestamp.ToString("HH:mm") + "): " + rec.Text;
-                _btnReplyLast.Enabled = true;
+                if (_lblLastMsg != null)
+                {
+                    _lblLastMsg.ForeColor = Theme.TextPrimary;
+                    _lblLastMsg.Text = rec.SenderName + " (" + rec.Timestamp.ToString("HH:mm") + "): " + rec.Text;
+                }
+                if (_btnReplyLast != null) _btnReplyLast.Enabled = true;
 
                 if (_config.PlayNotificationSound) NotificationSound.PlayChime();
 
@@ -621,8 +1062,15 @@ namespace PassionRemote
 
         private void ToggleInternetTunnel()
         {
+            _tunnelManager.SilentMode = false;
             if (_tunnelManager.IsRunning) _tunnelManager.StopTunnel();
-            else { _btnToggleTunnel.Enabled = false; _btnToggleTunnel.Text = "Đang bật..."; _tunnelManager.StartTunnelAsync(_config.Port); }
+            else
+            {
+                _btnToggleTunnel.Enabled = false;
+                _btnToggleTunnel.Text = "Đang bật...";
+                int actualPort = _hostServer.ListeningPort > 0 ? _hostServer.ListeningPort : _config.Port;
+                _tunnelManager.StartTunnelAsync(actualPort);
+            }
         }
 
         private string GetBestReplyAddress()
@@ -635,7 +1083,7 @@ namespace PassionRemote
         {
             var menu = new ContextMenuStrip();
             menu.Items.Add("Mở PassionRemote Client", null, (s, e) => RestoreFromTray());
-            menu.Items.Add("Sao chép IP LAN & PIN", null, (s, e) => CopySafe(NetworkHelpers.GetPrimaryLanIp() + " | PIN: " + _config.Pin));
+            menu.Items.Add("Sao chép ID & mã bảo mật", null, (s, e) => CopySafe(AppConfig.FormatDeviceCode(_config.DeviceCode) + " | PIN: " + _config.Pin));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Thoát hẳn", null, (s, e) => { _reallyExiting = true; Close(); });
             return menu;
@@ -653,7 +1101,6 @@ namespace PassionRemote
             {
                 e.Cancel = true;
                 Hide();
-                _trayIcon.ShowBalloonTip(1800, "PassionRemote Client đang chạy ngầm", "Sẵn sàng nhận ảnh chụp / kết nối / lời nhắn từ Máy Chủ.", ToolTipIcon.Info);
                 return;
             }
 
@@ -663,14 +1110,8 @@ namespace PassionRemote
             _hostServer.Dispose();
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
-            _appIcon.Dispose();
+            if (_appIcon != null) _appIcon.Dispose();
             base.OnFormClosing(e);
-        }
-
-        private static string FormatPin(string pin)
-        {
-            if (string.IsNullOrEmpty(pin) || pin.Length != 6) return pin ?? "";
-            return pin.Substring(0, 3) + " " + pin.Substring(3, 3);
         }
 
         private static void CopySafe(string text) { try { Clipboard.SetText(text); } catch { } }

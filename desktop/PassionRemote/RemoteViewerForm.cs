@@ -14,7 +14,9 @@ namespace PassionRemote
         private readonly string _targetName;
         private readonly string _targetAddress;
         private readonly int _targetPort;
-        private readonly string _pin;
+        private string _pin;
+        private bool _rememberPinOnSuccess;
+        private readonly bool _silentMode;
         private readonly Action<string, string, int> _openChatCallback;
 
         private RemoteClientSession _session;
@@ -44,13 +46,17 @@ namespace PassionRemote
             int targetPort,
             string pin,
             Action<string, string, int> openChatCallback,
-            bool viewOnly = false)
+            bool viewOnly = false,
+            bool silentMode = false,
+            bool rememberPinOnSuccess = false)
         {
             _config = config;
             _targetName = string.IsNullOrEmpty(targetName) ? targetAddress : targetName;
             _targetAddress = targetAddress;
             _targetPort = targetPort > 0 ? targetPort : config.Port;
             _pin = pin;
+            _rememberPinOnSuccess = rememberPinOnSuccess;
+            _silentMode = silentMode;
             _openChatCallback = openChatCallback;
             _viewOnly = viewOnly;
 
@@ -58,14 +64,14 @@ namespace PassionRemote
                 ? QualityPreset.Balanced
                 : QualityPreset.UltraLan;
 
-            Text = (viewOnly ? "[CHỈ XEM] " : "") + "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
+            Text = (silentMode ? "[NGẦM] " : (viewOnly ? "[CHỈ XEM] " : "")) + "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
             Size = new Size(1240, 760);
             MinimumSize = new Size(760, 480);
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(9, 13, 24);
+            BackColor = Color.FromArgb(14, 16, 20);
             KeyPreview = true;
             Icon = Theme.CreateAppIcon();
-            NativeMethods.ApplyDarkTitleBar(Handle, true);
+            NativeMethods.ApplyDarkTitleBar(Handle, true, Theme.IsDarkTheme);
 
             // Top Toolbar
             _toolbar = new Panel
@@ -138,16 +144,9 @@ namespace PassionRemote
                 _canvas.Focus();
             };
 
-            var btnPushClip = new RoundButton
-            {
-                Text = "Gửi Clip",
-                Font = Theme.FontSemiBold(8.4f),
-                NormalColor = Theme.BgElevated,
-                HoverColor = Theme.Border,
-                BorderColor = Theme.Border,
-                Location = new Point(748, 7),
-                Size = new Size(76, 32)
-            };
+            var btnPushClip = RoundButton.CreateSecondary("Gửi Clip", 76, 32);
+            btnPushClip.Font = Theme.FontSemiBold(8.4f);
+            btnPushClip.Location = new Point(748, 7);
             btnPushClip.Click += (s, e) =>
             {
                 if (_session != null)
@@ -162,16 +161,9 @@ namespace PassionRemote
                 _canvas.Focus();
             };
 
-            var btnPullClip = new RoundButton
-            {
-                Text = "Lấy Clip",
-                Font = Theme.FontSemiBold(8.4f),
-                NormalColor = Theme.BgElevated,
-                HoverColor = Theme.Border,
-                BorderColor = Theme.Border,
-                Location = new Point(830, 7),
-                Size = new Size(76, 32)
-            };
+            var btnPullClip = RoundButton.CreateSecondary("Lấy Clip", 76, 32);
+            btnPullClip.Font = Theme.FontSemiBold(8.4f);
+            btnPullClip.Location = new Point(830, 7);
             btnPullClip.Click += (s, e) =>
             {
                 if (_session != null) _session.PullClipboardFromRemote();
@@ -214,16 +206,9 @@ namespace PassionRemote
                 _canvas.Focus();
             };
 
-            _btnFullscreen = new RoundButton
-            {
-                Text = "F11",
-                Font = Theme.FontSemiBold(8.4f),
-                NormalColor = Theme.BgElevated,
-                HoverColor = Theme.Border,
-                BorderColor = Theme.Border,
-                Location = new Point(1088, 7),
-                Size = new Size(44, 32)
-            };
+            _btnFullscreen = RoundButton.CreateSecondary("F11", 44, 32);
+            _btnFullscreen.Font = Theme.FontSemiBold(8.4f);
+            _btnFullscreen.Location = new Point(1088, 7);
             _btnFullscreen.Click += (s, e) => { ToggleFullscreen(); _canvas.Focus(); };
 
             var btnDisconnect = new RoundButton
@@ -279,6 +264,19 @@ namespace PassionRemote
 
         private void StartConnectAsync()
         {
+            if (_pin == RemoteClientSession.PartnerApprovalToken)
+            {
+                _lblOverlay.ForeColor = Theme.Accent;
+                _lblOverlay.Text = "Đã gửi yêu cầu kết nối tới " + _targetName + " — đang đợi máy đối tác chấp nhận...";
+                _lblStats.Text = "Đang đợi đối tác chấp nhận...";
+            }
+            else
+            {
+                _lblOverlay.ForeColor = Theme.TextSecondary;
+                _lblOverlay.Text = "Đang thiết lập kết nối bảo mật AES-256 tới " + _targetName + "...";
+                _lblStats.Text = "Đang kết nối tới " + _targetName + "...";
+            }
+
             var t = new Thread(() =>
             {
                 try
@@ -289,25 +287,44 @@ namespace PassionRemote
                     sess.ClipboardReceived += OnClipboardReceived;
                     sess.Disconnected += OnSessionDisconnected;
 
-                    sess.ConnectRemote(_targetAddress, _targetPort, _pin, _currentPreset);
+                    sess.ConnectRemote(_targetAddress, _targetPort, _pin, _currentPreset, _silentMode);
                     _session = sess;
-                    _config.UpsertSavedPeer(sess.RemoteHostId, sess.RemoteHostName, _targetAddress, _targetPort, _pin, null, null, sess.RemoteDeviceCode, true);
+                    string pinToStore = (_rememberPinOnSuccess && _pin != RemoteClientSession.PartnerApprovalToken) ? _pin : null;
+                    _config.UpsertSavedPeer(sess.RemoteHostId, sess.RemoteHostName, _targetAddress, _targetPort, pinToStore, null, null, sess.RemoteDeviceCode, true);
 
                     BeginInvoke(new Action(() =>
                     {
                         if (IsDisposed) return;
                         _lblOverlay.Visible = false;
-                        Text = (_viewOnly ? "[CHỈ XEM] " : "") + "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
+                        Text = (_silentMode ? "[NGẦM] " : (_viewOnly ? "[CHỈ XEM] " : "")) + "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
                         _canvas.AttachSession(sess);
 
                         if (sess.RemoteMonitors != null && sess.RemoteMonitors.Count > 0)
                         {
                             var items = new List<PillDropdownItem>();
                             for (int i = 0; i < sess.RemoteMonitors.Count; i++)
-                                items.Add(new PillDropdownItem(i.ToString(), sess.RemoteMonitors[i], Theme.Indigo, i));
+                                items.Add(new PillDropdownItem(i.ToString(), sess.RemoteMonitors[i], Theme.Accent, i));
                             _ddMonitor.SetItems(items, 0);
                         }
                         _canvas.Focus();
+                    }));
+                }
+                catch (RemoteAuthFailedException authEx)
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (IsDisposed) return;
+                        var retry = ConnectionRequestDialog.Show(this, _targetName, authEx.Message, true);
+                        if (retry.Confirmed)
+                        {
+                            _pin = retry.RequestPartnerApproval ? RemoteClientSession.PartnerApprovalToken : retry.SecurityCode;
+                            _rememberPinOnSuccess = !retry.RequestPartnerApproval && retry.RememberCode;
+                            StartConnectAsync();
+                        }
+                        else
+                        {
+                            Close();
+                        }
                     }));
                 }
                 catch (Exception ex)
@@ -316,7 +333,7 @@ namespace PassionRemote
                     {
                         if (IsDisposed) return;
                         _lblOverlay.ForeColor = Theme.Danger;
-                        _lblOverlay.Text = "Không thể kết nối: " + ex.Message + "\n\nKiểm tra lại địa chỉ, mã PIN hoặc đảm bảo PassionRemote đang chạy trên máy đích.";
+                        _lblOverlay.Text = "Không thể kết nối: " + ex.Message + "\n\nKiểm tra lại địa chỉ, mã bảo mật hoặc đảm bảo PassionRemote đang chạy trên máy đích.";
                         _lblStats.ForeColor = Theme.Danger;
                         _lblStats.Text = "Kết nối thất bại";
                     }));

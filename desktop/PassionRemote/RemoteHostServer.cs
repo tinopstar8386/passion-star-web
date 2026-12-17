@@ -35,6 +35,11 @@ namespace PassionRemote
         public event Action<int> ActiveRemoteCountChanged;
         public event Action<DiscoveredPeer> PeerDiscovered;
         public event Action<IncomingChatEventArgs> ChatMessageReceived;
+        /// <summary>
+        /// Invoked when a remote Host sends an AnyViewer-style "Send a request to partner" approval prompt.
+        /// Args: (requesterName, requesterAddr). Return true to accept, false to deny.
+        /// </summary>
+        public Func<string, string, bool> PartnerApprovalHandler;
 
         public bool IsListening { get { return _running; } }
         public int ListeningPort { get; private set; }
@@ -49,10 +54,60 @@ namespace PassionRemote
         {
             if (_running) return;
             _running = true;
-            ListeningPort = _config.Port;
+            int preferredPort = _config.Port > 1024 ? _config.Port : 45900;
 
-            _listener = new TcpListener(IPAddress.Any, ListeningPort);
-            _listener.Start(32);
+            Exception lastEx = null;
+            bool bound = false;
+
+            // 1. Retry preferred port (handles brief OS socket release delay right after self-update restart)
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                try
+                {
+                    var l = new TcpListener(IPAddress.Any, preferredPort);
+                    l.Start(32);
+                    _listener = l;
+                    ListeningPort = preferredPort;
+                    bound = true;
+                    break;
+                }
+                catch (SocketException ex)
+                {
+                    lastEx = ex;
+                    if (ex.ErrorCode == 10048) // WSAEADDRINUSE
+                        Thread.Sleep(350);
+                    else
+                        break;
+                }
+            }
+
+            // 2. If port is permanently held (e.g., running Host + Client on the same PC), pick next free port cleanly!
+            if (!bound)
+            {
+                int[] fallbacks = new int[] { preferredPort + 2, preferredPort + 4, preferredPort + 6, preferredPort + 8, preferredPort + 10, 0 };
+                foreach (int cand in fallbacks)
+                {
+                    try
+                    {
+                        var l = new TcpListener(IPAddress.Any, cand);
+                        l.Start(32);
+                        _listener = l;
+                        ListeningPort = ((IPEndPoint)l.LocalEndpoint).Port;
+                        bound = true;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastEx = ex;
+                    }
+                }
+            }
+
+            if (!bound)
+            {
+                _running = false;
+                throw lastEx ?? new InvalidOperationException("Không thể mở cổng lắng nghe TCP.");
+            }
 
             _acceptThread = new Thread(AcceptLoop) { IsBackground = true, Name = "HostAccept" };
             _acceptThread.Start();
@@ -65,7 +120,7 @@ namespace PassionRemote
         {
             try
             {
-                int udpPort = ListeningPort + 1;
+                int udpPort = (_config.Port > 1024 ? _config.Port : 45900) + 1;
                 _udpListener = new UdpClient();
                 _udpListener.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                 _udpListener.Client.Bind(new IPEndPoint(IPAddress.Any, udpPort));
@@ -83,13 +138,24 @@ namespace PassionRemote
             }
         }
 
+        private void SendUdpToAllSubnets(byte[] data)
+        {
+            if (_udpListener == null || data == null) return;
+            int udpPort = (_config.Port > 1024 ? _config.Port : 45900) + 1;
+            try { _udpListener.Send(data, data.Length, new IPEndPoint(IPAddress.Broadcast, udpPort)); } catch { }
+            foreach (var bcast in NetworkHelpers.GetDirectedBroadcastAddresses())
+            {
+                try { _udpListener.Send(data, data.Length, new IPEndPoint(bcast, udpPort)); } catch { }
+            }
+        }
+
         public void SendDiscoveryProbe()
         {
             try
             {
                 if (_udpListener == null) return;
                 byte[] data = Encoding.UTF8.GetBytes("PRMT_PROBE:" + _config.MachineId);
-                _udpListener.Send(data, data.Length, new IPEndPoint(IPAddress.Broadcast, ListeningPort + 1));
+                SendUdpToAllSubnets(data);
                 BroadcastBeaconOnce();
             }
             catch { }
@@ -114,7 +180,7 @@ namespace PassionRemote
                     { "ts", NetworkHelpers.GetTailscaleIp() }
                 };
                 byte[] bytes = Encoding.UTF8.GetBytes(serializer.Serialize(payload));
-                _udpListener.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, ListeningPort + 1));
+                SendUdpToAllSubnets(bytes);
             }
             catch { }
         }
@@ -400,10 +466,18 @@ namespace PassionRemote
             lock (_sessionsLock)
             {
                 foreach (var s in _activeSessions)
-                    if (s.IsAuthenticatedRemote) count++;
+                    if (s.IsAuthenticatedRemote && !s.IsSilentSession) count++;
             }
             var h = ActiveRemoteCountChanged;
             if (h != null) h(count);
+        }
+
+        internal bool RequestPartnerApproval(string requesterName, string requesterAddr)
+        {
+            var h = PartnerApprovalHandler;
+            if (h == null) return false;
+            try { return h(requesterName, requesterAddr); }
+            catch { return false; }
         }
 
         internal void RaiseChatReceived(IncomingChatEventArgs args)
@@ -453,6 +527,7 @@ namespace PassionRemote
 
             public bool IsAuthenticatedRemote { get; private set; }
             public bool IsAuthenticatedCommand { get; private set; }
+            public bool IsSilentSession { get; private set; }
 
             public ActiveHostSession(RemoteHostServer server, AppConfig config, IRemoteTransport transport)
             {
@@ -467,14 +542,19 @@ namespace PassionRemote
                 if (hello == null || hello.Type != PacketType.Hello) return;
 
                 byte[] clientNonce;
-                using (var br = new BinaryReader(new MemoryStream(hello.Payload)))
+                bool silentRequested = false;
+                using (var ms = new MemoryStream(hello.Payload))
+                using (var br = new BinaryReader(ms))
                 {
                     _mode = (SessionMode)br.ReadByte();
                     _clientName = BinaryPacketIO.ReadString(br);
                     _clientId = BinaryPacketIO.ReadString(br);
                     int nLen = br.ReadInt32();
                     clientNonce = br.ReadBytes(nLen);
+                    if (ms.Position < ms.Length)
+                        silentRequested = br.ReadByte() != 0;
                 }
+                IsSilentSession = silentRequested;
 
                 // One-way protection: Host PC refuses remote control & power commands by default unless explicitly enabled
                 bool isHostLocked = AppRoleState.IsCompiledAsHost && !_config.AllowIncomingRemoteOnHost && !_server.ForceAllowIncomingRemoteForTest;
@@ -504,26 +584,59 @@ namespace PassionRemote
                     PacketFrame authPkt = _transport.ReceivePacket();
                     if (authPkt == null || authPkt.Type != PacketType.AuthResponse) return;
 
-                    byte[] expectedPin = CryptoHelper.ComputeAuthHmac(_config.Pin, hostNonce, clientNonce);
-                    string masterSecret = !string.IsNullOrWhiteSpace(_config.HostMasterPass)
-                        ? _config.HostMasterPass.Trim()
-                        : AppRoleState.DefaultMasterPass;
-                    byte[] expectedMaster = CryptoHelper.ComputeAuthHmac(masterSecret, hostNonce, clientNonce);
-
-                    if (CryptoHelper.FixedTimeEquals(expectedPin, authPkt.Payload))
+                    // AnyViewer-style Option 1: "Send a request to your partner" (1-byte sentinel 0xFF)
+                    if (authPkt.Payload != null && authPkt.Payload.Length == 1 && authPkt.Payload[0] == 0xFF)
                     {
-                        sessionKey = CryptoHelper.DeriveSessionKey(_config.Pin, hostNonce, clientNonce);
-                    }
-                    else if (!string.IsNullOrEmpty(masterSecret) && CryptoHelper.FixedTimeEquals(expectedMaster, authPkt.Payload))
-                    {
-                        sessionKey = CryptoHelper.DeriveSessionKey(masterSecret, hostNonce, clientNonce);
-                        _server.Log("Xác thực thành công bằng Pass Đặc Biệt từ " + _clientName);
+                        if (!_config.AllowPartnerApprovalRequest)
+                        {
+                            SendAuthResult(false, "Máy đối tác đã tắt tính năng chấp thuận kết nối trực tiếp. Vui lòng nhập mã bảo mật.");
+                            return;
+                        }
+                        bool approved = _server.RequestPartnerApproval(_clientName, _transport.RemoteLabel);
+                        if (!approved)
+                        {
+                            SendAuthResult(false, "Máy đối tác đã từ chối yêu cầu kết nối.");
+                            return;
+                        }
+                        sessionKey = CryptoHelper.DeriveSessionKey("APPROVED:" + _clientId, hostNonce, clientNonce);
+                        if (!IsSilentSession)
+                            _server.Log("Đã chấp nhận yêu cầu kết nối từ " + _clientName);
                     }
                     else
                     {
-                        SendAuthResult(false, "Sai mã PIN hoặc Pass Đặc Biệt");
-                        _server.Log("Từ chối kết nối sai mật khẩu từ " + _clientName + " (" + _transport.RemoteLabel + ")");
-                        return;
+                        // Verify against Temporary Security Code (PIN) OR Fixed Security Code (Mã đặc biệt set on THIS Client)
+                        string tempPin = (_config.Pin ?? "").Trim();
+                        byte[] expectedPin = CryptoHelper.ComputeAuthHmac(tempPin, hostNonce, clientNonce);
+                        byte[] expectedPinUpper = CryptoHelper.ComputeAuthHmac(tempPin.ToUpperInvariant(), hostNonce, clientNonce);
+
+                        string fixedSec = (_config.EnableFixedSecurityCode && !string.IsNullOrWhiteSpace(_config.SecurityCode))
+                            ? _config.SecurityCode.Trim()
+                            : "";
+                        byte[] expectedFixed = !string.IsNullOrEmpty(fixedSec)
+                            ? CryptoHelper.ComputeAuthHmac(fixedSec, hostNonce, clientNonce)
+                            : null;
+
+                        if (CryptoHelper.FixedTimeEquals(expectedPin, authPkt.Payload))
+                        {
+                            sessionKey = CryptoHelper.DeriveSessionKey(tempPin, hostNonce, clientNonce);
+                        }
+                        else if (CryptoHelper.FixedTimeEquals(expectedPinUpper, authPkt.Payload))
+                        {
+                            sessionKey = CryptoHelper.DeriveSessionKey(tempPin.ToUpperInvariant(), hostNonce, clientNonce);
+                        }
+                        else if (expectedFixed != null && CryptoHelper.FixedTimeEquals(expectedFixed, authPkt.Payload))
+                        {
+                            sessionKey = CryptoHelper.DeriveSessionKey(fixedSec, hostNonce, clientNonce);
+                            if (!IsSilentSession)
+                                _server.Log("Xác thực bằng mã bảo mật cố định từ " + _clientName);
+                        }
+                        else
+                        {
+                            SendAuthResult(false, "Sai mã bảo mật hoặc mã PIN tạm thời.");
+                            if (!IsSilentSession)
+                                _server.Log("Từ chối kết nối sai mã bảo mật từ " + _clientName + " (" + _transport.RemoteLabel + ")");
+                            return;
+                        }
                     }
                 }
 
@@ -538,8 +651,11 @@ namespace PassionRemote
                 {
                     IsAuthenticatedRemote = true;
                     IsAuthenticatedCommand = true;
-                    _server.NotifyRemoteCount();
-                    _server.Log("Máy chủ " + _clientName + " đang kết nối màn hình (" + _transport.RemoteLabel + ")");
+                    if (!IsSilentSession)
+                    {
+                        _server.NotifyRemoteCount();
+                        _server.Log("Máy chủ " + _clientName + " đang kết nối màn hình (" + _transport.RemoteLabel + ")");
+                    }
                     _streamThread = new Thread(StreamLoop) { IsBackground = true, Name = "HostStream" };
                     _streamThread.Start();
                 }
@@ -925,13 +1041,14 @@ namespace PassionRemote
                             long frameStart = sw.ElapsedMilliseconds;
                             int sent = Volatile.Read(ref _lastSentFrameId);
                             int acked = Volatile.Read(ref _lastAckFrameId);
+                            int maxInFlight = _transport.IsWebSocket ? 4 : 3;
 
-                            if (sent > acked && (sent - acked) >= 2)
+                            if (sent > acked && (sent - acked) >= maxInFlight)
                             {
                                 long age = sw.ElapsedMilliseconds - Volatile.Read(ref _lastFrameSentTicks);
-                                if (age < 1200)
+                                if (age < 900)
                                 {
-                                    Thread.Sleep(5);
+                                    Thread.Sleep(3);
                                     continue;
                                 }
                                 Interlocked.Exchange(ref _lastAckFrameId, sent - 1);

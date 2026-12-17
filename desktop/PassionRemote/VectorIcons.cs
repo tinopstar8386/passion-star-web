@@ -25,7 +25,13 @@ namespace PassionRemote
         SnapshotCamera,
         Lock,
         Power,
-        EditPencil
+        EditPencil,
+        WifiSignal,
+        CopyDoc,
+        RefreshSpin,
+        PaperPlaneAccept,
+        PaperPlaneStart,
+        ShieldCheck
     }
 
     internal static class VectorIconRenderer
@@ -234,6 +240,94 @@ namespace PassionRemote
                         g.DrawLine(pen, x + w * 0.62f, y + h * 0.18f, x + w * 0.82f, y + h * 0.38f);
                         g.DrawLine(pen, x + w * 0.16f, y + h * 0.84f, x + w * 0.34f, y + h * 0.80f);
                         break;
+
+                    case VectorIconKind.WifiSignal:
+                        g.DrawArc(pen, x + w * 0.10f, y + h * 0.18f, w * 0.80f, h * 0.74f, 225, 90);
+                        g.DrawArc(pen, x + w * 0.24f, y + h * 0.38f, w * 0.52f, h * 0.50f, 225, 90);
+                        g.FillEllipse(brush, x + w * 0.43f, y + h * 0.68f, w * 0.14f, h * 0.14f);
+                        break;
+
+                    case VectorIconKind.CopyDoc:
+                        using (var back = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + w * 0.30f, y + h * 0.12f, w * 0.54f, h * 0.62f)), 3))
+                            g.DrawPath(pen, back);
+                        using (var front = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + w * 0.16f, y + h * 0.28f, w * 0.54f, h * 0.60f)), 3))
+                        {
+                            using (var bg = new SolidBrush(Theme.BgRoot)) g.FillPath(bg, front);
+                            g.DrawPath(pen, front);
+                        }
+                        break;
+
+                    case VectorIconKind.RefreshSpin:
+                        g.DrawArc(pen, x + w * 0.16f, y + h * 0.16f, w * 0.68f, h * 0.68f, 30, 290);
+                        g.DrawLine(pen, x + w * 0.66f, y + h * 0.14f, x + w * 0.82f, y + h * 0.28f);
+                        g.DrawLine(pen, x + w * 0.82f, y + h * 0.28f, x + w * 0.64f, y + h * 0.36f);
+                        break;
+
+                    case VectorIconKind.ShieldCheck:
+                        using (var sh = new GraphicsPath())
+                        {
+                            sh.AddLine(x + w * 0.50f, y + h * 0.10f, x + w * 0.84f, y + h * 0.24f);
+                            sh.AddLine(x + w * 0.84f, y + h * 0.24f, x + w * 0.80f, y + h * 0.60f);
+                            sh.AddLine(x + w * 0.80f, y + h * 0.60f, x + w * 0.50f, y + h * 0.90f);
+                            sh.AddLine(x + w * 0.50f, y + h * 0.90f, x + w * 0.20f, y + h * 0.60f);
+                            sh.AddLine(x + w * 0.20f, y + h * 0.60f, x + w * 0.16f, y + h * 0.24f);
+                            sh.CloseFigure();
+                            g.DrawPath(pen, sh);
+                        }
+                        g.DrawLine(pen, x + w * 0.34f, y + h * 0.52f, x + w * 0.46f, y + h * 0.64f);
+                        g.DrawLine(pen, x + w * 0.46f, y + h * 0.64f, x + w * 0.68f, y + h * 0.38f);
+                        break;
+
+                    case VectorIconKind.PaperPlaneAccept:
+                    case VectorIconKind.PaperPlaneStart:
+                        DrawPaperPlaneHero(g, bounds, kind == VectorIconKind.PaperPlaneAccept);
+                        break;
+                }
+            }
+        }
+
+        public static void DrawPaperPlaneHero(Graphics g, RectangleF b, bool isLeftAccept)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float x = b.X, y = b.Y, w = b.Width, h = b.Height;
+
+            Color cTop = Theme.IsDarkTheme ? Color.FromArgb(88, 128, 212) : Color.FromArgb(196, 216, 252);
+            Color cMid = Theme.IsDarkTheme ? Color.FromArgb(56, 86, 152) : Color.FromArgb(158, 192, 248);
+            Color cBot = Theme.IsDarkTheme ? Color.FromArgb(40, 62, 114) : Color.FromArgb(128, 170, 244);
+
+            // Soft ground shadow
+            using (var shBr = new SolidBrush(Theme.IsDarkTheme ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(18, 37, 99, 235)))
+                g.FillEllipse(shBr, x + w * 0.22f, y + h * 0.80f, w * 0.56f, h * 0.14f);
+
+            using (var bTop = new SolidBrush(cTop))
+            using (var bMid = new SolidBrush(cMid))
+            using (var bBot = new SolidBrush(cBot))
+            {
+                if (isLeftAccept)
+                {
+                    // Tilted paper plane pointing bottom-left (matches AnyViewer Accept Control hero)
+                    PointF tip = new PointF(x + w * 0.14f, y + h * 0.78f);
+                    PointF topWing = new PointF(x + w * 0.40f, y + h * 0.14f);
+                    PointF rightWing = new PointF(x + w * 0.86f, y + h * 0.46f);
+                    PointF foldMid = new PointF(x + w * 0.56f, y + h * 0.52f);
+                    PointF foldLow = new PointF(x + w * 0.48f, y + h * 0.64f);
+
+                    g.FillPolygon(bTop, new[] { tip, topWing, foldMid });
+                    g.FillPolygon(bMid, new[] { tip, foldMid, rightWing });
+                    g.FillPolygon(bBot, new[] { foldMid, foldLow, rightWing });
+                }
+                else
+                {
+                    // Tilted paper plane pointing top-right (matches AnyViewer Start Control hero)
+                    PointF tip = new PointF(x + w * 0.88f, y + h * 0.16f);
+                    PointF leftWing = new PointF(x + w * 0.12f, y + h * 0.48f);
+                    PointF botWing = new PointF(x + w * 0.62f, y + h * 0.84f);
+                    PointF foldMid = new PointF(x + w * 0.44f, y + h * 0.58f);
+                    PointF foldLow = new PointF(x + w * 0.46f, y + h * 0.76f);
+
+                    g.FillPolygon(bTop, new[] { tip, leftWing, foldMid });
+                    g.FillPolygon(bMid, new[] { tip, foldMid, botWing });
+                    g.FillPolygon(bBot, new[] { foldMid, foldLow, botWing });
                 }
             }
         }
@@ -341,28 +435,25 @@ namespace PassionRemote
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             if (_hover && !_active)
             {
-                using (var p = Theme.CreateRoundRect(new Rectangle(8, 4, Width - 16, Height - 8), 10))
+                using (var p = Theme.CreateRoundRect(new Rectangle(8, 4, Width - 16, Height - 8), 8))
                 using (var br = new SolidBrush(Theme.BgElevated))
                     e.Graphics.FillPath(br, p);
             }
             if (_active)
             {
-                using (var p = Theme.CreateRoundRect(new Rectangle(8, 4, Width - 16, Height - 8), 10))
-                using (var br = new SolidBrush(Theme.BgSelected))
-                    e.Graphics.FillPath(br, p);
-                // Active accent left bar
-                using (var bar = new SolidBrush(Theme.AccentHover))
+                // Clean AnyViewer left blue accent bar
+                using (var bar = new SolidBrush(Theme.Accent))
                     e.Graphics.FillRectangle(bar, 0, 14, 3, Height - 28);
             }
 
-            Color ic = _active ? Theme.AccentHover : (_hover ? Theme.TextPrimary : Theme.TextSecondary);
-            VectorIconRenderer.Draw(e.Graphics, IconKind, new RectangleF((Width - 24) / 2f, 11f, 24f, 24f), ic);
+            Color ic = _active ? Theme.Accent : (_hover ? Theme.TextPrimary : Theme.TextSecondary);
+            VectorIconRenderer.Draw(e.Graphics, IconKind, new RectangleF((Width - 22) / 2f, 11f, 22f, 22f), ic);
 
             TextRenderer.DrawText(
                 e.Graphics,
                 Text,
-                _active ? Theme.FontSemiBold(7.6f) : Theme.FontRegular(7.6f),
-                new Rectangle(2, 39, Width - 4, 16),
+                _active ? Theme.FontSemiBold(7.5f) : Theme.FontRegular(7.5f),
+                new Rectangle(2, 37, Width - 4, 16),
                 ic,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }

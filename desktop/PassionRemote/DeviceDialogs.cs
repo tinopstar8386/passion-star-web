@@ -5,6 +5,250 @@ using System.Windows.Forms;
 
 namespace PassionRemote
 {
+    internal class ConnectionRequestChoice
+    {
+        public bool Confirmed { get; set; }
+        public bool RequestPartnerApproval { get; set; }
+        public string SecurityCode { get; set; }
+        public bool RememberCode { get; set; }
+    }
+
+    /// <summary>
+    /// AnyViewer-style Connection Request dialog (Option 1: Send request to partner / Option 2: Input security code).
+    /// </summary>
+    internal static class ConnectionRequestDialog
+    {
+        public static ConnectionRequestChoice Show(IWin32Window owner, string targetName, string errorNotice = null, bool defaultToCodeInput = false)
+        {
+            var choice = new ConnectionRequestChoice();
+            using (var dlg = new Form())
+            {
+                dlg.Text = "Yêu cầu kết nối";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.ClientSize = new Size(432, string.IsNullOrEmpty(errorNotice) ? 268 : 292);
+                dlg.BackColor = Theme.BgRoot;
+                dlg.ForeColor = Theme.TextPrimary;
+                dlg.Icon = Theme.CreateAppIcon();
+                NativeMethods.ApplyDarkTitleBar(dlg.Handle, true, Theme.IsDarkTheme);
+
+                int y = 20;
+                if (!string.IsNullOrEmpty(errorNotice))
+                {
+                    var lblErr = new Label
+                    {
+                        Text = errorNotice,
+                        Font = Theme.FontSemiBold(8.6f),
+                        ForeColor = Theme.Warning,
+                        Location = new Point(26, y),
+                        Size = new Size(380, 20),
+                        AutoEllipsis = true
+                    };
+                    dlg.Controls.Add(lblErr);
+                    y += 26;
+                }
+
+                var lblPrompt = new Label
+                {
+                    Text = "Chọn cách kết nối tới thiết bị " + (string.IsNullOrEmpty(targetName) ? "đối tác" : targetName) + ":",
+                    Font = Theme.FontRegular(9.8f),
+                    ForeColor = Theme.TextPrimary,
+                    Location = new Point(26, y),
+                    Size = new Size(380, 24),
+                    AutoEllipsis = true
+                };
+                y += 34;
+
+                var rbRequest = new ModernRadioButton
+                {
+                    Text = "Gửi yêu cầu tới máy đối tác (đợi chấp nhận)",
+                    GroupTag = "conn_mode",
+                    Location = new Point(26, y),
+                    Size = new Size(380, 28),
+                    Checked = !defaultToCodeInput
+                };
+                y += 36;
+
+                var rbCode = new ModernRadioButton
+                {
+                    Text = "Nhập mã bảo mật (PIN tạm thời hoặc mã cố định)",
+                    GroupTag = "conn_mode",
+                    Location = new Point(26, y),
+                    Size = new Size(380, 28),
+                    Checked = defaultToCodeInput
+                };
+                y += 34;
+
+                var txtCode = new TextBox
+                {
+                    Location = new Point(52, y),
+                    Size = new Size(354, 30),
+                    Font = Theme.FontMono(11f),
+                    BackColor = Theme.BgInput,
+                    ForeColor = Theme.TextPrimary,
+                    BorderStyle = BorderStyle.FixedSingle,
+                    Enabled = defaultToCodeInput
+                };
+                y += 36;
+
+                var chkRemember = new CheckBox
+                {
+                    Text = "Ghi nhớ mã bảo mật cho thiết bị này",
+                    Font = Theme.FontRegular(8.6f),
+                    ForeColor = Theme.TextSecondary,
+                    Location = new Point(52, y),
+                    AutoSize = true,
+                    Checked = true,
+                    Enabled = defaultToCodeInput,
+                    BackColor = Color.Transparent
+                };
+
+                rbRequest.CheckedChanged += (s, e) =>
+                {
+                    if (rbRequest.Checked)
+                    {
+                        txtCode.Enabled = false;
+                        chkRemember.Enabled = false;
+                    }
+                };
+                rbCode.CheckedChanged += (s, e) =>
+                {
+                    if (rbCode.Checked)
+                    {
+                        txtCode.Enabled = true;
+                        chkRemember.Enabled = true;
+                        txtCode.Focus();
+                    }
+                };
+
+                Action submit = () =>
+                {
+                    if (rbCode.Checked && string.IsNullOrWhiteSpace(txtCode.Text))
+                    {
+                        txtCode.Focus();
+                        return;
+                    }
+                    choice.Confirmed = true;
+                    choice.RequestPartnerApproval = rbRequest.Checked;
+                    choice.SecurityCode = txtCode.Text.Trim();
+                    choice.RememberCode = chkRemember.Checked;
+                    dlg.DialogResult = DialogResult.OK;
+                    dlg.Close();
+                };
+
+                var btnOk = new RoundButton
+                {
+                    Text = "OK",
+                    Font = Theme.FontSemiBold(9.5f),
+                    NormalColor = Theme.Accent,
+                    HoverColor = Theme.AccentHover,
+                    CornerRadius = 6,
+                    Location = new Point(290, dlg.ClientSize.Height - 50),
+                    Size = new Size(116, 34)
+                };
+                btnOk.Click += (s, e) => submit();
+
+                txtCode.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; submit(); }
+                    else if (e.KeyCode == Keys.Escape) { dlg.Close(); }
+                };
+
+                dlg.Controls.AddRange(new Control[] { lblPrompt, rbRequest, rbCode, txtCode, chkRemember, btnOk });
+                dlg.Shown += (s, e) => { if (defaultToCodeInput) txtCode.Focus(); };
+                dlg.ShowDialog(owner);
+                return choice;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Shown on the Client machine when a Host chooses "Gửi yêu cầu tới máy đối tác" (30s auto-timeout).
+    /// </summary>
+    internal static class PartnerApprovalDialog
+    {
+        public static bool Show(IWin32Window owner, string requesterName, string requesterAddr)
+        {
+            bool accepted = false;
+            using (var dlg = new Form())
+            {
+                dlg.Text = "Yêu cầu kết nối từ xa";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterScreen;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.TopMost = true;
+                dlg.ClientSize = new Size(410, 192);
+                dlg.BackColor = Theme.BgRoot;
+                dlg.ForeColor = Theme.TextPrimary;
+                dlg.Icon = Theme.CreateAppIcon();
+                NativeMethods.ApplyDarkTitleBar(dlg.Handle, true, Theme.IsDarkTheme);
+
+                var lblTitle = new Label
+                {
+                    Text = (string.IsNullOrEmpty(requesterName) ? "Máy đối tác" : requesterName) + " muốn điều khiển máy này",
+                    Font = Theme.FontBold(10.8f),
+                    ForeColor = Theme.TextPrimary,
+                    Location = new Point(24, 20),
+                    Size = new Size(362, 26),
+                    AutoEllipsis = true
+                };
+
+                var lblAddr = new Label
+                {
+                    Text = "Nguồn kết nối: " + (requesterAddr ?? "Mạng LAN / Internet"),
+                    Font = Theme.FontRegular(8.8f),
+                    ForeColor = Theme.TextSecondary,
+                    Location = new Point(24, 50),
+                    Size = new Size(362, 22),
+                    AutoEllipsis = true
+                };
+
+                int secondsLeft = 30;
+                var lblCountdown = new Label
+                {
+                    Text = "Tự động từ chối sau " + secondsLeft + " giây...",
+                    Font = Theme.FontRegular(8.5f),
+                    ForeColor = Theme.TextMuted,
+                    Location = new Point(24, 80),
+                    Size = new Size(362, 20)
+                };
+
+                var btnDeny = RoundButton.CreateSecondary("Từ chối", 112, 36);
+                btnDeny.Location = new Point(150, 134);
+                btnDeny.Click += (s, e) => { accepted = false; dlg.Close(); };
+
+                var btnAccept = new RoundButton
+                {
+                    Text = "Chấp nhận",
+                    Font = Theme.FontSemiBold(9.2f),
+                    NormalColor = Theme.Accent,
+                    HoverColor = Theme.AccentHover,
+                    CornerRadius = 6,
+                    Location = new Point(272, 134),
+                    Size = new Size(114, 36)
+                };
+                btnAccept.Click += (s, e) => { accepted = true; dlg.Close(); };
+
+                var timer = new System.Windows.Forms.Timer { Interval = 1000 };
+                timer.Tick += (s, e) =>
+                {
+                    secondsLeft--;
+                    if (secondsLeft <= 0) { timer.Stop(); dlg.Close(); }
+                    else lblCountdown.Text = "Tự động từ chối sau " + secondsLeft + " giây...";
+                };
+                dlg.Shown += (s, e) => { dlg.Activate(); timer.Start(); };
+                dlg.FormClosed += (s, e) => timer.Dispose();
+
+                dlg.Controls.AddRange(new Control[] { lblTitle, lblAddr, lblCountdown, btnDeny, btnAccept });
+                dlg.ShowDialog(owner);
+                return accepted;
+            }
+        }
+    }
+
     internal static class RenameDeviceDialog
     {
         public static string Show(IWin32Window owner, string title, string subtitle, string currentName)
@@ -410,10 +654,10 @@ namespace PassionRemote
             Size = new Size(1060, 680);
             MinimumSize = new Size(680, 440);
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(9, 13, 24);
+            BackColor = Theme.IsDarkTheme ? Color.FromArgb(14, 16, 20) : Color.FromArgb(241, 245, 249);
             ForeColor = Theme.TextPrimary;
             Icon = Theme.CreateAppIcon();
-            NativeMethods.ApplyDarkTitleBar(Handle, true);
+            NativeMethods.ApplyDarkTitleBar(Handle, true, Theme.IsDarkTheme);
 
             var topBar = new Panel
             {

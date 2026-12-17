@@ -20,6 +20,7 @@ namespace PassionRemote
         private volatile bool _isStarting;
 
         public string PublicUrl { get; private set; }
+        public bool SilentMode { get; set; }
         public bool IsRunning
         {
             get
@@ -119,7 +120,7 @@ namespace PassionRemote
             var psi = new ProcessStartInfo
             {
                 FileName = CloudflaredPath,
-                Arguments = "tunnel --url http://127.0.0.1:" + localPort + " --no-autoupdate --protocol http2",
+                Arguments = "tunnel --url http://127.0.0.1:" + localPort + " --no-autoupdate --protocol auto",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardError = true,
@@ -209,6 +210,7 @@ namespace PassionRemote
 
         private void RaiseStatus(string msg)
         {
+            if (SilentMode) return;
             var h = StatusChanged;
             if (h != null) h(msg);
         }

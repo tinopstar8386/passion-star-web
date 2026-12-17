@@ -68,7 +68,7 @@ namespace PassionRemote
 
     internal static class AppRoleState
     {
-        public const string AppVersion = "2.3.1";
+        public const string AppVersion = "2.4.0";
         public const string HostUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Host.exe";
         public const string ClientUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Client.exe";
 
@@ -213,6 +213,10 @@ namespace PassionRemote
         public string DeviceCode { get; set; }
         public string MachineName { get; set; }
         public string Pin { get; set; }
+        public string SecurityCode { get; set; }
+        public bool EnableFixedSecurityCode { get; set; }
+        public bool AllowPartnerApprovalRequest { get; set; }
+        public string ThemeMode { get; set; } // "System", "Light", "Dark"
         public int Port { get; set; }
         public bool AllowLanMessagesWithoutPin { get; set; }
         public bool AllowIncomingRemoteOnHost { get; set; }
@@ -231,7 +235,11 @@ namespace PassionRemote
             MachineId = GenerateId(12);
             DeviceCode = GenerateDeviceCode(MachineId);
             MachineName = Environment.MachineName;
-            Pin = GeneratePin(6);
+            Pin = GenerateTempSecurityCode(6);
+            SecurityCode = "";
+            EnableFixedSecurityCode = false;
+            AllowPartnerApprovalRequest = true;
+            ThemeMode = "System";
             Port = 45900;
             AllowLanMessagesWithoutPin = true;
             AllowIncomingRemoteOnHost = false; // One-way by default: Host controls Clients, not vice versa
@@ -284,6 +292,22 @@ namespace PassionRemote
             for (int i = 0; i < digits; i++)
             {
                 sb.Append((buf[i] % 10).ToString());
+            }
+            return sb.ToString();
+        }
+
+        public static string GenerateTempSecurityCode(int length)
+        {
+            const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            byte[] buf = new byte[length];
+            using (var rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(buf);
+            }
+            var sb = new StringBuilder(length);
+            for (int i = 0; i < length; i++)
+            {
+                sb.Append(chars[buf[i] % chars.Length]);
             }
             return sb.ToString();
         }
@@ -342,7 +366,9 @@ namespace PassionRemote
                         if (string.IsNullOrWhiteSpace(cfg.MachineId)) { cfg.MachineId = GenerateId(12); dirty = true; }
                         if (string.IsNullOrWhiteSpace(cfg.DeviceCode)) { cfg.DeviceCode = GenerateDeviceCode(cfg.MachineId); dirty = true; }
                         if (string.IsNullOrWhiteSpace(cfg.MachineName)) { cfg.MachineName = Environment.MachineName; dirty = true; }
-                        if (string.IsNullOrWhiteSpace(cfg.Pin)) { cfg.Pin = GeneratePin(6); dirty = true; }
+                        if (string.IsNullOrWhiteSpace(cfg.Pin)) { cfg.Pin = GenerateTempSecurityCode(6); dirty = true; }
+                        if (cfg.SecurityCode == null) cfg.SecurityCode = "";
+                        if (string.IsNullOrWhiteSpace(cfg.ThemeMode)) { cfg.ThemeMode = "System"; dirty = true; }
                         if (cfg.Port < 1024 || cfg.Port > 65535) { cfg.Port = 45900; dirty = true; }
                         if (string.IsNullOrWhiteSpace(cfg.CloudRoomKey)) { cfg.CloudRoomKey = "PASSIONSTAR-8386"; cfg.EnableCloudSync = true; dirty = true; }
                         if (cfg.HostMasterPass == null) cfg.HostMasterPass = "";
@@ -561,6 +587,63 @@ namespace PassionRemote
 
             if (s.StartsWith("tcp://")) return false;
             return hostPart.Contains(".");
+        }
+
+        public static List<IPAddress> GetDirectedBroadcastAddresses()
+        {
+            var result = new List<IPAddress>();
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    string desc = (ni.Description ?? "").ToLowerInvariant();
+                    string name = (ni.Name ?? "").ToLowerInvariant();
+                    if (desc.Contains("virtualbox") || desc.Contains("vmware") || desc.Contains("hyper-v") || name.Contains("vethernet"))
+                        continue;
+
+                    var props = ni.GetIPProperties();
+                    foreach (var ua in props.UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        if (ua.IPv4Mask == null) continue;
+                        byte[] ipBytes = ua.Address.GetAddressBytes();
+                        byte[] maskBytes = ua.IPv4Mask.GetAddressBytes();
+                        if (ipBytes[0] == 169 && ipBytes[1] == 254) continue;
+                        byte[] bcast = new byte[4];
+                        for (int i = 0; i < 4; i++)
+                            bcast[i] = (byte)(ipBytes[i] | (maskBytes[i] ^ 255));
+                        var addr = new IPAddress(bcast);
+                        if (!result.Contains(addr)) result.Add(addr);
+                    }
+                }
+            }
+            catch { }
+            return result;
+        }
+
+        public static bool QuickTcpProbe(string ipOrHost, int port, int timeoutMs = 650)
+        {
+            if (string.IsNullOrWhiteSpace(ipOrHost) || port <= 0) return false;
+            string trimmed = ipOrHost.Trim();
+            if (IsWebSocketAddress(trimmed) || trimmed.StartsWith("cloud://", StringComparison.OrdinalIgnoreCase))
+                return false;
+            try
+            {
+                using (var tcp = new TcpClient())
+                {
+                    IAsyncResult ar = tcp.BeginConnect(trimmed, port, null, null);
+                    if (!ar.AsyncWaitHandle.WaitOne(timeoutMs, false))
+                        return false;
+                    tcp.EndConnect(ar);
+                    return tcp.Connected;
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static string NormalizeWebSocketUrl(string rawAddress)

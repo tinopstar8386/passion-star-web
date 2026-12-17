@@ -4,100 +4,139 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace PassionRemote
 {
     internal static class Theme
     {
         public static bool IsDarkTheme = true;
+        public static string CurrentMode = "System";
 
-        // Modern Carbon Graphite + Ice Cyan sleek tech theme for Host
-        public static Color BgRoot = Color.FromArgb(9, 9, 11);           // #09090B Pure Carbon
-        public static Color BgSurface = Color.FromArgb(17, 17, 20);      // #111114 Matte Graphite
-        public static Color BgElevated = Color.FromArgb(26, 26, 31);     // #1A1A1F Zinc Elevated
-        public static Color BgSelected = Color.FromArgb(20, 35, 52);     // #142334 Frosted Cobalt
-        public static Color BgInput = Color.FromArgb(12, 12, 15);        // #0C0C0F
-        public static Color Border = Color.FromArgb(40, 40, 48);         // #282830 Hairline Neutral
-        public static Color BorderFocus = Color.FromArgb(56, 189, 248);  // #38BDF8 Ice Cyan
+        // AnyViewer V6.0.1 Dark Palette (Default)
+        public static Color BgSidebar = Color.FromArgb(18, 19, 22);      // #121316 Slim left icon rail
+        public static Color BgSubNav = Color.FromArgb(24, 26, 31);       // #181A1F Secondary sub-nav
+        public static Color BgRoot = Color.FromArgb(30, 32, 37);         // #1E2025 Matte Charcoal canvas
+        public static Color BgSurface = Color.FromArgb(36, 39, 46);      // #24272E Card surface
+        public static Color BgElevated = Color.FromArgb(44, 48, 57);     // #2C3039 Button / Hover
+        public static Color BgSelected = Color.FromArgb(37, 44, 61);     // #252C3D Active item tint
+        public static Color BgInput = Color.FromArgb(45, 48, 56);        // #2D3038 Input field
+        public static Color Border = Color.FromArgb(54, 58, 68);         // #363A44 Hairline border
+        public static Color BorderFocus = Color.FromArgb(47, 107, 255);  // #2F6BFF Royal Blue focus
 
-        public static Color TextPrimary = Color.FromArgb(250, 250, 250); // #FAFAFA Crisp White
-        public static Color TextSecondary = Color.FromArgb(161, 161, 170); // #A1A1AA Zinc-400
-        public static Color TextMuted = Color.FromArgb(113, 113, 122);   // #71717A Zinc-500
+        public static Color TextPrimary = Color.FromArgb(243, 244, 246); // #F3F4F6 Crisp light text
+        public static Color TextSecondary = Color.FromArgb(156, 163, 175); // #9CA3AF
+        public static Color TextMuted = Color.FromArgb(107, 114, 128);   // #6B7280
 
-        public static Color Accent = Color.FromArgb(14, 165, 233);       // #0EA5E9 Tech Sky
-        public static Color AccentHover = Color.FromArgb(56, 189, 248);  // #38BDF8 Ice Cyan
-        public static Color Indigo = Color.FromArgb(6, 182, 212);        // #06B6D4 Cyan-500
-        public static Color IndigoHover = Color.FromArgb(34, 211, 238);  // #22D3EE
-        public static Color Success = Color.FromArgb(16, 185, 129);      // #10B981 Emerald
-        public static Color Warning = Color.FromArgb(245, 158, 11);      // #F59E0B Amber
-        public static Color Danger = Color.FromArgb(239, 68, 68);        // #EF4444 Crimson
+        public static Color Accent = Color.FromArgb(47, 107, 255);       // #2F6BFF AnyViewer Royal Blue
+        public static Color AccentHover = Color.FromArgb(77, 130, 255);  // #4D82FF
+        public static Color Indigo = Color.FromArgb(59, 130, 246);       // #3B82F6
+        public static Color IndigoHover = Color.FromArgb(96, 165, 250);  // #60A5FA
+        public static Color Success = Color.FromArgb(34, 197, 94);       // #22C55E
+        public static Color Warning = Color.FromArgb(245, 158, 11);      // #F59E0B
+        public static Color Danger = Color.FromArgb(239, 68, 68);        // #EF4444
 
-        public static Color SecondaryBtnText = Color.FromArgb(244, 244, 245);
-        public static Color DisabledBg = Color.FromArgb(28, 28, 34);
+        public static Color SecondaryBtnText = Color.FromArgb(235, 238, 245);
+        public static Color DisabledBg = Color.FromArgb(42, 46, 56);
 
-        public static void ApplyHostModernDark()
+        public static bool IsWindowsSystemLight()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    if (key != null)
+                    {
+                        object val = key.GetValue("AppsUseLightTheme");
+                        if (val != null) return Convert.ToInt32(val) == 1;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static void ApplyThemeMode(string mode)
+        {
+            string norm = string.IsNullOrWhiteSpace(mode) ? "System" : mode.Trim();
+            CurrentMode = norm;
+            bool useLight;
+            if (string.Equals(norm, "Light", StringComparison.OrdinalIgnoreCase))
+                useLight = true;
+            else if (string.Equals(norm, "Dark", StringComparison.OrdinalIgnoreCase))
+                useLight = false;
+            else
+                useLight = IsWindowsSystemLight();
+
+            if (useLight) ApplyAnyViewerLight();
+            else ApplyAnyViewerDark();
+        }
+
+        public static void ApplyAnyViewerDark()
         {
             IsDarkTheme = true;
-            BgRoot = Color.FromArgb(9, 9, 11);
-            BgSurface = Color.FromArgb(17, 17, 20);
-            BgElevated = Color.FromArgb(26, 26, 31);
-            BgSelected = Color.FromArgb(20, 35, 52);
-            BgInput = Color.FromArgb(12, 12, 15);
-            Border = Color.FromArgb(40, 40, 48);
-            BorderFocus = Color.FromArgb(56, 189, 248);
+            BgSidebar = Color.FromArgb(18, 19, 22);       // #121316
+            BgSubNav = Color.FromArgb(24, 26, 31);        // #181A1F
+            BgRoot = Color.FromArgb(30, 32, 37);          // #1E2025
+            BgSurface = Color.FromArgb(36, 39, 46);       // #24272E
+            BgElevated = Color.FromArgb(44, 48, 57);      // #2C3039
+            BgSelected = Color.FromArgb(37, 45, 66);      // #252D42
+            BgInput = Color.FromArgb(45, 48, 56);         // #2D3038
+            Border = Color.FromArgb(56, 61, 72);          // #383D48
+            BorderFocus = Color.FromArgb(59, 118, 255);   // #3B76FF
 
-            TextPrimary = Color.FromArgb(250, 250, 250);
-            TextSecondary = Color.FromArgb(161, 161, 170);
-            TextMuted = Color.FromArgb(113, 113, 122);
+            TextPrimary = Color.FromArgb(243, 244, 246);  // #F3F4F6
+            TextSecondary = Color.FromArgb(160, 168, 182);// #A0A8B6
+            TextMuted = Color.FromArgb(110, 118, 134);    // #6E7686
 
-            Accent = Color.FromArgb(14, 165, 233);
-            AccentHover = Color.FromArgb(56, 189, 248);
-            Indigo = Color.FromArgb(6, 182, 212);
-            IndigoHover = Color.FromArgb(34, 211, 238);
-            Success = Color.FromArgb(16, 185, 129);
+            Accent = Color.FromArgb(47, 107, 255);        // #2F6BFF
+            AccentHover = Color.FromArgb(77, 130, 255);   // #4D82FF
+            Indigo = Color.FromArgb(59, 130, 246);
+            IndigoHover = Color.FromArgb(96, 165, 250);
+            Success = Color.FromArgb(34, 197, 94);
             Warning = Color.FromArgb(245, 158, 11);
             Danger = Color.FromArgb(239, 68, 68);
 
-            SecondaryBtnText = Color.FromArgb(244, 244, 245);
-            DisabledBg = Color.FromArgb(28, 28, 34);
+            SecondaryBtnText = Color.FromArgb(235, 239, 248);
+            DisabledBg = Color.FromArgb(44, 49, 62);
         }
 
-        public static void ApplyHostDarkViolet()
-        {
-            ApplyHostModernDark();
-        }
-
-        public static void ApplyClientSoftGreen()
+        public static void ApplyAnyViewerLight()
         {
             IsDarkTheme = false;
-            BgRoot = Color.FromArgb(236, 253, 245);        // #ECFDF5 Soft Mint
-            BgSurface = Color.FromArgb(255, 255, 255);     // #FFFFFF Crisp White Card
-            BgElevated = Color.FromArgb(220, 252, 231);    // #DCFCE7 Gentle Sage Pill
-            BgSelected = Color.FromArgb(209, 250, 229);    // #D1FAE5
-            BgInput = Color.FromArgb(245, 253, 248);       // #F5FDF8
-            Border = Color.FromArgb(167, 243, 208);        // #A7F3D0 Soft Mint Border
-            BorderFocus = Color.FromArgb(16, 185, 129);    // #10B981 Emerald
+            BgSidebar = Color.FromArgb(238, 242, 248);    // #EEF2F8
+            BgSubNav = Color.FromArgb(245, 247, 251);     // #F5F7FB
+            BgRoot = Color.FromArgb(255, 255, 255);       // #FFFFFF
+            BgSurface = Color.FromArgb(248, 250, 252);    // #F8FAFC
+            BgElevated = Color.FromArgb(239, 243, 249);   // #EFF3F9
+            BgSelected = Color.FromArgb(228, 238, 254);   // #E4EEFE
+            BgInput = Color.FromArgb(255, 255, 255);      // #FFFFFF
+            Border = Color.FromArgb(216, 224, 236);       // #D8E0EC
+            BorderFocus = Color.FromArgb(37, 99, 235);    // #2563EB
 
-            TextPrimary = Color.FromArgb(6, 78, 59);       // #064E3B Deep Forest
-            TextSecondary = Color.FromArgb(38, 102, 82);   // #266652 Calm Leaf
-            TextMuted = Color.FromArgb(100, 142, 126);     // #648E7E
+            TextPrimary = Color.FromArgb(17, 24, 39);     // #111827
+            TextSecondary = Color.FromArgb(75, 85, 99);   // #4B5563
+            TextMuted = Color.FromArgb(132, 144, 162);    // #8490A2
 
-            Accent = Color.FromArgb(16, 185, 129);         // #10B981 Emerald
-            AccentHover = Color.FromArgb(5, 150, 105);     // #059669 Deep Mint
-            Indigo = Color.FromArgb(13, 148, 136);         // #0D9488 Soft Teal
-            IndigoHover = Color.FromArgb(15, 118, 110);
-            Success = Color.FromArgb(22, 163, 74);         // #16A34A
-            Warning = Color.FromArgb(180, 83, 9);          // #B45309 Warm Amber (readable on light bg)
-            Danger = Color.FromArgb(220, 38, 38);          // #DC2626
+            Accent = Color.FromArgb(37, 99, 235);         // #2563EB
+            AccentHover = Color.FromArgb(29, 78, 216);    // #1D4ED8
+            Indigo = Color.FromArgb(37, 99, 235);
+            IndigoHover = Color.FromArgb(59, 130, 246);
+            Success = Color.FromArgb(22, 163, 74);
+            Warning = Color.FromArgb(202, 108, 12);
+            Danger = Color.FromArgb(220, 38, 38);
 
-            SecondaryBtnText = Color.FromArgb(6, 78, 59);
-            DisabledBg = Color.FromArgb(226, 242, 234);
+            SecondaryBtnText = Color.FromArgb(31, 41, 55);
+            DisabledBg = Color.FromArgb(228, 234, 244);
         }
+
+        public static void ApplyHostModernDark() { ApplyAnyViewerDark(); }
+        public static void ApplyHostDarkViolet() { ApplyAnyViewerDark(); }
+        public static void ApplyClientSoftGreen() { ApplyThemeMode(CurrentMode); }
 
         public static Font FontDisplay(float size)
         {
-            try { return new Font("Bahnschrift", size, FontStyle.Bold); }
-            catch { return new Font("Segoe UI", size, FontStyle.Bold); }
+            return new Font("Segoe UI Semibold", size, FontStyle.Bold);
         }
 
         public static Font FontRegular(float size) { return new Font("Segoe UI", size, FontStyle.Regular); }
@@ -135,9 +174,8 @@ namespace PassionRemote
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.Transparent);
 
-                Color c1 = IsDarkTheme ? Color.FromArgb(14, 165, 233) : Color.FromArgb(52, 211, 153);
-                Color c2 = IsDarkTheme ? Color.FromArgb(24, 24, 27) : Color.FromArgb(16, 185, 129);
-                Color dot = IsDarkTheme ? Color.FromArgb(56, 189, 248) : Color.FromArgb(236, 253, 245);
+                Color c1 = Color.FromArgb(47, 107, 255);
+                Color c2 = Color.FromArgb(29, 78, 216);
 
                 using (var bgPath = CreateRoundRect(new Rectangle(2, 2, 60, 60), 16))
                 using (var bgBrush = new LinearGradientBrush(new Rectangle(0, 0, 64, 64), c1, c2, 45f))
@@ -145,17 +183,23 @@ namespace PassionRemote
                     g.FillPath(bgBrush, bgPath);
                 }
 
-                using (var pen = new Pen(Color.White, 3.5f))
-                using (var screenPath = CreateRoundRect(new Rectangle(13, 15, 38, 25), 5))
+                // Clean AnyViewer-inspired split geometric chevron/A mark
+                using (var white = new SolidBrush(Color.White))
                 {
-                    g.DrawPath(pen, screenPath);
-                    g.DrawLine(pen, 26, 46, 38, 46);
-                    g.DrawLine(pen, 32, 40, 32, 46);
-                }
-
-                using (var dotBrush = new SolidBrush(dot))
-                {
-                    g.FillEllipse(dotBrush, 27, 23, 10, 10);
+                    g.FillPolygon(white, new[]
+                    {
+                        new PointF(30f, 14f),
+                        new PointF(14f, 48f),
+                        new PointF(24f, 48f),
+                        new PointF(30f, 32f)
+                    });
+                    g.FillPolygon(white, new[]
+                    {
+                        new PointF(34f, 14f),
+                        new PointF(50f, 48f),
+                        new PointF(40f, 48f),
+                        new PointF(34f, 32f)
+                    });
                 }
 
                 IntPtr hIcon = bmp.GetHicon();
@@ -174,7 +218,7 @@ namespace PassionRemote
 
         public CardPanel()
         {
-            CornerRadius = 12;
+            CornerRadius = 10;
             FillColor = Theme.BgSurface;
             BorderColor = Theme.Border;
             DoubleBuffered = true;
@@ -211,7 +255,7 @@ namespace PassionRemote
             NormalColor = Theme.Accent;
             HoverColor = Theme.AccentHover;
             BorderColor = Color.Transparent;
-            CornerRadius = 8;
+            CornerRadius = 6;
             ForeColor = Color.White;
             Font = Theme.FontSemiBold(9.2f);
             Cursor = Cursors.Hand;
@@ -234,6 +278,19 @@ namespace PassionRemote
             };
         }
 
+        public static RoundButton CreateOutlineBlue(string text, int width = 80, int height = 30)
+        {
+            return new RoundButton
+            {
+                Text = text,
+                NormalColor = Color.Transparent,
+                HoverColor = Theme.BgSelected,
+                BorderColor = Theme.Accent,
+                ForeColor = Theme.Accent,
+                Size = new Size(width, height)
+            };
+        }
+
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
@@ -247,12 +304,15 @@ namespace PassionRemote
             Color fg = !Enabled ? Theme.TextMuted : ForeColor;
 
             using (var path = Theme.CreateRoundRect(rect, CornerRadius))
-            using (var brush = new SolidBrush(bg))
             {
-                e.Graphics.FillPath(brush, path);
+                if (bg != Color.Transparent)
+                {
+                    using (var brush = new SolidBrush(bg))
+                        e.Graphics.FillPath(brush, path);
+                }
                 if (BorderColor != Color.Transparent)
                 {
-                    using (var pen = new Pen(BorderColor, 1f))
+                    using (var pen = new Pen(!Enabled ? Theme.Border : BorderColor, 1f))
                         e.Graphics.DrawPath(pen, path);
                 }
             }
@@ -263,6 +323,78 @@ namespace PassionRemote
             {
                 e.Graphics.DrawString(Text, Font, textBrush, new RectangleF(2, 0, Width - 4, Height), sf);
             }
+        }
+    }
+
+    internal class ModernRadioButton : Control
+    {
+        private bool _checked;
+        private bool _hover;
+
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked == value) return;
+                _checked = value;
+                if (_checked && Parent != null)
+                {
+                    foreach (Control c in Parent.Controls)
+                    {
+                        var rb = c as ModernRadioButton;
+                        if (rb != null && rb != this && rb.GroupTag == GroupTag)
+                            rb.Checked = false;
+                    }
+                }
+                Invalidate();
+                var h = CheckedChanged;
+                if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        public string GroupTag { get; set; }
+        public event EventHandler CheckedChanged;
+
+        public ModernRadioButton()
+        {
+            Size = new Size(220, 26);
+            Font = Theme.FontRegular(9.5f);
+            ForeColor = Theme.TextPrimary;
+            Cursor = Cursors.Hand;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e) { base.OnClick(e); Checked = true; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            int rSize = 16;
+            int ry = (Height - rSize) / 2;
+            var outer = new Rectangle(2, ry, rSize, rSize);
+
+            Color ringColor = _checked ? Theme.Accent : (_hover ? Theme.AccentHover : Theme.TextMuted);
+            using (var pen = new Pen(ringColor, 1.8f))
+                e.Graphics.DrawEllipse(pen, outer);
+
+            if (_checked)
+            {
+                using (var br = new SolidBrush(Theme.Accent))
+                    e.Graphics.FillEllipse(br, outer.X + 4, outer.Y + 4, rSize - 8, rSize - 8);
+            }
+
+            TextRenderer.DrawText(
+                e.Graphics,
+                Text,
+                Font,
+                new Rectangle(26, 0, Math.Max(10, Width - 28), Height),
+                Theme.TextPrimary,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 
@@ -286,7 +418,7 @@ namespace PassionRemote
 
         public ToggleSwitch()
         {
-            Size = new Size(44, 24);
+            Size = new Size(42, 22);
             Cursor = Cursors.Hand;
             DoubleBuffered = true;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.SupportsTransparentBackColor, true);
@@ -303,7 +435,7 @@ namespace PassionRemote
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var track = new Rectangle(1, 2, Width - 3, Height - 5);
-            Color offColor = Theme.IsDarkTheme ? Color.FromArgb(52, 52, 62) : Color.FromArgb(182, 214, 198);
+            Color offColor = Theme.IsDarkTheme ? Color.FromArgb(64, 70, 84) : Color.FromArgb(203, 213, 225);
             Color trackColor = Checked ? Theme.Accent : offColor;
             using (var path = Theme.CreateRoundRect(track, track.Height / 2))
             using (var br = new SolidBrush(trackColor))
@@ -346,6 +478,7 @@ namespace PassionRemote
 
         public string PrefixLabel { get; set; }
         public bool ShowSelectionInText { get; set; }
+        public bool ShowDot { get; set; }
         public event Action<PillDropdownItem> SelectionChanged;
 
         public PillDropdownItem SelectedItem
@@ -369,10 +502,11 @@ namespace PassionRemote
         public PillDropdown()
         {
             Size = new Size(150, 32);
-            Font = Theme.FontSemiBold(8.8f);
+            Font = Theme.FontRegular(9f);
             ForeColor = Theme.TextPrimary;
             Cursor = Cursors.Hand;
             ShowSelectionInText = true;
+            ShowDot = true;
             DoubleBuffered = true;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
@@ -406,8 +540,8 @@ namespace PassionRemote
             }
 
             int itemH = 34;
-            int pad = 6;
-            int popW = Math.Max(Width + 24, 196);
+            int pad = 5;
+            int popW = Math.Max(Width, 186);
             int popH = _items.Count * itemH + pad * 2;
 
             var popup = new Form
@@ -420,10 +554,10 @@ namespace PassionRemote
                 Size = new Size(popW, popH)
             };
 
-            Point screenPt = PointToScreen(new Point(0, Height + 4));
+            Point screenPt = PointToScreen(new Point(0, Height + 3));
             var screen = Screen.FromControl(this).WorkingArea;
             if (screenPt.X + popW > screen.Right) screenPt.X = screen.Right - popW - 8;
-            if (screenPt.Y + popH > screen.Bottom) screenPt.Y = PointToScreen(new Point(0, -popH - 4)).Y;
+            if (screenPt.Y + popH > screen.Bottom) screenPt.Y = PointToScreen(new Point(0, -popH - 3)).Y;
             popup.Location = screenPt;
 
             popup.Paint += (s, pe) =>
@@ -452,19 +586,24 @@ namespace PassionRemote
                     bool isSel = (idx == _selectedIndex && ShowSelectionInText);
                     if (rowHover || isSel)
                     {
-                        using (var p = Theme.CreateRoundRect(new Rectangle(0, 1, row.Width - 1, row.Height - 3), 6))
+                        using (var p = Theme.CreateRoundRect(new Rectangle(0, 1, row.Width - 1, row.Height - 3), 5))
                         using (var br = new SolidBrush(rowHover ? Theme.BgElevated : Theme.BgSelected))
                             pe.Graphics.FillPath(br, p);
                     }
 
-                    using (var dotBr = new SolidBrush(item.DotColor))
-                        pe.Graphics.FillEllipse(dotBr, 10, (row.Height - 8) / 2, 8, 8);
+                    int tx = 10;
+                    if (ShowDot)
+                    {
+                        using (var dotBr = new SolidBrush(item.DotColor))
+                            pe.Graphics.FillEllipse(dotBr, 10, (row.Height - 8) / 2, 8, 8);
+                        tx = 24;
+                    }
 
                     TextRenderer.DrawText(
                         pe.Graphics,
                         item.Label,
-                        Theme.FontSemiBold(9f),
-                        new Rectangle(26, 0, row.Width - 48, row.Height),
+                        isSel ? Theme.FontSemiBold(9f) : Theme.FontRegular(9f),
+                        new Rectangle(tx, 0, row.Width - tx - 24, row.Height),
                         Theme.TextPrimary,
                         TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
@@ -473,9 +612,9 @@ namespace PassionRemote
                         TextRenderer.DrawText(
                             pe.Graphics,
                             "✓",
-                            Theme.FontBold(10f),
+                            Theme.FontBold(9.5f),
                             new Rectangle(row.Width - 24, 0, 20, row.Height),
-                            Theme.AccentHover,
+                            Theme.Accent,
                             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                     }
                 };
@@ -501,8 +640,8 @@ namespace PassionRemote
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (var path = Theme.CreateRoundRect(rect, 8))
-            using (var bg = new SolidBrush(_hover ? Theme.BgSelected : Theme.BgElevated))
+            using (var path = Theme.CreateRoundRect(rect, 6))
+            using (var bg = new SolidBrush(_hover ? Theme.BgElevated : Theme.BgInput))
             using (var pen = new Pen(_hover ? Theme.BorderFocus : Theme.Border, 1f))
             {
                 e.Graphics.FillPath(bg, path);
@@ -511,7 +650,7 @@ namespace PassionRemote
 
             var sel = SelectedItem;
             int textLeft = 10;
-            if (sel != null && ShowSelectionInText)
+            if (sel != null && ShowSelectionInText && ShowDot)
             {
                 using (var dotBr = new SolidBrush(sel.DotColor))
                     e.Graphics.FillEllipse(dotBr, 10, (Height - 8) / 2, 8, 8);
@@ -526,7 +665,7 @@ namespace PassionRemote
                 e.Graphics,
                 display,
                 Font,
-                new Rectangle(textLeft, 0, Width - textLeft - 20, Height),
+                new Rectangle(textLeft, 0, Width - textLeft - 24, Height),
                 Theme.TextPrimary,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
@@ -534,7 +673,7 @@ namespace PassionRemote
                 e.Graphics,
                 "▾",
                 Theme.FontRegular(9f),
-                new Rectangle(Width - 20, 0, 16, Height),
+                new Rectangle(Width - 22, 0, 18, Height),
                 Theme.TextSecondary,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
@@ -546,12 +685,12 @@ namespace PassionRemote
         {
             using (var dlg = new Form())
             {
-                dlg.Text = "Nhập mã PIN kết nối";
+                dlg.Text = "Nhập mã bảo mật";
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
-                dlg.ClientSize = new Size(370, 185);
+                dlg.ClientSize = new Size(390, 192);
                 dlg.BackColor = Theme.BgRoot;
                 dlg.ForeColor = Theme.TextPrimary;
                 NativeMethods.ApplyDarkTitleBar(dlg.Handle, true, Theme.IsDarkTheme);
@@ -559,43 +698,43 @@ namespace PassionRemote
                 var lblTitle = new Label
                 {
                     Text = "Kết nối tới " + (string.IsNullOrEmpty(peerName) ? address : peerName),
-                    Font = Theme.FontDisplay(11.5f),
+                    Font = Theme.FontBold(11f),
                     ForeColor = Theme.TextPrimary,
-                    Location = new Point(20, 16),
-                    Size = new Size(330, 24)
+                    Location = new Point(22, 18),
+                    Size = new Size(346, 24)
                 };
 
                 var lblHint = new Label
                 {
-                    Text = string.IsNullOrEmpty(hint) ? "Nhập mã PIN 6 số hoặc Pass Đặc Biệt:" : hint,
-                    Font = Theme.FontRegular(9f),
+                    Text = string.IsNullOrEmpty(hint) ? "Nhập mã bảo mật tạm thời (PIN) hoặc mã bảo mật cố định:" : hint,
+                    Font = Theme.FontRegular(8.8f),
                     ForeColor = Theme.TextSecondary,
-                    Location = new Point(20, 44),
-                    Size = new Size(330, 22)
+                    Location = new Point(22, 46),
+                    Size = new Size(346, 24)
                 };
 
                 var txtPin = new TextBox
                 {
-                    Location = new Point(20, 74),
-                    Size = new Size(330, 32),
-                    Font = Theme.FontMono(13f),
+                    Location = new Point(22, 78),
+                    Size = new Size(346, 30),
+                    Font = Theme.FontMono(12f),
                     BackColor = Theme.BgInput,
                     ForeColor = Theme.TextPrimary,
                     BorderStyle = BorderStyle.FixedSingle,
                     TextAlign = HorizontalAlignment.Center
                 };
 
-                var btnCancel = RoundButton.CreateSecondary("Hủy", 92, 36);
-                btnCancel.Location = new Point(150, 128);
+                var btnCancel = RoundButton.CreateSecondary("Hủy", 92, 34);
+                btnCancel.Location = new Point(172, 136);
                 btnCancel.Click += (s, e) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
 
                 var btnOk = new RoundButton
                 {
-                    Text = "Xác nhận",
+                    Text = "OK",
                     NormalColor = Theme.Accent,
                     HoverColor = Theme.AccentHover,
-                    Location = new Point(252, 128),
-                    Size = new Size(98, 36)
+                    Location = new Point(272, 136),
+                    Size = new Size(96, 34)
                 };
                 btnOk.Click += (s, e) => { dlg.DialogResult = DialogResult.OK; dlg.Close(); };
 

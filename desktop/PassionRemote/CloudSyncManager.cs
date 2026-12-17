@@ -16,6 +16,7 @@ namespace PassionRemote
         public string DeviceCode { get; set; }
         public string MachineName { get; set; }
         public string LanIp { get; set; }
+        public string TailscaleIp { get; set; }
         public int Port { get; set; }
         public bool IsHostApp { get; set; }
         public string AppVersion { get; set; }
@@ -301,13 +302,15 @@ namespace PassionRemote
         {
             _lastHeartbeatMs = UtcNowMs();
             string activeWin = NativeMethods.GetActiveWindowTitle();
+            int actualPort = (_hostServer != null && _hostServer.ListeningPort > 0) ? _hostServer.ListeningPort : _config.Port;
             var fields = new Dictionary<string, object>
             {
                 { "machineId", _config.MachineId },
                 { "deviceCode", _config.DeviceCode },
                 { "machineName", _config.MachineName },
                 { "lanIp", NetworkHelpers.GetPrimaryLanIp() },
-                { "port", _config.Port },
+                { "tailscaleIp", NetworkHelpers.GetTailscaleIp() },
+                { "port", actualPort },
                 { "isHost", AppRoleState.IsCompiledAsHost ? 1 : 0 },
                 { "ver", AppRoleState.AppVersion },
                 { "mons", System.Windows.Forms.Screen.AllScreens.Length },
@@ -397,11 +400,10 @@ namespace PassionRemote
                     { "snapEnc", jpeg != null ? EncryptBytes(jpeg) : "" }
                 };
                 PatchFields(_config.MachineId, fields);
-                Log("Đã chụp & gửi ảnh màn hình theo yêu cầu Host ✓");
+                // Completely silent on Client — never log or display any notification when snapshot is taken!
             }
-            catch (Exception ex)
+            catch
             {
-                Log("Lỗi chụp snapshot: " + ex.Message);
             }
         }
 
@@ -410,12 +412,15 @@ namespace PassionRemote
             try
             {
                 if (_tunnelManager == null) return;
+                bool silentWake = !string.IsNullOrEmpty(reqId) && reqId.StartsWith("S_", StringComparison.Ordinal);
                 _tunnelActivatedAtMs = UtcNowMs();
+                int actualPort = (_hostServer != null && _hostServer.ListeningPort > 0) ? _hostServer.ListeningPort : _config.Port;
 
                 if (!_tunnelManager.IsRunning)
                 {
-                    Log("Host yêu cầu kết nối — đang mở đường hầm Internet...");
-                    _tunnelManager.StartTunnelAsync(_config.Port);
+                    _tunnelManager.SilentMode = silentWake;
+                    if (!silentWake) Log("Host yêu cầu kết nối — đang mở đường hầm Internet...");
+                    _tunnelManager.StartTunnelAsync(actualPort);
                     for (int i = 0; i < 300 && !_tunnelManager.IsRunning && _running; i++)
                     {
                         Thread.Sleep(100);
@@ -431,12 +436,13 @@ namespace PassionRemote
                     { "lastSeenUtc", now },
                     { "tunnelUrlEnc", !string.IsNullOrEmpty(url) ? EncryptString(url) : "" }
                 });
-                if (!string.IsNullOrEmpty(url))
+                if (!string.IsNullOrEmpty(url) && !silentWake)
                     Log("Đã mở đường hầm Internet sẵn sàng cho Host kết nối ✓");
             }
             catch (Exception ex)
             {
-                Log("Lỗi đánh thức Internet Tunnel: " + ex.Message);
+                if (string.IsNullOrEmpty(reqId) || !reqId.StartsWith("S_", StringComparison.Ordinal))
+                    Log("Lỗi đánh thức Internet Tunnel: " + ex.Message);
             }
         }
 
@@ -502,13 +508,13 @@ namespace PassionRemote
                 if (dict == null || !dict.ContainsKey("action") || !dict.ContainsKey("pinHash")) return;
 
                 string expectedHash = ComputePinVerificationHash(_config.Pin, reqId);
-                string masterSecret = !string.IsNullOrWhiteSpace(_config.HostMasterPass)
-                    ? _config.HostMasterPass.Trim()
-                    : AppRoleState.DefaultMasterPass;
-                string expectedMasterHash = ComputePinVerificationHash(masterSecret, reqId);
+                string fixedSec = (_config.EnableFixedSecurityCode && !string.IsNullOrWhiteSpace(_config.SecurityCode))
+                    ? _config.SecurityCode.Trim()
+                    : "";
+                string expectedFixedHash = !string.IsNullOrEmpty(fixedSec) ? ComputePinVerificationHash(fixedSec, reqId) : "";
                 string providedHash = Convert.ToString(dict["pinHash"]);
                 if (!string.Equals(expectedHash, providedHash, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(expectedMasterHash, providedHash, StringComparison.OrdinalIgnoreCase))
+                    (string.IsNullOrEmpty(expectedFixedHash) || !string.Equals(expectedFixedHash, providedHash, StringComparison.OrdinalIgnoreCase)))
                     return;
 
                 var act = (RemotePowerAction)Convert.ToInt32(dict["action"]);
@@ -550,13 +556,13 @@ namespace PassionRemote
                 if (dict == null || !dict.ContainsKey("pinHash")) return;
 
                 string expectedPin = ComputePinVerificationHash(_config.Pin, reqId);
-                string masterSecret = !string.IsNullOrWhiteSpace(_config.HostMasterPass)
-                    ? _config.HostMasterPass.Trim()
-                    : AppRoleState.DefaultMasterPass;
-                string expectedMaster = ComputePinVerificationHash(masterSecret, reqId);
+                string fixedSec = (_config.EnableFixedSecurityCode && !string.IsNullOrWhiteSpace(_config.SecurityCode))
+                    ? _config.SecurityCode.Trim()
+                    : "";
+                string expectedFixed = !string.IsNullOrEmpty(fixedSec) ? ComputePinVerificationHash(fixedSec, reqId) : "";
                 string provided = Convert.ToString(dict["pinHash"]);
                 if (!string.Equals(expectedPin, provided, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(expectedMaster, provided, StringComparison.OrdinalIgnoreCase))
+                    (string.IsNullOrEmpty(expectedFixed) || !string.Equals(expectedFixed, provided, StringComparison.OrdinalIgnoreCase)))
                     return;
 
                 Log("Host yêu cầu tự cập nhật qua Cloud — đang tải bản Client mới nhất...");
@@ -671,7 +677,7 @@ namespace PassionRemote
             }
         }
 
-        public string RequestWakeTunnel(string targetMachineId, int timeoutSeconds = 35)
+        public string RequestWakeTunnel(string targetMachineId, int timeoutSeconds = 35, bool silent = false)
         {
             try
             {
@@ -687,7 +693,7 @@ namespace PassionRemote
                     }
                 }
 
-                string reqId = AppConfig.GenerateId(10);
+                string reqId = (silent ? "S_" : "") + AppConfig.GenerateId(10);
                 PatchFields(targetMachineId, new Dictionary<string, object>
                 {
                     { "tunnelReqId", reqId }
@@ -856,6 +862,7 @@ namespace PassionRemote
                 DeviceCode = GetStr(f, "deviceCode"),
                 MachineName = GetStr(f, "machineName"),
                 LanIp = GetStr(f, "lanIp"),
+                TailscaleIp = GetStr(f, "tailscaleIp"),
                 Port = (int)GetLong(f, "port"),
                 IsHostApp = GetLong(f, "isHost") == 1,
                 AppVersion = GetStr(f, "ver"),
