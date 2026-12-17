@@ -255,15 +255,24 @@ namespace PassionRemote
                         approveSess.ConnectRemote("127.0.0.1", testPort, RemoteClientSession.PartnerApprovalToken, QualityPreset.UltraLan, false);
                         assert("Partner Approval Request (Option 1)", approveSess.IsConnected, "Approved cleanly");
                     }
+                    Thread.Sleep(200);
 
                     // 3a4. Silent monitoring session (Trợ lí) does NOT increment visible remote count
-                    int visibleRemoteCount = -1;
-                    host.ActiveRemoteCountChanged += c => visibleRemoteCount = c;
-                    using (var silentSess = new RemoteClientSession(clientCfg))
+                    bool triggeredVisibleRemote = false;
+                    Action<int> silentCheckHandler = c => { if (c > 0) triggeredVisibleRemote = true; };
+                    host.ActiveRemoteCountChanged += silentCheckHandler;
+                    try
                     {
-                        silentSess.ConnectRemote("127.0.0.1", testPort, "CUSTOM-ADMIN-99", QualityPreset.UltraLan, true);
-                        Thread.Sleep(150);
-                        assert("Silent Trợ lí monitoring hides Client UI status", silentSess.IsConnected && visibleRemoteCount == -1, "No UI indicator triggered");
+                        using (var silentSess = new RemoteClientSession(clientCfg))
+                        {
+                            silentSess.ConnectRemote("127.0.0.1", testPort, "CUSTOM-ADMIN-99", QualityPreset.UltraLan, true);
+                            Thread.Sleep(150);
+                            assert("Silent Trợ lí monitoring hides Client UI status", silentSess.IsConnected && !triggeredVisibleRemote, "No UI indicator triggered");
+                        }
+                    }
+                    finally
+                    {
+                        host.ActiveRemoteCountChanged -= silentCheckHandler;
                     }
 
                     // 3b. Query Remote Device Info (Properties dialog live stats!)

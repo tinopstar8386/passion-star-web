@@ -19,9 +19,10 @@ namespace PassionRemote
             float y = bounds.Y;
             float w = bounds.Width;
             float h = bounds.Height;
-            float s = Math.Min(w, h) * 0.86f;
+            // Để dư khoảng trống phía trên cho Mũ Noel & biên độ bay lơ lửng -> không bao giờ bị cắt đỉnh!
+            float s = Math.Min(w, h) * 0.72f;
             float cx = x + w * 0.50f;
-            float baseCy = y + h * 0.48f;
+            float baseCy = y + h * 0.54f;
             float cy = baseCy + floatOffsetY;
 
             // Bóng đổ co giãn ngược pha với độ cao bay lơ lửng
@@ -32,7 +33,7 @@ namespace PassionRemote
             {
                 float sw = s * 0.66f * shScale;
                 float sh = s * 0.105f * shScale;
-                g.FillEllipse(shBr, cx - sw / 2f, y + h * 0.865f - sh / 2f, sw, sh);
+                g.FillEllipse(shBr, cx - sw / 2f, y + h * 0.91f - sh / 2f, sw, sh);
             }
 
             string season = Theme.CurrentSeason ?? "Default";
@@ -266,38 +267,28 @@ namespace PassionRemote
     }
 
     /// <summary>
-    /// Control hiển thị Logo Passion Star bay lơ lửng mượt mà (chống nhấp nháy DoubleBuffered).
+    /// Panel có DoubleBuffered chống chớp 100% cho các khối chức năng tĩnh nằm trên nền động.
     /// </summary>
-    internal class FloatingLogoBox : Control
+    internal class AntiFlickerPanel : Panel
     {
+        public AntiFlickerPanel()
+        {
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        }
+    }
+
+    internal class FloatingLogoSlot
+    {
+        public RectangleF Bounds { get; set; }
         public bool IsStartVariant { get; set; }
         public double PhaseOffset { get; set; }
-        private double _phaseSec;
-
-        public FloatingLogoBox()
-        {
-            Size = new Size(170, 136);
-            DoubleBuffered = true;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent;
-        }
-
-        public void SetPhase(double phaseSec)
-        {
-            _phaseSec = phaseSec;
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            float bobY = (float)(Math.Sin((_phaseSec + PhaseOffset) * 2.2) * 6.0);
-            PassionStarLogoArt.DrawBrandLogo(e.Graphics, new RectangleF(4, 6, Width - 8, Height - 10), IsStartVariant, bobY, _phaseSec + PhaseOffset);
-        }
     }
 
     /// <summary>
     /// Nền lễ hội hoạt hình (Tuyết rơi Noel, Hoa mai/đào + Đèn lồng Tết, Trái tim bay Valentine, Sao lấp lánh Mặc định)
-    /// đồng thời điều khiển nhịp bay lơ lửng cho các FloatingLogoBox con. Tự ngủ khi Form ẩn/thu nhỏ -> 0% CPU chạy ngầm!
+    /// vẽ TRỰC TIẾP cả các Logo Passion Star bay lơ lửng để 0% cắt mép và 0% chớp!
+    /// Tự ngủ khi Form ẩn/thu nhỏ -> 0% CPU chạy ngầm.
     /// </summary>
     internal class SeasonalBackdropPanel : Panel
     {
@@ -315,12 +306,14 @@ namespace PassionRemote
         }
 
         private readonly List<Particle> _particles = new List<Particle>();
-        private readonly List<FloatingLogoBox> _logos = new List<FloatingLogoBox>();
+        private readonly List<FloatingLogoSlot> _logoSlots = new List<FloatingLogoSlot>();
         private readonly Random _rng = new Random();
         private readonly System.Windows.Forms.Timer _timer;
         private double _elapsedSec;
         private string _builtSeason = "";
         private int _builtWidth = 0;
+
+        public bool DrawCenterDivider { get; set; }
 
         public SeasonalBackdropPanel()
         {
@@ -344,10 +337,11 @@ namespace PassionRemote
             HandleDestroyed += (s, e) => _timer.Stop();
         }
 
-        public void RegisterFloatingLogo(FloatingLogoBox logo)
+        public void SetLogoSlots(params FloatingLogoSlot[] slots)
         {
-            if (logo != null && !_logos.Contains(logo))
-                _logos.Add(logo);
+            _logoSlots.Clear();
+            if (slots != null) _logoSlots.AddRange(slots);
+            Invalidate(false);
         }
 
         public void SyncTimerWithHostVisibility(bool formVisible)
@@ -446,14 +440,11 @@ namespace PassionRemote
                 }
             }
 
-            foreach (var logo in _logos)
-            {
-                if (!logo.IsDisposed && logo.Visible) logo.SetPhase(_elapsedSec);
-            }
-            Invalidate();
+            // Chỉ Invalidate(false) chính bề mặt nền + logo (KHÔNG ép vẽ lại các control con -> 0% chớp!)
+            Invalidate(false);
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e)
+        protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e.Graphics.Clear(Theme.BgRoot);
@@ -461,6 +452,14 @@ namespace PassionRemote
 
             string season = Theme.CurrentSeason ?? "Default";
             bool dark = Theme.IsDarkTheme;
+
+            // Đường ngăn dọc giữa 2 cột (Host)
+            if (DrawCenterDivider && ClientSize.Width > 300)
+            {
+                int midX = ClientSize.Width / 2;
+                using (var pen = new Pen(Color.FromArgb(140, Theme.Border), 1f))
+                    e.Graphics.DrawLine(pen, midX, 64, midX, Math.Max(120, ClientSize.Height - 48));
+            }
 
             // Trang trí góc trên cho Giáng sinh (dây đèn ấm) hoặc Tết (2 đèn lồng đung đưa)
             if (string.Equals(season, "Christmas", StringComparison.OrdinalIgnoreCase))
@@ -512,13 +511,20 @@ namespace PassionRemote
                 }
                 else
                 {
-                    // Mặc định: hạt sao nhỏ lấp lánh nhẹ
                     float twinkle = (float)(0.45 + 0.55 * Math.Abs(Math.Sin(_elapsedSec * 1.6 + p.Phase)));
                     int ta = Math.Max(20, (int)(a * 0.48f * twinkle));
                     Color sCol = (p.Kind == 0) ? Color.FromArgb(ta, 96, 165, 250) : Color.FromArgb(ta, 251, 113, 133);
                     using (var br = new SolidBrush(sCol))
                         e.Graphics.FillEllipse(br, px, py, p.Size * 0.42f, p.Size * 0.42f);
                 }
+            }
+
+            // Vẽ trực tiếp các Logo Passion Star bay lơ lửng ngay trên lớp double-buffer (0% cắt mép, 0% chớp!)
+            for (int i = 0; i < _logoSlots.Count; i++)
+            {
+                var slot = _logoSlots[i];
+                float bobY = (float)(Math.Sin((_elapsedSec + slot.PhaseOffset) * 2.2) * 5.8);
+                PassionStarLogoArt.DrawBrandLogo(e.Graphics, slot.Bounds, slot.IsStartVariant, bobY, _elapsedSec + slot.PhaseOffset);
             }
         }
 
