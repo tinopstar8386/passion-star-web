@@ -256,9 +256,15 @@ namespace PassionRemote
                     PollOwnCommands();
 
                     // 3. Auto-sleep Cloudflare Tunnel if idle for >5 minutes after waking on demand
+                    // IMPORTANT: Check TotalActiveRemoteSessions (includes silent Trợ lí sessions!) so we NEVER kill tunnel mid-view!
                     if (!_isHostMode && _tunnelManager != null && _tunnelManager.IsRunning && _tunnelActivatedAtMs > 0)
                     {
-                        if (_activeRemoteSessions <= 0 && (now - _tunnelActivatedAtMs) > 5 * 60 * 1000)
+                        int realActiveSessions = _hostServer != null ? _hostServer.TotalActiveRemoteSessions : _activeRemoteSessions;
+                        if (realActiveSessions > 0)
+                        {
+                            _tunnelActivatedAtMs = now;
+                        }
+                        else if ((now - _tunnelActivatedAtMs) > 5 * 60 * 1000)
                         {
                             Log("Tự động tắt đường hầm Internet sau 5 phút không dùng (tiết kiệm tài nguyên).");
                             _tunnelManager.StopTunnel();
@@ -712,19 +718,52 @@ namespace PassionRemote
             }
         }
 
-        public string RequestWakeTunnel(string targetMachineId, int timeoutSeconds = 35, bool silent = false)
+        private static bool IsTunnelUrlReachable(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return false;
+            try
+            {
+                string checkUrl = url.Trim();
+                if (checkUrl.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
+                    checkUrl = "https://" + checkUrl.Substring(6);
+                else if (checkUrl.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
+                    checkUrl = "http://" + checkUrl.Substring(5);
+                if (checkUrl.EndsWith("/ws", StringComparison.OrdinalIgnoreCase))
+                    checkUrl = checkUrl.Substring(0, checkUrl.Length - 3);
+
+                var req = (HttpWebRequest)WebRequest.Create(checkUrl);
+                req.Method = "GET";
+                req.Timeout = 3500;
+                req.ReadWriteTimeout = 3500;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    int code = (int)resp.StatusCode;
+                    return code >= 200 && code < 500;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public string RequestWakeTunnel(string targetMachineId, int timeoutSeconds = 35, bool silent = false, bool forceRefresh = false)
         {
             try
             {
-                // First check if a fresh tunnel (<4 min old) is already up
-                var existing = GetDocumentRaw(targetMachineId);
-                if (existing != null)
+                // First check if a fresh tunnel (<4 min old) is already up AND actually reachable!
+                if (!forceRefresh)
                 {
-                    long tTime = GetLong(existing, "tunnelTimeUtc");
-                    string existingUrl = DecryptString(GetStr(existing, "tunnelUrlEnc"));
-                    if (!string.IsNullOrEmpty(existingUrl) && (UtcNowMs() - tTime) < 4 * 60 * 1000)
+                    var existing = GetDocumentRaw(targetMachineId);
+                    if (existing != null)
                     {
-                        return existingUrl;
+                        long tTime = GetLong(existing, "tunnelTimeUtc");
+                        string existingUrl = DecryptString(GetStr(existing, "tunnelUrlEnc"));
+                        if (!string.IsNullOrEmpty(existingUrl) && (UtcNowMs() - tTime) < 4 * 60 * 1000)
+                        {
+                            if (IsTunnelUrlReachable(existingUrl))
+                                return existingUrl;
+                        }
                     }
                 }
 
@@ -743,7 +782,16 @@ namespace PassionRemote
                     if (GetStr(fields, "tunnelDoneId") == reqId)
                     {
                         string url = DecryptString(GetStr(fields, "tunnelUrlEnc"));
-                        if (!string.IsNullOrEmpty(url)) return url;
+                        if (!string.IsNullOrEmpty(url))
+                        {
+                            // Wait briefly for Cloudflare quick-tunnel DNS/edge routing to become reachable
+                            for (int p = 0; p < 4; p++)
+                            {
+                                if (IsTunnelUrlReachable(url)) return url;
+                                Thread.Sleep(1000);
+                            }
+                            return url;
+                        }
                         return null;
                     }
                 }

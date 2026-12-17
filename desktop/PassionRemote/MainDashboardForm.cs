@@ -2382,7 +2382,10 @@ namespace PassionRemote
                         if (!string.IsNullOrEmpty(tunnelUrl))
                         {
                             if (_lblDetailFeedback != null) { _lblDetailFeedback.ForeColor = Theme.Success; _lblDetailFeedback.Text = "Đã mở đường hầm Internet — đang kết nối ✓"; }
-                            OpenRemoteToPeer(dev.DisplayName, tunnelUrl, dev.Port, secret, viewOnly, silentMode, rememberCode);
+                            string devIdCopy = dev.MachineId;
+                            bool silentCopy = silentMode;
+                            OpenRemoteToPeer(dev.DisplayName, tunnelUrl, dev.Port, secret, viewOnly, silentMode, rememberCode,
+                                () => _cloudSync.RequestWakeTunnel(devIdCopy, 38, silentCopy, true));
                         }
                         else
                         {
@@ -2633,7 +2636,7 @@ namespace PassionRemote
             }) { IsBackground = true }.Start();
         }
 
-        private void OpenRemoteToPeer(string name, string address, int port, string pin, bool viewOnly, bool silentMode, bool rememberCode)
+        private void OpenRemoteToPeer(string name, string address, int port, string pin, bool viewOnly, bool silentMode, bool rememberCode, Func<string> refreshAddressCallback = null)
         {
             if (string.IsNullOrEmpty(pin))
             {
@@ -2642,7 +2645,7 @@ namespace PassionRemote
                 pin = ch.RequestPartnerApproval ? RemoteClientSession.PartnerApprovalToken : ch.SecurityCode;
                 rememberCode = !ch.RequestPartnerApproval && ch.RememberCode;
             }
-            var viewer = new RemoteViewerForm(_config, name, address, port, pin, (pN, pA, pP) => OpenChatWithPeer(pN, pA, pP, null), viewOnly, silentMode, rememberCode);
+            var viewer = new RemoteViewerForm(_config, name, address, port, pin, (pN, pA, pP) => OpenChatWithPeer(pN, pA, pP, null), viewOnly, silentMode, rememberCode, refreshAddressCallback);
             viewer.Show();
         }
 

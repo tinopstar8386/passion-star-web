@@ -462,6 +462,20 @@ namespace PassionRemote
             stream.Flush();
         }
 
+        public int TotalActiveRemoteSessions
+        {
+            get
+            {
+                int total = 0;
+                lock (_sessionsLock)
+                {
+                    foreach (var s in _activeSessions)
+                        if (s.IsAuthenticatedRemote) total++;
+                }
+                return total;
+            }
+        }
+
         internal void NotifyRemoteCount()
         {
             int count = 0;

@@ -129,6 +129,7 @@ namespace PassionRemote
 
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
             bool urlFound = false;
+            bool edgeRegistered = false;
 
             Action<string> inspectLine = (line) =>
             {
@@ -140,11 +141,11 @@ namespace PassionRemote
                     {
                         urlFound = true;
                         PublicUrl = m.Value;
-                        _isStarting = false;
-                        RaiseStatus("Đã bật Internet: " + PublicUrl);
-                        var ready = TunnelReady;
-                        if (ready != null) ready(PublicUrl);
                     }
+                }
+                if (line.IndexOf("Registered tunnel connection", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    edgeRegistered = true;
                 }
             };
 
@@ -171,6 +172,17 @@ namespace PassionRemote
             for (int i = 0; i < 250 && !urlFound && !proc.HasExited; i++)
             {
                 Thread.Sleep(100);
+            }
+
+            if (urlFound && !proc.HasExited)
+            {
+                // Wait up to 4 seconds for Cloudflare edge connection registration so Host does not hit DNS/530 errors
+                for (int i = 0; i < 40 && !edgeRegistered && !proc.HasExited; i++)
+                    Thread.Sleep(100);
+                _isStarting = false;
+                RaiseStatus("Đã bật Internet: " + PublicUrl);
+                var ready = TunnelReady;
+                if (ready != null) ready(PublicUrl);
             }
 
             if (!urlFound)

@@ -442,13 +442,29 @@ namespace PassionRemote
         public static WebSocketClientTransport Connect(string url, int timeoutMs)
         {
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288 | SecurityProtocolType.Tls12;
-            var ws = new ClientWebSocket();
-            ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
-            using (var cts = new CancellationTokenSource(timeoutMs))
+            Exception lastEx = null;
+            int maxAttempts = url.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0 ? 1 : 3;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                ws.ConnectAsync(new Uri(url), cts.Token).GetAwaiter().GetResult();
+                var ws = new ClientWebSocket();
+                try
+                {
+                    ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(12);
+                    using (var cts = new CancellationTokenSource(timeoutMs))
+                    {
+                        ws.ConnectAsync(new Uri(url), cts.Token).GetAwaiter().GetResult();
+                    }
+                    return new WebSocketClientTransport(ws, url);
+                }
+                catch (Exception ex)
+                {
+                    lastEx = ex;
+                    try { ws.Dispose(); } catch { }
+                    if (attempt < maxAttempts)
+                        Thread.Sleep(attempt == 1 ? 1200 : 2200);
+                }
             }
-            return new WebSocketClientTransport(ws, url);
+            throw lastEx ?? new IOException("Không thể kết nối WebSocket tới máy đích.");
         }
 
         public override bool IsConnected

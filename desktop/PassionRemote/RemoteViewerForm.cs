@@ -12,12 +12,13 @@ namespace PassionRemote
     {
         private readonly AppConfig _config;
         private readonly string _targetName;
-        private readonly string _targetAddress;
+        private string _targetAddress;
         private readonly int _targetPort;
         private string _pin;
         private bool _rememberPinOnSuccess;
         private readonly bool _silentMode;
         private readonly Action<string, string, int> _openChatCallback;
+        private readonly Func<string> _refreshAddressCallback;
 
         private RemoteClientSession _session;
         private readonly Panel _toolbar;
@@ -30,10 +31,13 @@ namespace PassionRemote
         private readonly RoundButton _btnAudio;
         private readonly PillDropdown _ddVolume;
         private readonly Label _lblOverlay;
+        private readonly RoundButton _btnReconnect;
 
         private WaveOutAudioPlayer _audioPlayer;
         private bool _audioEnabled = false; // Mặc định tắt tiếng khi mở xem màn hình
         private int _audioPacketsReceived;
+        private int _autoReconnectCount;
+        private volatile bool _userClosing;
         private int _currentMonitor = 0;
         private QualityPreset _currentPreset;
         private bool _viewOnly;
@@ -53,7 +57,8 @@ namespace PassionRemote
             Action<string, string, int> openChatCallback,
             bool viewOnly = false,
             bool silentMode = false,
-            bool rememberPinOnSuccess = false)
+            bool rememberPinOnSuccess = false,
+            Func<string> refreshAddressCallback = null)
         {
             _config = config;
             _targetName = string.IsNullOrEmpty(targetName) ? targetAddress : targetName;
@@ -63,6 +68,7 @@ namespace PassionRemote
             _rememberPinOnSuccess = rememberPinOnSuccess;
             _silentMode = silentMode;
             _openChatCallback = openChatCallback;
+            _refreshAddressCallback = refreshAddressCallback;
             _viewOnly = viewOnly;
 
             _currentPreset = NetworkHelpers.IsWebSocketAddress(targetAddress)
@@ -280,16 +286,39 @@ namespace PassionRemote
                 AutoSize = false,
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleCenter,
-                BackColor = Color.Transparent
+                BackColor = Color.FromArgb(200, 14, 16, 22)
             };
+            _btnReconnect = new RoundButton
+            {
+                Text = "↻ Kết nối lại ngay",
+                Font = Theme.FontBold(9.5f),
+                NormalColor = Theme.Accent,
+                HoverColor = Theme.AccentHover,
+                Size = new Size(168, 38),
+                Visible = false
+            };
+            _btnReconnect.Click += (s, e) =>
+            {
+                _autoReconnectCount = 0;
+                _btnReconnect.Visible = false;
+                StartConnectAsync(true);
+            };
+            _canvas.SizeChanged += (s, e) =>
+            {
+                if (_btnReconnect != null)
+                    _btnReconnect.Location = new Point((_canvas.ClientSize.Width - _btnReconnect.Width) / 2, (_canvas.ClientSize.Height / 2) + 54);
+            };
+            _canvas.Controls.Add(_btnReconnect);
             _canvas.Controls.Add(_lblOverlay);
+            _btnReconnect.BringToFront();
 
             Controls.Add(_canvas);
             Controls.Add(_toolbar);
 
-            Shown += (s, e) => StartConnectAsync();
+            Shown += (s, e) => StartConnectAsync(false);
             FormClosing += (s, e) =>
             {
+                _userClosing = true;
                 if (_session != null)
                 {
                     try { _session.SetRemoteAudioEnabled(false); } catch { }
@@ -346,8 +375,11 @@ namespace PassionRemote
             _btnAudio.Invalidate();
         }
 
-        private void StartConnectAsync()
+        private void StartConnectAsync(bool refreshTunnelFirst = false)
         {
+            if (IsDisposed || _userClosing) return;
+            _btnReconnect.Visible = false;
+            _lblOverlay.Visible = true;
             if (_pin == RemoteClientSession.PartnerApprovalToken)
             {
                 _lblOverlay.ForeColor = Theme.Accent;
@@ -357,14 +389,29 @@ namespace PassionRemote
             else
             {
                 _lblOverlay.ForeColor = Theme.TextSecondary;
-                _lblOverlay.Text = "Đang thiết lập kết nối bảo mật AES-256 tới " + _targetName + "...";
-                _lblStats.Text = "Đang kết nối tới " + _targetName + "...";
+                _lblOverlay.Text = refreshTunnelFirst
+                    ? ("Đang làm mới đường hầm Internet và kết nối lại tới " + _targetName + "...")
+                    : ("Đang thiết lập kết nối bảo mật AES-256 tới " + _targetName + "...");
+                _lblStats.Text = refreshTunnelFirst ? "Đang kết nối lại..." : ("Đang kết nối tới " + _targetName + "...");
             }
 
             var t = new Thread(() =>
             {
                 try
                 {
+                    if (_session != null)
+                    {
+                        try { _session.Dispose(); } catch { }
+                        _session = null;
+                    }
+
+                    if (refreshTunnelFirst && _refreshAddressCallback != null)
+                    {
+                        string freshUrl = _refreshAddressCallback();
+                        if (!string.IsNullOrEmpty(freshUrl))
+                            _targetAddress = freshUrl;
+                    }
+
                     var sess = new RemoteClientSession(_config);
                     sess.FrameUpdated += OnFrameUpdated;
                     sess.StatsUpdated += OnStatsUpdated;
@@ -381,6 +428,7 @@ namespace PassionRemote
 
                     sess.ConnectRemote(_targetAddress, _targetPort, _pin, _currentPreset, _silentMode);
                     _session = sess;
+                    _autoReconnectCount = 0;
                     if (_audioEnabled) sess.SetRemoteAudioEnabled(true);
                     string pinToStore = (_rememberPinOnSuccess && _pin != RemoteClientSession.PartnerApprovalToken) ? _pin : null;
                     _config.UpsertSavedPeer(sess.RemoteHostId, sess.RemoteHostName, _targetAddress, _targetPort, pinToStore, null, null, sess.RemoteDeviceCode, true);
@@ -389,6 +437,7 @@ namespace PassionRemote
                     {
                         if (IsDisposed) return;
                         _lblOverlay.Visible = false;
+                        _btnReconnect.Visible = false;
                         Text = (_silentMode ? "[NGẦM] " : (_viewOnly ? "[CHỈ XEM] " : "")) + "PassionRemote — " + _targetName + " (" + _targetAddress + ")";
                         _canvas.AttachSession(sess);
 
@@ -412,7 +461,7 @@ namespace PassionRemote
                         {
                             _pin = retry.RequestPartnerApproval ? RemoteClientSession.PartnerApprovalToken : retry.SecurityCode;
                             _rememberPinOnSuccess = !retry.RequestPartnerApproval && retry.RememberCode;
-                            StartConnectAsync();
+                            StartConnectAsync(false);
                         }
                         else
                         {
@@ -422,17 +471,39 @@ namespace PassionRemote
                 }
                 catch (Exception ex)
                 {
+                    if (!_userClosing && !IsDisposed && _refreshAddressCallback != null && !refreshTunnelFirst && _autoReconnectCount < 1)
+                    {
+                        _autoReconnectCount++;
+                        Thread.Sleep(800);
+                        try { BeginInvoke(new Action(() => StartConnectAsync(true))); } catch { }
+                        return;
+                    }
                     BeginInvoke(new Action(() =>
                     {
                         if (IsDisposed) return;
+                        string friendly = FormatFriendlyConnectionError(ex.Message);
+                        _lblOverlay.Visible = true;
                         _lblOverlay.ForeColor = Theme.Danger;
-                        _lblOverlay.Text = "Không thể kết nối: " + ex.Message + "\n\nKiểm tra lại địa chỉ, mã bảo mật hoặc đảm bảo PassionRemote đang chạy trên máy đích.";
+                        _lblOverlay.Text = "Không thể kết nối: " + friendly + "\n\nĐường hầm Internet tạm thời chưa sẵn sàng hoặc máy đích vừa đổi mạng.";
+                        _btnReconnect.Location = new Point((_canvas.ClientSize.Width - _btnReconnect.Width) / 2, (_canvas.ClientSize.Height / 2) + 54);
+                        _btnReconnect.Visible = true;
+                        _btnReconnect.BringToFront();
                         _lblStats.ForeColor = Theme.Danger;
                         _lblStats.Text = "Kết nối thất bại";
                     }));
                 }
             }) { IsBackground = true, Name = "ViewerConnect" };
             t.Start();
+        }
+
+        private static string FormatFriendlyConnectionError(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "Mất tín hiệu từ máy đích.";
+            if (raw.IndexOf("Unable to connect to the remote server", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "Đường hầm Internet (Cloudflare Tunnel) cũ đã đóng hoặc chưa kịp mở xong.";
+            if (raw.IndexOf("closed the WebSocket connection", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "Đường hầm Internet (Cloudflare Tunnel) vừa bị ngắt kết nối đột ngột.";
+            return raw;
         }
 
         private void OnFrameUpdated()
@@ -481,15 +552,41 @@ namespace PassionRemote
 
         private void OnSessionDisconnected(string reason)
         {
-            if (IsDisposed) return;
+            if (IsDisposed || _userClosing) return;
             try
             {
                 BeginInvoke(new Action(() =>
                 {
-                    if (IsDisposed) return;
+                    if (IsDisposed || _userClosing) return;
+                    string friendly = FormatFriendlyConnectionError(reason);
+
+                    if (_autoReconnectCount < 3)
+                    {
+                        _autoReconnectCount++;
+                        _lblOverlay.Visible = true;
+                        _lblOverlay.ForeColor = Theme.Warning;
+                        _lblOverlay.Text = friendly + "\n\nĐang tự động kết nối lại (lần " + _autoReconnectCount + "/3)...";
+                        _lblStats.ForeColor = Theme.Warning;
+                        _lblStats.Text = "Đang tự kết nối lại (" + _autoReconnectCount + "/3)...";
+
+                        var retryTimer = new System.Windows.Forms.Timer { Interval = 1500 };
+                        retryTimer.Tick += (ts, te) =>
+                        {
+                            retryTimer.Stop();
+                            retryTimer.Dispose();
+                            if (!IsDisposed && !_userClosing)
+                                StartConnectAsync(_refreshAddressCallback != null);
+                        };
+                        retryTimer.Start();
+                        return;
+                    }
+
                     _lblOverlay.Visible = true;
                     _lblOverlay.ForeColor = Theme.Warning;
-                    _lblOverlay.Text = reason;
+                    _lblOverlay.Text = friendly + "\n\nBấm nút bên dưới để mở lại kết nối ngay.";
+                    _btnReconnect.Location = new Point((_canvas.ClientSize.Width - _btnReconnect.Width) / 2, (_canvas.ClientSize.Height / 2) + 54);
+                    _btnReconnect.Visible = true;
+                    _btnReconnect.BringToFront();
                     _lblStats.ForeColor = Theme.Warning;
                     _lblStats.Text = "Đã ngắt kết nối";
                 }));
