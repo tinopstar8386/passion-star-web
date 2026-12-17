@@ -179,6 +179,7 @@ namespace PassionRemote
         private const uint CLSCTX_ALL = 0x17;
         private const int eRender = 0;
         private const int eConsole = 0;
+        private const int eMultimedia = 1;
         private const int AUDCLNT_SHAREMODE_SHARED = 0;
         private const uint AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000;
         private const uint AUDCLNT_BUFFERFLAGS_SILENT = 0x00000002;
@@ -308,7 +309,9 @@ namespace PassionRemote
                     if (enumType == null) break;
                     enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(enumType);
 
-                    int hr = enumerator.GetDefaultAudioEndpoint(eRender, eConsole, out device);
+                    int hr = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out device);
+                    if (hr != 0 || device == null)
+                        hr = enumerator.GetDefaultAudioEndpoint(eRender, eConsole, out device);
                     if (hr != 0 || device == null)
                     {
                         Thread.Sleep(800);
@@ -344,7 +347,7 @@ namespace PassionRemote
                         isFloat = (new Guid(gBytes) == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
                     }
 
-                    if (srcChannels < 1 || srcRate < 8000 || (bitsPerSample != 32 && bitsPerSample != 16))
+                    if (srcChannels < 1 || srcRate < 8000 || (bitsPerSample != 32 && bitsPerSample != 24 && bitsPerSample != 16))
                     {
                         Thread.Sleep(1000);
                         continue;
@@ -430,6 +433,24 @@ namespace PassionRemote
                                         {
                                             l = BitConverter.ToSingle(rawBuf, off);
                                             r = (srcChannels >= 2) ? BitConverter.ToSingle(rawBuf, off + 4) : l;
+                                        }
+                                        else if (!isFloat && bitsPerSample == 32)
+                                        {
+                                            l = BitConverter.ToInt32(rawBuf, off) / 2147483648f;
+                                            r = (srcChannels >= 2) ? (BitConverter.ToInt32(rawBuf, off + 4) / 2147483648f) : l;
+                                        }
+                                        else if (bitsPerSample == 24)
+                                        {
+                                            int il = (rawBuf[off] | (rawBuf[off + 1] << 8) | (rawBuf[off + 2] << 16));
+                                            if ((il & 0x800000) != 0) il |= unchecked((int)0xFF000000);
+                                            l = il / 8388608f;
+                                            if (srcChannels >= 2)
+                                            {
+                                                int ir = (rawBuf[off + 3] | (rawBuf[off + 4] << 8) | (rawBuf[off + 5] << 16));
+                                                if ((ir & 0x800000) != 0) ir |= unchecked((int)0xFF000000);
+                                                r = ir / 8388608f;
+                                            }
+                                            else r = l;
                                         }
                                         else if (bitsPerSample == 16)
                                         {

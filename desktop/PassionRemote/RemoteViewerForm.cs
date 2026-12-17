@@ -33,6 +33,7 @@ namespace PassionRemote
 
         private WaveOutAudioPlayer _audioPlayer;
         private bool _audioEnabled = false; // Mặc định tắt tiếng khi mở xem màn hình
+        private int _audioPacketsReceived;
         private int _currentMonitor = 0;
         private QualityPreset _currentPreset;
         private bool _viewOnly;
@@ -315,12 +316,23 @@ namespace PassionRemote
 
             if (_audioEnabled)
             {
+                Interlocked.Exchange(ref _audioPacketsReceived, 0);
                 _btnAudio.Text = "Loa: Bật";
                 _btnAudio.NormalColor = Theme.Success;
                 _btnAudio.HoverColor = Color.FromArgb(52, 211, 153);
                 _btnAudio.BorderColor = Color.Transparent;
                 _btnAudio.ForeColor = Color.White;
-                FlashStatus("Đã bật nghe âm thanh từ " + _targetName, Theme.Success);
+                FlashStatus("Đang bật âm thanh từ " + _targetName + "...", Theme.Success);
+
+                // If no audio chunk arrives after 2.8s, warn user clearly (e.g. Client still on old <v2.6 or silent)
+                new Thread(() =>
+                {
+                    Thread.Sleep(2800);
+                    if (_audioEnabled && Volatile.Read(ref _audioPacketsReceived) == 0 && !IsDisposed)
+                    {
+                        FlashStatus("Chưa có âm thanh — cần cập nhật Client lên v2.6+ hoặc máy đích chưa phát tiếng", Theme.Warning);
+                    }
+                }) { IsBackground = true }.Start();
             }
             else
             {
@@ -358,6 +370,8 @@ namespace PassionRemote
                     sess.StatsUpdated += OnStatsUpdated;
                     sess.AudioChunkReceived += chunk =>
                     {
+                        if (Interlocked.Increment(ref _audioPacketsReceived) == 1 && _audioEnabled)
+                            FlashStatus("Đang phát âm thanh từ " + _targetName + " ✓", Theme.Success);
                         var player = _audioPlayer;
                         if (player != null && _audioEnabled)
                             player.FeedEncodedPacket(chunk);
