@@ -51,10 +51,11 @@ namespace PassionRemote
                 switch (kind)
                 {
                     case VectorIconKind.NavConnect:
-                        // Clean lightning/bridge arrow icon
-                        g.DrawLine(pen, x + w * 0.25f, y + h * 0.80f, x + w * 0.44f, y + h * 0.20f);
-                        g.DrawLine(pen, x + w * 0.75f, y + h * 0.80f, x + w * 0.56f, y + h * 0.20f);
-                        g.DrawLine(pen, x + w * 0.34f, y + h * 0.58f, x + w * 0.66f, y + h * 0.58f);
+                        // Biểu tượng Ngôi sao 5 cánh Passion Star sắc nét
+                        {
+                            PointF[] starPts = CreateStarPolygon(x + w * 0.50f, y + h * 0.52f, w * 0.44f, w * 0.19f);
+                            g.DrawPolygon(pen, starPts);
+                        }
                         break;
 
                     case VectorIconKind.NavDevices:
@@ -286,49 +287,184 @@ namespace PassionRemote
             }
         }
 
+        public static PointF[] CreateStarPolygon(float cx, float cy, float outerR, float innerR)
+        {
+            var pts = new PointF[10];
+            for (int i = 0; i < 10; i++)
+            {
+                double ang = -Math.PI / 2.0 + i * Math.PI / 5.0;
+                float r = (i % 2 == 0) ? outerR : innerR;
+                pts[i] = new PointF(cx + (float)(Math.Cos(ang) * r), cy + (float)(Math.Sin(ang) * r));
+            }
+            return pts;
+        }
+
+        private static void DrawDiagonalStreak(Graphics g, float x1, float y1, float x2, float y2, float thickness, Color c1, Color c2)
+        {
+            using (var br = new LinearGradientBrush(new PointF(x1, y1), new PointF(x2, y2), c1, c2))
+            using (var pen = new Pen(br, thickness) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawLine(pen, x1, y1, x2, y2);
+            }
+        }
+
+        /// <summary>
+        /// Vẽ icon ứng dụng Passion Star độc quyền (Ngôi sao hồng-cam / xanh băng + vòng quỹ đạo + vệt tốc độ).
+        /// </summary>
+        public static void DrawPassionStarAppIcon(Graphics g, RectangleF b, bool isHost)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float x = b.X, y = b.Y, w = b.Width, h = b.Height;
+            float cx = x + w * 0.50f;
+            float cy = y + h * 0.52f;
+            float s = Math.Min(w, h);
+
+            Color bg1 = isHost ? Color.FromArgb(14, 21, 38) : Color.FromArgb(15, 29, 52);
+            Color bg2 = isHost ? Color.FromArgb(24, 34, 58) : Color.FromArgb(22, 46, 78);
+
+            using (var bgPath = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + 2, y + 2, w - 4, h - 4)), (int)(s * 0.26f)))
+            using (var bgBrush = new LinearGradientBrush(b, bg1, bg2, 45f))
+            {
+                g.FillPath(bgBrush, bgPath);
+            }
+
+            // Vệt tốc độ chéo góc 32 độ mang dấu ấn Passion Star
+            Color streakA = isHost ? Color.FromArgb(56, 189, 248) : Color.FromArgb(255, 64, 129);
+            Color streakB = isHost ? Color.FromArgb(14, 165, 233) : Color.FromArgb(255, 138, 76);
+            DrawDiagonalStreak(g, x + w * 0.14f, y + h * 0.72f, x + w * 0.56f, y + h * 0.44f, s * 0.085f, streakA, streakB);
+            DrawDiagonalStreak(g, x + w * 0.18f, y + h * 0.83f, x + w * 0.52f, y + h * 0.60f, s * 0.065f, streakB, streakA);
+
+            // Vòng tròn năng lượng bao quanh sao
+            using (var ringBr = new LinearGradientBrush(b, Color.FromArgb(255, 152, 67), Color.FromArgb(255, 42, 109), 50f))
+            using (var ringPen = new Pen(ringBr, s * 0.055f))
+            {
+                g.DrawEllipse(ringPen, cx - s * 0.30f, cy - s * 0.30f, s * 0.60f, s * 0.60f);
+            }
+
+            // Ngôi sao 5 cánh Passion Star (viền sáng + thân gradient hồng-cam + lõi tối sâu)
+            PointF[] outerStar = CreateStarPolygon(cx, cy, s * 0.36f, s * 0.155f);
+            PointF[] midStar = CreateStarPolygon(cx, cy, s * 0.29f, s * 0.125f);
+            PointF[] coreStar = CreateStarPolygon(cx, cy, s * 0.145f, s * 0.064f);
+
+            using (var darkRim = new SolidBrush(Color.FromArgb(13, 21, 34)))
+                g.FillPolygon(darkRim, outerStar);
+
+            using (var rimPen = new Pen(Color.FromArgb(215, 232, 248), Math.Max(1.1f, s * 0.025f)) { LineJoin = LineJoin.Round })
+                g.DrawPolygon(rimPen, outerStar);
+
+            Color starTop = isHost ? Color.FromArgb(255, 136, 62) : Color.FromArgb(56, 189, 248);
+            Color starBot = isHost ? Color.FromArgb(255, 34, 96) : Color.FromArgb(37, 99, 235);
+            using (var starBr = new LinearGradientBrush(new RectangleF(cx - s * 0.32f, cy - s * 0.32f, s * 0.64f, s * 0.64f), starTop, starBot, 90f))
+                g.FillPolygon(starBr, midStar);
+
+            using (var coreBr = new SolidBrush(Color.FromArgb(13, 21, 34)))
+                g.FillPolygon(coreBr, coreStar);
+        }
+
+        /// <summary>
+        /// Vẽ đồ họa Hero phong cách logo Passion Star riêng biệt cho trang chính (thay hoàn toàn máy bay giấy AnyViewer).
+        /// </summary>
         public static void DrawPaperPlaneHero(Graphics g, RectangleF b, bool isLeftAccept)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float x = b.X, y = b.Y, w = b.Width, h = b.Height;
+            float cx = x + w * 0.50f;
+            float cy = y + h * 0.48f;
+            float s = Math.Min(w, h);
 
-            Color cTop = Theme.IsDarkTheme ? Color.FromArgb(88, 128, 212) : Color.FromArgb(196, 216, 252);
-            Color cMid = Theme.IsDarkTheme ? Color.FromArgb(56, 86, 152) : Color.FromArgb(158, 192, 248);
-            Color cBot = Theme.IsDarkTheme ? Color.FromArgb(40, 62, 114) : Color.FromArgb(128, 170, 244);
+            Color navyDark = Theme.IsDarkTheme ? Color.FromArgb(14, 21, 34) : Color.FromArgb(18, 28, 45);
+            Color silverEdge = Theme.IsDarkTheme ? Color.FromArgb(172, 194, 214) : Color.FromArgb(94, 118, 144);
+            Color coralTop = Color.FromArgb(255, 142, 66);
+            Color neonPink = Color.FromArgb(255, 38, 98);
+            Color skyLight = Color.FromArgb(72, 206, 255);
+            Color skyDeep = Color.FromArgb(14, 145, 248);
+            Color dotInk = Theme.IsDarkTheme ? Color.FromArgb(116, 134, 158) : Color.FromArgb(26, 39, 58);
 
-            // Soft ground shadow
-            using (var shBr = new SolidBrush(Theme.IsDarkTheme ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(18, 37, 99, 235)))
-                g.FillEllipse(shBr, x + w * 0.22f, y + h * 0.80f, w * 0.56f, h * 0.14f);
+            // Bóng mềm nhẹ bên dưới
+            using (var shBr = new SolidBrush(Theme.IsDarkTheme ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(22, 15, 23, 42)))
+                g.FillEllipse(shBr, cx - s * 0.36f, y + h * 0.85f, s * 0.72f, s * 0.12f);
 
-            using (var bTop = new SolidBrush(cTop))
-            using (var bMid = new SolidBrush(cMid))
-            using (var bBot = new SolidBrush(cBot))
+            if (isLeftAccept)
             {
-                if (isLeftAccept)
-                {
-                    // Tilted paper plane pointing bottom-left (matches AnyViewer Accept Control hero)
-                    PointF tip = new PointF(x + w * 0.14f, y + h * 0.78f);
-                    PointF topWing = new PointF(x + w * 0.40f, y + h * 0.14f);
-                    PointF rightWing = new PointF(x + w * 0.86f, y + h * 0.46f);
-                    PointF foldMid = new PointF(x + w * 0.56f, y + h * 0.52f);
-                    PointF foldLow = new PointF(x + w * 0.48f, y + h * 0.64f);
+                // BÊN TRÁI (CHẤP NHẬN ĐIỀU KHIỂN): Huy hiệu Passion Star Orbit — Ngôi sao trung tâm trong vòng quỹ đạo + vệt tín hiệu đón vào
+                // 3 vệt tốc độ chéo góc trái-dưới -> phải-trên giống logo Passion Star
+                DrawDiagonalStreak(g, cx - s * 0.52f, cy + s * 0.24f, cx + s * 0.24f, cy - s * 0.20f, s * 0.082f, skyLight, skyDeep);
+                DrawDiagonalStreak(g, cx - s * 0.48f, cy + s * 0.34f, cx + s * 0.16f, cy - s * 0.04f, s * 0.072f, skyDeep, Color.FromArgb(37, 99, 235));
 
-                    g.FillPolygon(bTop, new[] { tip, topWing, foldMid });
-                    g.FillPolygon(bMid, new[] { tip, foldMid, rightWing });
-                    g.FillPolygon(bBot, new[] { foldMid, foldLow, rightWing });
-                }
-                else
-                {
-                    // Tilted paper plane pointing top-right (matches AnyViewer Start Control hero)
-                    PointF tip = new PointF(x + w * 0.88f, y + h * 0.16f);
-                    PointF leftWing = new PointF(x + w * 0.12f, y + h * 0.48f);
-                    PointF botWing = new PointF(x + w * 0.62f, y + h * 0.84f);
-                    PointF foldMid = new PointF(x + w * 0.44f, y + h * 0.58f);
-                    PointF foldLow = new PointF(x + w * 0.46f, y + h * 0.76f);
+                // Vệt động lực ngắn góc phải trên
+                DrawDiagonalStreak(g, cx + s * 0.34f, cy - s * 0.26f, cx + s * 0.48f, cy - s * 0.35f, s * 0.052f, dotInk, dotInk);
+                DrawDiagonalStreak(g, cx + s * 0.38f, cy - s * 0.14f, cx + s * 0.50f, cy - s * 0.22f, s * 0.052f, dotInk, dotInk);
 
-                    g.FillPolygon(bTop, new[] { tip, leftWing, foldMid });
-                    g.FillPolygon(bMid, new[] { tip, foldMid, botWing });
-                    g.FillPolygon(bBot, new[] { foldMid, foldLow, botWing });
+                // Vòng tròn quỹ đạo kép (ngoài tối, giữa gradient cam->hồng)
+                float ringR = s * 0.35f;
+                using (var outerRingPen = new Pen(navyDark, s * 0.105f))
+                    g.DrawEllipse(outerRingPen, cx - ringR, cy - ringR, ringR * 2, ringR * 2);
+                using (var ringGrad = new LinearGradientBrush(new RectangleF(cx - ringR, cy - ringR, ringR * 2, ringR * 2), coralTop, neonPink, 45f))
+                using (var ringPen = new Pen(ringGrad, s * 0.062f))
+                    g.DrawEllipse(ringPen, cx - ringR, cy - ringR, ringR * 2, ringR * 2);
+
+                // Các chấm sao vệ tinh
+                using (var dBr = new SolidBrush(dotInk))
+                {
+                    g.FillEllipse(dBr, cx - s * 0.46f, cy + s * 0.02f, s * 0.062f, s * 0.062f);
+                    g.FillEllipse(dBr, cx + s * 0.42f, cy + s * 0.06f, s * 0.058f, s * 0.058f);
                 }
+                using (var sparkBr = new SolidBrush(coralTop))
+                {
+                    g.FillEllipse(sparkBr, cx - s * 0.18f, cy - s * 0.21f, s * 0.036f, s * 0.036f);
+                    g.FillEllipse(sparkBr, cx - s * 0.12f, cy - s * 0.25f, s * 0.028f, s * 0.028f);
+                }
+
+                // Ngôi sao 5 cánh Passion Star chính giữa
+                PointF[] starOuter = CreateStarPolygon(cx, cy + s * 0.02f, s * 0.42f, s * 0.175f);
+                PointF[] starInner = CreateStarPolygon(cx, cy + s * 0.02f, s * 0.32f, s * 0.132f);
+                PointF[] starCore = CreateStarPolygon(cx, cy + s * 0.02f, s * 0.155f, s * 0.068f);
+
+                using (var brDark = new SolidBrush(navyDark)) g.FillPolygon(brDark, starOuter);
+                using (var penSilver = new Pen(silverEdge, 1.8f) { LineJoin = LineJoin.Round }) g.DrawPolygon(penSilver, starOuter);
+                using (var brStar = new LinearGradientBrush(new RectangleF(cx - s * 0.34f, cy - s * 0.34f, s * 0.68f, s * 0.68f), coralTop, neonPink, 90f))
+                    g.FillPolygon(brStar, starInner);
+                using (var brCore = new SolidBrush(navyDark)) g.FillPolygon(brCore, starCore);
+            }
+            else
+            {
+                // BÊN PHẢI (BẮT ĐẦU ĐIỀU KHIỂN): Passion Star Comet — Ngôi sao phóng vút chéo lên trên kéo theo 3 vệt tốc độ xanh-hồng
+                float scx = cx + s * 0.10f;
+                float scy = cy - s * 0.05f;
+
+                // 3 dải đuôi tốc độ chéo mạnh mẽ phóng từ góc trái-dưới lên ngôi sao
+                DrawDiagonalStreak(g, cx - s * 0.48f, cy + s * 0.28f, scx - s * 0.06f, scy + s * 0.02f, s * 0.092f, skyLight, skyDeep);
+                DrawDiagonalStreak(g, cx - s * 0.42f, cy + s * 0.38f, scx + s * 0.02f, scy + s * 0.10f, s * 0.075f, skyDeep, Color.FromArgb(47, 107, 255));
+                DrawDiagonalStreak(g, cx - s * 0.34f, cy + s * 0.14f, scx - s * 0.08f, scy - s * 0.06f, s * 0.058f, coralTop, neonPink);
+
+                // Vòng cung xung lực mở hướng phóng (không đóng kín để tạo cảm giác chuyển động tới đối tác)
+                float arcR = s * 0.34f;
+                using (var arcPen = new Pen(new LinearGradientBrush(new RectangleF(scx - arcR, scy - arcR, arcR * 2, arcR * 2), skyLight, neonPink, 35f), s * 0.048f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    g.DrawArc(arcPen, scx - arcR, scy - arcR, arcR * 2, arcR * 2, -135, 165);
+                }
+
+                // Các hạt sáng bay theo
+                using (var b1 = new SolidBrush(skyLight))
+                    g.FillEllipse(b1, cx - s * 0.50f, cy + s * 0.10f, s * 0.056f, s * 0.056f);
+                using (var b2 = new SolidBrush(neonPink))
+                    g.FillEllipse(b2, scx + s * 0.36f, scy - s * 0.24f, s * 0.052f, s * 0.052f);
+                using (var b3 = new SolidBrush(coralTop))
+                    g.FillEllipse(b3, scx + s * 0.32f, scy + s * 0.24f, s * 0.044f, s * 0.044f);
+
+                // Ngôi sao 5 cánh Passion Star đang phóng
+                PointF[] starOuter = CreateStarPolygon(scx, scy, s * 0.36f, s * 0.155f);
+                PointF[] starInner = CreateStarPolygon(scx, scy, s * 0.275f, s * 0.118f);
+                PointF[] starCore = CreateStarPolygon(scx, scy, s * 0.132f, s * 0.058f);
+
+                using (var brDark = new SolidBrush(navyDark)) g.FillPolygon(brDark, starOuter);
+                using (var penSilver = new Pen(silverEdge, 1.8f) { LineJoin = LineJoin.Round }) g.DrawPolygon(penSilver, starOuter);
+                using (var brStar = new LinearGradientBrush(new RectangleF(scx - s * 0.30f, scy - s * 0.30f, s * 0.60f, s * 0.60f), skyLight, Color.FromArgb(47, 107, 255), 60f))
+                    g.FillPolygon(brStar, starInner);
+                // Điểm nhấn cam-hồng nhỏ ở lõi sao tạo đồng bộ thương hiệu
+                using (var brCoreRing = new Pen(neonPink, 1.8f) { LineJoin = LineJoin.Round })
+                    g.DrawPolygon(brCoreRing, starCore);
+                using (var brCore = new SolidBrush(navyDark)) g.FillPolygon(brCore, starCore);
             }
         }
     }

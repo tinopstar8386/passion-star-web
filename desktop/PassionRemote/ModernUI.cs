@@ -173,34 +173,7 @@ namespace PassionRemote
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.Transparent);
-
-                Color c1 = Color.FromArgb(47, 107, 255);
-                Color c2 = Color.FromArgb(29, 78, 216);
-
-                using (var bgPath = CreateRoundRect(new Rectangle(2, 2, 60, 60), 16))
-                using (var bgBrush = new LinearGradientBrush(new Rectangle(0, 0, 64, 64), c1, c2, 45f))
-                {
-                    g.FillPath(bgBrush, bgPath);
-                }
-
-                // Clean AnyViewer-inspired split geometric chevron/A mark
-                using (var white = new SolidBrush(Color.White))
-                {
-                    g.FillPolygon(white, new[]
-                    {
-                        new PointF(30f, 14f),
-                        new PointF(14f, 48f),
-                        new PointF(24f, 48f),
-                        new PointF(30f, 32f)
-                    });
-                    g.FillPolygon(white, new[]
-                    {
-                        new PointF(34f, 14f),
-                        new PointF(50f, 48f),
-                        new PointF(40f, 48f),
-                        new PointF(34f, 32f)
-                    });
-                }
+                VectorIconRenderer.DrawPassionStarAppIcon(g, new RectangleF(0, 0, 64, 64), AppRoleState.IsCompiledAsHost);
 
                 IntPtr hIcon = bmp.GetHicon();
                 Icon clone = (Icon)Icon.FromHandle(hIcon).Clone();

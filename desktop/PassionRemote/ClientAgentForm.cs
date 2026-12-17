@@ -284,21 +284,14 @@ namespace PassionRemote
                 BackColor = Color.Transparent,
                 Cursor = Cursors.Hand
             };
-            lblVer.Click += (s, e) => OnSecretVersionTapped();
+            lblVer.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) OnSecretVersionTapped(); };
 
             var wifiPanel = new Panel { Location = new Point(26, 54), Size = new Size(22, 18), BackColor = Color.Transparent };
             wifiPanel.Paint += (s, pe) => VectorIconRenderer.Draw(pe.Graphics, VectorIconKind.WifiSignal, new RectangleF(1, 0, 20, 18), Theme.Accent);
 
-            var avatar = new Panel { Location = new Point(20, 84), Size = new Size(36, 36), BackColor = Color.Transparent };
-            avatar.Paint += (s, pe) =>
-            {
-                pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var br = new LinearGradientBrush(new Rectangle(0, 0, 36, 36), Theme.Accent, Color.FromArgb(29, 78, 216), 45f))
-                    pe.Graphics.FillEllipse(br, 1, 1, 34, 34);
-                string init = string.IsNullOrWhiteSpace(_config.MachineName) ? "CL" : _config.MachineName.Substring(0, Math.Min(2, _config.MachineName.Length)).ToUpperInvariant();
-                TextRenderer.DrawText(pe.Graphics, init, Theme.FontBold(9.5f), new Rectangle(0, 0, 36, 36), Color.White,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            };
+            var avatar = new Panel { Location = new Point(18, 82), Size = new Size(40, 40), BackColor = Color.Transparent, Cursor = Cursors.Hand };
+            avatar.Paint += (s, pe) => VectorIconRenderer.DrawPassionStarAppIcon(pe.Graphics, new RectangleF(0, 0, 40, 40), false);
+            avatar.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) OnSecretVersionTapped(); };
 
             _navConnect = new SidebarNavButton { Text = "Kết nối", IconKind = VectorIconKind.NavConnect, Location = new Point(2, 138), Size = new Size(72, 58) };
             _navMessages = new SidebarNavButton { Text = "Tin nhắn", IconKind = VectorIconKind.NavMessages, Location = new Point(2, 204), Size = new Size(72, 58) };
@@ -341,11 +334,11 @@ namespace PassionRemote
 
             var center = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot };
 
-            var heroCanvas = new Panel { Size = new Size(340, 108), BackColor = Color.Transparent };
+            var heroCanvas = new Panel { Size = new Size(340, 122), BackColor = Color.Transparent };
             heroCanvas.Paint += (s, pe) =>
             {
-                float w = 120f, h = 92f;
-                VectorIconRenderer.DrawPaperPlaneHero(pe.Graphics, new RectangleF((heroCanvas.Width - w) / 2f, 8f, w, h), true);
+                float w = 148f, h = 114f;
+                VectorIconRenderer.DrawPaperPlaneHero(pe.Graphics, new RectangleF((heroCanvas.Width - w) / 2f, 4f, w, h), true);
             };
 
             var lblHeroTitle = new Label
@@ -358,12 +351,12 @@ namespace PassionRemote
             };
 
             // Centered info stack matching AnyViewer left column
-            var infoBlock = new Panel { Size = new Size(340, 270), BackColor = Color.Transparent };
+            var infoBlock = new Panel { Size = new Size(340, 254), BackColor = Color.Transparent };
             Action layoutCenter = () =>
             {
                 int cx = Math.Max(16, (center.ClientSize.Width - 340) / 2);
-                heroCanvas.Location = new Point(cx, 12);
-                lblHeroTitle.Location = new Point(cx, 124);
+                heroCanvas.Location = new Point(cx, 6);
+                lblHeroTitle.Location = new Point(cx, 130);
                 infoBlock.Location = new Point(cx, 170);
             };
             center.Resize += (s, e) => layoutCenter();
@@ -472,20 +465,37 @@ namespace PassionRemote
 
             infoBlock.Controls.AddRange(new Control[] { _lblDeviceCode, btnCopyId, _lblTempCode, btnRefreshPin, btnCopyPin, _lblFixedCodeBadge, iconStrip });
 
-            // Bottom subtle connection status bar
+            // Bottom subtle connection status bar + discreet version footer (5-click secret unlock!)
+            var footerWrap = new Panel { Dock = DockStyle.Bottom, Height = 44, BackColor = Color.Transparent };
+
             _lblConnState = new Label
             {
                 Text = "● Sẵn sàng kết nối • IP LAN: " + NetworkHelpers.GetPrimaryLanIp() + " • " + _config.MachineName,
                 Font = Theme.FontRegular(8.5f),
                 ForeColor = Theme.Success,
-                Dock = DockStyle.Bottom,
-                Height = 26,
+                Dock = DockStyle.Top,
+                Height = 22,
                 TextAlign = ContentAlignment.MiddleCenter
             };
 
+            var lblBottomVer = new Label
+            {
+                Text = "PassionRemote Client v" + AppRoleState.AppVersion + " • " + Screen.AllScreens.Length + " màn hình",
+                Font = Theme.FontRegular(7.8f),
+                ForeColor = Theme.TextMuted,
+                Dock = DockStyle.Bottom,
+                Height = 18,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Cursor = Cursors.Hand
+            };
+            lblBottomVer.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) OnSecretVersionTapped(); };
+
+            footerWrap.Controls.Add(_lblConnState);
+            footerWrap.Controls.Add(lblBottomVer);
+
             center.Controls.AddRange(new Control[] { heroCanvas, lblHeroTitle, infoBlock });
             page.Controls.Add(center);
-            page.Controls.Add(_lblConnState);
+            page.Controls.Add(footerWrap);
             return page;
         }
 
@@ -915,7 +925,8 @@ namespace PassionRemote
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (keyData == (Keys.Control | Keys.Shift | Keys.Alt | Keys.A))
+            if (keyData == (Keys.Control | Keys.Shift | Keys.Alt | Keys.A) ||
+                keyData == (Keys.Control | Keys.Shift | Keys.Alt | Keys.H))
             {
                 TriggerHiddenAdminUnlock();
                 return true;

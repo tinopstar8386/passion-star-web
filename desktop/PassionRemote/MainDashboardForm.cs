@@ -372,15 +372,8 @@ namespace PassionRemote
             var wifiPanel = new Panel { Location = new Point(26, 50), Size = new Size(22, 18), BackColor = Color.Transparent };
             wifiPanel.Paint += (s, pe) => VectorIconRenderer.Draw(pe.Graphics, VectorIconKind.WifiSignal, new RectangleF(1, 0, 20, 18), Theme.Accent);
 
-            var avatar = new Panel { Location = new Point(20, 76), Size = new Size(36, 36), BackColor = Color.Transparent };
-            avatar.Paint += (s, pe) =>
-            {
-                pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var br = new LinearGradientBrush(new Rectangle(0, 0, 36, 36), Theme.Accent, Color.FromArgb(29, 78, 216), 45f))
-                    pe.Graphics.FillEllipse(br, 1, 1, 34, 34);
-                TextRenderer.DrawText(pe.Graphics, "PS", Theme.FontBold(9.8f), new Rectangle(0, 0, 36, 36), Color.White,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            };
+            var avatar = new Panel { Location = new Point(18, 74), Size = new Size(40, 40), BackColor = Color.Transparent };
+            avatar.Paint += (s, pe) => VectorIconRenderer.DrawPassionStarAppIcon(pe.Graphics, new RectangleF(0, 0, 40, 40), true);
 
             _navConnect = new SidebarNavButton { Text = "Kết nối", IconKind = VectorIconKind.NavConnect, Location = new Point(2, 126), Size = new Size(72, 56) };
             _navMc = new SidebarNavButton { Text = "Máy MC", IconKind = VectorIconKind.NavMc, Location = new Point(2, 188), Size = new Size(72, 56) };
@@ -503,8 +496,8 @@ namespace PassionRemote
                 leftInner.Location = new Point(Math.Max(12, (leftPane.ClientSize.Width - leftInner.Width) / 2), Math.Max(16, (leftPane.ClientSize.Height - leftInner.Height) / 2 - 10));
             };
 
-            var heroLeft = new Panel { Location = new Point(90, 0), Size = new Size(140, 108), BackColor = Color.Transparent };
-            heroLeft.Paint += (s, pe) => VectorIconRenderer.DrawPaperPlaneHero(pe.Graphics, new RectangleF(6, 4, 128, 98), true);
+            var heroLeft = new Panel { Location = new Point(78, -6), Size = new Size(164, 122), BackColor = Color.Transparent };
+            heroLeft.Paint += (s, pe) => VectorIconRenderer.DrawPaperPlaneHero(pe.Graphics, new RectangleF(6, 4, 152, 114), true);
 
             leftInner.Controls.Add(heroLeft);
             leftInner.Controls.Add(new Label
@@ -600,8 +593,8 @@ namespace PassionRemote
                 rightInner.Location = new Point(Math.Max(12, (rightPane.ClientSize.Width - rightInner.Width) / 2), Math.Max(16, (rightPane.ClientSize.Height - rightInner.Height) / 2 - 10));
             };
 
-            var heroRight = new Panel { Location = new Point(100, 0), Size = new Size(140, 108), BackColor = Color.Transparent };
-            heroRight.Paint += (s, pe) => VectorIconRenderer.DrawPaperPlaneHero(pe.Graphics, new RectangleF(6, 4, 128, 98), false);
+            var heroRight = new Panel { Location = new Point(88, -6), Size = new Size(164, 122), BackColor = Color.Transparent };
+            heroRight.Paint += (s, pe) => VectorIconRenderer.DrawPaperPlaneHero(pe.Graphics, new RectangleF(6, 4, 152, 114), false);
 
             rightInner.Controls.Add(heroRight);
             rightInner.Controls.Add(new Label
