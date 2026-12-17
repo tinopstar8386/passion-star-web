@@ -320,6 +320,7 @@ namespace PassionRemote
         private readonly System.Windows.Forms.Timer _timer;
         private double _elapsedSec;
         private string _builtSeason = "";
+        private int _builtWidth = 0;
 
         public SeasonalBackdropPanel()
         {
@@ -330,6 +331,16 @@ namespace PassionRemote
             _timer = new System.Windows.Forms.Timer { Interval = 33 }; // ~30 FPS mượt mà
             _timer.Tick += OnTick;
             VisibleChanged += (s, e) => UpdateTimerState();
+            HandleCreated += (s, e) => UpdateTimerState();
+            SizeChanged += (s, e) =>
+            {
+                if (Width > 360 && Math.Abs(Width - _builtWidth) > 120)
+                {
+                    _builtWidth = Width;
+                    _particles.Clear();
+                    EnsureParticles();
+                }
+            };
             HandleDestroyed += (s, e) => _timer.Stop();
         }
 
@@ -371,8 +382,9 @@ namespace PassionRemote
             if (_builtSeason != season || _particles.Count == 0)
             {
                 _builtSeason = season;
+                _builtWidth = w;
                 _particles.Clear();
-                int count = string.Equals(season, "Default", StringComparison.OrdinalIgnoreCase) ? 14 : 30;
+                int count = string.Equals(season, "Default", StringComparison.OrdinalIgnoreCase) ? 14 : 34;
                 for (int i = 0; i < count; i++)
                 {
                     _particles.Add(CreateParticle(season, w, h, true));

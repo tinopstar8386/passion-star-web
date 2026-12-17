@@ -68,7 +68,7 @@ namespace PassionRemote
 
     internal static class AppRoleState
     {
-        public const string AppVersion = "2.5.0";
+        public const string AppVersion = "2.5.1";
         public const string HostUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Host.exe";
         public const string ClientUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Client.exe";
 

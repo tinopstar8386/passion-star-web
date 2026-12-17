@@ -63,7 +63,8 @@ namespace PassionRemote
         public ClientAgentForm(AppConfig config, bool startMinimized)
         {
             _config = config;
-            Theme.ApplyThemeMode(_config.ThemeMode, _config.SeasonalTheme);
+            // Client luôn dùng giao diện mặc định gọn sạch (theme lễ hội chỉ áp dụng cho máy Host)
+            Theme.ApplyThemeMode(_config.ThemeMode, "Default");
             _appIcon = Theme.CreateAppIcon();
 
             _hostServer = new RemoteHostServer(_config);
@@ -232,7 +233,7 @@ namespace PassionRemote
 
         private void RebuildThemeUi()
         {
-            Theme.ApplyThemeMode(_config.ThemeMode, _config.SeasonalTheme);
+            Theme.ApplyThemeMode(_config.ThemeMode, "Default");
             BackColor = Theme.BgRoot;
             ForeColor = Theme.TextPrimary;
             NativeMethods.ApplyDarkTitleBar(Handle, true, Theme.IsDarkTheme);
@@ -241,11 +242,21 @@ namespace PassionRemote
             int keepSet = _activeSettingTab;
 
             SuspendLayout();
+            var oldControls = new List<Control>();
+            foreach (Control c in Controls) oldControls.Add(c);
             Controls.Clear();
+            foreach (var oc in oldControls) { try { oc.Dispose(); } catch { } }
+            _connectBackdrop = null;
+
             BuildShell();
             _activeSettingTab = keepSet;
             SwitchTab(keepTab);
             ResumeLayout(true);
+            PerformLayout();
+
+            if (_connectBackdrop != null)
+                _connectBackdrop.SyncTimerWithHostVisibility(Visible && keepTab == 0);
+
             Invalidate(true);
         }
 
@@ -325,57 +336,16 @@ namespace PassionRemote
             _pageConnect.Visible = (idx == 0);
             _pageMessages.Visible = (idx == 1);
             _pageSettings.Visible = (idx == 2);
+            if (_connectBackdrop != null) _connectBackdrop.SyncTimerWithHostVisibility(Visible && idx == 0);
         }
 
         // ============================================================
-        // TAB 0: ACCEPT CONTROL (LOGO PASSION STAR BAY LƠ LỬNG + 4 THEME LỄ HỘI)
+        // TAB 0: ACCEPT CONTROL (CLIENT MẶC ĐỊNH — LOGO PASSION STAR BAY LƠ LỬNG)
         // ============================================================
         private Panel BuildConnectPage()
         {
             var page = new SeasonalBackdropPanel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot };
             _connectBackdrop = page;
-
-            // Thanh chọn nhanh 4 chủ đề lễ hội
-            var seasonBar = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = false,
-                BackColor = Color.Transparent
-            };
-            var seasonOpts = new[]
-            {
-                new[] { "Default", "Mặc định" },
-                new[] { "Christmas", "Noel" },
-                new[] { "Tet", "Tết" },
-                new[] { "Valentine", "14/2" }
-            };
-            foreach (var opt in seasonOpts)
-            {
-                string key = opt[0];
-                string label = opt[1];
-                bool active = string.Equals(_config.SeasonalTheme, key, StringComparison.OrdinalIgnoreCase);
-                var pill = new RoundButton
-                {
-                    Text = label,
-                    Font = Theme.FontSemiBold(7.8f),
-                    Size = new Size(key == "Default" ? 66 : 48, 22),
-                    CornerRadius = 11,
-                    NormalColor = active ? Theme.Accent : Theme.BgElevated,
-                    HoverColor = active ? Theme.AccentHover : Theme.BgSelected,
-                    ForeColor = active ? Color.White : Theme.TextSecondary,
-                    BorderColor = active ? Theme.Accent : Theme.Border,
-                    Margin = new Padding(4, 0, 0, 0)
-                };
-                pill.Click += (s, e) =>
-                {
-                    if (string.Equals(_config.SeasonalTheme, key, StringComparison.OrdinalIgnoreCase)) return;
-                    _config.SeasonalTheme = key;
-                    _config.Save();
-                    RebuildThemeUi();
-                };
-                seasonBar.Controls.Add(pill);
-            }
 
             var heroCanvas = new FloatingLogoBox { Size = new Size(176, 134), IsStartVariant = false, PhaseOffset = 0.0 };
             page.RegisterFloatingLogo(heroCanvas);
@@ -532,14 +502,12 @@ namespace PassionRemote
             {
                 int w = page.ClientSize.Width;
                 int cx = Math.Max(16, (w - 340) / 2);
-                seasonBar.Location = new Point(Math.Max(12, w - seasonBar.Width - 68), 18);
-                heroCanvas.Location = new Point(Math.Max(16, (w - heroCanvas.Width) / 2), 38);
-                lblHeroTitle.Location = new Point(cx, 174);
-                infoBlock.Location = new Point(cx, 212);
+                heroCanvas.Location = new Point(Math.Max(16, (w - heroCanvas.Width) / 2), 18);
+                lblHeroTitle.Location = new Point(cx, 154);
+                infoBlock.Location = new Point(cx, 194);
             };
             page.Resize += (s, e) => layoutCenter();
 
-            page.Controls.Add(seasonBar);
             page.Controls.Add(heroCanvas);
             page.Controls.Add(lblHeroTitle);
             page.Controls.Add(infoBlock);
@@ -883,39 +851,17 @@ namespace PassionRemote
                 _config.Save();
                 RebuildThemeUi();
             };
-            y += 44;
-
-            p.Controls.Add(new Label { Text = "Chủ đề lễ hội (Seasonal Theme)", Font = Theme.FontRegular(9f), ForeColor = Theme.TextSecondary, Location = new Point(0, y), Size = new Size(380, 20) });
-            y += 24;
-
-            var ddSeason = new PillDropdown { Location = new Point(0, y), Size = new Size(290, 32), ShowDot = true };
-            int sIdx = string.Equals(_config.SeasonalTheme, "Christmas", StringComparison.OrdinalIgnoreCase) ? 1
-                : (string.Equals(_config.SeasonalTheme, "Tet", StringComparison.OrdinalIgnoreCase) ? 2
-                : (string.Equals(_config.SeasonalTheme, "Valentine", StringComparison.OrdinalIgnoreCase) ? 3 : 0));
-            ddSeason.SetItems(new[]
-            {
-                new PillDropdownItem("Default", "Mặc định (Passion Star)", Color.FromArgb(47, 107, 255), "Default"),
-                new PillDropdownItem("Christmas", "Giáng sinh — Tuyết rơi & Noel", Color.FromArgb(225, 29, 72), "Christmas"),
-                new PillDropdownItem("Tet", "Tết — Hoa mai, Hoa đào & Đèn lồng", Color.FromArgb(245, 158, 11), "Tet"),
-                new PillDropdownItem("Valentine", "Valentine 14/2 — Trái tim bay", Color.FromArgb(236, 72, 153), "Valentine")
-            }, sIdx);
-            ddSeason.SelectionChanged += item =>
-            {
-                _config.SeasonalTheme = Convert.ToString(item.Tag);
-                _config.Save();
-                RebuildThemeUi();
-            };
-            y += 46;
+            y += 48;
 
             y = AddSettingToggle(p, y, "Khởi động cùng Windows", _config.AutoStartWithWindows, v => { _config.AutoStartWithWindows = v; _config.Save(); AppConfig.SetAutoStart(v, Application.ExecutablePath); });
             y = AddSettingToggle(p, y, "Thu nhỏ xuống khay hệ thống khi bấm X", _config.MinimizeToTrayOnClose, v => { _config.MinimizeToTrayOnClose = v; _config.Save(); });
             y = AddSettingToggle(p, y, "Phát âm thanh khi có tin nhắn từ Host", _config.PlayNotificationSound, v => { _config.PlayNotificationSound = v; _config.Save(); });
 
-            y += 10;
+            y += 12;
             var btnUpdate = new RoundButton { Text = "↻ Cập nhật bản mới nhất", NormalColor = Theme.Accent, HoverColor = Theme.AccentHover, Location = new Point(0, y), Size = new Size(206, 34) };
             btnUpdate.Click += (s, e) => SelfUpdateThisClient(btnUpdate);
 
-            p.Controls.AddRange(new Control[] { txtName, btnSaveName, ddTheme, ddSeason, btnUpdate });
+            p.Controls.AddRange(new Control[] { txtName, btnSaveName, ddTheme, btnUpdate });
             return p;
         }
 

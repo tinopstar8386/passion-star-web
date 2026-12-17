@@ -204,12 +204,23 @@ namespace PassionRemote
             int keepSetSub = _activeSettingSubTab;
 
             SuspendLayout();
+            var oldControls = new List<Control>();
+            foreach (Control c in Controls) oldControls.Add(c);
             Controls.Clear();
+            foreach (var oc in oldControls) { try { oc.Dispose(); } catch { } }
+            _connectBackdrop = null;
+
             BuildShellLayout();
             _activeSettingSubTab = keepSetSub;
             SwitchTab(keepTab);
             RefreshDevicesUi();
             ResumeLayout(true);
+            PerformLayout();
+
+            // Khởi động lại ngay vòng lặp bay lơ lửng & hiệu ứng lễ hội sau khi tạo lại UI!
+            if (_connectBackdrop != null)
+                _connectBackdrop.SyncTimerWithHostVisibility(Visible && keepTab == 0);
+
             Invalidate(true);
         }
 
@@ -445,6 +456,7 @@ namespace PassionRemote
             _pageMonitor.Visible = (idx == 3);
             _pageMessages.Visible = (idx == 4);
             _pageSettings.Visible = (idx == 5);
+            if (_connectBackdrop != null) _connectBackdrop.SyncTimerWithHostVisibility(Visible && idx == 0);
 
             if (idx == 1)
             {
