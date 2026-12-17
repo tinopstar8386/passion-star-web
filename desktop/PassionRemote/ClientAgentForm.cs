@@ -59,6 +59,7 @@ namespace PassionRemote
         private int _secretTapCount;
         private long _lastSecretTapTicks;
         private MainDashboardForm _elevatedAdminForm;
+        private bool _allowShowDisplay = true;
 
         public ClientAgentForm(AppConfig config, bool startMinimized)
         {
@@ -228,7 +229,21 @@ namespace PassionRemote
 
             VisibleChanged += (s, e) => { if (_connectBackdrop != null) _connectBackdrop.SyncTimerWithHostVisibility(Visible); };
             SwitchTab(0);
-            if (startMinimized) Shown += (s, e) => Hide();
+            if (startMinimized)
+            {
+                _allowShowDisplay = false;
+                ShowInTaskbar = false;
+            }
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            if (!_allowShowDisplay)
+            {
+                if (!IsHandleCreated) CreateHandle();
+                value = false;
+            }
+            base.SetVisibleCore(value);
         }
 
         private void RebuildThemeUi()
@@ -1121,6 +1136,8 @@ namespace PassionRemote
         private void RestoreFromTray()
         {
             if (_elevatedAdminForm != null && !_elevatedAdminForm.IsDisposed) { _elevatedAdminForm.Show(); _elevatedAdminForm.BringToFront(); return; }
+            _allowShowDisplay = true;
+            ShowInTaskbar = true;
             Show(); WindowState = FormWindowState.Normal; BringToFront(); Activate();
         }
 
