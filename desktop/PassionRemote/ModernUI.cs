@@ -168,6 +168,13 @@ namespace PassionRemote
 
         public static Icon CreateAppIcon()
         {
+            try
+            {
+                Icon assoc = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (assoc != null) return assoc;
+            }
+            catch { }
+
             using (var bmp = new Bitmap(64, 64))
             using (var g = Graphics.FromImage(bmp))
             {

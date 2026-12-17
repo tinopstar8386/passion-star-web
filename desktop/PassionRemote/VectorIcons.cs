@@ -287,184 +287,191 @@ namespace PassionRemote
             }
         }
 
-        public static PointF[] CreateStarPolygon(float cx, float cy, float outerR, float innerR)
+        public static PointF[] CreateStarPolygon(float cx, float cy, float outerR, float innerR, double rotationDeg = 0.0)
         {
             var pts = new PointF[10];
+            double rotRad = rotationDeg * Math.PI / 180.0;
             for (int i = 0; i < 10; i++)
             {
-                double ang = -Math.PI / 2.0 + i * Math.PI / 5.0;
+                double ang = -Math.PI / 2.0 + rotRad + i * Math.PI / 5.0;
                 float r = (i % 2 == 0) ? outerR : innerR;
                 pts[i] = new PointF(cx + (float)(Math.Cos(ang) * r), cy + (float)(Math.Sin(ang) * r));
             }
             return pts;
         }
 
-        private static void DrawDiagonalStreak(Graphics g, float x1, float y1, float x2, float y2, float thickness, Color c1, Color c2)
+        /// <summary>
+        /// Vẽ ngôi sao 5 cánh 3D đa diện (faceted star — mỗi cánh chia 2 mặt sáng/tối mượt mà, không dùng viền đen thô).
+        /// </summary>
+        private static void DrawFacetedStar3D(Graphics g, float cx, float cy, float outerR, float innerR, double rotDeg, Color lightFacet, Color midFacet, Color darkFacet)
         {
-            using (var br = new LinearGradientBrush(new PointF(x1, y1), new PointF(x2, y2), c1, c2))
-            using (var pen = new Pen(br, thickness) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            PointF[] pts = CreateStarPolygon(cx, cy, outerR, innerR, rotDeg);
+            PointF center = new PointF(cx, cy);
+
+            for (int i = 0; i < 5; i++)
             {
-                g.DrawLine(pen, x1, y1, x2, y2);
+                int tipIdx = i * 2;
+                int leftValIdx = (tipIdx + 9) % 10;
+                int rightValIdx = (tipIdx + 1) % 10;
+
+                // Mặt sáng (nửa trái cánh sao đón sáng)
+                Color cL = (i == 0 || i == 4) ? lightFacet : midFacet;
+                // Mặt tối (nửa phải cánh sao tạo khối 3D nổi)
+                Color cR = (i == 0 || i == 1) ? midFacet : darkFacet;
+
+                using (var brL = new SolidBrush(cL))
+                    g.FillPolygon(brL, new[] { center, pts[leftValIdx], pts[tipIdx] });
+                using (var brR = new SolidBrush(cR))
+                    g.FillPolygon(brR, new[] { center, pts[tipIdx], pts[rightValIdx] });
             }
         }
 
         /// <summary>
-        /// Vẽ icon ứng dụng Passion Star độc quyền (Ngôi sao hồng-cam / xanh băng + vòng quỹ đạo + vệt tốc độ).
+        /// Icon ứng dụng Passion Star tối giản, tương phản cực cao — nhìn rõ hình ngôi sao ngay cả ở 16x16px trên System Tray!
+        /// Host: nền gradient Hồng-Cam Passion Star + ngôi sao trắng sắc nét.
+        /// Client: nền gradient Xanh Sky-Royal + ngôi sao trắng sắc nét.
         /// </summary>
         public static void DrawPassionStarAppIcon(Graphics g, RectangleF b, bool isHost)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float x = b.X, y = b.Y, w = b.Width, h = b.Height;
-            float cx = x + w * 0.50f;
-            float cy = y + h * 0.52f;
             float s = Math.Min(w, h);
+            float pad = Math.Max(1f, s * 0.04f);
 
-            Color bg1 = isHost ? Color.FromArgb(14, 21, 38) : Color.FromArgb(15, 29, 52);
-            Color bg2 = isHost ? Color.FromArgb(24, 34, 58) : Color.FromArgb(22, 46, 78);
+            Color bgTop = isHost ? Color.FromArgb(255, 107, 74) : Color.FromArgb(56, 189, 248);
+            Color bgBot = isHost ? Color.FromArgb(236, 36, 98) : Color.FromArgb(37, 99, 235);
 
-            using (var bgPath = Theme.CreateRoundRect(Rectangle.Round(new RectangleF(x + 2, y + 2, w - 4, h - 4)), (int)(s * 0.26f)))
-            using (var bgBrush = new LinearGradientBrush(b, bg1, bg2, 45f))
+            var bgRect = new RectangleF(x + pad, y + pad, w - pad * 2, h - pad * 2);
+            using (var bgPath = Theme.CreateRoundRect(Rectangle.Round(bgRect), Math.Max(4, (int)(s * 0.25f))))
+            using (var bgBrush = new LinearGradientBrush(bgRect, bgTop, bgBot, 135f))
             {
                 g.FillPath(bgBrush, bgPath);
             }
 
-            // Vệt tốc độ chéo góc 32 độ mang dấu ấn Passion Star
-            Color streakA = isHost ? Color.FromArgb(56, 189, 248) : Color.FromArgb(255, 64, 129);
-            Color streakB = isHost ? Color.FromArgb(14, 165, 233) : Color.FromArgb(255, 138, 76);
-            DrawDiagonalStreak(g, x + w * 0.14f, y + h * 0.72f, x + w * 0.56f, y + h * 0.44f, s * 0.085f, streakA, streakB);
-            DrawDiagonalStreak(g, x + w * 0.18f, y + h * 0.83f, x + w * 0.52f, y + h * 0.60f, s * 0.065f, streakB, streakA);
+            // Ngôi sao 5 cánh trắng tinh khôi chiếm 70% khung, tách 2 mặt nhẹ tạo độ nổi sang trọng
+            float cx = x + w * 0.50f;
+            float cy = y + h * 0.525f;
+            float outerR = s * 0.365f;
+            float innerR = s * 0.165f;
 
-            // Vòng tròn năng lượng bao quanh sao
-            using (var ringBr = new LinearGradientBrush(b, Color.FromArgb(255, 152, 67), Color.FromArgb(255, 42, 109), 50f))
-            using (var ringPen = new Pen(ringBr, s * 0.055f))
-            {
-                g.DrawEllipse(ringPen, cx - s * 0.30f, cy - s * 0.30f, s * 0.60f, s * 0.60f);
-            }
-
-            // Ngôi sao 5 cánh Passion Star (viền sáng + thân gradient hồng-cam + lõi tối sâu)
-            PointF[] outerStar = CreateStarPolygon(cx, cy, s * 0.36f, s * 0.155f);
-            PointF[] midStar = CreateStarPolygon(cx, cy, s * 0.29f, s * 0.125f);
-            PointF[] coreStar = CreateStarPolygon(cx, cy, s * 0.145f, s * 0.064f);
-
-            using (var darkRim = new SolidBrush(Color.FromArgb(13, 21, 34)))
-                g.FillPolygon(darkRim, outerStar);
-
-            using (var rimPen = new Pen(Color.FromArgb(215, 232, 248), Math.Max(1.1f, s * 0.025f)) { LineJoin = LineJoin.Round })
-                g.DrawPolygon(rimPen, outerStar);
-
-            Color starTop = isHost ? Color.FromArgb(255, 136, 62) : Color.FromArgb(56, 189, 248);
-            Color starBot = isHost ? Color.FromArgb(255, 34, 96) : Color.FromArgb(37, 99, 235);
-            using (var starBr = new LinearGradientBrush(new RectangleF(cx - s * 0.32f, cy - s * 0.32f, s * 0.64f, s * 0.64f), starTop, starBot, 90f))
-                g.FillPolygon(starBr, midStar);
-
-            using (var coreBr = new SolidBrush(Color.FromArgb(13, 21, 34)))
-                g.FillPolygon(coreBr, coreStar);
+            DrawFacetedStar3D(
+                g, cx, cy, outerR, innerR, 0.0,
+                Color.White,
+                Color.FromArgb(245, 247, 255),
+                isHost ? Color.FromArgb(255, 218, 228) : Color.FromArgb(214, 232, 255));
         }
 
         /// <summary>
-        /// Vẽ đồ họa Hero phong cách logo Passion Star riêng biệt cho trang chính (thay hoàn toàn máy bay giấy AnyViewer).
+        /// Đồ họa Hero tối giản cao cấp mang dấu ấn Ngôi sao 3D Passion Star (không viền đen thô, hợp cả Dark & Light).
         /// </summary>
         public static void DrawPaperPlaneHero(Graphics g, RectangleF b, bool isLeftAccept)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float x = b.X, y = b.Y, w = b.Width, h = b.Height;
-            float cx = x + w * 0.50f;
-            float cy = y + h * 0.48f;
             float s = Math.Min(w, h);
+            float cx = x + w * 0.50f;
+            float cy = y + h * 0.46f;
 
-            Color navyDark = Theme.IsDarkTheme ? Color.FromArgb(14, 21, 34) : Color.FromArgb(18, 28, 45);
-            Color silverEdge = Theme.IsDarkTheme ? Color.FromArgb(172, 194, 214) : Color.FromArgb(94, 118, 144);
-            Color coralTop = Color.FromArgb(255, 142, 66);
-            Color neonPink = Color.FromArgb(255, 38, 98);
-            Color skyLight = Color.FromArgb(72, 206, 255);
-            Color skyDeep = Color.FromArgb(14, 145, 248);
-            Color dotInk = Theme.IsDarkTheme ? Color.FromArgb(116, 134, 158) : Color.FromArgb(26, 39, 58);
-
-            // Bóng mềm nhẹ bên dưới
-            using (var shBr = new SolidBrush(Theme.IsDarkTheme ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(22, 15, 23, 42)))
-                g.FillEllipse(shBr, cx - s * 0.36f, y + h * 0.85f, s * 0.72f, s * 0.12f);
+            // Bóng đổ mềm đáy
+            using (var shBr = new SolidBrush(Theme.IsDarkTheme ? Color.FromArgb(42, 0, 0, 0) : Color.FromArgb(18, 37, 99, 235)))
+                g.FillEllipse(shBr, cx - s * 0.34f, y + h * 0.84f, s * 0.68f, s * 0.11f);
 
             if (isLeftAccept)
             {
-                // BÊN TRÁI (CHẤP NHẬN ĐIỀU KHIỂN): Huy hiệu Passion Star Orbit — Ngôi sao trung tâm trong vòng quỹ đạo + vệt tín hiệu đón vào
-                // 3 vệt tốc độ chéo góc trái-dưới -> phải-trên giống logo Passion Star
-                DrawDiagonalStreak(g, cx - s * 0.52f, cy + s * 0.24f, cx + s * 0.24f, cy - s * 0.20f, s * 0.082f, skyLight, skyDeep);
-                DrawDiagonalStreak(g, cx - s * 0.48f, cy + s * 0.34f, cx + s * 0.16f, cy - s * 0.04f, s * 0.072f, skyDeep, Color.FromArgb(37, 99, 235));
-
-                // Vệt động lực ngắn góc phải trên
-                DrawDiagonalStreak(g, cx + s * 0.34f, cy - s * 0.26f, cx + s * 0.48f, cy - s * 0.35f, s * 0.052f, dotInk, dotInk);
-                DrawDiagonalStreak(g, cx + s * 0.38f, cy - s * 0.14f, cx + s * 0.50f, cy - s * 0.22f, s * 0.052f, dotInk, dotInk);
-
-                // Vòng tròn quỹ đạo kép (ngoài tối, giữa gradient cam->hồng)
-                float ringR = s * 0.35f;
-                using (var outerRingPen = new Pen(navyDark, s * 0.105f))
-                    g.DrawEllipse(outerRingPen, cx - ringR, cy - ringR, ringR * 2, ringR * 2);
-                using (var ringGrad = new LinearGradientBrush(new RectangleF(cx - ringR, cy - ringR, ringR * 2, ringR * 2), coralTop, neonPink, 45f))
-                using (var ringPen = new Pen(ringGrad, s * 0.062f))
-                    g.DrawEllipse(ringPen, cx - ringR, cy - ringR, ringR * 2, ringR * 2);
-
-                // Các chấm sao vệ tinh
-                using (var dBr = new SolidBrush(dotInk))
+                // BÊN TRÁI (Thiết bị này / Chấp nhận điều khiển):
+                // Vòng hào quang bán trong suốt mềm + Ngôi sao 3D đa diện Passion Star (Hồng Coral -> Đỏ Dâu)
+                float glowR = s * 0.44f;
+                using (var glowPath = new GraphicsPath())
                 {
-                    g.FillEllipse(dBr, cx - s * 0.46f, cy + s * 0.02f, s * 0.062f, s * 0.062f);
-                    g.FillEllipse(dBr, cx + s * 0.42f, cy + s * 0.06f, s * 0.058f, s * 0.058f);
-                }
-                using (var sparkBr = new SolidBrush(coralTop))
-                {
-                    g.FillEllipse(sparkBr, cx - s * 0.18f, cy - s * 0.21f, s * 0.036f, s * 0.036f);
-                    g.FillEllipse(sparkBr, cx - s * 0.12f, cy - s * 0.25f, s * 0.028f, s * 0.028f);
+                    glowPath.AddEllipse(cx - glowR, cy - glowR, glowR * 2, glowR * 2);
+                    using (var pgb = new PathGradientBrush(glowPath))
+                    {
+                        pgb.CenterColor = Color.FromArgb(Theme.IsDarkTheme ? 52 : 34, 255, 72, 118);
+                        pgb.SurroundColors = new[] { Color.FromArgb(0, 255, 72, 118) };
+                        g.FillPath(pgb, glowPath);
+                    }
                 }
 
-                // Ngôi sao 5 cánh Passion Star chính giữa
-                PointF[] starOuter = CreateStarPolygon(cx, cy + s * 0.02f, s * 0.42f, s * 0.175f);
-                PointF[] starInner = CreateStarPolygon(cx, cy + s * 0.02f, s * 0.32f, s * 0.132f);
-                PointF[] starCore = CreateStarPolygon(cx, cy + s * 0.02f, s * 0.155f, s * 0.068f);
+                // Vòng quỹ đạo mảnh thanh thoát
+                float ringR = s * 0.37f;
+                using (var ringBr = new LinearGradientBrush(new RectangleF(cx - ringR, cy - ringR, ringR * 2, ringR * 2),
+                    Color.FromArgb(Theme.IsDarkTheme ? 160 : 120, 255, 122, 82),
+                    Color.FromArgb(Theme.IsDarkTheme ? 50 : 35, 255, 48, 108), 45f))
+                using (var ringPen = new Pen(ringBr, Math.Max(1.8f, s * 0.022f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    g.DrawArc(ringPen, cx - ringR, cy - ringR, ringR * 2, ringR * 2, -55, 255);
+                }
 
-                using (var brDark = new SolidBrush(navyDark)) g.FillPolygon(brDark, starOuter);
-                using (var penSilver = new Pen(silverEdge, 1.8f) { LineJoin = LineJoin.Round }) g.DrawPolygon(penSilver, starOuter);
-                using (var brStar = new LinearGradientBrush(new RectangleF(cx - s * 0.34f, cy - s * 0.34f, s * 0.68f, s * 0.68f), coralTop, neonPink, 90f))
-                    g.FillPolygon(brStar, starInner);
-                using (var brCore = new SolidBrush(navyDark)) g.FillPolygon(brCore, starCore);
+                // Ngôi sao 3D đa diện Hồng-Cam mượt mà (không viền đen thô)
+                DrawFacetedStar3D(
+                    g, cx, cy + s * 0.02f, s * 0.33f, s * 0.145f, 0.0,
+                    Color.FromArgb(255, 162, 118), // mặt đón sáng (cam đào sáng)
+                    Color.FromArgb(255, 78, 116),  // mặt trung gian (hồng san hô)
+                    Color.FromArgb(204, 34, 88));  // mặt khối tối (đỏ dâu sâu)
+
+                // Một ngôi sao phụ nhỏ lấp lánh góc trên phải
+                DrawFacetedStar3D(
+                    g, cx + s * 0.32f, cy - s * 0.25f, s * 0.085f, s * 0.036f, 15.0,
+                    Color.FromArgb(147, 217, 255),
+                    Color.FromArgb(56, 189, 248),
+                    Color.FromArgb(37, 99, 235));
             }
             else
             {
-                // BÊN PHẢI (BẮT ĐẦU ĐIỀU KHIỂN): Passion Star Comet — Ngôi sao phóng vút chéo lên trên kéo theo 3 vệt tốc độ xanh-hồng
-                float scx = cx + s * 0.10f;
-                float scy = cy - s * 0.05f;
+                // BÊN PHẢI (Bắt đầu điều khiển):
+                // Dải luồng sáng mềm mượt bán trong suốt + Ngôi sao 3D đa diện Xanh Sapphire phóng chéo tinh tế
+                float scx = cx + s * 0.09f;
+                float scy = cy - s * 0.02f;
 
-                // 3 dải đuôi tốc độ chéo mạnh mẽ phóng từ góc trái-dưới lên ngôi sao
-                DrawDiagonalStreak(g, cx - s * 0.48f, cy + s * 0.28f, scx - s * 0.06f, scy + s * 0.02f, s * 0.092f, skyLight, skyDeep);
-                DrawDiagonalStreak(g, cx - s * 0.42f, cy + s * 0.38f, scx + s * 0.02f, scy + s * 0.10f, s * 0.075f, skyDeep, Color.FromArgb(47, 107, 255));
-                DrawDiagonalStreak(g, cx - s * 0.34f, cy + s * 0.14f, scx - s * 0.08f, scy - s * 0.06f, s * 0.058f, coralTop, neonPink);
-
-                // Vòng cung xung lực mở hướng phóng (không đóng kín để tạo cảm giác chuyển động tới đối tác)
-                float arcR = s * 0.34f;
-                using (var arcPen = new Pen(new LinearGradientBrush(new RectangleF(scx - arcR, scy - arcR, arcR * 2, arcR * 2), skyLight, neonPink, 35f), s * 0.048f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                // Vùng sáng tỏa mềm sau ngôi sao
+                float glowR = s * 0.42f;
+                using (var glowPath = new GraphicsPath())
                 {
-                    g.DrawArc(arcPen, scx - arcR, scy - arcR, arcR * 2, arcR * 2, -135, 165);
+                    glowPath.AddEllipse(scx - glowR, scy - glowR, glowR * 2, glowR * 2);
+                    using (var pgb = new PathGradientBrush(glowPath))
+                    {
+                        pgb.CenterColor = Color.FromArgb(Theme.IsDarkTheme ? 58 : 36, 56, 148, 255);
+                        pgb.SurroundColors = new[] { Color.FromArgb(0, 56, 148, 255) };
+                        g.FillPath(pgb, glowPath);
+                    }
                 }
 
-                // Các hạt sáng bay theo
-                using (var b1 = new SolidBrush(skyLight))
-                    g.FillEllipse(b1, cx - s * 0.50f, cy + s * 0.10f, s * 0.056f, s * 0.056f);
-                using (var b2 = new SolidBrush(neonPink))
-                    g.FillEllipse(b2, scx + s * 0.36f, scy - s * 0.24f, s * 0.052f, s * 0.052f);
-                using (var b3 = new SolidBrush(coralTop))
-                    g.FillEllipse(b3, scx + s * 0.32f, scy + s * 0.24f, s * 0.044f, s * 0.044f);
+                // Dải vệt ánh sáng mờ dần (tail fade mượt, KHÔNG thô cứng!)
+                PointF tailStart = new PointF(cx - s * 0.44f, cy + s * 0.28f);
+                PointF tailEnd = new PointF(scx, scy);
+                using (var tailBr = new LinearGradientBrush(tailStart, tailEnd, Color.FromArgb(0, 56, 189, 248), Color.FromArgb(Theme.IsDarkTheme ? 155 : 120, 59, 130, 246)))
+                {
+                    PointF[] ribbon = new[]
+                    {
+                        new PointF(scx - s * 0.06f, scy - s * 0.10f),
+                        new PointF(scx + s * 0.04f, scy + s * 0.10f),
+                        new PointF(cx - s * 0.44f, cy + s * 0.30f),
+                        new PointF(cx - s * 0.48f, cy + s * 0.22f)
+                    };
+                    g.FillPolygon(tailBr, ribbon);
+                }
 
-                // Ngôi sao 5 cánh Passion Star đang phóng
-                PointF[] starOuter = CreateStarPolygon(scx, scy, s * 0.36f, s * 0.155f);
-                PointF[] starInner = CreateStarPolygon(scx, scy, s * 0.275f, s * 0.118f);
-                PointF[] starCore = CreateStarPolygon(scx, scy, s * 0.132f, s * 0.058f);
+                // Tia phụ mảnh phía dưới (mờ dần về đuôi)
+                using (var subBr = new LinearGradientBrush(new PointF(cx - s * 0.38f, cy + s * 0.36f), new PointF(scx - s * 0.02f, scy + s * 0.10f),
+                    Color.FromArgb(0, 255, 86, 130), Color.FromArgb(Theme.IsDarkTheme ? 145 : 110, 255, 86, 130)))
+                using (var subPen = new Pen(subBr, Math.Max(2.2f, s * 0.030f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    g.DrawLine(subPen, cx - s * 0.38f, cy + s * 0.36f, scx - s * 0.04f, scy + s * 0.12f);
+                }
 
-                using (var brDark = new SolidBrush(navyDark)) g.FillPolygon(brDark, starOuter);
-                using (var penSilver = new Pen(silverEdge, 1.8f) { LineJoin = LineJoin.Round }) g.DrawPolygon(penSilver, starOuter);
-                using (var brStar = new LinearGradientBrush(new RectangleF(scx - s * 0.30f, scy - s * 0.30f, s * 0.60f, s * 0.60f), skyLight, Color.FromArgb(47, 107, 255), 60f))
-                    g.FillPolygon(brStar, starInner);
-                // Điểm nhấn cam-hồng nhỏ ở lõi sao tạo đồng bộ thương hiệu
-                using (var brCoreRing = new Pen(neonPink, 1.8f) { LineJoin = LineJoin.Round })
-                    g.DrawPolygon(brCoreRing, starCore);
-                using (var brCore = new SolidBrush(navyDark)) g.FillPolygon(brCore, starCore);
+                // Ngôi sao 3D đa diện Xanh Sapphire nghiêng nhẹ 12 độ đầy sức phóng (không viền đen)
+                DrawFacetedStar3D(
+                    g, scx, scy, s * 0.32f, s * 0.142f, 12.0,
+                    Color.FromArgb(148, 212, 255), // mặt đón sáng (xanh băng)
+                    Color.FromArgb(59, 130, 246),  // mặt trung gian (xanh royal)
+                    Color.FromArgb(29, 78, 216));  // mặt khối tối (sapphire sâu)
+
+                // Ngôi sao phụ nhỏ hồng san hô phía đuôi tạo điểm nhấn đồng bộ Passion Star
+                DrawFacetedStar3D(
+                    g, cx - s * 0.34f, cy + s * 0.06f, s * 0.075f, s * 0.032f, -10.0,
+                    Color.FromArgb(255, 165, 125),
+                    Color.FromArgb(255, 78, 118),
+                    Color.FromArgb(204, 34, 88));
             }
         }
     }
