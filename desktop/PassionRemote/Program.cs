@@ -406,9 +406,10 @@ namespace PassionRemote
                 });
 
 #if BUILD_CLIENT
-                foreach (string mode in new[] { "Dark", "Light" })
+                foreach (string season in new[] { "Christmas", "Tet", "Valentine", "Default" })
                 {
-                    cfg.ThemeMode = mode;
+                    cfg.ThemeMode = "Dark";
+                    cfg.SeasonalTheme = season;
                     using (var f = new ClientAgentForm(cfg, false))
                     {
                         f.StartPosition = FormStartPosition.Manual;
@@ -418,15 +419,16 @@ namespace PassionRemote
                         using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
                         {
                             f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
-                            bmp.Save(Path.Combine(outDir, "preview_client_" + mode.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                            bmp.Save(Path.Combine(outDir, "preview_client_" + season.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
                         }
                         f.Close();
                     }
                 }
 #else
-                foreach (string mode in new[] { "Dark", "Light" })
+                foreach (string season in new[] { "Christmas", "Tet", "Valentine", "Default" })
                 {
-                    cfg.ThemeMode = mode;
+                    cfg.ThemeMode = "Dark";
+                    cfg.SeasonalTheme = season;
                     using (var f = new MainDashboardForm(cfg, false))
                     {
                         f.StartPosition = FormStartPosition.Manual;
@@ -437,21 +439,7 @@ namespace PassionRemote
                         using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
                         {
                             f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
-                            bmp.Save(Path.Combine(outDir, "preview_host_connect_" + mode.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
-                        }
-                        f.SelectPeerForPreview("PEER_01");
-                        Application.DoEvents();
-                        using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
-                        {
-                            f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
-                            bmp.Save(Path.Combine(outDir, "preview_host_devices_" + mode.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
-                        }
-                        f.SwitchTabForPreview(5);
-                        Application.DoEvents();
-                        using (var bmp = new System.Drawing.Bitmap(f.Width, f.Height))
-                        {
-                            f.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, f.Width, f.Height));
-                            bmp.Save(Path.Combine(outDir, "preview_host_settings_" + mode.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                            bmp.Save(Path.Combine(outDir, "preview_host_" + season.ToLowerInvariant() + ".png"), System.Drawing.Imaging.ImageFormat.Png);
                         }
                         f.Close();
                     }

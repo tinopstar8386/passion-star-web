@@ -68,7 +68,7 @@ namespace PassionRemote
 
     internal static class AppRoleState
     {
-        public const string AppVersion = "2.4.2";
+        public const string AppVersion = "2.5.0";
         public const string HostUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Host.exe";
         public const string ClientUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Client.exe";
 
@@ -217,6 +217,7 @@ namespace PassionRemote
         public bool EnableFixedSecurityCode { get; set; }
         public bool AllowPartnerApprovalRequest { get; set; }
         public string ThemeMode { get; set; } // "System", "Light", "Dark"
+        public string SeasonalTheme { get; set; } // "Default", "Christmas", "Tet", "Valentine"
         public int Port { get; set; }
         public bool AllowLanMessagesWithoutPin { get; set; }
         public bool AllowIncomingRemoteOnHost { get; set; }
@@ -240,6 +241,7 @@ namespace PassionRemote
             EnableFixedSecurityCode = false;
             AllowPartnerApprovalRequest = true;
             ThemeMode = "System";
+            SeasonalTheme = "Christmas";
             Port = 45900;
             AllowLanMessagesWithoutPin = true;
             AllowIncomingRemoteOnHost = false; // One-way by default: Host controls Clients, not vice versa
@@ -369,6 +371,7 @@ namespace PassionRemote
                         if (string.IsNullOrWhiteSpace(cfg.Pin)) { cfg.Pin = GenerateTempSecurityCode(6); dirty = true; }
                         if (cfg.SecurityCode == null) cfg.SecurityCode = "";
                         if (string.IsNullOrWhiteSpace(cfg.ThemeMode)) { cfg.ThemeMode = "System"; dirty = true; }
+                        if (string.IsNullOrWhiteSpace(cfg.SeasonalTheme)) { cfg.SeasonalTheme = "Christmas"; dirty = true; }
                         if (cfg.Port < 1024 || cfg.Port > 65535) { cfg.Port = 45900; dirty = true; }
                         if (string.IsNullOrWhiteSpace(cfg.CloudRoomKey)) { cfg.CloudRoomKey = "PASSIONSTAR-8386"; cfg.EnableCloudSync = true; dirty = true; }
                         if (cfg.HostMasterPass == null) cfg.HostMasterPass = "";

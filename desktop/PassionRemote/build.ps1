@@ -107,6 +107,7 @@ $sources = @(
     "RemoteClientSession.cs",
     "ModernUI.cs",
     "VectorIcons.cs",
+    "SeasonalEffects.cs",
     "DeviceDialogs.cs",
     "ToastNotificationForm.cs",
     "MiniChatForm.cs",

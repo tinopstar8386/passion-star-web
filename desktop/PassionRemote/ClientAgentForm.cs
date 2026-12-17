@@ -31,6 +31,7 @@ namespace PassionRemote
         private SidebarNavButton _navSettings;
 
         private Panel _pageConnect;
+        private SeasonalBackdropPanel _connectBackdrop;
         private Panel _pageMessages;
         private Panel _pageSettings;
 
@@ -62,7 +63,7 @@ namespace PassionRemote
         public ClientAgentForm(AppConfig config, bool startMinimized)
         {
             _config = config;
-            Theme.ApplyThemeMode(_config.ThemeMode);
+            Theme.ApplyThemeMode(_config.ThemeMode, _config.SeasonalTheme);
             _appIcon = Theme.CreateAppIcon();
 
             _hostServer = new RemoteHostServer(_config);
@@ -224,13 +225,14 @@ namespace PassionRemote
 
             if (_config.EnableCloudSync) _cloudSync.Start();
 
+            VisibleChanged += (s, e) => { if (_connectBackdrop != null) _connectBackdrop.SyncTimerWithHostVisibility(Visible); };
             SwitchTab(0);
             if (startMinimized) Shown += (s, e) => Hide();
         }
 
         private void RebuildThemeUi()
         {
-            Theme.ApplyThemeMode(_config.ThemeMode);
+            Theme.ApplyThemeMode(_config.ThemeMode, _config.SeasonalTheme);
             BackColor = Theme.BgRoot;
             ForeColor = Theme.TextPrimary;
             NativeMethods.ApplyDarkTitleBar(Handle, true, Theme.IsDarkTheme);
@@ -326,20 +328,57 @@ namespace PassionRemote
         }
 
         // ============================================================
-        // TAB 0: ACCEPT CONTROL (AnyViewer Hero Screen)
+        // TAB 0: ACCEPT CONTROL (LOGO PASSION STAR BAY LƠ LỬNG + 4 THEME LỄ HỘI)
         // ============================================================
         private Panel BuildConnectPage()
         {
-            var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot, Padding = new Padding(32, 20, 32, 18) };
+            var page = new SeasonalBackdropPanel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot };
+            _connectBackdrop = page;
 
-            var center = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot };
-
-            var heroCanvas = new Panel { Size = new Size(340, 122), BackColor = Color.Transparent };
-            heroCanvas.Paint += (s, pe) =>
+            // Thanh chọn nhanh 4 chủ đề lễ hội
+            var seasonBar = new FlowLayoutPanel
             {
-                float w = 148f, h = 114f;
-                VectorIconRenderer.DrawPaperPlaneHero(pe.Graphics, new RectangleF((heroCanvas.Width - w) / 2f, 4f, w, h), true);
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                BackColor = Color.Transparent
             };
+            var seasonOpts = new[]
+            {
+                new[] { "Default", "Mặc định" },
+                new[] { "Christmas", "Noel" },
+                new[] { "Tet", "Tết" },
+                new[] { "Valentine", "14/2" }
+            };
+            foreach (var opt in seasonOpts)
+            {
+                string key = opt[0];
+                string label = opt[1];
+                bool active = string.Equals(_config.SeasonalTheme, key, StringComparison.OrdinalIgnoreCase);
+                var pill = new RoundButton
+                {
+                    Text = label,
+                    Font = Theme.FontSemiBold(7.8f),
+                    Size = new Size(key == "Default" ? 66 : 48, 22),
+                    CornerRadius = 11,
+                    NormalColor = active ? Theme.Accent : Theme.BgElevated,
+                    HoverColor = active ? Theme.AccentHover : Theme.BgSelected,
+                    ForeColor = active ? Color.White : Theme.TextSecondary,
+                    BorderColor = active ? Theme.Accent : Theme.Border,
+                    Margin = new Padding(4, 0, 0, 0)
+                };
+                pill.Click += (s, e) =>
+                {
+                    if (string.Equals(_config.SeasonalTheme, key, StringComparison.OrdinalIgnoreCase)) return;
+                    _config.SeasonalTheme = key;
+                    _config.Save();
+                    RebuildThemeUi();
+                };
+                seasonBar.Controls.Add(pill);
+            }
+
+            var heroCanvas = new FloatingLogoBox { Size = new Size(176, 134), IsStartVariant = false, PhaseOffset = 0.0 };
+            page.RegisterFloatingLogo(heroCanvas);
 
             var lblHeroTitle = new Label
             {
@@ -347,20 +386,11 @@ namespace PassionRemote
                 Font = Theme.FontSemiBold(15.5f),
                 ForeColor = Theme.TextPrimary,
                 Size = new Size(340, 32),
-                TextAlign = ContentAlignment.MiddleCenter
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
             };
 
-            // Centered info stack matching AnyViewer left column
-            var infoBlock = new Panel { Size = new Size(340, 254), BackColor = Color.Transparent };
-            Action layoutCenter = () =>
-            {
-                int cx = Math.Max(16, (center.ClientSize.Width - 340) / 2);
-                heroCanvas.Location = new Point(cx, 6);
-                lblHeroTitle.Location = new Point(cx, 130);
-                infoBlock.Location = new Point(cx, 170);
-            };
-            center.Resize += (s, e) => layoutCenter();
-            layoutCenter();
+            var infoBlock = new Panel { Size = new Size(340, 246), BackColor = Color.Transparent };
 
             infoBlock.Controls.Add(new Label
             {
@@ -368,7 +398,8 @@ namespace PassionRemote
                 Font = Theme.FontRegular(9f),
                 ForeColor = Theme.TextSecondary,
                 Location = new Point(0, 0),
-                Size = new Size(340, 20)
+                Size = new Size(340, 20),
+                BackColor = Color.Transparent
             });
 
             _lblDeviceCode = new Label
@@ -377,7 +408,8 @@ namespace PassionRemote
                 Font = new Font("Segoe UI", 22f, FontStyle.Bold),
                 ForeColor = Theme.TextPrimary,
                 Location = new Point(0, 22),
-                Size = new Size(240, 42)
+                Size = new Size(240, 42),
+                BackColor = Color.Transparent
             };
 
             var btnCopyId = new Panel { Location = new Point(246, 30), Size = new Size(28, 28), Cursor = Cursors.Hand, BackColor = Color.Transparent };
@@ -393,8 +425,9 @@ namespace PassionRemote
                 Text = "Mã bảo mật tạm thời:",
                 Font = Theme.FontRegular(9f),
                 ForeColor = Theme.TextSecondary,
-                Location = new Point(0, 74),
-                Size = new Size(340, 20)
+                Location = new Point(0, 72),
+                Size = new Size(340, 20),
+                BackColor = Color.Transparent
             });
 
             _lblTempCode = new Label
@@ -402,13 +435,14 @@ namespace PassionRemote
                 Text = _config.Pin,
                 Font = new Font("Segoe UI", 15f, FontStyle.Bold),
                 ForeColor = Theme.TextPrimary,
-                Location = new Point(0, 96),
-                Size = new Size(160, 32)
+                Location = new Point(0, 94),
+                Size = new Size(160, 32),
+                BackColor = Color.Transparent
             };
 
             var btnRefreshPin = RoundButton.CreateOutlineBlue("Đổi mã", 72, 26);
             btnRefreshPin.Font = Theme.FontSemiBold(8.2f);
-            btnRefreshPin.Location = new Point(168, 99);
+            btnRefreshPin.Location = new Point(168, 97);
             btnRefreshPin.Click += (s, e) =>
             {
                 _config.Pin = AppConfig.GenerateTempSecurityCode(6);
@@ -418,10 +452,9 @@ namespace PassionRemote
 
             var btnCopyPin = RoundButton.CreateSecondary("Chép", 58, 26);
             btnCopyPin.Font = Theme.FontSemiBold(8.2f);
-            btnCopyPin.Location = new Point(246, 99);
+            btnCopyPin.Location = new Point(246, 97);
             btnCopyPin.Click += (s, e) => CopySafe(_config.Pin);
 
-            // Fixed Security Code status pill (clicks into Settings -> Bảo mật)
             bool hasFixed = _config.EnableFixedSecurityCode && !string.IsNullOrWhiteSpace(_config.SecurityCode);
             _lblFixedCodeBadge = new Label
             {
@@ -430,23 +463,24 @@ namespace PassionRemote
                     : "○ Mã bảo mật cố định: Chưa đặt — Bấm để cài đặt",
                 Font = Theme.FontSemiBold(8.6f),
                 ForeColor = hasFixed ? Theme.Accent : Theme.TextSecondary,
-                Location = new Point(0, 144),
+                Location = new Point(0, 140),
                 Size = new Size(340, 24),
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                BackColor = Color.Transparent
             };
             _lblFixedCodeBadge.Click += (s, e) => { _activeSettingTab = 0; RebuildThemeUi(); SwitchTab(2); };
 
-            // Bottom Accept Control status icon strip (matching Image 5 & 7!)
             infoBlock.Controls.Add(new Label
             {
                 Text = "Trạng thái chấp nhận điều khiển:",
                 Font = Theme.FontRegular(8.6f),
                 ForeColor = Theme.TextSecondary,
-                Location = new Point(0, 182),
-                Size = new Size(340, 20)
+                Location = new Point(0, 176),
+                Size = new Size(340, 20),
+                BackColor = Color.Transparent
             });
 
-            var iconStrip = new Panel { Location = new Point(0, 206), Size = new Size(340, 34), BackColor = Color.Transparent };
+            var iconStrip = new Panel { Location = new Point(0, 200), Size = new Size(340, 34), BackColor = Color.Transparent };
             iconStrip.Paint += (s, pe) =>
             {
                 var kinds = new[] { VectorIconKind.OneClickControl, VectorIconKind.ShieldCheck, VectorIconKind.WifiSignal, VectorIconKind.QuickMessage };
@@ -465,7 +499,6 @@ namespace PassionRemote
 
             infoBlock.Controls.AddRange(new Control[] { _lblDeviceCode, btnCopyId, _lblTempCode, btnRefreshPin, btnCopyPin, _lblFixedCodeBadge, iconStrip });
 
-            // Bottom subtle connection status bar + discreet version footer (5-click secret unlock!)
             var footerWrap = new Panel { Dock = DockStyle.Bottom, Height = 44, BackColor = Color.Transparent };
 
             _lblConnState = new Label
@@ -475,7 +508,8 @@ namespace PassionRemote
                 ForeColor = Theme.Success,
                 Dock = DockStyle.Top,
                 Height = 22,
-                TextAlign = ContentAlignment.MiddleCenter
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
             };
 
             var lblBottomVer = new Label
@@ -486,16 +520,31 @@ namespace PassionRemote
                 Dock = DockStyle.Bottom,
                 Height = 18,
                 TextAlign = ContentAlignment.MiddleCenter,
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                BackColor = Color.Transparent
             };
             lblBottomVer.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) OnSecretVersionTapped(); };
 
             footerWrap.Controls.Add(_lblConnState);
             footerWrap.Controls.Add(lblBottomVer);
 
-            center.Controls.AddRange(new Control[] { heroCanvas, lblHeroTitle, infoBlock });
-            page.Controls.Add(center);
+            Action layoutCenter = () =>
+            {
+                int w = page.ClientSize.Width;
+                int cx = Math.Max(16, (w - 340) / 2);
+                seasonBar.Location = new Point(Math.Max(12, w - seasonBar.Width - 68), 18);
+                heroCanvas.Location = new Point(Math.Max(16, (w - heroCanvas.Width) / 2), 38);
+                lblHeroTitle.Location = new Point(cx, 174);
+                infoBlock.Location = new Point(cx, 212);
+            };
+            page.Resize += (s, e) => layoutCenter();
+
+            page.Controls.Add(seasonBar);
+            page.Controls.Add(heroCanvas);
+            page.Controls.Add(lblHeroTitle);
+            page.Controls.Add(infoBlock);
             page.Controls.Add(footerWrap);
+            layoutCenter();
             return page;
         }
 
@@ -834,17 +883,39 @@ namespace PassionRemote
                 _config.Save();
                 RebuildThemeUi();
             };
-            y += 48;
+            y += 44;
+
+            p.Controls.Add(new Label { Text = "Chủ đề lễ hội (Seasonal Theme)", Font = Theme.FontRegular(9f), ForeColor = Theme.TextSecondary, Location = new Point(0, y), Size = new Size(380, 20) });
+            y += 24;
+
+            var ddSeason = new PillDropdown { Location = new Point(0, y), Size = new Size(290, 32), ShowDot = true };
+            int sIdx = string.Equals(_config.SeasonalTheme, "Christmas", StringComparison.OrdinalIgnoreCase) ? 1
+                : (string.Equals(_config.SeasonalTheme, "Tet", StringComparison.OrdinalIgnoreCase) ? 2
+                : (string.Equals(_config.SeasonalTheme, "Valentine", StringComparison.OrdinalIgnoreCase) ? 3 : 0));
+            ddSeason.SetItems(new[]
+            {
+                new PillDropdownItem("Default", "Mặc định (Passion Star)", Color.FromArgb(47, 107, 255), "Default"),
+                new PillDropdownItem("Christmas", "Giáng sinh — Tuyết rơi & Noel", Color.FromArgb(225, 29, 72), "Christmas"),
+                new PillDropdownItem("Tet", "Tết — Hoa mai, Hoa đào & Đèn lồng", Color.FromArgb(245, 158, 11), "Tet"),
+                new PillDropdownItem("Valentine", "Valentine 14/2 — Trái tim bay", Color.FromArgb(236, 72, 153), "Valentine")
+            }, sIdx);
+            ddSeason.SelectionChanged += item =>
+            {
+                _config.SeasonalTheme = Convert.ToString(item.Tag);
+                _config.Save();
+                RebuildThemeUi();
+            };
+            y += 46;
 
             y = AddSettingToggle(p, y, "Khởi động cùng Windows", _config.AutoStartWithWindows, v => { _config.AutoStartWithWindows = v; _config.Save(); AppConfig.SetAutoStart(v, Application.ExecutablePath); });
             y = AddSettingToggle(p, y, "Thu nhỏ xuống khay hệ thống khi bấm X", _config.MinimizeToTrayOnClose, v => { _config.MinimizeToTrayOnClose = v; _config.Save(); });
             y = AddSettingToggle(p, y, "Phát âm thanh khi có tin nhắn từ Host", _config.PlayNotificationSound, v => { _config.PlayNotificationSound = v; _config.Save(); });
 
-            y += 12;
+            y += 10;
             var btnUpdate = new RoundButton { Text = "↻ Cập nhật bản mới nhất", NormalColor = Theme.Accent, HoverColor = Theme.AccentHover, Location = new Point(0, y), Size = new Size(206, 34) };
             btnUpdate.Click += (s, e) => SelfUpdateThisClient(btnUpdate);
 
-            p.Controls.AddRange(new Control[] { txtName, btnSaveName, ddTheme, btnUpdate });
+            p.Controls.AddRange(new Control[] { txtName, btnSaveName, ddTheme, ddSeason, btnUpdate });
             return p;
         }
 

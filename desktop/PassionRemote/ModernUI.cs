@@ -12,6 +12,7 @@ namespace PassionRemote
     {
         public static bool IsDarkTheme = true;
         public static string CurrentMode = "System";
+        public static string CurrentSeason = "Christmas"; // "Default", "Christmas", "Tet", "Valentine"
 
         // AnyViewer V6.0.1 Dark Palette (Default)
         public static Color BgSidebar = Color.FromArgb(18, 19, 22);      // #121316 Slim left icon rail
@@ -56,10 +57,13 @@ namespace PassionRemote
             return false;
         }
 
-        public static void ApplyThemeMode(string mode)
+        public static void ApplyThemeMode(string mode, string season = null)
         {
             string norm = string.IsNullOrWhiteSpace(mode) ? "System" : mode.Trim();
             CurrentMode = norm;
+            if (!string.IsNullOrWhiteSpace(season))
+                CurrentSeason = season.Trim();
+
             bool useLight;
             if (string.Equals(norm, "Light", StringComparison.OrdinalIgnoreCase))
                 useLight = true;
@@ -70,6 +74,95 @@ namespace PassionRemote
 
             if (useLight) ApplyAnyViewerLight();
             else ApplyAnyViewerDark();
+
+            ApplySeasonalAccentOverlay(CurrentSeason, !useLight);
+        }
+
+        private static void ApplySeasonalAccentOverlay(string season, bool dark)
+        {
+            if (string.Equals(season, "Christmas", StringComparison.OrdinalIgnoreCase))
+            {
+                // Phong cách Giáng sinh: Đỏ Noel ấm + nền thông đêm / tuyết băng tinh tế
+                Accent = dark ? Color.FromArgb(225, 29, 72) : Color.FromArgb(204, 24, 62);
+                AccentHover = dark ? Color.FromArgb(244, 63, 94) : Color.FromArgb(175, 20, 54);
+                BorderFocus = Accent;
+                Indigo = Color.FromArgb(22, 163, 74);
+                IndigoHover = Color.FromArgb(34, 197, 94);
+                if (dark)
+                {
+                    BgSidebar = Color.FromArgb(14, 21, 20);
+                    BgSubNav = Color.FromArgb(20, 27, 26);
+                    BgRoot = Color.FromArgb(24, 32, 31);
+                    BgSurface = Color.FromArgb(31, 41, 40);
+                    BgElevated = Color.FromArgb(40, 52, 50);
+                    BgSelected = Color.FromArgb(58, 28, 36);
+                    BgInput = Color.FromArgb(35, 45, 44);
+                    Border = Color.FromArgb(52, 68, 64);
+                }
+                else
+                {
+                    BgSidebar = Color.FromArgb(244, 248, 247);
+                    BgSubNav = Color.FromArgb(248, 251, 250);
+                    BgSelected = Color.FromArgb(254, 232, 237);
+                    Border = Color.FromArgb(218, 230, 226);
+                }
+            }
+            else if (string.Equals(season, "Tet", StringComparison.OrdinalIgnoreCase))
+            {
+                // Phong cách Tết Nguyên Đán: Đỏ Son rực rỡ + Vàng Kim Hoàng Gia
+                Accent = dark ? Color.FromArgb(220, 38, 38) : Color.FromArgb(196, 28, 28);
+                AccentHover = dark ? Color.FromArgb(239, 68, 68) : Color.FromArgb(168, 20, 20);
+                BorderFocus = Color.FromArgb(245, 158, 11);
+                Indigo = Color.FromArgb(217, 119, 6);
+                IndigoHover = Color.FromArgb(245, 158, 11);
+                if (dark)
+                {
+                    BgSidebar = Color.FromArgb(26, 14, 15);
+                    BgSubNav = Color.FromArgb(34, 19, 20);
+                    BgRoot = Color.FromArgb(40, 22, 23);
+                    BgSurface = Color.FromArgb(50, 28, 29);
+                    BgElevated = Color.FromArgb(62, 35, 36);
+                    BgSelected = Color.FromArgb(74, 34, 28);
+                    BgInput = Color.FromArgb(52, 30, 31);
+                    Border = Color.FromArgb(84, 48, 42);
+                }
+                else
+                {
+                    BgSidebar = Color.FromArgb(254, 246, 238);
+                    BgSubNav = Color.FromArgb(255, 250, 244);
+                    BgRoot = Color.FromArgb(255, 253, 250);
+                    BgSelected = Color.FromArgb(254, 236, 226);
+                    Border = Color.FromArgb(240, 214, 196);
+                }
+            }
+            else if (string.Equals(season, "Valentine", StringComparison.OrdinalIgnoreCase))
+            {
+                // Phong cách Valentine 14/2: Hồng Rose ngọt ngào + Tím đêm / Hồng phấn
+                Accent = dark ? Color.FromArgb(236, 72, 153) : Color.FromArgb(219, 39, 119);
+                AccentHover = dark ? Color.FromArgb(244, 114, 182) : Color.FromArgb(190, 24, 93);
+                BorderFocus = Accent;
+                Indigo = Color.FromArgb(244, 63, 94);
+                IndigoHover = Color.FromArgb(251, 113, 133);
+                if (dark)
+                {
+                    BgSidebar = Color.FromArgb(24, 15, 24);
+                    BgSubNav = Color.FromArgb(31, 20, 32);
+                    BgRoot = Color.FromArgb(36, 24, 38);
+                    BgSurface = Color.FromArgb(46, 31, 49);
+                    BgElevated = Color.FromArgb(58, 39, 62);
+                    BgSelected = Color.FromArgb(72, 34, 60);
+                    BgInput = Color.FromArgb(48, 33, 52);
+                    Border = Color.FromArgb(78, 50, 82);
+                }
+                else
+                {
+                    BgSidebar = Color.FromArgb(253, 242, 248);
+                    BgSubNav = Color.FromArgb(255, 247, 251);
+                    BgRoot = Color.FromArgb(255, 252, 254);
+                    BgSelected = Color.FromArgb(252, 231, 243);
+                    Border = Color.FromArgb(242, 208, 228);
+                }
+            }
         }
 
         public static void ApplyAnyViewerDark()
