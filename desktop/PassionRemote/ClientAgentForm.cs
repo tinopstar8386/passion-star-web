@@ -991,12 +991,6 @@ namespace PassionRemote
                 TriggerHiddenAdminUnlock();
                 return true;
             }
-            if (keyData == (Keys.Control | Keys.Shift | Keys.Alt | Keys.Q) ||
-                keyData == (Keys.Control | Keys.Shift | Keys.Alt | Keys.X))
-            {
-                TriggerHiddenAdminExit();
-                return true;
-            }
             if (keyData == (Keys.Alt | Keys.F4))
             {
                 Hide();
@@ -1004,20 +998,6 @@ namespace PassionRemote
                 return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
-        }
-
-        private void TriggerHiddenAdminExit()
-        {
-            if (HiddenAdminUnlockDialog.ShowAndVerify(
-                this,
-                _config,
-                "Thoát ẩn PassionRemote Client",
-                "Nhập mã quản trị để tắt hẳn PassionRemote trên máy này:",
-                "Thoát hẳn"))
-            {
-                _reallyExiting = true;
-                Close();
-            }
         }
 
         private void OnSecretVersionTapped()
@@ -1189,23 +1169,6 @@ namespace PassionRemote
             var menu = new ContextMenuStrip();
             menu.Items.Add("Mở PassionRemote Client", null, (s, e) => RestoreFromTray());
             menu.Items.Add("Sao chép ID & mã bảo mật", null, (s, e) => CopySafe(AppConfig.FormatDeviceCode(_config.DeviceCode) + " | PIN: " + _config.Pin));
-
-            // Ẩn hoàn toàn nút Thoát đối với người dùng thường; chỉ hiện khi chủ máy giữ Ctrl+Shift lúc bấm chuột phải vào icon khay
-            var sepAdmin = new ToolStripSeparator { Visible = false };
-            var itemAdminExit = new ToolStripMenuItem("Thoát hẳn (Quản trị)...", null, (s, e) =>
-            {
-                RestoreFromTray();
-                TriggerHiddenAdminExit();
-            }) { Visible = false };
-            menu.Items.Add(sepAdmin);
-            menu.Items.Add(itemAdminExit);
-
-            menu.Opening += (s, e) =>
-            {
-                bool adminHeld = (Control.ModifierKeys & (Keys.Control | Keys.Shift)) == (Keys.Control | Keys.Shift);
-                sepAdmin.Visible = adminHeld;
-                itemAdminExit.Visible = adminHeld;
-            };
             return menu;
         }
 
