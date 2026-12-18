@@ -188,6 +188,15 @@ function doPost(e) {
         case "webSubmitLog":
           result = webSubmitLog(args[0]);
           break;
+        case "grantSheetAccess":
+          result = grantSheetAccess(args[0]);
+          break;
+        case "revokeSheetAccess":
+          result = revokeSheetAccess(args[0]);
+          break;
+        case "syncConfigFromFirebase":
+          result = syncConfigFromFirebase(args[0]);
+          break;
         default:
           throw new Error("Không tìm thấy action: " + action);
       }
@@ -712,4 +721,196 @@ function callTelegramApi(method, payload) {
     payload: JSON.stringify(payload),
     muteHttpExceptions: true
   });
+}
+
+// ============================================================================
+// 9. CẦU NỐI FIREBASE HUB (NHẬN LINK BẢNG 1 & 2 TUỲ CHỈNH TỪ FIREBASE)
+// ============================================================================
+function grantSheetAccess(payload) {
+  try {
+    if (!payload) return { success: false, message: "Thiếu dữ liệu cấp quyền." };
+    var groupId = String(payload.groupId || "").toUpperCase().trim();
+    var teamName = String(payload.teamName || groupId).trim();
+    var name = String(payload.name || "").trim();
+    var email = String(payload.email || "").trim().toLowerCase();
+    var idol = String(payload.idol || "").trim();
+    var link1 = String(payload.link1 || "").trim();
+    var link2 = String(payload.link2 || "").trim();
+
+    if (!email || !/^[a-z0-9._%+-]+@gmail\.com$/i.test(email)) {
+      return { success: false, message: "Địa chỉ Gmail không hợp lệ." };
+    }
+
+    var sheetUrls = [];
+    if (link1) sheetUrls.push(link1);
+    if (link2) sheetUrls.push(link2);
+
+    var sharedCount = 0;
+    var isUpdated = false;
+    var errors = [];
+
+    for (var j = 0; j < sheetUrls.length; j++) {
+      var match = sheetUrls[j].match(/\/d\/([a-zA-Z0-9-_]+)/);
+      if (match && match[1]) {
+        try {
+          DriveApp.getFileById(match[1]).addEditor(email);
+          sharedCount++;
+
+          var allSheets = SpreadsheetApp.openById(match[1]).getSheets();
+          for (var s = 0; s < allSheets.length; s++) {
+            if (allSheets[s].getName().trim().toLowerCase() === "danh_sach_truy_cap") {
+              var dsSheet = allSheets[s];
+              var dsData = dsSheet.getDataRange().getValues();
+              for (var r = 1; r < dsData.length; r++) {
+                var cellIdol = dsData[r][2] ? dsData[r][2].toString().trim().toLowerCase() : "";
+                if (cellIdol === idol.toLowerCase()) {
+                  dsSheet.getRange(r + 1, 1).setValue(email);
+                  dsSheet.getRange(r + 1, 2).setValue(name);
+                  isUpdated = true;
+                  break;
+                }
+              }
+            }
+          }
+        } catch (err) {
+          errors.push(err.message);
+        }
+      }
+    }
+
+    var statusMsg = isUpdated
+      ? "Cấp quyền và điền bảng thành công (" + sharedCount + " bảng)"
+      : (sharedCount > 0
+        ? "Đã cấp quyền (" + sharedCount + " bảng), chưa thấy vị trí Idol " + idol
+        : "Không thể cấp quyền Google Drive: " + errors.join("; "));
+
+    writeAuditLog(name, email, teamName, idol, statusMsg);
+
+    if (sharedCount === 0 && sheetUrls.length > 0) {
+      return { success: false, message: statusMsg };
+    }
+
+    try {
+      var inlineKeyboard = {
+        inline_keyboard: [[{ text: "Thu hồi quyền nhanh", callback_data: "KICK_" + groupId + "_" + email }]]
+      };
+      callTelegramApi("sendMessage", {
+        chat_id: ADMIN_CHAT_ID,
+        text:
+          "<b>[CẬP NHẬT] TRỢ LÝ MỚI ĐÃ ĐƯỢC CẤP QUYỀN</b>\n\n" +
+          "<b>Team:</b> " + teamName + "\n" +
+          "<b>Họ tên:</b> " + name + "\n" +
+          "<b>Email:</b> <code>" + email + "</code>\n" +
+          "<b>Idol phụ trách:</b> " + idol,
+        parse_mode: "HTML",
+        reply_markup: inlineKeyboard
+      });
+    } catch (tgErr) {}
+
+    return {
+      success: true,
+      sharedCount: sharedCount,
+      isUpdated: isUpdated,
+      statusMessage: statusMsg,
+      link1: link1,
+      link2: link2,
+      message: "Cấp quyền thành công."
+    };
+  } catch (e) {
+    return { success: false, message: "Lỗi hệ thống: " + e.message };
+  }
+}
+
+function revokeSheetAccess(payload) {
+  try {
+    if (!payload) return { success: false, message: "Thiếu dữ liệu thu hồi." };
+    var teamName = String(payload.teamName || payload.groupId || "").trim();
+    var emailsText = String(payload.emailsText || "");
+    var link1 = String(payload.link1 || "").trim();
+    var link2 = String(payload.link2 || "").trim();
+
+    var emailsToRemove = emailsText
+      .split(/[,\n;\s]+/)
+      .map(function (e) { return e.trim().toLowerCase(); })
+      .filter(function (e) { return /^[a-z0-9._%+-]+@gmail\.com$/i.test(e); });
+
+    var uniqueEmails = [];
+    for (var u = 0; u < emailsToRemove.length; u++) {
+      if (uniqueEmails.indexOf(emailsToRemove[u]) === -1) uniqueEmails.push(emailsToRemove[u]);
+    }
+    if (uniqueEmails.length === 0) {
+      return { success: false, message: "Không có địa chỉ Gmail hợp lệ." };
+    }
+
+    var sheetUrls = [];
+    if (link1) sheetUrls.push(link1);
+    if (link2) sheetUrls.push(link2);
+
+    var processedFiles = 0;
+    for (var i = 0; i < sheetUrls.length; i++) {
+      var match = sheetUrls[i].match(/\/d\/([a-zA-Z0-9-_]+)/);
+      if (match && match[1]) {
+        try {
+          var file = DriveApp.getFileById(match[1]);
+          processedFiles++;
+          for (var k = 0; k < uniqueEmails.length; k++) {
+            try { file.removeViewer(uniqueEmails[k]); } catch (e1) {}
+            try { file.removeEditor(uniqueEmails[k]); } catch (e2) {}
+          }
+        } catch (e) {}
+      }
+    }
+
+    for (var m = 0; m < uniqueEmails.length; m++) {
+      writeAuditLog("Admin", uniqueEmails[m], teamName, "-", "Thu hồi quyền trên " + processedFiles + " bảng");
+    }
+
+    return {
+      success: true,
+      count: uniqueEmails.length,
+      files: processedFiles,
+      message: "Đã quét " + processedFiles + " bảng và thu hồi quyền cho " + uniqueEmails.length + " email."
+    };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+function syncConfigFromFirebase(groupsObj) {
+  try {
+    if (!groupsObj || typeof groupsObj !== "object") {
+      return { success: false, message: "Dữ liệu nhóm không hợp lệ." };
+    }
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var sheet = ss.getSheetByName("Config");
+    if (!sheet) {
+      sheet = ss.insertSheet("Config");
+    }
+
+    var rows = [["Mã Team", "Tên Team", "Danh sách Idol", "Link bảng 1", "Link bảng 2"]];
+    for (var key in groupsObj) {
+      if (!groupsObj.hasOwnProperty(key)) continue;
+      var g = groupsObj[key] || {};
+      var idolsStr = Array.isArray(g.idols) ? g.idols.join(", ") : String(g.idols || "");
+      rows.push([
+        String(g.id || key).toUpperCase().trim(),
+        String(g.name || key).trim(),
+        idolsStr,
+        String(g.link1 || "").trim(),
+        String(g.link2 || "").trim()
+      ]);
+    }
+
+    sheet.clearContents();
+    sheet.getRange(1, 1, rows.length, 5).setValues(rows);
+    sheet.getRange("A1:E1").setFontWeight("bold");
+
+    return {
+      success: true,
+      count: rows.length - 1,
+      message: "Đã đồng bộ " + (rows.length - 1) + " nhóm từ Firebase xuống Google Sheet Config."
+    };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
 }
