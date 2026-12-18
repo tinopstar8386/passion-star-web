@@ -15,6 +15,7 @@ namespace PassionRemote
         private string _targetAddress;
         private readonly int _targetPort;
         private string _pin;
+        private readonly Queue<string> _fallbackPins = new Queue<string>();
         private bool _rememberPinOnSuccess;
         private readonly bool _silentMode;
         private readonly Action<string, string, int> _openChatCallback;
@@ -58,13 +59,22 @@ namespace PassionRemote
             bool viewOnly = false,
             bool silentMode = false,
             bool rememberPinOnSuccess = false,
-            Func<string> refreshAddressCallback = null)
+            Func<string> refreshAddressCallback = null,
+            IEnumerable<string> fallbackPins = null)
         {
             _config = config;
             _targetName = string.IsNullOrEmpty(targetName) ? targetAddress : targetName;
             _targetAddress = targetAddress;
             _targetPort = targetPort > 0 ? targetPort : config.Port;
             _pin = pin;
+            if (fallbackPins != null)
+            {
+                foreach (var fp in fallbackPins)
+                {
+                    if (!string.IsNullOrEmpty(fp) && !string.Equals(fp, pin, StringComparison.Ordinal))
+                        _fallbackPins.Enqueue(fp);
+                }
+            }
             _rememberPinOnSuccess = rememberPinOnSuccess;
             _silentMode = silentMode;
             _openChatCallback = openChatCallback;
@@ -453,6 +463,13 @@ namespace PassionRemote
                 }
                 catch (RemoteAuthFailedException authEx)
                 {
+                    if (!_userClosing && !IsDisposed && _fallbackPins.Count > 0)
+                    {
+                        _pin = _fallbackPins.Dequeue();
+                        _rememberPinOnSuccess = false;
+                        try { BeginInvoke(new Action(() => StartConnectAsync(false))); } catch { }
+                        return;
+                    }
                     BeginInvoke(new Action(() =>
                     {
                         if (IsDisposed) return;

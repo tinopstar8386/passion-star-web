@@ -1917,15 +1917,17 @@ namespace PassionRemote
             if (tile == null || tile.Device == null) return;
             var dev = tile.Device;
 
-            string secret = ResolveAuthSecretForDevice(dev);
-            if (string.IsNullOrEmpty(secret))
+            var secrets = ResolveAuthSecretCandidatesForDevice(dev);
+            if (secrets.Count == 0)
             {
                 var ch = ConnectionRequestDialog.Show(this, dev.DisplayName);
                 if (!ch.Confirmed) return;
-                secret = ch.RequestPartnerApproval ? RemoteClientSession.PartnerApprovalToken : ch.SecurityCode;
-                if (!ch.RequestPartnerApproval && ch.RememberCode && !string.IsNullOrEmpty(secret))
+                string entered = ch.RequestPartnerApproval ? RemoteClientSession.PartnerApprovalToken : ch.SecurityCode;
+                if (string.IsNullOrEmpty(entered)) return;
+                secrets.Add(entered);
+                if (!ch.RequestPartnerApproval && ch.RememberCode)
                 {
-                    _config.UpsertSavedPeer(dev.MachineId, dev.MachineName, dev.Address, dev.Port, secret, null, dev.Alias, dev.DeviceCode, false, dev.Group, dev.MacAddress);
+                    _config.UpsertSavedPeer(dev.MachineId, dev.MachineName, dev.Address, dev.Port, entered, null, dev.Alias, dev.DeviceCode, false, dev.Group, dev.MacAddress);
                 }
             }
 
@@ -1967,9 +1969,35 @@ namespace PassionRemote
                     if (tile.ConnectionGeneration != myGen || _activeTab != 3 || !Visible || WindowState == FormWindowState.Minimized || IsDisposed)
                         return;
 
-                    session = new RemoteClientSession(_config);
-                    // Luôn dùng silentMode = true trong Giám sát để không làm phiền màn hình máy con
-                    session.ConnectRemote(targetAddr, dev.Port, secret, QualityPreset.Balanced, true);
+                    // Thử tuần tự chuỗi mật khẩu tương thích (hỗ trợ cả máy Client v2.7+ lẫn bản cũ v2.6.x)
+                    Exception lastAuthEx = null;
+                    foreach (var candSecret in secrets)
+                    {
+                        if (tile.ConnectionGeneration != myGen || _activeTab != 3 || !Visible || WindowState == FormWindowState.Minimized || IsDisposed)
+                            return;
+
+                        var attempt = new RemoteClientSession(_config);
+                        try
+                        {
+                            // Luôn dùng silentMode = true trong Giám sát để không làm phiền màn hình máy con
+                            attempt.ConnectRemote(targetAddr, dev.Port, candSecret, QualityPreset.Balanced, true);
+                            session = attempt;
+                            lastAuthEx = null;
+                            break;
+                        }
+                        catch (RemoteAuthFailedException aex)
+                        {
+                            try { attempt.Dispose(); } catch { }
+                            lastAuthEx = aex;
+                        }
+                        catch
+                        {
+                            try { attempt.Dispose(); } catch { }
+                            throw;
+                        }
+                    }
+                    if (session == null)
+                        throw (lastAuthEx ?? new RemoteAuthFailedException("Sai mã bảo mật hoặc mã PIN tạm thời."));
 
                     if (tile.ConnectionGeneration != myGen || _activeTab != 3 || !Visible || WindowState == FormWindowState.Minimized || IsDisposed)
                     {
@@ -2528,11 +2556,12 @@ namespace PassionRemote
             var sel = GetSelectedDevice();
             if (sel == null || sel.IsSelf) return;
 
-            string secret = ResolveAuthSecretForDevice(sel);
-            if (string.IsNullOrEmpty(secret))
+            var secrets = ResolveAuthSecretCandidatesForDevice(sel);
+            if (secrets.Count == 0)
             {
-                secret = PinPromptDialog.Show(this, sel.DisplayName, sel.Address, "Nhập mã bảo mật hoặc PIN tạm thời của " + sel.DisplayName + ":");
-                if (string.IsNullOrEmpty(secret)) return;
+                string entered = PinPromptDialog.Show(this, sel.DisplayName, sel.Address, "Nhập mã bảo mật hoặc PIN tạm thời của " + sel.DisplayName + ":");
+                if (string.IsNullOrEmpty(entered)) return;
+                secrets.Add(entered);
             }
 
             _lblDetailFeedback.ForeColor = Theme.Accent;
@@ -2548,9 +2577,14 @@ namespace PassionRemote
                     if (!string.IsNullOrEmpty(directAddr))
                     {
                         byte[] exeBytes = LoadOrDownloadLatestClientBinary();
-                        var res = RemoteClientSession.PushSelfUpdate(_config, directAddr, sel.Port, secret, exeBytes);
-                        lanUpdated = res.Success;
-                        lanErr = res.ErrorMessage;
+                        foreach (var sec in secrets)
+                        {
+                            var res = RemoteClientSession.PushSelfUpdate(_config, directAddr, sel.Port, sec, exeBytes);
+                            lanUpdated = res.Success;
+                            lanErr = res.ErrorMessage;
+                            if (lanUpdated) break;
+                            if (!res.WrongPinOrAuthRequired) break;
+                        }
                         if (lanUpdated)
                         {
                             SafeUi(() =>
@@ -2565,7 +2599,7 @@ namespace PassionRemote
                     // Fallback to Cloud Update whenever LAN is unreachable OR LAN push failed!
                     if (_config.EnableCloudSync && !string.IsNullOrEmpty(sel.MachineId) && sel.IsOnlineCloud)
                     {
-                        bool ok = _cloudSync.SendCloudUpdateCommand(sel.MachineId, secret);
+                        bool ok = _cloudSync.SendCloudUpdateCommand(sel.MachineId, secrets[0]);
                         SafeUi(() =>
                         {
                             _lblDetailFeedback.ForeColor = ok ? Theme.Success : Theme.Danger;
@@ -2615,19 +2649,23 @@ namespace PassionRemote
                 int okCount = 0;
                 foreach (var dev in targets)
                 {
-                    string secret = ResolveAuthSecretForDevice(dev);
-                    if (string.IsNullOrEmpty(secret)) continue;
+                    var secrets = ResolveAuthSecretCandidatesForDevice(dev);
+                    if (secrets.Count == 0) continue;
 
                     bool sentOk = false;
                     string directAddr = TryResolveFastDirectAddress(dev);
                     if (!string.IsNullOrEmpty(directAddr) && lanBytes != null)
                     {
-                        var r = RemoteClientSession.PushSelfUpdate(_config, directAddr, dev.Port, secret, lanBytes);
-                        if (r.Success) { okCount++; sentOk = true; }
+                        foreach (var sec in secrets)
+                        {
+                            var r = RemoteClientSession.PushSelfUpdate(_config, directAddr, dev.Port, sec, lanBytes);
+                            if (r.Success) { okCount++; sentOk = true; break; }
+                            if (!r.WrongPinOrAuthRequired) break;
+                        }
                     }
                     if (!sentOk && _config.EnableCloudSync && !string.IsNullOrEmpty(dev.MachineId) && dev.IsOnlineCloud)
                     {
-                        if (_cloudSync.SendCloudUpdateCommand(dev.MachineId, secret)) okCount++;
+                        if (_cloudSync.SendCloudUpdateCommand(dev.MachineId, secrets[0])) okCount++;
                     }
                 }
 
@@ -2772,21 +2810,55 @@ namespace PassionRemote
             ApplyMasterPass(entered);
         }
 
-        private string ResolveAuthSecretForDevice(DeviceRowModel dev)
+        private List<string> ResolveAuthSecretCandidatesForDevice(DeviceRowModel dev)
         {
-            // Priority 0: Special Host Master Pass — bypasses per-device PIN prompts & connects directly to ANY Client!
-            if (IsSpecialSuperMasterPassActive()) return AppRoleState.SpecialMasterPass;
+            var list = new List<string>();
+            Action<string> addUnique = s =>
+            {
+                if (string.IsNullOrWhiteSpace(s)) return;
+                string v = s.Trim();
+                if (!list.Contains(v)) list.Add(v);
+            };
 
-            // Priority 1: Per-device saved Security Code (if user remembered a specific code for this PC)
-            if (dev != null && !string.IsNullOrEmpty(dev.SavedPin)) return dev.SavedPin;
-            if (dev != null)
+            string savedPin = "";
+            if (dev != null && !string.IsNullOrEmpty(dev.SavedPin)) savedPin = dev.SavedPin;
+            else if (dev != null)
             {
                 var saved = _config.FindSavedPeer(dev.MachineId) ?? _config.FindSavedPeer(dev.Address);
-                if (saved != null && !string.IsNullOrEmpty(saved.SavedPin)) return saved.SavedPin;
+                if (saved != null && !string.IsNullOrEmpty(saved.SavedPin)) savedPin = saved.SavedPin;
             }
-            // Priority 2: Host Admin Security Code (if configured in Settings -> Bảo mật)
-            if (HasActiveMasterPass()) return _config.HostMasterPass.Trim();
-            return "";
+
+            bool isLegacyClient = dev != null && !string.IsNullOrWhiteSpace(dev.AppVersion) &&
+                                  SelfUpdater.CompareVersions(dev.AppVersion, "2.7.0") < 0;
+
+            if (IsSpecialSuperMasterPassActive())
+            {
+                if (isLegacyClient)
+                {
+                    // Máy con còn chạy bản cũ (< 2.7.0) chưa nhận diện 59pP263563@ → ưu tiên PIN đã lưu & mã cố định 59pp263563 trước!
+                    addUnique(savedPin);
+                    addUnique(AppRoleState.DefaultClientFixedSecurityCode);
+                    addUnique(AppRoleState.SpecialMasterPass);
+                }
+                else
+                {
+                    // Máy con v2.7.0+ (hoặc chưa rõ phiên bản) → ưu tiên mã đặc biệt 59pP263563@, dự phòng PIN đã lưu & 59pp263563
+                    addUnique(AppRoleState.SpecialMasterPass);
+                    addUnique(savedPin);
+                    addUnique(AppRoleState.DefaultClientFixedSecurityCode);
+                }
+                return list;
+            }
+
+            addUnique(savedPin);
+            if (HasActiveMasterPass()) addUnique(_config.HostMasterPass);
+            return list;
+        }
+
+        private string ResolveAuthSecretForDevice(DeviceRowModel dev)
+        {
+            var list = ResolveAuthSecretCandidatesForDevice(dev);
+            return list.Count > 0 ? list[0] : "";
         }
 
         private void ResizeDeviceListRows()
@@ -3237,7 +3309,9 @@ namespace PassionRemote
             // Silent mode automatically enabled when viewing a Trợ lí (TL) machine!
             bool silentMode = viewOnly && (dev.Group == "TL");
 
-            string secret = ResolveAuthSecretForDevice(dev);
+            var secrets = ResolveAuthSecretCandidatesForDevice(dev);
+            string secret = secrets.Count > 0 ? secrets[0] : "";
+            var fallbackSecrets = secrets.Count > 1 ? secrets.Skip(1).ToList() : null;
             bool rememberCode = false;
 
             if (string.IsNullOrEmpty(secret))
@@ -3264,7 +3338,7 @@ namespace PassionRemote
                     SafeUi(() =>
                     {
                         if (_lblDetailFeedback != null) { _lblDetailFeedback.ForeColor = Theme.Success; _lblDetailFeedback.Text = "Kết nối LAN tốc độ cao (" + fastDirect + ") ✓"; }
-                        OpenRemoteToPeer(dev.DisplayName, fastDirect, dev.Port, secret, viewOnly, silentMode, rememberCode);
+                        OpenRemoteToPeer(dev.DisplayName, fastDirect, dev.Port, secret, viewOnly, silentMode, rememberCode, null, fallbackSecrets);
                     });
                     return;
                 }
@@ -3287,7 +3361,7 @@ namespace PassionRemote
                             string devIdCopy = dev.MachineId;
                             bool silentCopy = silentMode;
                             OpenRemoteToPeer(dev.DisplayName, tunnelUrl, dev.Port, secret, viewOnly, silentMode, rememberCode,
-                                () => _cloudSync.RequestWakeTunnel(devIdCopy, 38, silentCopy, true));
+                                () => _cloudSync.RequestWakeTunnel(devIdCopy, 38, silentCopy, true), fallbackSecrets);
                         }
                         else
                         {
@@ -3297,7 +3371,7 @@ namespace PassionRemote
                     return;
                 }
 
-                SafeUi(() => OpenRemoteToPeer(dev.DisplayName, dev.Address, dev.Port, secret, viewOnly, silentMode, rememberCode));
+                SafeUi(() => OpenRemoteToPeer(dev.DisplayName, dev.Address, dev.Port, secret, viewOnly, silentMode, rememberCode, null, fallbackSecrets));
             }) { IsBackground = true, Name = "SmartConnect" }.Start();
         }
 
@@ -3538,7 +3612,7 @@ namespace PassionRemote
             }) { IsBackground = true }.Start();
         }
 
-        private void OpenRemoteToPeer(string name, string address, int port, string pin, bool viewOnly, bool silentMode, bool rememberCode, Func<string> refreshAddressCallback = null)
+        private void OpenRemoteToPeer(string name, string address, int port, string pin, bool viewOnly, bool silentMode, bool rememberCode, Func<string> refreshAddressCallback = null, IEnumerable<string> fallbackPins = null)
         {
             if (string.IsNullOrEmpty(pin))
             {
@@ -3547,7 +3621,7 @@ namespace PassionRemote
                 pin = ch.RequestPartnerApproval ? RemoteClientSession.PartnerApprovalToken : ch.SecurityCode;
                 rememberCode = !ch.RequestPartnerApproval && ch.RememberCode;
             }
-            var viewer = new RemoteViewerForm(_config, name, address, port, pin, (pN, pA, pP) => OpenChatWithPeer(pN, pA, pP, null), viewOnly, silentMode, rememberCode, refreshAddressCallback);
+            var viewer = new RemoteViewerForm(_config, name, address, port, pin, (pN, pA, pP) => OpenChatWithPeer(pN, pA, pP, null), viewOnly, silentMode, rememberCode, refreshAddressCallback, fallbackPins);
             viewer.Show();
         }
 
