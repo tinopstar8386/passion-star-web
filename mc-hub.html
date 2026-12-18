@@ -3142,8 +3142,18 @@
       }
 
       // 2. Admin Extra Links (Group-specific + Global)
+      const currentGroupSig = computeMcHubSig(g.key);
+      const currentGroupPass = getEffectiveHubPass(g);
+      const isBoundLinkValid = (l) => {
+        if (!l) return false;
+        if (l.boundSig && String(l.boundSig).trim() !== currentGroupSig) return false;
+        if (l.boundPass && String(l.boundPass).trim().toUpperCase() !== currentGroupPass) return false;
+        if (l.boundMcHolder !== undefined && String(l.boundMcHolder).trim() !== String(g.mcHolder || '').trim()) return false;
+        if (l.boundOpHolder !== undefined && String(l.boundOpHolder).trim() !== String(g.opHolder || '').trim()) return false;
+        return true;
+      };
       const combinedExtra = [
-        ...(g.extraLinks || []).map(l => ({ ...l, scope: 'Riêng nhóm' })),
+        ...(g.extraLinks || []).filter(isBoundLinkValid).map(l => ({ ...l, scope: 'Riêng nhóm' })),
         ...(hubConfig.globalLinks || []).map(l => ({ ...l, scope: 'Dùng chung' }))
       ].filter(l => matchesQuery(l.title, l.desc, l.tag, l.url, l.scope));
 
@@ -3697,7 +3707,7 @@
       wrap.innerHTML = links.map((l, idx) => `
         <div class="edit-link-item">
           <div class="edit-link-meta">
-            <div class="edit-link-name">${escapeHtml(l.title)} ${l.tag ? `<span class="link-tag">${escapeHtml(l.tag)}</span>` : ''}</div>
+            <div class="edit-link-name">${escapeHtml(l.title)} ${l.tag ? `<span class="link-tag">${escapeHtml(l.tag)}</span>` : ''}${l.removeOnRotate ? ` <span class="link-tag" style="background:rgba(244,63,94,0.16);color:#fb7185;border-color:rgba(244,63,94,0.35);">Tự xoá khi đổi</span>` : ''}</div>
             <div class="edit-link-url">${escapeHtml(l.url)}</div>
           </div>
           <div style="display:flex;gap:6px;">
@@ -3706,6 +3716,19 @@
           </div>
         </div>
       `).join('');
+    }
+
+    function pruneBoundExtraLinks(rec) {
+      if (!rec || !Array.isArray(rec.extraLinks) || !rec.extraLinks.length) return [];
+      const removedTitles = [];
+      rec.extraLinks = rec.extraLinks.filter(l => {
+        if (l && (l.removeOnRotate || l.boundSig || l.boundPass)) {
+          removedTitles.push(l.title || l.url);
+          return false;
+        }
+        return true;
+      });
+      return removedTitles;
     }
 
     async function saveGroupConfig() {
@@ -3744,6 +3767,8 @@
         liveAccId: document.getElementById('cfgLiveKpiSource').value
       };
 
+      const passChanged = manualPass !== prevPass;
+      let removedBoundLinks = [];
       let rotatedSubList = [];
       if (holderChanged) {
         // Tự động đổi SIG mới + PASS mới khi thay đổi MC hoặc Vận hành nắm link
@@ -3753,6 +3778,7 @@
           ? manualPass
           : generateRandomGroupPass(editingGroupKey, prevPass);
         rec.hubPass = nextPass;
+        removedBoundLinks = pruneBoundExtraLinks(rec);
 
         if (rotateSubModules) {
           rotatedSubList = await rotateSubModuleCredentials(rec);
@@ -3768,11 +3794,14 @@
           newOp,
           newSig,
           newPass: nextPass,
-          rotatedSub: rotatedSubList
+          rotatedSub: [...rotatedSubList, ...removedBoundLinks.map(t => `Đã xoá link riêng: ${t}`)]
         });
         rec.holderHistory = rec.holderHistory.slice(0, 15);
       } else {
         rec.hubPass = manualPass;
+        if (passChanged) {
+          removedBoundLinks = pruneBoundExtraLinks(rec);
+        }
       }
 
       const savedGroupKey = editingGroupKey;
@@ -3785,9 +3814,11 @@
         if (updatedGroup) {
           showHandoverResultModal(updatedGroup, initialModalMcHolder, initialModalOpHolder, rotatedSubList);
         }
-        if (ok) showToast(`Đã đổi người nắm link & tự động tạo sig + Pass mới cho ${name}!`, 'ok');
+        const extraNote = removedBoundLinks.length ? ` & đã tự xoá: ${removedBoundLinks.join(', ')}` : '';
+        if (ok) showToast(`Đã đổi người nắm link & tự động tạo sig + Pass mới cho ${name}${extraNote}!`, 'ok');
       } else if (ok) {
-        showToast(`Đã lưu cấu hình Hub nhóm ${name}!`, 'ok');
+        const extraNote = removedBoundLinks.length ? ` (đã tự xoá link riêng: ${removedBoundLinks.join(', ')})` : '';
+        showToast(`Đã lưu cấu hình Hub nhóm ${name}${extraNote}!`, 'ok');
       }
     }
 
@@ -3832,6 +3863,7 @@
           const nextPass = generateRandomGroupPass(editingGroupKey, getEffectiveHubPass(rec));
           rec.hubPass = nextPass;
           document.getElementById('cfgHubPass').value = nextPass;
+          const removedBoundLinks = pruneBoundExtraLinks(rec);
 
           let rotatedSubList = [];
           if (rotateSubModules) {
@@ -3847,11 +3879,12 @@
             newOp: rec.opHolder || '',
             newSig: computeMcHubSig(editingGroupKey),
             newPass: nextPass,
-            rotatedSub: rotatedSubList
+            rotatedSub: [...rotatedSubList, ...removedBoundLinks.map(t => `Đã xoá link riêng: ${t}`)]
           });
           rec.holderHistory = rec.holderHistory.slice(0, 15);
 
           const ok = await saveHubConfigToCloud();
+          renderCfgExtraLinks();
           renderCfgHolderHistory(rec.holderHistory);
           updateCfgLinkPreviews();
           renderAdminGroups();
