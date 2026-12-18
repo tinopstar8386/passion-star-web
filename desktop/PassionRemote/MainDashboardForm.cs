@@ -90,7 +90,7 @@ namespace PassionRemote
         private RoundButton _btnMonFilterMc;
         private RoundButton _btnMonFilterTl;
         private RoundButton _btnMonLayoutSize;
-        private bool _monitorLargeCards = true;
+        private bool _monitorLargeCards = false;
         private string _lastMonitorWallStructureSig = "";
         private readonly Dictionary<string, MonitorLiveTileState> _monitorTiles = new Dictionary<string, MonitorLiveTileState>(StringComparer.OrdinalIgnoreCase);
 
@@ -1259,16 +1259,16 @@ namespace PassionRemote
         // ============================================================
         private Panel BuildMonitorWallPage()
         {
-            var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot, Padding = new Padding(20, 14, 20, 12), Visible = false };
+            var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot, Padding = new Padding(20, 16, 20, 12), Visible = false };
 
-            var topTbl = new TableLayoutPanel { Dock = DockStyle.Top, Height = 92, ColumnCount = 2, RowCount = 2, BackColor = Color.Transparent };
+            var topTbl = new TableLayoutPanel { Dock = DockStyle.Top, Height = 96, ColumnCount = 2, RowCount = 2, BackColor = Color.Transparent };
             topTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             topTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 326f));
-            topTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 50f));
+            topTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 54f));
             topTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 38f));
 
             var titleStack = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
-            titleStack.Controls.Add(new Label { Text = "Giám sát màn hình trực tiếp (Live)", Font = Theme.FontBold(14f), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 });
+            titleStack.Controls.Add(new Label { Text = "Giám sát màn hình trực tiếp (Live)", Font = Theme.FontBold(13.5f), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 30, TextAlign = ContentAlignment.MiddleLeft });
             _lblMonitorSummary = new Label { Text = "Xem trực tiếp sắc nét (chạy ngầm) • Tự ngắt khi rời Giám sát • Không tự kết nối lại.", Font = Theme.FontRegular(8.5f), ForeColor = Theme.TextSecondary, Dock = DockStyle.Fill, AutoEllipsis = true };
             titleStack.Controls.Add(_lblMonitorSummary);
             _lblMonitorSummary.BringToFront();
@@ -1279,7 +1279,7 @@ namespace PassionRemote
                 FlowDirection = FlowDirection.RightToLeft,
                 WrapContents = false,
                 BackColor = Color.Transparent,
-                Padding = new Padding(0, 6, 0, 0)
+                Padding = new Padding(0, 8, 0, 0)
             };
 
             _btnMonDisconnectAll = RoundButton.CreateSecondary("■ Ngắt tất cả", 122, 34);
@@ -1307,14 +1307,14 @@ namespace PassionRemote
             _btnMonFilterMc = new RoundButton { Text = "Chỉ Máy MC", Font = Theme.FontSemiBold(8.5f), Size = new Size(102, 28), CornerRadius = 6, Margin = new Padding(0, 4, 6, 0) };
             _btnMonFilterTl = new RoundButton { Text = "Chỉ Trợ lí", Font = Theme.FontSemiBold(8.5f), Size = new Size(98, 28), CornerRadius = 6, Margin = new Padding(0, 4, 10, 0) };
 
-            _btnMonLayoutSize = RoundButton.CreateSecondary("Khung: Lớn (rõ chữ)", 152, 28);
+            _btnMonLayoutSize = RoundButton.CreateSecondary("Thẻ: Gọn (tổng quan)", 152, 28);
             _btnMonLayoutSize.Font = Theme.FontSemiBold(8.3f);
             _btnMonLayoutSize.CornerRadius = 6;
             _btnMonLayoutSize.Margin = new Padding(0, 4, 0, 0);
             _btnMonLayoutSize.Click += (s, e) =>
             {
                 _monitorLargeCards = !_monitorLargeCards;
-                _btnMonLayoutSize.Text = _monitorLargeCards ? "Khung: Lớn (rõ chữ)" : "Khung: Gọn (nhiều máy)";
+                _btnMonLayoutSize.Text = _monitorLargeCards ? "Thẻ: Lớn (chi tiết)" : "Thẻ: Gọn (tổng quan)";
                 RebuildMonitorWall(true);
             };
 
@@ -1377,24 +1377,15 @@ namespace PassionRemote
 
             if (_monitorLargeCards)
             {
-                // Khung lớn: 1 máy / hàng cho máy 2 màn (hoặc khi cửa sổ < 1260px), đọc chữ cực rõ!
-                if (isDual)
-                {
-                    cardW = Math.Max(620, Math.Min(availW, 1180));
-                    canvasH = Math.Max(260, Math.Min(420, (int)(cardW * 0.36)));
-                }
-                else
-                {
-                    int twoColW = (availW - 16) / 2;
-                    cardW = (twoColW >= 460) ? twoColW : Math.Max(460, Math.Min(availW, 780));
-                    canvasH = Math.Max(250, Math.Min(420, (int)((cardW - 20) * 9.0 / 16.0)));
-                }
+                // Chế độ thẻ lớn (tùy chọn): vừa đủ xem chi tiết nhưng vẫn xếp được 2 thẻ/hàng trên màn rộng
+                cardW = isDual ? Math.Min(availW, 620) : Math.Min(availW, 430);
+                canvasH = 205;
             }
             else
             {
-                // Khung gọn: xem nhiều máy song song
-                cardW = isDual ? Math.Max(480, Math.Min(availW, 600)) : 380;
-                canvasH = isDual ? 220 : 210;
+                // Chế độ mặc định — Thẻ gọn giám sát tổng: xếp 2–4 thẻ/hàng, không thừa dải đen trên/dưới!
+                cardW = isDual ? Math.Min(availW, 440) : Math.Min(availW, 316);
+                canvasH = 152;
             }
         }
 
@@ -1452,7 +1443,7 @@ namespace PassionRemote
             StyleFilterPill(_btnMonFilterMc, _monitorGroupFilter == "MC");
             StyleFilterPill(_btnMonFilterTl, _monitorGroupFilter == "TL");
             if (_btnMonLayoutSize != null)
-                _btnMonLayoutSize.Text = _monitorLargeCards ? "Khung: Lớn (rõ chữ)" : "Khung: Gọn (nhiều máy)";
+                _btnMonLayoutSize.Text = _monitorLargeCards ? "Thẻ: Lớn (chi tiết)" : "Thẻ: Gọn (tổng quan)";
 
             var allRemotes = _currentDeviceModels.Where(x => !x.IsSelf)
                 .OrderByDescending(x => x.IsOnlineLan)
@@ -1555,20 +1546,20 @@ namespace PassionRemote
             bool isDual = dev.MonitorCount > 1;
             int cardW, canvasH;
             GetMonitorCardDimensions(isDual, out cardW, out canvasH);
-            int innerW = cardW - 20;
-            int cardH = canvasH + 106;
+            int innerW = cardW - 16;
+            int cardH = canvasH + 92;
 
             var card = new CardPanel
             {
                 Size = new Size(cardW, cardH),
                 FillColor = Theme.BgSurface,
                 BorderColor = tile.IsLive ? Theme.Success : (dev.IsAnyOnline ? (dev.Group == "TL" ? Theme.Success : Theme.Accent) : Theme.Border),
-                Margin = new Padding(0, 0, 14, 14)
+                Margin = new Padding(0, 0, 12, 12)
             };
 
             var canvas = new AntiFlickerPanel
             {
-                Location = new Point(10, 10),
+                Location = new Point(8, 8),
                 Size = new Size(innerW, canvasH),
                 BackColor = Color.FromArgb(14, 16, 22),
                 Cursor = Cursors.Hand
@@ -1579,24 +1570,24 @@ namespace PassionRemote
                 if (tile.Device != null) ConnectToDeviceSmart(tile.Device, tile.Device.Group == "TL");
             };
 
-            int infoY = 10 + canvasH + 8;
+            int infoY = 8 + canvasH + 6;
             string tagPrefix = (dev.Group == "TL" ? "[Trợ lí] " : "[MC] ");
 
             var lblName = new Label
             {
                 Text = tagPrefix + dev.DisplayName + (isDual ? " (" + dev.MonitorCount + " màn)" : ""),
-                Font = Theme.FontBold(9.6f),
+                Font = Theme.FontBold(9f),
                 ForeColor = Theme.TextPrimary,
-                Location = new Point(12, infoY),
-                Size = new Size(Math.Max(140, innerW - 190), 20),
+                Location = new Point(10, infoY),
+                Size = new Size(Math.Max(110, innerW - (isDual ? 136 : 4)), 20),
                 AutoEllipsis = true,
                 BackColor = Color.Transparent
             };
 
             var monSwitchBar = new FlowLayoutPanel
             {
-                Location = new Point(cardW - 184, infoY - 2),
-                Size = new Size(174, 24),
+                Location = new Point(cardW - 142, infoY - 1),
+                Size = new Size(134, 22),
                 FlowDirection = FlowDirection.RightToLeft,
                 WrapContents = false,
                 BackColor = Color.Transparent
@@ -1605,10 +1596,10 @@ namespace PassionRemote
             var lblBadge = new Label
             {
                 Text = "",
-                Font = Theme.FontSemiBold(8f),
+                Font = Theme.FontSemiBold(7.8f),
                 ForeColor = Theme.TextMuted,
-                Location = new Point(cardW - 110, infoY + 22),
-                Size = new Size(98, 18),
+                Location = new Point(cardW - 88, infoY + 20),
+                Size = new Size(80, 17),
                 TextAlign = ContentAlignment.MiddleRight,
                 BackColor = Color.Transparent
             };
@@ -1616,46 +1607,49 @@ namespace PassionRemote
             var lblStatus = new Label
             {
                 Text = tile.StatusText ?? "",
-                Font = Theme.FontRegular(8.2f),
+                Font = Theme.FontRegular(7.9f),
                 ForeColor = Theme.TextSecondary,
-                Location = new Point(12, infoY + 22),
-                Size = new Size(Math.Max(140, innerW - 110), 18),
+                Location = new Point(10, infoY + 20),
+                Size = new Size(Math.Max(110, innerW - 86), 17),
                 AutoEllipsis = true,
                 BackColor = Color.Transparent
             };
 
-            int btnY = infoY + 46;
-            int btnGap = 8;
+            int btnY = infoY + 41;
+            int btnGap = 6;
             int btnW = (innerW - btnGap * 2) / 3;
 
             var btnToggle = new RoundButton
             {
                 Text = "▶ Kết nối",
-                Font = Theme.FontSemiBold(8.5f),
+                Font = Theme.FontSemiBold(8.1f),
                 NormalColor = Theme.Accent,
                 HoverColor = Theme.AccentHover,
-                Location = new Point(10, btnY),
-                Size = new Size(btnW, 32)
+                Location = new Point(8, btnY),
+                Size = new Size(btnW, 28),
+                CornerRadius = 6
             };
             btnToggle.Click += (s, e) =>
             {
                 if (tile.IsLive || tile.IsConnecting)
-                    DisconnectMonitorTile(tile, "Đã ngắt kết nối — bấm Reconnect để kết nối lại");
+                    DisconnectMonitorTile(tile, "Đã ngắt — bấm Reconnect");
                 else
                     ConnectMonitorTile(tile);
             };
 
-            var btnFullView = RoundButton.CreateSecondary(dev.Group == "TL" ? "Xem toàn màn" : "Điều khiển", btnW, 32);
-            btnFullView.Font = Theme.FontSemiBold(8.4f);
-            btnFullView.Location = new Point(10 + btnW + btnGap, btnY);
+            var btnFullView = RoundButton.CreateSecondary(dev.Group == "TL" ? "Xem to" : "Điều khiển", btnW, 28);
+            btnFullView.Font = Theme.FontSemiBold(8.1f);
+            btnFullView.CornerRadius = 6;
+            btnFullView.Location = new Point(8 + btnW + btnGap, btnY);
             btnFullView.Click += (s, e) =>
             {
                 if (tile.Device != null) ConnectToDeviceSmart(tile.Device, tile.Device.Group == "TL");
             };
 
-            var btnChat = RoundButton.CreateSecondary("Nhắn tin", btnW, 32);
-            btnChat.Font = Theme.FontSemiBold(8.4f);
-            btnChat.Location = new Point(10 + (btnW + btnGap) * 2, btnY);
+            var btnChat = RoundButton.CreateSecondary("Nhắn tin", btnW, 28);
+            btnChat.Font = Theme.FontSemiBold(8.1f);
+            btnChat.CornerRadius = 6;
+            btnChat.Location = new Point(8 + (btnW + btnGap) * 2, btnY);
             btnChat.Click += (s, e) =>
             {
                 if (tile.Device != null) OpenChatToDeviceSmart(tile.Device);
