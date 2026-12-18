@@ -81,13 +81,18 @@ namespace PassionRemote
         private DashedDropZonePanel _dropZone;
         private Label _lblDetailFeedback;
 
-        // Monitor Wall Page
+        // Monitor Wall Page (Live Stream on demand, manual Connect/Reconnect, auto-disconnect on leave)
         private FlowLayoutPanel _monitorGridFlow;
         private Label _lblMonitorSummary;
-        private RoundButton _btnRefreshAllSnaps;
+        private RoundButton _btnMonConnectAll;
+        private RoundButton _btnMonDisconnectAll;
         private RoundButton _btnMonFilterAll;
         private RoundButton _btnMonFilterMc;
         private RoundButton _btnMonFilterTl;
+        private RoundButton _btnMonLayoutSize;
+        private bool _monitorLargeCards = true;
+        private string _lastMonitorWallStructureSig = "";
+        private readonly Dictionary<string, MonitorLiveTileState> _monitorTiles = new Dictionary<string, MonitorLiveTileState>(StringComparer.OrdinalIgnoreCase);
 
         // Messages Page
         private PillDropdown _ddMsgTarget;
@@ -158,6 +163,7 @@ namespace PassionRemote
 
                 SelfUpdater.BeforeExitCleanup = () =>
                 {
+                    try { DisconnectAllMonitorLiveSessions("Cập nhật ứng dụng"); } catch { }
                     try { if (_refreshTimer != null) _refreshTimer.Dispose(); } catch { }
                     try { _cloudSync.Dispose(); } catch { }
                     try { _tunnelManager.Dispose(); } catch { }
@@ -191,6 +197,15 @@ namespace PassionRemote
             {
                 _cloudSync.IsHostWindowVisible = Visible;
                 if (_connectBackdrop != null) _connectBackdrop.SyncTimerWithHostVisibility(Visible);
+                if (!Visible)
+                    DisconnectAllMonitorLiveSessions("Đã ngắt kết nối khi ẩn xuống khay hệ thống");
+            };
+            Resize += (s, e) =>
+            {
+                if (WindowState == FormWindowState.Minimized)
+                    DisconnectAllMonitorLiveSessions("Đã ngắt kết nối khi thu nhỏ cửa sổ");
+                else if (_pageMonitor != null && _pageMonitor.Visible)
+                    ResizeMonitorWallLayout();
             };
 
             SwitchTab(0); // Start on AnyViewer-style Connect hero (or user can switch to Máy MC / Trợ lí)
@@ -210,6 +225,7 @@ namespace PassionRemote
 
         private void RebuildThemeUi()
         {
+            DisconnectAllMonitorLiveSessions("Đổi giao diện");
             Theme.ApplyThemeMode(_config.ThemeMode, _config.SeasonalTheme);
             BackColor = Theme.BgRoot;
             ForeColor = Theme.TextPrimary;
@@ -609,6 +625,12 @@ namespace PassionRemote
 
         private void SwitchTab(int idx)
         {
+            int prevTab = _activeTab;
+            if (prevTab == 3 && idx != 3)
+            {
+                DisconnectAllMonitorLiveSessions("Đã ngắt kết nối khi thoát mục Giám sát");
+            }
+
             _activeTab = idx;
             _navConnect.Active = (idx == 0);
             _navMc.Active = (idx == 1);
@@ -638,7 +660,8 @@ namespace PassionRemote
             }
             else if (idx == 3)
             {
-                RebuildMonitorWall();
+                // Vào mục Giám sát KHÔNG bao giờ tự động kết nối — người dùng tự bấm Kết nối / Reconnect
+                RebuildMonitorWall(true);
             }
             else if (idx == 4)
             {
@@ -1232,40 +1255,78 @@ namespace PassionRemote
         }
 
         // ============================================================
-        // TAB 3: MONITOR WALL PAGE
+        // TAB 3: MONITOR WALL PAGE — LIVE STREAM ON-DEMAND (NO AUTO-CONNECT)
         // ============================================================
         private Panel BuildMonitorWallPage()
         {
-            var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot, Padding = new Padding(22, 16, 22, 14), Visible = false };
+            var page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgRoot, Padding = new Padding(20, 14, 20, 12), Visible = false };
 
-            var topTbl = new TableLayoutPanel { Dock = DockStyle.Top, Height = 90, ColumnCount = 2, RowCount = 2, BackColor = Color.Transparent };
+            var topTbl = new TableLayoutPanel { Dock = DockStyle.Top, Height = 92, ColumnCount = 2, RowCount = 2, BackColor = Color.Transparent };
             topTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            topTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210f));
-            topTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 48f));
+            topTbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 326f));
+            topTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 50f));
             topTbl.RowStyles.Add(new RowStyle(SizeType.Absolute, 38f));
 
             var titleStack = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
-            titleStack.Controls.Add(new Label { Text = "Giám sát màn hình (Chụp ngầm)", Font = Theme.FontBold(14f), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 });
-            _lblMonitorSummary = new Label { Text = "Chụp ngầm không hiện thông báo trên máy con • Gom trọn bộ M1 + M2.", Font = Theme.FontRegular(8.5f), ForeColor = Theme.TextSecondary, Dock = DockStyle.Fill, AutoEllipsis = true };
+            titleStack.Controls.Add(new Label { Text = "Giám sát màn hình trực tiếp (Live)", Font = Theme.FontBold(14f), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 });
+            _lblMonitorSummary = new Label { Text = "Xem trực tiếp sắc nét (chạy ngầm) • Tự ngắt khi rời Giám sát • Không tự kết nối lại.", Font = Theme.FontRegular(8.5f), ForeColor = Theme.TextSecondary, Dock = DockStyle.Fill, AutoEllipsis = true };
             titleStack.Controls.Add(_lblMonitorSummary);
             _lblMonitorSummary.BringToFront();
 
-            _btnRefreshAllSnaps = new RoundButton { Text = "↻ Chụp tất cả (Refresh)", Font = Theme.FontSemiBold(8.8f), NormalColor = Theme.Accent, HoverColor = Theme.AccentHover, Dock = DockStyle.Fill, Margin = new Padding(10, 6, 0, 8) };
-            _btnRefreshAllSnaps.Click += (s, e) => RefreshAllSnapshots();
+            var topActions = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, 6, 0, 0)
+            };
+
+            _btnMonDisconnectAll = RoundButton.CreateSecondary("■ Ngắt tất cả", 122, 34);
+            _btnMonDisconnectAll.Font = Theme.FontSemiBold(8.5f);
+            _btnMonDisconnectAll.Margin = new Padding(8, 0, 0, 0);
+            _btnMonDisconnectAll.Enabled = false;
+            _btnMonDisconnectAll.Click += (s, e) => DisconnectAllMonitorLiveSessions("Đã ngắt toàn bộ phiên giám sát");
+
+            _btnMonConnectAll = new RoundButton
+            {
+                Text = "▶ Kết nối tất cả",
+                Font = Theme.FontSemiBold(8.7f),
+                NormalColor = Theme.Accent,
+                HoverColor = Theme.AccentHover,
+                Size = new Size(184, 34),
+                Margin = new Padding(0)
+            };
+            _btnMonConnectAll.Click += (s, e) => ConnectAllVisibleMonitorTiles();
+
+            topActions.Controls.Add(_btnMonDisconnectAll);
+            topActions.Controls.Add(_btnMonConnectAll);
 
             var filterBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, BackColor = Color.Transparent };
             _btnMonFilterAll = new RoundButton { Text = "Tất cả máy", Font = Theme.FontSemiBold(8.5f), Size = new Size(102, 28), CornerRadius = 6, Margin = new Padding(0, 4, 6, 0) };
             _btnMonFilterMc = new RoundButton { Text = "Chỉ Máy MC", Font = Theme.FontSemiBold(8.5f), Size = new Size(102, 28), CornerRadius = 6, Margin = new Padding(0, 4, 6, 0) };
-            _btnMonFilterTl = new RoundButton { Text = "Chỉ Trợ lí", Font = Theme.FontSemiBold(8.5f), Size = new Size(98, 28), CornerRadius = 6, Margin = new Padding(0, 4, 0, 0) };
+            _btnMonFilterTl = new RoundButton { Text = "Chỉ Trợ lí", Font = Theme.FontSemiBold(8.5f), Size = new Size(98, 28), CornerRadius = 6, Margin = new Padding(0, 4, 10, 0) };
 
-            _btnMonFilterAll.Click += (s, e) => { _monitorGroupFilter = "ALL"; RebuildMonitorWall(); };
-            _btnMonFilterMc.Click += (s, e) => { _monitorGroupFilter = "MC"; RebuildMonitorWall(); };
-            _btnMonFilterTl.Click += (s, e) => { _monitorGroupFilter = "TL"; RebuildMonitorWall(); };
-            filterBar.Controls.AddRange(new Control[] { _btnMonFilterAll, _btnMonFilterMc, _btnMonFilterTl });
+            _btnMonLayoutSize = RoundButton.CreateSecondary("Khung: Lớn (rõ chữ)", 152, 28);
+            _btnMonLayoutSize.Font = Theme.FontSemiBold(8.3f);
+            _btnMonLayoutSize.CornerRadius = 6;
+            _btnMonLayoutSize.Margin = new Padding(0, 4, 0, 0);
+            _btnMonLayoutSize.Click += (s, e) =>
+            {
+                _monitorLargeCards = !_monitorLargeCards;
+                _btnMonLayoutSize.Text = _monitorLargeCards ? "Khung: Lớn (rõ chữ)" : "Khung: Gọn (nhiều máy)";
+                RebuildMonitorWall(true);
+            };
+
+            _btnMonFilterAll.Click += (s, e) => { _monitorGroupFilter = "ALL"; RebuildMonitorWall(true); };
+            _btnMonFilterMc.Click += (s, e) => { _monitorGroupFilter = "MC"; RebuildMonitorWall(true); };
+            _btnMonFilterTl.Click += (s, e) => { _monitorGroupFilter = "TL"; RebuildMonitorWall(true); };
+            filterBar.Controls.AddRange(new Control[] { _btnMonFilterAll, _btnMonFilterMc, _btnMonFilterTl, _btnMonLayoutSize });
 
             topTbl.Controls.Add(titleStack, 0, 0);
-            topTbl.Controls.Add(_btnRefreshAllSnaps, 1, 0);
+            topTbl.Controls.Add(topActions, 1, 0);
             topTbl.Controls.Add(filterBar, 0, 1);
+            topTbl.SetColumnSpan(filterBar, 2);
 
             _monitorGridFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoScroll = true, BackColor = Theme.BgRoot, Padding = new Padding(0, 6, 0, 8) };
 
@@ -1283,13 +1344,115 @@ namespace PassionRemote
             btn.Invalidate();
         }
 
-        private void RebuildMonitorWall()
+        private MonitorLiveTileState GetOrCreateMonitorTileState(DeviceRowModel dev)
+        {
+            MonitorLiveTileState tile;
+            if (!_monitorTiles.TryGetValue(dev.Key, out tile))
+            {
+                tile = new MonitorLiveTileState
+                {
+                    DeviceKey = dev.Key,
+                    Device = dev,
+                    SelectedMonitorIdx = -1, // -1 = tự chọn 'Tất cả màn hình' nếu >1 màn, hoặc M1 nếu 1 màn
+                    StatusText = dev.IsAnyOnline ? "Chưa kết nối — bấm Kết nối để xem trực tiếp" : "Máy đang ngoại tuyến"
+                };
+                _monitorTiles[dev.Key] = tile;
+            }
+            else
+            {
+                tile.Device = dev;
+                if (!tile.IsLive && !tile.IsConnecting && !tile.HasEverConnected)
+                {
+                    tile.StatusText = dev.IsAnyOnline ? "Chưa kết nối — bấm Kết nối để xem trực tiếp" : "Máy đang ngoại tuyến";
+                }
+            }
+            return tile;
+        }
+
+        private void GetMonitorCardDimensions(bool isDual, out int cardW, out int canvasH)
+        {
+            int availW = (_monitorGridFlow != null && _monitorGridFlow.ClientSize.Width > 200)
+                ? (_monitorGridFlow.ClientSize.Width - 36)
+                : 900;
+
+            if (_monitorLargeCards)
+            {
+                // Khung lớn: 1 máy / hàng cho máy 2 màn (hoặc khi cửa sổ < 1260px), đọc chữ cực rõ!
+                if (isDual)
+                {
+                    cardW = Math.Max(620, Math.Min(availW, 1180));
+                    canvasH = Math.Max(260, Math.Min(420, (int)(cardW * 0.36)));
+                }
+                else
+                {
+                    int twoColW = (availW - 16) / 2;
+                    cardW = (twoColW >= 460) ? twoColW : Math.Max(460, Math.Min(availW, 780));
+                    canvasH = Math.Max(250, Math.Min(420, (int)((cardW - 20) * 9.0 / 16.0)));
+                }
+            }
+            else
+            {
+                // Khung gọn: xem nhiều máy song song
+                cardW = isDual ? Math.Max(480, Math.Min(availW, 600)) : 380;
+                canvasH = isDual ? 220 : 210;
+            }
+        }
+
+        private void ResizeMonitorWallLayout()
+        {
+            if (_monitorGridFlow == null || IsDisposed || !_pageMonitor.Visible) return;
+            int headerW = Math.Max(520, _monitorGridFlow.ClientSize.Width - 28);
+            foreach (Control c in _monitorGridFlow.Controls)
+            {
+                if (c.Tag as string == "__MON_BANNER__") c.Width = headerW;
+            }
+        }
+
+        private void UpdateMonitorHeaderButtons()
+        {
+            if (_lblMonitorSummary == null || IsDisposed) return;
+
+            var allRemotes = _currentDeviceModels.Where(x => !x.IsSelf).ToList();
+            var mcList = allRemotes.Where(x => x.Group == "MC").ToList();
+            var tlList = allRemotes.Where(x => x.Group == "TL").ToList();
+
+            int liveCount = 0;
+            int connectingCount = 0;
+            bool anyReconnectable = false;
+            foreach (var kv in _monitorTiles)
+            {
+                if (kv.Value.IsLive) liveCount++;
+                else if (kv.Value.IsConnecting) connectingCount++;
+                else if (kv.Value.HasEverConnected) anyReconnectable = true;
+            }
+
+            _lblMonitorSummary.Text = string.Format(
+                "Đang xem LIVE: {0} máy  •  Máy MC: {1}/{2} online  •  Trợ lí: {3}/{4} online  •  Tự ngắt khi rời Giám sát.",
+                liveCount,
+                mcList.Count(x => x.IsAnyOnline), mcList.Count,
+                tlList.Count(x => x.IsAnyOnline), tlList.Count);
+
+            if (_btnMonDisconnectAll != null)
+            {
+                _btnMonDisconnectAll.Enabled = (liveCount > 0 || connectingCount > 0);
+                _btnMonDisconnectAll.Invalidate();
+            }
+            if (_btnMonConnectAll != null)
+            {
+                _btnMonConnectAll.Text = anyReconnectable ? "↻ Reconnect tất cả" : "▶ Kết nối tất cả";
+                _btnMonConnectAll.Invalidate();
+            }
+        }
+
+        private void RebuildMonitorWall(bool forceRebuild = false)
         {
             if (_monitorGridFlow == null || IsDisposed) return;
 
             StyleFilterPill(_btnMonFilterAll, _monitorGroupFilter == "ALL");
             StyleFilterPill(_btnMonFilterMc, _monitorGroupFilter == "MC");
             StyleFilterPill(_btnMonFilterTl, _monitorGroupFilter == "TL");
+            if (_btnMonLayoutSize != null)
+                _btnMonLayoutSize.Text = _monitorLargeCards ? "Khung: Lớn (rõ chữ)" : "Khung: Gọn (nhiều máy)";
 
             var allRemotes = _currentDeviceModels.Where(x => !x.IsSelf)
                 .OrderByDescending(x => x.IsOnlineLan)
@@ -1300,16 +1463,56 @@ namespace PassionRemote
             var mcList = allRemotes.Where(x => x.Group == "MC").ToList();
             var tlList = allRemotes.Where(x => x.Group == "TL").ToList();
 
-            _lblMonitorSummary.Text = string.Format(
-                "Máy MC: {0}/{1} online  •  Máy Trợ lí (ngầm): {2}/{3} online  •  Chụp không hiện thông báo trên máy con.",
-                mcList.Count(x => x.IsAnyOnline), mcList.Count,
-                tlList.Count(x => x.IsAnyOnline), tlList.Count);
+            var visibleKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var sigSb = new System.Text.StringBuilder();
+            sigSb.Append(_monitorGroupFilter).Append('|').Append(_monitorLargeCards ? 'L' : 'S');
+            if (_monitorGroupFilter == "ALL" || _monitorGroupFilter == "MC")
+            {
+                sigSb.Append("|MC:");
+                foreach (var d in mcList) { visibleKeys.Add(d.Key); sigSb.Append(d.Key).Append(':').Append(d.MonitorCount).Append(','); }
+            }
+            if (_monitorGroupFilter == "ALL" || _monitorGroupFilter == "TL")
+            {
+                sigSb.Append("|TL:");
+                foreach (var d in tlList) { visibleKeys.Add(d.Key); sigSb.Append(d.Key).Append(':').Append(d.MonitorCount).Append(','); }
+            }
+
+            // Ngắt các phiên đang bị ẩn bởi bộ lọc hiện tại
+            foreach (var kv in _monitorTiles)
+            {
+                if (!visibleKeys.Contains(kv.Key) && (kv.Value.IsLive || kv.Value.IsConnecting))
+                    DisconnectMonitorTile(kv.Value, "Đã ngắt (ẩn khỏi bộ lọc)");
+            }
+
+            string structureSig = sigSb.ToString();
+            if (!forceRebuild && string.Equals(structureSig, _lastMonitorWallStructureSig, StringComparison.Ordinal))
+            {
+                // Chỉ cập nhật tại chỗ trạng thái Online/Offline — KHÔNG phá hủy khung video đang chạy Live!
+                foreach (var dev in allRemotes)
+                {
+                    MonitorLiveTileState tile;
+                    if (_monitorTiles.TryGetValue(dev.Key, out tile))
+                    {
+                        tile.Device = dev;
+                        UpdateMonitorTileUi(tile);
+                    }
+                }
+                UpdateMonitorHeaderButtons();
+                return;
+            }
+            _lastMonitorWallStructureSig = structureSig;
+
+            // Gỡ tham chiếu UI cũ trước khi clear để luồng vẽ không chạm vào control đã dispose
+            foreach (var kv in _monitorTiles)
+            {
+                kv.Value.DetachUi();
+            }
 
             _monitorGridFlow.SuspendLayout();
             foreach (Control old in _monitorGridFlow.Controls) old.Dispose();
             _monitorGridFlow.Controls.Clear();
 
-            int headerW = Math.Max(600, _monitorGridFlow.ClientSize.Width - 28);
+            int headerW = Math.Max(520, _monitorGridFlow.ClientSize.Width - 28);
 
             if (_monitorGroupFilter == "ALL" || _monitorGroupFilter == "MC")
             {
@@ -1320,17 +1523,18 @@ namespace PassionRemote
 
             if (_monitorGroupFilter == "ALL" || _monitorGroupFilter == "TL")
             {
-                _monitorGridFlow.Controls.Add(CreateMonitorSectionBanner("MÁY TRỢ LÍ — THEO DÕI NGẦM (" + tlList.Count(x => x.IsAnyOnline) + "/" + tlList.Count + " online)", Theme.Success, headerW));
+                _monitorGridFlow.Controls.Add(CreateMonitorSectionBanner("MÁY TRỢ LÍ — GIÁM SÁT NGẦM (" + tlList.Count(x => x.IsAnyOnline) + "/" + tlList.Count + " online)", Theme.Success, headerW));
                 if (tlList.Count == 0) _monitorGridFlow.Controls.Add(CreateEmptyMonitorNote("Chưa có máy Trợ lí nào. Vào mục 'Máy MC', chọn máy rồi bấm 'Máy Trợ lí'.", headerW));
                 else foreach (var dev in tlList) _monitorGridFlow.Controls.Add(CreateMonitorCard(dev));
             }
 
             _monitorGridFlow.ResumeLayout();
+            UpdateMonitorHeaderButtons();
         }
 
         private Control CreateMonitorSectionBanner(string title, Color accent, int width)
         {
-            var p = new Panel { Size = new Size(width, 28), Margin = new Padding(0, 6, 0, 8), BackColor = Color.Transparent };
+            var p = new Panel { Size = new Size(width, 28), Margin = new Padding(0, 6, 0, 8), BackColor = Color.Transparent, Tag = "__MON_BANNER__" };
             var bar = new Panel { Location = new Point(0, 5), Size = new Size(4, 18), BackColor = accent };
             var lbl = new Label { Text = title, Font = Theme.FontBold(10f), ForeColor = accent, Location = new Point(12, 4), AutoSize = true };
             p.Controls.AddRange(new Control[] { bar, lbl });
@@ -1340,96 +1544,569 @@ namespace PassionRemote
 
         private Control CreateEmptyMonitorNote(string text, int width)
         {
-            var lbl = new Label { Text = text, Font = Theme.FontRegular(8.8f), ForeColor = Theme.TextMuted, Size = new Size(width, 32), Margin = new Padding(4, 0, 0, 10) };
+            var lbl = new Label { Text = text, Font = Theme.FontRegular(8.8f), ForeColor = Theme.TextMuted, Size = new Size(width, 32), Margin = new Padding(4, 0, 0, 10), Tag = "__MON_BANNER__" };
             _monitorGridFlow.SetFlowBreak(lbl, true);
             return lbl;
         }
 
         private Control CreateMonitorCard(DeviceRowModel dev)
         {
+            var tile = GetOrCreateMonitorTileState(dev);
             bool isDual = dev.MonitorCount > 1;
-            int cardW = isDual ? 430 : 300;
-            int picW = cardW - 20;
+            int cardW, canvasH;
+            GetMonitorCardDimensions(isDual, out cardW, out canvasH);
+            int innerW = cardW - 20;
+            int cardH = canvasH + 106;
 
             var card = new CardPanel
             {
-                Size = new Size(cardW, 258),
+                Size = new Size(cardW, cardH),
                 FillColor = Theme.BgSurface,
-                BorderColor = dev.IsAnyOnline ? (dev.Group == "TL" ? Theme.Success : Theme.Accent) : Theme.Border,
-                Margin = new Padding(0, 0, 12, 12)
+                BorderColor = tile.IsLive ? Theme.Success : (dev.IsAnyOnline ? (dev.Group == "TL" ? Theme.Success : Theme.Accent) : Theme.Border),
+                Margin = new Padding(0, 0, 14, 14)
             };
 
-            var pic = new PictureBox
+            var canvas = new AntiFlickerPanel
             {
                 Location = new Point(10, 10),
-                Size = new Size(picW, 148),
-                BackColor = Theme.IsDarkTheme ? Color.FromArgb(14, 16, 20) : Color.FromArgb(226, 232, 240),
-                SizeMode = PictureBoxSizeMode.Zoom,
+                Size = new Size(innerW, canvasH),
+                BackColor = Color.FromArgb(14, 16, 22),
                 Cursor = Cursors.Hand
             };
-
-            SnapshotCacheEntry snap = null;
-            if (!string.IsNullOrEmpty(dev.MachineId)) _snapshots.TryGetValue(dev.MachineId, out snap);
-
-            if (snap != null && snap.JpegBytes != null && snap.JpegBytes.Length > 0)
+            canvas.Paint += (s, pe) => PaintMonitorTileCanvas(tile, pe.Graphics, canvas.ClientRectangle);
+            canvas.DoubleClick += (s, e) =>
             {
-                try
+                if (tile.Device != null) ConnectToDeviceSmart(tile.Device, tile.Device.Group == "TL");
+            };
+
+            int infoY = 10 + canvasH + 8;
+            string tagPrefix = (dev.Group == "TL" ? "[Trợ lí] " : "[MC] ");
+
+            var lblName = new Label
+            {
+                Text = tagPrefix + dev.DisplayName + (isDual ? " (" + dev.MonitorCount + " màn)" : ""),
+                Font = Theme.FontBold(9.6f),
+                ForeColor = Theme.TextPrimary,
+                Location = new Point(12, infoY),
+                Size = new Size(Math.Max(140, innerW - 190), 20),
+                AutoEllipsis = true,
+                BackColor = Color.Transparent
+            };
+
+            var monSwitchBar = new FlowLayoutPanel
+            {
+                Location = new Point(cardW - 184, infoY - 2),
+                Size = new Size(174, 24),
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                BackColor = Color.Transparent
+            };
+
+            var lblBadge = new Label
+            {
+                Text = "",
+                Font = Theme.FontSemiBold(8f),
+                ForeColor = Theme.TextMuted,
+                Location = new Point(cardW - 110, infoY + 22),
+                Size = new Size(98, 18),
+                TextAlign = ContentAlignment.MiddleRight,
+                BackColor = Color.Transparent
+            };
+
+            var lblStatus = new Label
+            {
+                Text = tile.StatusText ?? "",
+                Font = Theme.FontRegular(8.2f),
+                ForeColor = Theme.TextSecondary,
+                Location = new Point(12, infoY + 22),
+                Size = new Size(Math.Max(140, innerW - 110), 18),
+                AutoEllipsis = true,
+                BackColor = Color.Transparent
+            };
+
+            int btnY = infoY + 46;
+            int btnGap = 8;
+            int btnW = (innerW - btnGap * 2) / 3;
+
+            var btnToggle = new RoundButton
+            {
+                Text = "▶ Kết nối",
+                Font = Theme.FontSemiBold(8.5f),
+                NormalColor = Theme.Accent,
+                HoverColor = Theme.AccentHover,
+                Location = new Point(10, btnY),
+                Size = new Size(btnW, 32)
+            };
+            btnToggle.Click += (s, e) =>
+            {
+                if (tile.IsLive || tile.IsConnecting)
+                    DisconnectMonitorTile(tile, "Đã ngắt kết nối — bấm Reconnect để kết nối lại");
+                else
+                    ConnectMonitorTile(tile);
+            };
+
+            var btnFullView = RoundButton.CreateSecondary(dev.Group == "TL" ? "Xem toàn màn" : "Điều khiển", btnW, 32);
+            btnFullView.Font = Theme.FontSemiBold(8.4f);
+            btnFullView.Location = new Point(10 + btnW + btnGap, btnY);
+            btnFullView.Click += (s, e) =>
+            {
+                if (tile.Device != null) ConnectToDeviceSmart(tile.Device, tile.Device.Group == "TL");
+            };
+
+            var btnChat = RoundButton.CreateSecondary("Nhắn tin", btnW, 32);
+            btnChat.Font = Theme.FontSemiBold(8.4f);
+            btnChat.Location = new Point(10 + (btnW + btnGap) * 2, btnY);
+            btnChat.Click += (s, e) =>
+            {
+                if (tile.Device != null) OpenChatToDeviceSmart(tile.Device);
+            };
+
+            card.Controls.AddRange(new Control[] { canvas, lblName, monSwitchBar, lblStatus, lblBadge, btnToggle, btnFullView, btnChat });
+
+            tile.Card = card;
+            tile.Canvas = canvas;
+            tile.LblName = lblName;
+            tile.LblStatus = lblStatus;
+            tile.LblBadge = lblBadge;
+            tile.BtnToggleConnect = btnToggle;
+            tile.MonSwitchBar = monSwitchBar;
+
+            RebuildMonitorTileScreenButtons(tile);
+            UpdateMonitorTileUi(tile);
+            return card;
+        }
+
+        private void PaintMonitorTileCanvas(MonitorLiveTileState tile, Graphics g, Rectangle bounds)
+        {
+            g.Clear(Color.FromArgb(14, 16, 22));
+            var sess = tile.Session;
+            if (sess != null && sess.IsConnected)
+            {
+                Size sz = sess.GetCanvasSize();
+                if (sz.Width > 0 && sz.Height > 0)
                 {
-                    using (var ms = new MemoryStream(snap.JpegBytes))
-                    using (var tmp = Image.FromStream(ms))
-                        pic.Image = new Bitmap(tmp);
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.CompositingQuality = CompositingQuality.HighQuality;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+                    double ratio = Math.Min((double)bounds.Width / sz.Width, (double)bounds.Height / sz.Height);
+                    int dw = Math.Max(1, (int)Math.Round(sz.Width * ratio));
+                    int dh = Math.Max(1, (int)Math.Round(sz.Height * ratio));
+                    int dx = (bounds.Width - dw) / 2;
+                    int dy = (bounds.Height - dh) / 2;
+                    sess.RenderLatestFrame(g, new Rectangle(dx, dy, dw, dh));
+
+                    // Góc trái trên: nhãn LIVE + FPS sắc gọn
+                    string livePill = "● LIVE" + (tile.LastFps > 0 ? (" " + tile.LastFps + " FPS") : "") + (sess.IsWebSocket ? " • Cloud" : " • LAN");
+                    Size pillSz = TextRenderer.MeasureText(livePill, Theme.FontSemiBold(7.8f));
+                    var pillRect = new Rectangle(8, 8, pillSz.Width + 12, 22);
+                    using (var p = Theme.CreateRoundRect(pillRect, 5))
+                    using (var br = new SolidBrush(Color.FromArgb(190, 16, 24, 34)))
+                    {
+                        g.FillPath(br, p);
+                    }
+                    TextRenderer.DrawText(g, livePill, Theme.FontSemiBold(7.8f), pillRect, Color.FromArgb(52, 211, 153), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                    return;
                 }
-                catch { }
+            }
+
+            // Chưa kết nối / Đang kết nối / Đã ngắt
+            string centerMsg;
+            Color msgColor;
+            if (tile.IsConnecting)
+            {
+                centerMsg = "Đang kết nối trực tiếp tới " + (tile.Device != null ? tile.Device.DisplayName : "") + "...";
+                msgColor = Theme.Accent;
+            }
+            else if (tile.HasEverConnected)
+            {
+                centerMsg = "Đã ngắt kết nối\nBấm '↻ Reconnect' bên dưới để kết nối lại";
+                msgColor = Color.FromArgb(203, 213, 225);
+            }
+            else if (tile.Device != null && tile.Device.IsAnyOnline)
+            {
+                centerMsg = "Chưa kết nối\nBấm '▶ Kết nối' bên dưới để xem màn hình trực tiếp";
+                msgColor = Color.FromArgb(148, 163, 184);
             }
             else
             {
-                pic.Paint += (s, pe) =>
-                {
-                    TextRenderer.DrawText(pe.Graphics, dev.IsAnyOnline ? "Bấm '↻ Refresh' để chụp ngầm" : "Máy đang ngoại tuyến",
-                        Theme.FontRegular(8.5f), pic.ClientRectangle, Theme.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                };
+                centerMsg = "Máy đang ngoại tuyến";
+                msgColor = Color.FromArgb(100, 116, 139);
             }
-            pic.Click += (s, e) => OpenSnapshotLightboxForDevice(dev);
 
-            string badge = dev.IsOnlineLan ? "● LAN" : (dev.IsOnlineCloud ? "● Cloud" : "○ Offline");
-            Color badgeColor = dev.IsOnlineLan ? Theme.Success : (dev.IsOnlineCloud ? Theme.Accent : Theme.TextMuted);
-            string tagPrefix = (dev.Group == "TL" ? "[Trợ lí] " : "[MC] ");
+            TextRenderer.DrawText(
+                g,
+                centerMsg,
+                Theme.FontRegular(9f),
+                Rectangle.Inflate(bounds, -16, -12),
+                msgColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+        }
 
-            var lblName = new Label { Text = tagPrefix + dev.DisplayName + (isDual ? " (" + dev.MonitorCount + " màn)" : ""), Font = Theme.FontBold(9.6f), ForeColor = Theme.TextPrimary, Location = new Point(12, 164), Size = new Size(picW - 74, 20), AutoEllipsis = true, BackColor = Color.Transparent };
-            var lblBadge = new Label { Text = badge, Font = Theme.FontSemiBold(8f), ForeColor = badgeColor, Location = new Point(cardW - 84, 166), Size = new Size(72, 18), TextAlign = ContentAlignment.MiddleRight, BackColor = Color.Transparent };
+        private void RebuildMonitorTileScreenButtons(MonitorLiveTileState tile)
+        {
+            if (tile.MonSwitchBar == null || tile.MonSwitchBar.IsDisposed) return;
+            tile.MonSwitchBar.SuspendLayout();
+            foreach (Control c in tile.MonSwitchBar.Controls) c.Dispose();
+            tile.MonSwitchBar.Controls.Clear();
 
-            string winTitle = (snap != null && !string.IsNullOrEmpty(snap.ActiveWindow)) ? snap.ActiveWindow : dev.ActiveWindow;
-            string timeText = (snap != null && snap.CapturedAt > DateTime.MinValue) ? ("Ảnh " + snap.CapturedAt.ToString("HH:mm:ss")) : (dev.IsAnyOnline ? "Chưa chụp" : "Ngoại tuyến");
-            var lblWin = new Label { Text = string.IsNullOrWhiteSpace(winTitle) ? timeText : (timeText + " • " + winTitle), Font = Theme.FontRegular(8f), ForeColor = Theme.TextSecondary, Location = new Point(12, 187), Size = new Size(picW - 4, 18), AutoEllipsis = true, BackColor = Color.Transparent };
-
-            int btnW = (picW - 14) / 3;
-            var btnRefresh = RoundButton.CreateSecondary("↻ Refresh", btnW, 30);
-            btnRefresh.Font = Theme.FontSemiBold(8.2f);
-            btnRefresh.Location = new Point(12, 215);
-            btnRefresh.Click += (s, e) =>
+            var sess = tile.Session;
+            int monCount = 0;
+            bool hasAllEntry = false;
+            if (sess != null && sess.RemoteMonitors != null && sess.RemoteMonitors.Count > 1)
             {
-                btnRefresh.Enabled = false;
-                btnRefresh.Text = "Đang chụp...";
-                CaptureSnapshotForDeviceAsync(dev, res =>
+                monCount = sess.RemoteMonitors.Count;
+                hasAllEntry = sess.RemoteMonitors[monCount - 1].IndexOf("Tất cả", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            else if (tile.Device != null && tile.Device.MonitorCount > 1)
+            {
+                monCount = tile.Device.MonitorCount + 1;
+                hasAllEntry = true;
+            }
+
+            if (monCount > 1)
+            {
+                int activeIdx = tile.SelectedMonitorIdx;
+                if (activeIdx < 0 || activeIdx >= monCount)
+                    activeIdx = hasAllEntry ? (monCount - 1) : 0;
+
+                // FlowDirection = RightToLeft nên thêm theo thứ tự ngược để hiển thị từ trái sang phải: M1 | M2 | Tất cả
+                for (int i = monCount - 1; i >= 0; i--)
                 {
+                    int idx = i;
+                    bool isAllBtn = hasAllEntry && (i == monCount - 1);
+                    string label = isAllBtn ? "Tất cả" : ("M" + (i + 1));
+                    bool isActive = (idx == activeIdx);
+                    var b = new RoundButton
+                    {
+                        Text = label,
+                        Font = Theme.FontSemiBold(7.6f),
+                        Size = new Size(isAllBtn ? 48 : 30, 22),
+                        CornerRadius = 5,
+                        Margin = new Padding(4, 0, 0, 0),
+                        NormalColor = isActive ? Theme.Accent : Theme.BgElevated,
+                        HoverColor = isActive ? Theme.AccentHover : Theme.BgSelected,
+                        ForeColor = isActive ? Color.White : Theme.TextSecondary,
+                        BorderColor = isActive ? Theme.Accent : Theme.Border
+                    };
+                    b.Click += (s, e) => SwitchMonitorTileScreen(tile, idx);
+                    tile.MonSwitchBar.Controls.Add(b);
+                }
+            }
+
+            tile.MonSwitchBar.ResumeLayout();
+        }
+
+        private void SwitchMonitorTileScreen(MonitorLiveTileState tile, int monitorIdx)
+        {
+            tile.SelectedMonitorIdx = monitorIdx;
+            RebuildMonitorTileScreenButtons(tile);
+
+            var sess = tile.Session;
+            if (sess != null && sess.IsConnected)
+            {
+                ApplyMonitorLiveStreamSettings(sess, monitorIdx);
+            }
+        }
+
+        private static void ApplyMonitorLiveStreamSettings(RemoteClientSession sess, int monitorIdx)
+        {
+            if (sess == null || !sess.IsConnected) return;
+            bool isInternet = sess.IsWebSocket;
+            // Sắc nét nguyên độ phân giải trên LAN (scale 100%, quality 80%, 12 fps) — rất nhẹ nhờ dirty-tile delta!
+            byte quality = isInternet ? (byte)70 : (byte)80;
+            byte scale = isInternet ? (byte)86 : (byte)100;
+            byte fps = isInternet ? (byte)8 : (byte)12;
+            sess.SendStreamSettings((byte)Math.Max(0, monitorIdx), quality, scale, fps, true);
+        }
+
+        private void UpdateMonitorTileUi(MonitorLiveTileState tile)
+        {
+            if (tile == null || tile.Card == null || tile.Card.IsDisposed) return;
+            var dev = tile.Device;
+
+            if (tile.LblName != null && !tile.LblName.IsDisposed && dev != null)
+            {
+                string tagPrefix = (dev.Group == "TL" ? "[Trợ lí] " : "[MC] ");
+                tile.LblName.Text = tagPrefix + dev.DisplayName + (dev.MonitorCount > 1 ? (" (" + dev.MonitorCount + " màn)") : "");
+            }
+
+            if (tile.LblBadge != null && !tile.LblBadge.IsDisposed && dev != null)
+            {
+                if (tile.IsLive)
+                {
+                    tile.LblBadge.Text = "● Đang xem";
+                    tile.LblBadge.ForeColor = Theme.Success;
+                }
+                else
+                {
+                    tile.LblBadge.Text = dev.IsOnlineLan ? "● LAN" : (dev.IsOnlineCloud ? "● Cloud" : "○ Offline");
+                    tile.LblBadge.ForeColor = dev.IsOnlineLan ? Theme.Success : (dev.IsOnlineCloud ? Theme.Accent : Theme.TextMuted);
+                }
+            }
+
+            if (tile.LblStatus != null && !tile.LblStatus.IsDisposed)
+            {
+                tile.LblStatus.Text = tile.StatusText ?? "";
+                tile.LblStatus.ForeColor = tile.IsLive ? Theme.Success : (tile.IsConnecting ? Theme.Accent : Theme.TextSecondary);
+            }
+
+            if (tile.BtnToggleConnect != null && !tile.BtnToggleConnect.IsDisposed)
+            {
+                if (tile.IsLive)
+                {
+                    tile.BtnToggleConnect.Text = "■ Ngắt";
+                    tile.BtnToggleConnect.NormalColor = Theme.Danger;
+                    tile.BtnToggleConnect.HoverColor = Color.FromArgb(185, 28, 28);
+                    tile.BtnToggleConnect.ForeColor = Color.White;
+                    tile.BtnToggleConnect.BorderColor = Theme.Danger;
+                    tile.BtnToggleConnect.Enabled = true;
+                }
+                else if (tile.IsConnecting)
+                {
+                    tile.BtnToggleConnect.Text = "Hủy kết nối";
+                    tile.BtnToggleConnect.NormalColor = Theme.Warning;
+                    tile.BtnToggleConnect.HoverColor = Color.FromArgb(180, 83, 9);
+                    tile.BtnToggleConnect.ForeColor = Color.White;
+                    tile.BtnToggleConnect.BorderColor = Theme.Warning;
+                    tile.BtnToggleConnect.Enabled = true;
+                }
+                else
+                {
+                    tile.BtnToggleConnect.Text = tile.HasEverConnected ? "↻ Reconnect" : "▶ Kết nối";
+                    tile.BtnToggleConnect.NormalColor = Theme.Accent;
+                    tile.BtnToggleConnect.HoverColor = Theme.AccentHover;
+                    tile.BtnToggleConnect.ForeColor = Color.White;
+                    tile.BtnToggleConnect.BorderColor = Theme.Accent;
+                    tile.BtnToggleConnect.Enabled = (dev != null && dev.IsAnyOnline);
+                }
+                tile.BtnToggleConnect.Invalidate();
+            }
+
+            tile.Card.BorderColor = tile.IsLive
+                ? Theme.Success
+                : (dev != null && dev.IsAnyOnline ? (dev.Group == "TL" ? Theme.Success : Theme.Accent) : Theme.Border);
+            tile.Card.Invalidate();
+            if (tile.Canvas != null && !tile.Canvas.IsDisposed) tile.Canvas.Invalidate();
+        }
+
+        private void ConnectAllVisibleMonitorTiles()
+        {
+            var targets = _currentDeviceModels.Where(x =>
+                !x.IsSelf && x.IsAnyOnline &&
+                (_monitorGroupFilter == "ALL" || x.Group == _monitorGroupFilter)).ToList();
+
+            if (targets.Count == 0)
+            {
+                new Thread(() => _cloudSync.FetchAllDevicesNow()) { IsBackground = true }.Start();
+                SetFooter("Chưa thấy máy con nào đang Online — đang đồng bộ lại...", Theme.Warning);
+                return;
+            }
+
+            foreach (var dev in targets)
+            {
+                var tile = GetOrCreateMonitorTileState(dev);
+                if (!tile.IsLive && !tile.IsConnecting)
+                    ConnectMonitorTile(tile);
+            }
+            UpdateMonitorHeaderButtons();
+        }
+
+        private void ConnectMonitorTile(MonitorLiveTileState tile)
+        {
+            if (tile == null || tile.Device == null) return;
+            var dev = tile.Device;
+
+            string secret = ResolveAuthSecretForDevice(dev);
+            if (string.IsNullOrEmpty(secret))
+            {
+                var ch = ConnectionRequestDialog.Show(this, dev.DisplayName);
+                if (!ch.Confirmed) return;
+                secret = ch.RequestPartnerApproval ? RemoteClientSession.PartnerApprovalToken : ch.SecurityCode;
+                if (!ch.RequestPartnerApproval && ch.RememberCode && !string.IsNullOrEmpty(secret))
+                {
+                    _config.UpsertSavedPeer(dev.MachineId, dev.MachineName, dev.Address, dev.Port, secret, null, dev.Alias, dev.DeviceCode, false, dev.Group, dev.MacAddress);
+                }
+            }
+
+            // Đảm bảo đóng session cũ trước khi tạo mới
+            var oldSess = tile.Session;
+            tile.Session = null;
+            if (oldSess != null) { try { oldSess.Dispose(); } catch { } }
+
+            int myGen = Interlocked.Increment(ref tile.ConnectionGeneration);
+            tile.IsConnecting = true;
+            tile.HasEverConnected = true;
+            tile.LastFps = 0;
+            tile.StatusText = "Đang kết nối trực tiếp tới " + dev.DisplayName + "...";
+            UpdateMonitorTileUi(tile);
+            UpdateMonitorHeaderButtons();
+
+            new Thread(() =>
+            {
+                RemoteClientSession session = null;
+                try
+                {
+                    string targetAddr = TryResolveFastDirectAddress(dev);
+                    if (string.IsNullOrEmpty(targetAddr) && _config.EnableCloudSync && !string.IsNullOrEmpty(dev.MachineId) && dev.IsOnlineCloud)
+                    {
+                        SafeUi(() =>
+                        {
+                            if (tile.ConnectionGeneration == myGen)
+                            {
+                                tile.StatusText = "Đang mở đường hầm Internet (ngầm)...";
+                                UpdateMonitorTileUi(tile);
+                            }
+                        });
+                        targetAddr = _cloudSync.RequestWakeTunnel(dev.MachineId, 35, true);
+                    }
+                    if (string.IsNullOrEmpty(targetAddr))
+                        targetAddr = dev.Address;
+
+                    // Kiểm tra nếu người dùng đã rời tab Giám sát hoặc bấm Ngắt trong lúc chờ
+                    if (tile.ConnectionGeneration != myGen || _activeTab != 3 || !Visible || WindowState == FormWindowState.Minimized || IsDisposed)
+                        return;
+
+                    session = new RemoteClientSession(_config);
+                    // Luôn dùng silentMode = true trong Giám sát để không làm phiền màn hình máy con
+                    session.ConnectRemote(targetAddr, dev.Port, secret, QualityPreset.Balanced, true);
+
+                    if (tile.ConnectionGeneration != myGen || _activeTab != 3 || !Visible || WindowState == FormWindowState.Minimized || IsDisposed)
+                    {
+                        try { session.Dispose(); } catch { }
+                        return;
+                    }
+
+                    int monCount = session.RemoteMonitors != null ? session.RemoteMonitors.Count : 1;
+                    bool hasAll = monCount > 1 && session.RemoteMonitors[monCount - 1].IndexOf("Tất cả", StringComparison.OrdinalIgnoreCase) >= 0;
+                    int chosenMon = tile.SelectedMonitorIdx;
+                    if (chosenMon < 0 || chosenMon >= monCount)
+                        chosenMon = hasAll ? (monCount - 1) : 0;
+                    tile.SelectedMonitorIdx = chosenMon;
+
+                    ApplyMonitorLiveStreamSettings(session, chosenMon);
+
+                    session.FrameUpdated += () =>
+                    {
+                        if (tile.ConnectionGeneration != myGen) return;
+                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                        double ms = (now - tile.LastPaintTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                        if (ms < 65.0) return; // Giới hạn ~15 FPS vẽ UI cho siêu mượt & nhẹ CPU
+                        tile.LastPaintTicks = now;
+                        SafeUi(() =>
+                        {
+                            if (tile.ConnectionGeneration == myGen && tile.Canvas != null && !tile.Canvas.IsDisposed)
+                                tile.Canvas.Invalidate();
+                        });
+                    };
+
+                    session.StatsUpdated += st =>
+                    {
+                        if (tile.ConnectionGeneration != myGen || st == null) return;
+                        tile.LastFps = st.Fps;
+                        SafeUi(() =>
+                        {
+                            if (tile.ConnectionGeneration == myGen && tile.IsLive)
+                            {
+                                string mode = st.IsInternetTunnel ? "Cloud" : "LAN";
+                                tile.StatusText = string.Format("Đang xem trực tiếp ({0}) • {1}x{2} • {3} KB/s", mode, st.ScreenWidth, st.ScreenHeight, st.KbPerSec);
+                                if (tile.LblStatus != null && !tile.LblStatus.IsDisposed)
+                                    tile.LblStatus.Text = tile.StatusText;
+                            }
+                        });
+                    };
+
+                    session.Disconnected += reason =>
+                    {
+                        // KHÔNG bao giờ tự động reconnect — chỉ báo ngắt & hiện nút Reconnect
+                        SafeUi(() =>
+                        {
+                            if (tile.ConnectionGeneration != myGen) return;
+                            tile.IsConnecting = false;
+                            var sOld = tile.Session;
+                            tile.Session = null;
+                            if (sOld != null) { try { sOld.Dispose(); } catch { } }
+                            tile.StatusText = "Đã ngắt kết nối — bấm Reconnect để kết nối lại";
+                            UpdateMonitorTileUi(tile);
+                            UpdateMonitorHeaderButtons();
+                        });
+                    };
+
                     SafeUi(() =>
                     {
-                        if (!btnRefresh.IsDisposed) { btnRefresh.Enabled = true; btnRefresh.Text = "↻ Refresh"; }
-                        if (_pageMonitor.Visible) RebuildMonitorWall();
+                        if (tile.ConnectionGeneration != myGen || _activeTab != 3 || !Visible || WindowState == FormWindowState.Minimized || IsDisposed)
+                        {
+                            try { session.Dispose(); } catch { }
+                            return;
+                        }
+                        tile.Session = session;
+                        tile.IsConnecting = false;
+                        tile.StatusText = session.IsWebSocket
+                            ? "Đang xem trực tiếp (Cloud) • Sắc nét"
+                            : "Đang xem trực tiếp (LAN) • Sắc nét";
+                        RebuildMonitorTileScreenButtons(tile);
+                        UpdateMonitorTileUi(tile);
+                        UpdateMonitorHeaderButtons();
                     });
-                });
-            };
+                }
+                catch (Exception ex)
+                {
+                    if (session != null) { try { session.Dispose(); } catch { } }
+                    SafeUi(() =>
+                    {
+                        if (tile.ConnectionGeneration != myGen) return;
+                        tile.IsConnecting = false;
+                        tile.Session = null;
+                        tile.StatusText = "Lỗi kết nối: " + ex.Message + " — bấm Reconnect";
+                        UpdateMonitorTileUi(tile);
+                        UpdateMonitorHeaderButtons();
+                    });
+                }
+            }) { IsBackground = true, Name = "MonitorLiveConnect" }.Start();
+        }
 
-            var btnConnect = new RoundButton { Text = dev.Group == "TL" ? "Xem ngầm" : "Kết nối", Font = Theme.FontSemiBold(8.3f), NormalColor = Theme.Accent, HoverColor = Theme.AccentHover, Location = new Point(12 + btnW + 6, 215), Size = new Size(btnW, 30) };
-            btnConnect.Click += (s, e) => ConnectToDeviceSmart(dev, dev.Group == "TL");
+        private void DisconnectMonitorTile(MonitorLiveTileState tile, string statusReason)
+        {
+            if (tile == null) return;
+            Interlocked.Increment(ref tile.ConnectionGeneration);
+            bool wasActive = tile.IsLive || tile.IsConnecting;
+            tile.IsConnecting = false;
+            tile.LastFps = 0;
 
-            var btnChat = RoundButton.CreateSecondary("Nhắn tin", btnW, 30);
-            btnChat.Font = Theme.FontSemiBold(8.2f);
-            btnChat.Location = new Point(12 + (btnW + 6) * 2, 215);
-            btnChat.Click += (s, e) => OpenChatToDeviceSmart(dev);
+            var sess = tile.Session;
+            tile.Session = null;
+            if (sess != null)
+            {
+                // Dispose trên luồng nền để UI không bao giờ bị khựng khi đóng socket
+                new Thread(() => { try { sess.Dispose(); } catch { } }) { IsBackground = true }.Start();
+            }
 
-            card.Controls.AddRange(new Control[] { pic, lblName, lblBadge, lblWin, btnRefresh, btnConnect, btnChat });
-            return card;
+            if (wasActive || tile.HasEverConnected)
+            {
+                tile.StatusText = string.IsNullOrEmpty(statusReason)
+                    ? "Đã ngắt kết nối — bấm Reconnect để kết nối lại"
+                    : statusReason;
+            }
+            UpdateMonitorTileUi(tile);
+            UpdateMonitorHeaderButtons();
+        }
+
+        private void DisconnectAllMonitorLiveSessions(string reason)
+        {
+            int closed = 0;
+            foreach (var kv in _monitorTiles)
+            {
+                var tile = kv.Value;
+                if (tile.IsLive || tile.IsConnecting)
+                {
+                    closed++;
+                    DisconnectMonitorTile(tile, "Đã ngắt kết nối — bấm Reconnect để kết nối lại");
+                }
+            }
+            if (closed > 0 && !IsDisposed)
+            {
+                SetFooter(reason + " (" + closed + " máy).", Theme.TextSecondary);
+            }
         }
 
         // ============================================================
@@ -2358,6 +3035,7 @@ namespace PassionRemote
             _deviceListFlow.ResumeLayout();
             RenderSelectedDeviceDetail();
             RefreshMessagesDropdown();
+            if (_pageMonitor != null && _pageMonitor.Visible) RebuildMonitorWall(false);
         }
 
         private Control CreateSectionHeader(string text, int width, Action onClick)
@@ -2484,39 +3162,6 @@ namespace PassionRemote
         // ============================================================
         // SNAPSHOTS, SMART LAN-FIRST CONNECT, MESSAGES, POWER
         // ============================================================
-        private void RefreshAllSnapshots()
-        {
-            var targets = _currentDeviceModels.Where(x => !x.IsSelf && x.IsAnyOnline && (_monitorGroupFilter == "ALL" || x.Group == _monitorGroupFilter)).ToList();
-            if (targets.Count == 0)
-            {
-                new Thread(() => _cloudSync.FetchAllDevicesNow()) { IsBackground = true }.Start();
-                SetFooter("Chưa thấy máy con nào đang Online — đang đồng bộ lại Cloud...", Theme.Warning);
-                return;
-            }
-
-            _btnRefreshAllSnaps.Enabled = false;
-            _btnRefreshAllSnaps.Text = "Đang chụp " + targets.Count + " máy...";
-            int remaining = targets.Count;
-            foreach (var dev in targets)
-            {
-                var copy = dev;
-                CaptureSnapshotForDeviceAsync(copy, res =>
-                {
-                    int left = Interlocked.Decrement(ref remaining);
-                    SafeUi(() =>
-                    {
-                        if (_pageMonitor.Visible) RebuildMonitorWall();
-                        if (left <= 0)
-                        {
-                            _btnRefreshAllSnaps.Enabled = true;
-                            _btnRefreshAllSnaps.Text = "↻ Chụp tất cả (Refresh)";
-                            SetFooter("Đã cập nhật ảnh chụp ngầm mới nhất ✓", Theme.Success);
-                        }
-                    });
-                });
-            }
-        }
-
         private void CaptureSnapshotForDeviceAsync(DeviceRowModel dev, Action<SnapshotResult> callback)
         {
             new Thread(() =>
@@ -3145,6 +3790,7 @@ namespace PassionRemote
         {
             if (!_ownsServices)
             {
+                DisconnectAllMonitorLiveSessions("Thoát chế độ quản trị");
                 AppRoleState.IsRuntimeAdminUnlocked = false;
                 if (_refreshTimer != null) _refreshTimer.Dispose();
                 _hostServer.ChatMessageReceived -= OnIncomingChat;
@@ -3157,11 +3803,13 @@ namespace PassionRemote
 
             if (!_reallyExiting && e.CloseReason == CloseReason.UserClosing && _config.MinimizeToTrayOnClose)
             {
+                DisconnectAllMonitorLiveSessions("Đã ngắt kết nối khi ẩn xuống khay hệ thống");
                 e.Cancel = true;
                 Hide();
                 return;
             }
 
+            DisconnectAllMonitorLiveSessions("Đóng ứng dụng");
             if (_refreshTimer != null) _refreshTimer.Dispose();
             try { _hostServer.BroadcastOfflineBye(); } catch { }
             try { _cloudSync.PublishOfflineNow(); } catch { }
@@ -3193,6 +3841,41 @@ namespace PassionRemote
         private void CopyText(string text, string log) { try { Clipboard.SetText(text); SetFooter(log, Theme.Success); } catch { } }
         private void SetFooter(string msg, Color color) { SafeUi(() => { if (_lblFooterStatus != null) { _lblFooterStatus.ForeColor = color; _lblFooterStatus.Text = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + msg; } }); }
         private void SafeUi(Action action) { if (IsDisposed) return; try { if (InvokeRequired) BeginInvoke(action); else action(); } catch { } }
+
+        private class MonitorLiveTileState
+        {
+            public string DeviceKey;
+            public DeviceRowModel Device;
+            public RemoteClientSession Session;
+            public volatile bool IsConnecting;
+            public bool HasEverConnected;
+            public int SelectedMonitorIdx = -1;
+            public int ConnectionGeneration;
+            public long LastPaintTicks;
+            public int LastFps;
+            public string StatusText;
+
+            public CardPanel Card;
+            public AntiFlickerPanel Canvas;
+            public Label LblName;
+            public Label LblStatus;
+            public Label LblBadge;
+            public RoundButton BtnToggleConnect;
+            public FlowLayoutPanel MonSwitchBar;
+
+            public bool IsLive { get { return Session != null && Session.IsConnected; } }
+
+            public void DetachUi()
+            {
+                Card = null;
+                Canvas = null;
+                LblName = null;
+                LblStatus = null;
+                LblBadge = null;
+                BtnToggleConnect = null;
+                MonSwitchBar = null;
+            }
+        }
 
         private class SnapshotCacheEntry
         {

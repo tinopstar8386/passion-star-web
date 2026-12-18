@@ -949,7 +949,7 @@ namespace PassionRemote
                 byte[] jpeg;
                 using (var cap = new ScreenCaptureEngine())
                 {
-                    jpeg = cap.CaptureSnapshotJpeg(1600, 62);
+                    jpeg = cap.CaptureSnapshotJpeg(2560, 78);
                 }
                 string activeWin = NativeMethods.GetActiveWindowTitle();
                 using (var ms = new MemoryStream((jpeg != null ? jpeg.Length : 0) + 128))

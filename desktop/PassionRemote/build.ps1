@@ -193,7 +193,7 @@ if ($verMatch.Success) {
     $manifestObj = @{
         version   = $appVer
         updatedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-        notes     = "Cập nhật ngầm Host, mã đặc biệt & phát hiện trạng thái On/Off nhanh"
+        notes     = "Giám sát trực tiếp sắc nét (chọn M1/M2/Tất cả, Reconnect chủ động, tự ngắt khi rời Giám sát)"
     }
     $manifestJson = $manifestObj | ConvertTo-Json -Depth 2
     [System.IO.File]::WriteAllText($verJsonPath, $manifestJson + "`r`n", (New-Object System.Text.UTF8Encoding($false)))

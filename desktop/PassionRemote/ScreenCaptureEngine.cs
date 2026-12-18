@@ -480,8 +480,9 @@ namespace PassionRemote
                     using (var g = Graphics.FromImage(scaled))
                     {
                         g.CompositingMode = CompositingMode.SourceCopy;
-                        g.CompositingQuality = CompositingQuality.HighSpeed;
-                        g.InterpolationMode = InterpolationMode.Bilinear;
+                        g.CompositingQuality = CompositingQuality.HighQuality;
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         g.DrawImage(raw, new Rectangle(0, 0, dstW, dstH), new Rectangle(0, 0, bounds.Width, bounds.Height), GraphicsUnit.Pixel);
                     }
                     return EncodeJpeg(scaled, jpegQuality);
