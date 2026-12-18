@@ -958,6 +958,85 @@
       .toast-stack { left: 16px; right: 16px; max-width: none; }
     }
 
+    /* User Secure Portal (hiển thị khi mở control.html?t=...&sig=...) */
+    .user-portal-wrap {
+      display: none;
+      min-height: 100dvh;
+      align-items: center;
+      justify-content: center;
+      padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+    }
+    .user-portal-wrap.active { display: flex; }
+    .user-portal-card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 28px 26px;
+    }
+    .user-portal-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 22px;
+    }
+    .invite-banner {
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      margin-bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .invite-banner-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+    }
+    .timer-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+    }
+    .secure-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--success);
+    }
+    .otp-user-input {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      border-color: var(--accent-border);
+    }
+    .state-view { display: none; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 12px 0; }
+    .state-view.show { display: flex; }
+    .state-icon {
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .state-icon.ok { background: var(--success-soft); color: var(--success); }
+    .state-icon.err { background: var(--danger-soft); color: var(--danger); }
+    .state-icon.load { background: var(--accent-soft); color: var(--accent); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin { animation: spin 0.9s linear infinite; }
+
     @keyframes sheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
     @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
     .shake { animation: shake 0.3s ease; }
@@ -968,7 +1047,7 @@
   <div class="toast-stack" id="toastStack"></div>
 
   <!-- ======================== THANH HEADER QUẢN TRỊ ======================== -->
-  <header class="hub-header">
+  <header class="hub-header" id="adminHeader">
     <div class="hub-header-inner">
       <div class="brand-lockup">
         <div class="brand-mark">
@@ -1093,7 +1172,7 @@
             <div class="panel stack">
               <div class="panel-head" style="margin-bottom:0;">
                 <div>
-                  <h2 class="panel-title">Cấp link đăng ký bảo mật (user.html)</h2>
+                  <h2 class="panel-title">Cấp link đăng ký bảo mật</h2>
                   <p class="panel-sub">Cấp 1 hoặc nhiều người cùng lúc. Mỗi link có chữ ký riêng, OTP riêng và chỉ dùng 1 lần.</p>
                 </div>
               </div>
@@ -1361,11 +1440,10 @@
               <button type="button" class="btn btn-accent w-full" onclick="saveHubSettings()">Lưu cấu hình lên Firebase</button>
 
               <div class="stack-sm" style="padding-top:8px; border-top:1px solid var(--border);">
-                <div class="field-label" style="margin-bottom:0;">Đường dẫn trang riêng cho nhân sự</div>
+                <div class="field-label" style="margin-bottom:0;">Đường dẫn Báo cáo In/Out riêng</div>
                 <div class="row-actions">
                   <button type="button" class="btn btn-secondary btn-sm" onclick="copyPageUrl('log.html', 'link Báo cáo In/Out')">Copy link log.html</button>
                   <a class="btn btn-secondary btn-sm" href="log.html" target="_blank">Mở log.html</a>
-                  <a class="btn btn-secondary btn-sm" href="user.html" target="_blank">Xem user.html</a>
                 </div>
               </div>
             </div>
@@ -1374,6 +1452,107 @@
       </div>
     </div>
   </section>
+
+  <!-- =========================================================================
+       CHẾ ĐỘ NHÂN SỰ ĐĂNG KÝ QUYỀN BẢO MẬT (KHI MỞ control.html?t=...&sig=...)
+       ========================================================================= -->
+  <main class="user-portal-wrap" id="mode-user-portal">
+    <section class="user-portal-card">
+      <div class="user-portal-top">
+        <div class="brand-lockup">
+          <div class="brand-mark">
+            <img src="./icon/control.svg" alt="Passion Star" onerror="this.remove();">
+          </div>
+          <div>
+            <div class="brand-name">Passion Star</div>
+            <div class="brand-sub">Đăng ký quyền bảng tính</div>
+          </div>
+        </div>
+        <button type="button" class="btn-icon" onclick="toggleTheme()" title="Đổi giao diện Sáng/Tối" aria-label="Đổi giao diện">
+          <span class="user-theme-icon-slot"></span>
+        </button>
+      </div>
+
+      <!-- 1. Đang xác minh -->
+      <div class="state-view show" id="uViewLoading">
+        <div class="state-icon load">
+          <svg class="spin" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+        </div>
+        <h1 style="font-size:17px; font-weight:600;">Đang xác minh liên kết bảo mật</h1>
+        <p style="font-size:13px; color:var(--text-2);">Vui lòng chờ giây lát trong khi hệ thống kiểm tra chữ ký vé mời.</p>
+      </div>
+
+      <!-- 2. Bị chặn -->
+      <div class="state-view" id="uViewBlocked">
+        <div class="state-icon err">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </div>
+        <h1 style="font-size:18px; font-weight:600;" id="uBlockedTitle">Liên kết không hợp lệ</h1>
+        <p style="font-size:13px; color:var(--text-2); max-width:340px;" id="uBlockedDesc">
+          Liên kết này thiếu mã bảo mật, đã được sử dụng hoặc đã bị quản trị viên thu hồi.
+        </p>
+      </div>
+
+      <!-- 3. Form đăng ký -->
+      <div id="uViewForm" style="display:none;">
+        <h1 class="page-heading">Đăng ký quyền truy cập</h1>
+        <p class="page-desc">Điền thông tin trợ lý và mã xác thực riêng đi kèm liên kết này để nhận quyền chỉnh sửa bảng tính.</p>
+
+        <div class="invite-banner">
+          <div class="invite-banner-row">
+            <span style="display:inline-flex; align-items:center; gap:8px; font-weight:600;">
+              <span class="dot ok"></span>
+              <span id="uBannerTeam">Nhóm</span>
+            </span>
+            <span class="timer-pill" id="uBannerTimer">--:--</span>
+          </div>
+          <div class="invite-banner-row" style="font-size:12px; color:var(--text-2);">
+            <span id="uBannerNote">Vé mời cá nhân 1 lần</span>
+            <span class="secure-tag">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              Đã xác thực
+            </span>
+          </div>
+        </div>
+
+        <form class="stack" id="userPortalForm" onsubmit="handleUserPortalSubmit(event)">
+          <div>
+            <label class="field-label">
+              <span>1. Idol phụ trách</span>
+              <span class="mono" style="font-size:11px; color:var(--text-3);" id="uIdolHint"></span>
+            </label>
+            <div id="uIdolSelectWrap"></div>
+          </div>
+
+          <div>
+            <label class="field-label" for="uNameInput">2. Họ và tên</label>
+            <input type="text" id="uNameInput" class="input" required placeholder="Nhập họ tên đầy đủ..." autocomplete="name">
+          </div>
+
+          <div>
+            <label class="field-label" for="uEmailInput">
+              <span>3. Địa chỉ Gmail (Google)</span>
+              <span style="font-size:11px;" id="uEmailHint"></span>
+            </label>
+            <input type="email" id="uEmailInput" class="input mono" required placeholder="tenban@gmail.com" autocomplete="email" oninput="validateUserPortalGmail()">
+          </div>
+
+          <div>
+            <label class="field-label" for="uOtpInput">
+              <span>4. Mã xác thực OTP</span>
+              <span style="font-size:11px; color:var(--text-3);">Mã riêng cho link này</span>
+            </label>
+            <input type="text" id="uOtpInput" class="input otp-user-input" required placeholder="Nhập mã 6 số Admin gửi..." autocomplete="off">
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-lg w-full" id="uBtnSubmit">Nhận quyền vào bảng làm việc</button>
+        </form>
+      </div>
+
+      <!-- 4. Kết quả -->
+      <div class="state-view" id="uViewResult"></div>
+    </section>
+  </main>
 
   <!-- ======================== MODALS CHỈNH SỬA (TẠO NHÓM, SỬA NHÓM/LINK, SỬA TÊN IDOL, XÁC NHẬN) ======================== -->
   <div class="modal-backdrop" id="teamModal" onclick="if(event.target===this) closeModal('teamModal')">
@@ -1538,7 +1717,7 @@
     }
 
     function getUserPageUrl() {
-      return window.location.origin + window.location.pathname.replace(/[^/]*$/, "") + "user.html";
+      return window.location.origin + window.location.pathname;
     }
 
     function randomHex(len = 24) {
@@ -1639,12 +1818,12 @@
     function setTheme(theme) {
       document.documentElement.setAttribute("data-theme", theme);
       localStorage.setItem("adminTheme", theme);
+      const iconHtml = theme === "dark"
+        ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>'
+        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
       const slot = document.getElementById("themeIconSlot");
-      if (slot) {
-        slot.innerHTML = theme === "dark"
-          ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>'
-          : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
-      }
+      if (slot) slot.innerHTML = iconHtml;
+      document.querySelectorAll(".user-theme-icon-slot").forEach(el => { el.innerHTML = iconHtml; });
     }
 
     function toggleTheme() {
@@ -2872,6 +3051,278 @@
       copyText(url, label);
     }
 
+    /* ======================== CHẾ ĐỘ ĐĂNG KÝ QUYỀN NHÂN SỰ (?t=...&sig=...) ======================== */
+    let uInviteId = "";
+    let uSig = "";
+    let uSelectedIdol = "";
+    let uCountdownTimer = null;
+
+    function showUserPortalSubView(id) {
+      ["uViewLoading", "uViewBlocked", "uViewResult"].forEach(v => {
+        document.getElementById(v).classList.toggle("show", v === id);
+      });
+      document.getElementById("uViewForm").style.display = id === "uViewForm" ? "block" : "none";
+    }
+
+    function showUserPortalBlocked(title, desc) {
+      document.getElementById("uBlockedTitle").textContent = title;
+      document.getElementById("uBlockedDesc").textContent = desc;
+      showUserPortalSubView("uViewBlocked");
+    }
+
+    function validateUserPortalGmail() {
+      const inp = document.getElementById("uEmailInput");
+      const hint = document.getElementById("uEmailHint");
+      const val = inp.value.trim().toLowerCase();
+      if (!val) {
+        inp.classList.remove("valid", "invalid");
+        hint.textContent = "";
+        return false;
+      }
+      const ok = /^[a-z0-9._%+-]+@gmail\.com$/i.test(val);
+      inp.classList.toggle("valid", ok);
+      inp.classList.toggle("invalid", !ok);
+      hint.textContent = ok ? "Hợp lệ" : "Cần @gmail.com";
+      hint.style.color = ok ? "var(--success)" : "var(--danger)";
+      return ok;
+    }
+
+    async function bootUserPortalMode(params) {
+      document.getElementById("adminHeader").style.display = "none";
+      document.getElementById("mode-admin").classList.remove("active");
+      document.getElementById("mode-user-portal").classList.add("active");
+
+      createCustomDropdown("uIdolSelectWrap", {
+        title: "Chọn Idol phụ trách",
+        placeholder: "Chọn Idol phụ trách...",
+        onChange: v => { uSelectedIdol = v; }
+      });
+
+      uInviteId = (params.get("t") || "").trim();
+      uSig = (params.get("sig") || "").trim();
+      const prefillCode = (params.get("code") || "").trim();
+
+      if (!uInviteId || !uSig) {
+        showUserPortalBlocked(
+          "Thiếu mã bảo mật liên kết",
+          "Trang đăng ký chỉ mở được bằng liên kết mời riêng do Admin cấp. Vui lòng liên hệ quản trị viên để nhận liên kết."
+        );
+        return;
+      }
+
+      try {
+        const fb = window.__hubFb;
+        if (!fb) throw new Error("Không thể kết nối Firebase.");
+        const snap = await fb.getDoc(fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID));
+        if (!snap.exists()) throw new Error("Hệ thống chưa có dữ liệu trên Firebase.");
+        hubDoc = { ...hubDoc, ...snap.data() };
+
+        const inv = (hubDoc.invites || {})[uInviteId];
+        if (!inv || inv.sig !== uSig) {
+          showUserPortalBlocked("Liên kết không hợp lệ", "Chữ ký bảo mật không khớp hoặc vé mời không tồn tại.");
+          return;
+        }
+        if (inv.status === "revoked") {
+          showUserPortalBlocked("Liên kết đã bị thu hồi", "Quản trị viên đã hủy hiệu lực của liên kết này.");
+          return;
+        }
+        if (inv.status === "used") {
+          const who = inv.usedBy ? ` (đã dùng bởi ${inv.usedBy.name || inv.usedBy.email})` : "";
+          showUserPortalBlocked("Liên kết đã được sử dụng", `Mỗi liên kết bảo mật chỉ dùng được một lần duy nhất${who}.`);
+          return;
+        }
+        if (Date.now() > Number(inv.expiresAt || 0)) {
+          showUserPortalBlocked("Liên kết đã hết hạn", "Thời hạn sử dụng của liên kết này đã kết thúc. Vui lòng xin liên kết mới.");
+          return;
+        }
+
+        const g = (hubDoc.groups || {})[inv.teamId];
+        if (!g) {
+          showUserPortalBlocked("Nhóm không còn tồn tại", "Nhóm gắn với liên kết này đã bị xoá khỏi hệ thống.");
+          return;
+        }
+
+        document.title = `Đăng ký quyền — Nhóm ${g.name}`;
+        document.getElementById("uBannerTeam").textContent = `Nhóm ${g.name}`;
+        document.getElementById("uBannerNote").textContent = inv.note ? `Cấp riêng cho: ${inv.note}` : `Mã vé: ${inv.id}`;
+
+        const idols = (g.idols || []).filter(Boolean);
+        if (inv.allowedIdol) {
+          uSelectedIdol = inv.allowedIdol;
+          document.getElementById("uIdolHint").textContent = "Đã chỉ định sẵn";
+          dropdowns["uIdolSelectWrap"].setOptions([{ value: inv.allowedIdol, label: inv.allowedIdol }], inv.allowedIdol, true);
+        } else {
+          uSelectedIdol = "";
+          document.getElementById("uIdolHint").textContent = `${idols.length} Idol`;
+          dropdowns["uIdolSelectWrap"].setOptions(idols.map(n => ({ value: n, label: n })), "", false, "Chọn Idol phụ trách...");
+        }
+
+        if (inv.note) document.getElementById("uNameInput").placeholder = `Nhập họ tên (VD: ${inv.note})...`;
+        if (prefillCode) document.getElementById("uOtpInput").value = prefillCode;
+
+        if (uCountdownTimer) clearInterval(uCountdownTimer);
+        function tick() {
+          const el = document.getElementById("uBannerTimer");
+          if (!el) return clearInterval(uCountdownTimer);
+          const rem = Math.max(0, inv.expiresAt - Date.now());
+          if (rem <= 0) {
+            clearInterval(uCountdownTimer);
+            showUserPortalBlocked("Liên kết đã hết hạn", "Vé mời này vừa hết thời hạn sử dụng.");
+            return;
+          }
+          el.textContent = formatRemainingShort(inv.expiresAt, Date.now());
+        }
+        tick();
+        uCountdownTimer = setInterval(tick, 1000);
+        showUserPortalSubView("uViewForm");
+      } catch (err) {
+        showUserPortalBlocked("Không thể xác minh liên kết", err.message || "Lỗi kết nối máy chủ Firebase.");
+      }
+    }
+
+    async function handleUserPortalSubmit(e) {
+      e.preventDefault();
+      if (!uSelectedIdol) return showToast("Vui lòng chọn Idol phụ trách", "error");
+      if (!validateUserPortalGmail()) return showToast("Vui lòng nhập đúng địa chỉ @gmail.com", "error");
+
+      const name = document.getElementById("uNameInput").value.trim();
+      const email = document.getElementById("uEmailInput").value.trim().toLowerCase();
+      const otpInput = document.getElementById("uOtpInput").value.trim();
+      if (!name || !otpInput) return showToast("Vui lòng điền đầy đủ thông tin", "error");
+
+      const btn = document.getElementById("uBtnSubmit");
+      btn.disabled = true;
+      btn.textContent = "Đang xác thực và cấp quyền...";
+
+      try {
+        const fb = window.__hubFb;
+        const snap = await fb.getDoc(fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID));
+        if (!snap.exists()) throw new Error("Không tìm thấy dữ liệu hệ thống.");
+        const freshDoc = snap.data();
+        hubDoc = { ...hubDoc, ...freshDoc };
+
+        const freshInv = (freshDoc.invites || {})[uInviteId];
+        const freshGroup = freshInv ? (freshDoc.groups || {})[freshInv.teamId] : null;
+
+        if (!freshInv || freshInv.sig !== uSig || freshInv.status !== "active") {
+          showUserPortalBlocked("Liên kết đã hết hiệu lực", "Vé mời này đã được sử dụng hoặc bị Admin thu hồi.");
+          return;
+        }
+        if (Date.now() > Number(freshInv.expiresAt || 0)) {
+          showUserPortalBlocked("Liên kết đã hết hạn", "Vui lòng xin liên kết mới từ Admin.");
+          return;
+        }
+
+        if (otpInput.toUpperCase() !== String(freshInv.otp || "").trim().toUpperCase()) {
+          const audit = Array.isArray(freshDoc.auditLogs) ? [...freshDoc.auditLogs] : [];
+          audit.unshift({
+            time: nowVnTimestamp(),
+            name,
+            email,
+            team: freshGroup?.name || freshInv.teamId,
+            idol: uSelectedIdol,
+            status: `Nhập sai mã OTP (vé ${uInviteId})`
+          });
+          await fb.setDoc(
+            fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID),
+            { auditLogs: audit.slice(0, 200), updatedAt: new Date().toISOString() },
+            { merge: true }
+          ).catch(() => {});
+          showToast("Mã OTP không chính xác cho liên kết này", "error");
+          document.getElementById("uOtpInput").select();
+          return;
+        }
+
+        const link1 = freshGroup?.link1 || "";
+        const link2 = freshGroup?.link2 || "";
+        let gasRes;
+        try {
+          gasRes = await callGas("grantSheetAccess", [{
+            groupId: freshInv.teamId,
+            teamName: freshGroup?.name || freshInv.teamId,
+            name,
+            email,
+            idol: uSelectedIdol,
+            link1,
+            link2
+          }]);
+        } catch (err) {
+          if (String(err.message).includes("Không tìm thấy action")) {
+            renderUserPortalResult(false, "Cần dán file scripts/ControlCenter_GAS.gs mới lên Apps Script và Deploy phiên bản mới để bật cấp quyền Google Drive tự động.");
+            return;
+          }
+          throw err;
+        }
+
+        if (!gasRes || !gasRes.success) {
+          renderUserPortalResult(false, gasRes?.message || "Google Drive từ chối cấp quyền. Vui lòng báo lại Admin.");
+          return;
+        }
+
+        const updatedInvites = { ...(freshDoc.invites || {}) };
+        updatedInvites[uInviteId] = {
+          ...freshInv,
+          status: "used",
+          usedBy: { name, email, idol: uSelectedIdol, usedAt: Date.now() }
+        };
+        const updatedAudit = Array.isArray(freshDoc.auditLogs) ? [...freshDoc.auditLogs] : [];
+        updatedAudit.unshift({
+          time: nowVnTimestamp(),
+          name,
+          email,
+          team: freshGroup?.name || freshInv.teamId,
+          idol: uSelectedIdol,
+          status: gasRes.statusMessage || "Cấp quyền thành công"
+        });
+
+        await fb.setDoc(
+          fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID),
+          {
+            invites: updatedInvites,
+            auditLogs: updatedAudit.slice(0, 200),
+            updatedAt: new Date().toISOString()
+          },
+          { merge: true }
+        );
+
+        if (uCountdownTimer) clearInterval(uCountdownTimer);
+        renderUserPortalResult(true, "", freshGroup?.name || freshInv.teamId, link1, link2);
+      } catch (err) {
+        renderUserPortalResult(false, err.message || "Lỗi kết nối máy chủ.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Nhận quyền vào bảng làm việc";
+      }
+    }
+
+    function renderUserPortalResult(ok, errMsg, teamName = "", link1 = "", link2 = "") {
+      const box = document.getElementById("uViewResult");
+      if (ok) {
+        showToast("Đã cấp quyền chỉnh sửa thành công", "success");
+        const copyAll = `[LINK BẢNG LÀM VIỆC - NHÓM ${teamName.toUpperCase()}]\n${link1 ? "Bảng 1: " + link1 + "\n" : ""}${link2 ? "Bảng 2: " + link2 : ""}`.trim();
+        box.innerHTML = `
+          <div class="state-icon ok"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg></div>
+          <h2 style="font-size:18px; font-weight:600;">Cấp quyền thành công</h2>
+          <p style="font-size:13px; color:var(--text-2);">Email của bạn đã được mở quyền chỉnh sửa bảng làm việc nhóm <b>${escapeHtml(teamName)}</b>.</p>
+          <div class="stack-sm w-full" style="text-align:left;">
+            ${link1 ? renderSheetTile("Bảng làm việc 1", link1) : ""}
+            ${link2 ? renderSheetTile("Bảng làm việc 2", link2) : ""}
+          </div>
+          <button type="button" class="btn btn-accent w-full" id="uBtnCopyAll">Sao chép toàn bộ link để lưu lại</button>
+        `;
+        document.getElementById("uBtnCopyAll").onclick = () => copyText(copyAll, "link bảng làm việc");
+      } else {
+        showToast("Không thể hoàn tất", "error");
+        box.innerHTML = `
+          <div class="state-icon err"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div>
+          <h2 style="font-size:18px; font-weight:600;">Không thể hoàn tất</h2>
+          <p style="font-size:13px; color:var(--danger);">${escapeHtml(errMsg)}</p>
+          <button type="button" class="btn btn-secondary w-full" onclick="showUserPortalSubView('uViewForm')">Quay lại kiểm tra</button>
+        `;
+      }
+      showUserPortalSubView("uViewResult");
+    }
+
     /* ======================== BOOTSTRAP ======================== */
     function initDropdowns() {
       createCustomDropdown("otpTeamSelectWrap", {
@@ -2906,16 +3357,19 @@
       booted = true;
 
       const params = new URLSearchParams(window.location.search);
-      if (params.get("t") && params.get("sig")) {
-        window.location.replace("user.html?" + params.toString());
-        return;
-      }
       if ((params.get("view") || "").toLowerCase() === "log") {
         window.location.replace("log.html");
         return;
       }
 
       setTheme(localStorage.getItem("adminTheme") || "dark");
+
+      // Nếu mở bằng link bảo mật (?t=...&sig=...) hoặc ?mode=user -> chạy chế độ Nhân sự đăng ký (ẩn hoàn toàn Admin)
+      if (params.has("t") || params.has("sig") || (params.get("mode") || "").toLowerCase() === "user") {
+        bootUserPortalMode(params);
+        return;
+      }
+
       initDropdowns();
 
       try {
