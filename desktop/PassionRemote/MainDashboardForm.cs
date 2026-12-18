@@ -22,6 +22,7 @@ namespace PassionRemote
         private readonly CloudSyncManager _cloudSync;
         private readonly bool _ownsServices;
         private readonly Action _onRelockToClient;
+        private readonly Action _onForceExitClient;
 
         private readonly NotifyIcon _trayIcon;
         private Icon _appIcon;
@@ -124,12 +125,14 @@ namespace PassionRemote
             RemoteHostServer sharedServer = null,
             CloudflareTunnelManager sharedTunnel = null,
             CloudSyncManager sharedCloud = null,
-            Action onRelockToClient = null)
+            Action onRelockToClient = null,
+            Action onForceExitClient = null)
         {
             _config = config;
             Theme.ApplyThemeMode(_config.ThemeMode, _config.SeasonalTheme);
 
             _onRelockToClient = onRelockToClient;
+            _onForceExitClient = onForceExitClient;
             _ownsServices = (sharedServer == null);
             _hostServer = sharedServer ?? new RemoteHostServer(_config);
             _tunnelManager = sharedTunnel ?? new CloudflareTunnelManager();
@@ -482,6 +485,29 @@ namespace PassionRemote
 
             if (!AppRoleState.IsCompiledAsHost && _onRelockToClient != null)
             {
+                if (_onForceExitClient != null)
+                {
+                    var btnExitClient = new RoundButton
+                    {
+                        Text = "Tắt hẳn",
+                        Font = Theme.FontSemiBold(7.8f),
+                        NormalColor = Theme.BgElevated,
+                        HoverColor = Theme.Danger,
+                        ForeColor = Theme.TextSecondary,
+                        BorderColor = Theme.Border,
+                        Dock = DockStyle.Bottom,
+                        Height = 30
+                    };
+                    btnExitClient.Click += (s, e) =>
+                    {
+                        AppRoleState.IsRuntimeAdminUnlocked = false;
+                        _reallyExiting = true;
+                        Close();
+                        _onForceExitClient();
+                    };
+                    sidebar.Controls.Add(btnExitClient);
+                }
+
                 var btnLockBack = new RoundButton
                 {
                     Text = "Khóa",

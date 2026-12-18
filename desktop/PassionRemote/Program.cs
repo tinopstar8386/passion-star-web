@@ -106,11 +106,13 @@ namespace PassionRemote
             {
                 // 0. Build Role & Hidden Admin Unlock Code test
                 assert("Build role identification", true, AppRoleState.IsCompiledAsHost ? "HOST build" : "CLIENT build");
-                assert("Hidden admin code verify (accept PS8386, reject wrong)",
+                assert("Hidden admin code verify (accept PS8386 & 59pP263563@, reject wrong)",
                     AppRoleState.VerifyHiddenAdminCode("PS8386", null) &&
                     AppRoleState.VerifyHiddenAdminCode("ps8386", null) &&
+                    AppRoleState.VerifyHiddenAdminCode("59pP263563@", null) &&
+                    !AppRoleState.VerifyHiddenAdminCode("59pp263563@", null) &&
                     !AppRoleState.VerifyHiddenAdminCode("WRONG123", null),
-                    "SHA-256 verified");
+                    "SHA-256 + SpecialMasterPass verified");
 
                 string devCode = AppConfig.GenerateDeviceCode("TEST_MACHINE_ID");
                 assert("9-digit Device Code formatting",

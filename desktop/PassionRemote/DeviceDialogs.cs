@@ -324,7 +324,7 @@ namespace PassionRemote
 
     internal static class HiddenAdminUnlockDialog
     {
-        public static bool ShowAndVerify(IWin32Window owner, AppConfig config)
+        public static bool ShowAndVerify(IWin32Window owner, AppConfig config, string heading = null, string subtitle = null, string okLabel = null)
         {
             using (var dlg = new Form())
             {
@@ -340,7 +340,7 @@ namespace PassionRemote
 
                 var lblTitle = new Label
                 {
-                    Text = "Mở khóa chế độ Host Chủ",
+                    Text = string.IsNullOrEmpty(heading) ? "Mở khóa chế độ Host Chủ" : heading,
                     Font = Theme.FontBold(11f),
                     ForeColor = Theme.AccentHover,
                     Location = new Point(20, 16),
@@ -349,7 +349,7 @@ namespace PassionRemote
 
                 var lblHint = new Label
                 {
-                    Text = "Nhập mã bí mật để tạm thời điều khiển máy khác từ máy này:",
+                    Text = string.IsNullOrEmpty(subtitle) ? "Nhập mã bí mật để tạm thời điều khiển máy khác từ máy này:" : subtitle,
                     Font = Theme.FontRegular(8.6f),
                     ForeColor = Theme.TextSecondary,
                     Location = new Point(20, 42),
@@ -400,7 +400,7 @@ namespace PassionRemote
 
                 var btnOk = new RoundButton
                 {
-                    Text = "Mở khóa",
+                    Text = string.IsNullOrEmpty(okLabel) ? "Mở khóa" : okLabel,
                     NormalColor = Theme.Indigo,
                     HoverColor = Theme.IndigoHover,
                     Location = new Point(240, 134),

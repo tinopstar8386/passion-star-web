@@ -229,12 +229,32 @@ namespace PassionRemote
             if (_config.EnableCloudSync) _cloudSync.Start();
 
             VisibleChanged += (s, e) => { if (_connectBackdrop != null) _connectBackdrop.SyncTimerWithHostVisibility(Visible); };
+            Resize += (s, e) =>
+            {
+                if (WindowState == FormWindowState.Minimized)
+                {
+                    Hide();
+                    ShowInTaskbar = false;
+                }
+            };
             SystemEvents.SessionEnding += OnWindowsSessionEnding;
             SwitchTab(0);
             if (startMinimized)
             {
                 _allowShowDisplay = false;
                 ShowInTaskbar = false;
+            }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                // Vô hiệu hóa nút X (Close) & Alt+F4 trên cửa sổ Client để máy con không thể tự tắt ứng dụng
+                const int CS_NOCLOSE = 0x200;
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= CS_NOCLOSE;
+                return cp;
             }
         }
 
@@ -872,7 +892,6 @@ namespace PassionRemote
             y += 48;
 
             y = AddSettingToggle(p, y, "Khởi động cùng Windows", _config.AutoStartWithWindows, v => { _config.AutoStartWithWindows = v; _config.Save(); AppConfig.SetAutoStart(v, Application.ExecutablePath); });
-            y = AddSettingToggle(p, y, "Thu nhỏ xuống khay hệ thống khi bấm X", _config.MinimizeToTrayOnClose, v => { _config.MinimizeToTrayOnClose = v; _config.Save(); });
             y = AddSettingToggle(p, y, "Phát âm thanh khi có tin nhắn từ Host", _config.PlayNotificationSound, v => { _config.PlayNotificationSound = v; _config.Save(); });
 
             y += 12;
@@ -972,7 +991,33 @@ namespace PassionRemote
                 TriggerHiddenAdminUnlock();
                 return true;
             }
+            if (keyData == (Keys.Control | Keys.Shift | Keys.Alt | Keys.Q) ||
+                keyData == (Keys.Control | Keys.Shift | Keys.Alt | Keys.X))
+            {
+                TriggerHiddenAdminExit();
+                return true;
+            }
+            if (keyData == (Keys.Alt | Keys.F4))
+            {
+                Hide();
+                ShowInTaskbar = false;
+                return true;
+            }
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void TriggerHiddenAdminExit()
+        {
+            if (HiddenAdminUnlockDialog.ShowAndVerify(
+                this,
+                _config,
+                "Thoát ẩn PassionRemote Client",
+                "Nhập mã quản trị để tắt hẳn PassionRemote trên máy này:",
+                "Thoát hẳn"))
+            {
+                _reallyExiting = true;
+                Close();
+            }
         }
 
         private void OnSecretVersionTapped()
@@ -1011,6 +1056,14 @@ namespace PassionRemote
                                 Show();
                                 BringToFront();
                             }
+                        });
+                    },
+                    () =>
+                    {
+                        SafeUi(() =>
+                        {
+                            _reallyExiting = true;
+                            Close();
                         });
                     });
                 _elevatedAdminForm.Show();
@@ -1136,8 +1189,23 @@ namespace PassionRemote
             var menu = new ContextMenuStrip();
             menu.Items.Add("Mở PassionRemote Client", null, (s, e) => RestoreFromTray());
             menu.Items.Add("Sao chép ID & mã bảo mật", null, (s, e) => CopySafe(AppConfig.FormatDeviceCode(_config.DeviceCode) + " | PIN: " + _config.Pin));
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Thoát hẳn", null, (s, e) => { _reallyExiting = true; Close(); });
+
+            // Ẩn hoàn toàn nút Thoát đối với người dùng thường; chỉ hiện khi chủ máy giữ Ctrl+Shift lúc bấm chuột phải vào icon khay
+            var sepAdmin = new ToolStripSeparator { Visible = false };
+            var itemAdminExit = new ToolStripMenuItem("Thoát hẳn (Quản trị)...", null, (s, e) =>
+            {
+                RestoreFromTray();
+                TriggerHiddenAdminExit();
+            }) { Visible = false };
+            menu.Items.Add(sepAdmin);
+            menu.Items.Add(itemAdminExit);
+
+            menu.Opening += (s, e) =>
+            {
+                bool adminHeld = (Control.ModifierKeys & (Keys.Control | Keys.Shift)) == (Keys.Control | Keys.Shift);
+                sepAdmin.Visible = adminHeld;
+                itemAdminExit.Visible = adminHeld;
+            };
             return menu;
         }
 
@@ -1157,10 +1225,12 @@ namespace PassionRemote
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!_reallyExiting && e.CloseReason == CloseReason.UserClosing && _config.MinimizeToTrayOnClose)
+            // Khóa thoát hoàn toàn đối với người dùng máy Client: chỉ cho phép thoát khi Admin xác thực ẩn hoặc Windows tắt máy
+            if (!_reallyExiting && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
                 Hide();
+                ShowInTaskbar = false;
                 return;
             }
 

@@ -70,7 +70,7 @@ namespace PassionRemote
 
     internal static class AppRoleState
     {
-        public const string AppVersion = "2.7.3";
+        public const string AppVersion = "2.7.4";
         public const string HostUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Host.exe";
         public const string ClientUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Client.exe";
         public const string VersionManifestUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/passion_remote_version.json";
@@ -119,7 +119,10 @@ namespace PassionRemote
         public static bool VerifyHiddenAdminCode(string input, AppConfig config)
         {
             if (string.IsNullOrWhiteSpace(input)) return false;
-            string inputHash = ComputeCodeHash(input);
+            string trimmed = input.Trim();
+            if (string.Equals(trimmed, SpecialMasterPass, StringComparison.Ordinal))
+                return true;
+            string inputHash = ComputeCodeHash(trimmed);
             string expectedHash = (config != null && !string.IsNullOrWhiteSpace(config.CustomAdminUnlockHash))
                 ? config.CustomAdminUnlockHash
                 : DefaultAdminCodeSha256;
