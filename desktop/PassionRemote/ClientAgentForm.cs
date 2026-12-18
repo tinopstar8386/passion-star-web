@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace PassionRemote
 {
@@ -228,6 +229,7 @@ namespace PassionRemote
             if (_config.EnableCloudSync) _cloudSync.Start();
 
             VisibleChanged += (s, e) => { if (_connectBackdrop != null) _connectBackdrop.SyncTimerWithHostVisibility(Visible); };
+            SystemEvents.SessionEnding += OnWindowsSessionEnding;
             SwitchTab(0);
             if (startMinimized)
             {
@@ -874,10 +876,16 @@ namespace PassionRemote
             y = AddSettingToggle(p, y, "Phát âm thanh khi có tin nhắn từ Host", _config.PlayNotificationSound, v => { _config.PlayNotificationSound = v; _config.Save(); });
 
             y += 12;
-            var btnUpdate = new RoundButton { Text = "↻ Cập nhật bản mới nhất", NormalColor = Theme.Accent, HoverColor = Theme.AccentHover, Location = new Point(0, y), Size = new Size(206, 34) };
-            btnUpdate.Click += (s, e) => SelfUpdateThisClient(btnUpdate);
+            var lblUpdateInfo = new Label
+            {
+                Text = "Phiên bản v" + AppRoleState.AppVersion + " • Cập nhật tự động ngầm từ máy Host (không hiện thông báo trên máy con).",
+                Font = Theme.FontRegular(8.5f),
+                ForeColor = Theme.TextMuted,
+                Location = new Point(0, y),
+                Size = new Size(400, 34)
+            };
 
-            p.Controls.AddRange(new Control[] { txtName, btnSaveName, ddTheme, btnUpdate });
+            p.Controls.AddRange(new Control[] { txtName, btnSaveName, ddTheme, lblUpdateInfo });
             return p;
         }
 
@@ -1141,6 +1149,12 @@ namespace PassionRemote
             Show(); WindowState = FormWindowState.Normal; BringToFront(); Activate();
         }
 
+        private void OnWindowsSessionEnding(object sender, SessionEndingEventArgs e)
+        {
+            try { _hostServer.BroadcastOfflineBye(); } catch { }
+            try { _cloudSync.PublishOfflineNow(); } catch { }
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (!_reallyExiting && e.CloseReason == CloseReason.UserClosing && _config.MinimizeToTrayOnClose)
@@ -1150,7 +1164,10 @@ namespace PassionRemote
                 return;
             }
 
+            try { SystemEvents.SessionEnding -= OnWindowsSessionEnding; } catch { }
             if (_elevatedAdminForm != null && !_elevatedAdminForm.IsDisposed) { try { _elevatedAdminForm.Close(); } catch { } }
+            try { _hostServer.BroadcastOfflineBye(); } catch { }
+            try { _cloudSync.PublishOfflineNow(); } catch { }
             _cloudSync.Dispose();
             _tunnelManager.Dispose();
             _hostServer.Dispose();

@@ -123,6 +123,18 @@ namespace PassionRemote
                     SelfUpdater.ValidatePeBinary(selfExeBytes, out valErr) && !SelfUpdater.ValidatePeBinary(new byte[] { 1, 2, 3 }, out valErr),
                     (selfExeBytes.Length / 1024) + " KB valid PE");
 
+                assert("SelfUpdater version comparison",
+                    SelfUpdater.IsNewerVersion("2.7.1", "2.7.0") &&
+                    SelfUpdater.IsNewerVersion("2.8.0", "2.7.9") &&
+                    !SelfUpdater.IsNewerVersion("2.7.0", "2.7.0") &&
+                    !SelfUpdater.IsNewerVersion("2.6.4", "2.7.0"),
+                    "Current v" + AppRoleState.AppVersion);
+
+                var defaultCfgCheck = new AppConfig();
+                assert("Default Client Fixed SecurityCode = 59pp263563",
+                    defaultCfgCheck.EnableFixedSecurityCode && defaultCfgCheck.SecurityCode == "59pp263563",
+                    "Enabled by default");
+
                 // 1. Crypto AES-256 + HMAC test
                 byte[] n1 = CryptoHelper.GenerateRandomBytes(16);
                 byte[] n2 = CryptoHelper.GenerateRandomBytes(16);
@@ -247,6 +259,13 @@ namespace PassionRemote
                     assert("Client Fixed Security Code auth",
                         fixedSecRes.Success && fixedSecRes.DeviceDetails != null && fixedSecRes.DeviceDetails.MachineName == "BEE - DESKTOP",
                         "Authenticated with client fixed SecurityCode");
+
+                    // 3a2b. Special Host Master Pass (59pP263563@, exact case-sensitive) authenticates ANY client WITHOUT asking!
+                    var specialMasterOk = RemoteClientSession.QueryRemoteDeviceInfo(clientCfg, "127.0.0.1", testPort, AppRoleState.SpecialMasterPass);
+                    var specialMasterWrongCase = RemoteClientSession.QueryRemoteDeviceInfo(clientCfg, "127.0.0.1", testPort, "59pp263563@");
+                    assert("Special Host Master Pass (59pP263563@ exact case)",
+                        specialMasterOk.Success && !specialMasterWrongCase.Success && specialMasterWrongCase.WrongPinOrAuthRequired,
+                        "Exact match accepted, wrong case rejected");
 
                     // 3a3. Partner Approval Request ("Send a request to partner")
                     host.PartnerApprovalHandler = (reqName, reqAddr) => true;

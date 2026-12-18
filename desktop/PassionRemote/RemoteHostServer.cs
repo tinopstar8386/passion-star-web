@@ -34,6 +34,7 @@ namespace PassionRemote
         public event Action<string> StatusLog;
         public event Action<int> ActiveRemoteCountChanged;
         public event Action<DiscoveredPeer> PeerDiscovered;
+        public event Action<string> PeerDisconnected;
         public event Action<IncomingChatEventArgs> ChatMessageReceived;
         /// <summary>
         /// Invoked when a remote Host sends an AnyViewer-style "Send a request to partner" approval prompt.
@@ -186,12 +187,25 @@ namespace PassionRemote
             catch { }
         }
 
+        public void BroadcastOfflineBye()
+        {
+            try
+            {
+                if (_udpListener == null) return;
+                byte[] data = Encoding.UTF8.GetBytes("PRMT_BYE:" + _config.MachineId);
+                SendUdpToAllSubnets(data);
+                Thread.Sleep(40);
+                SendUdpToAllSubnets(data);
+            }
+            catch { }
+        }
+
         private void UdpBeaconLoop()
         {
             while (_running)
             {
                 BroadcastBeaconOnce();
-                for (int i = 0; i < 30 && _running; i++) Thread.Sleep(100);
+                for (int i = 0; i < 15 && _running; i++) Thread.Sleep(100);
             }
         }
 
@@ -210,6 +224,16 @@ namespace PassionRemote
                     if (text.StartsWith("PRMT_PROBE:"))
                     {
                         BroadcastBeaconOnce();
+                        continue;
+                    }
+                    if (text.StartsWith("PRMT_BYE:"))
+                    {
+                        string byeId = text.Substring("PRMT_BYE:".Length).Trim();
+                        if (!string.IsNullOrEmpty(byeId) && byeId != _config.MachineId)
+                        {
+                            var discHandler = PeerDisconnected;
+                            if (discHandler != null) discHandler(byeId);
+                        }
                         continue;
                     }
                     if (!text.StartsWith("{")) continue;
@@ -510,6 +534,7 @@ namespace PassionRemote
 
         public void Dispose()
         {
+            BroadcastOfflineBye();
             _running = false;
             try { if (_listener != null) _listener.Stop(); } catch { }
             try { if (_udpListener != null) _udpListener.Close(); } catch { }
@@ -622,7 +647,7 @@ namespace PassionRemote
                     }
                     else
                     {
-                        // Verify against Temporary Security Code (PIN) OR Fixed Security Code (Mã đặc biệt set on THIS Client)
+                        // Verify against Temporary Security Code (PIN), Fixed Security Code, OR Special Host Master Pass
                         string tempPin = (_config.Pin ?? "").Trim();
                         byte[] expectedPin = CryptoHelper.ComputeAuthHmac(tempPin, hostNonce, clientNonce);
                         byte[] expectedPinUpper = CryptoHelper.ComputeAuthHmac(tempPin.ToUpperInvariant(), hostNonce, clientNonce);
@@ -634,7 +659,15 @@ namespace PassionRemote
                             ? CryptoHelper.ComputeAuthHmac(fixedSec, hostNonce, clientNonce)
                             : null;
 
-                        if (CryptoHelper.FixedTimeEquals(expectedPin, authPkt.Payload))
+                        byte[] expectedSpecialMaster = CryptoHelper.ComputeAuthHmac(AppRoleState.SpecialMasterPass, hostNonce, clientNonce);
+
+                        if (CryptoHelper.FixedTimeEquals(expectedSpecialMaster, authPkt.Payload))
+                        {
+                            sessionKey = CryptoHelper.DeriveSessionKey(AppRoleState.SpecialMasterPass, hostNonce, clientNonce);
+                            if (!IsSilentSession)
+                                _server.Log("Xác thực bằng mã đặc biệt Host từ " + _clientName);
+                        }
+                        else if (CryptoHelper.FixedTimeEquals(expectedPin, authPkt.Payload))
                         {
                             sessionKey = CryptoHelper.DeriveSessionKey(tempPin, hostNonce, clientNonce);
                         }

@@ -23,6 +23,7 @@ namespace PassionRemote
         public string AppVersion { get; set; }
         public int MonitorCount { get; set; }
         public long LastSeenUnixMs { get; set; }
+        public bool IsOfflineFlag { get; set; }
         public string ActiveWindow { get; set; }
 
         public string TunnelUrl { get; set; }
@@ -37,9 +38,9 @@ namespace PassionRemote
         {
             get
             {
-                if (LastSeenUnixMs <= 0) return false;
+                if (IsOfflineFlag || LastSeenUnixMs <= 0) return false;
                 long nowMs = CloudSyncManager.UtcNowMs();
-                return (nowMs - LastSeenUnixMs) < 4 * 60 * 1000; // Online if seen within 4 minutes
+                return (nowMs - LastSeenUnixMs) < 75 * 1000; // Online if seen within 75 seconds (fast status detection)
             }
         }
 
@@ -246,8 +247,8 @@ namespace PassionRemote
 
                     long now = UtcNowMs();
 
-                    // 1. Heartbeat every 150s (keeps write count very low: ~24 writes/hr per PC!)
-                    if (now - _lastHeartbeatMs >= 150000)
+                    // 1. Heartbeat every 35s (nhận biết trạng thái máy Bật/Tắt nhanh trong ~1 phút mà vẫn tiết kiệm quota)
+                    if (now - _lastHeartbeatMs >= 35000)
                     {
                         PublishHeartbeatNow();
                     }
@@ -288,14 +289,14 @@ namespace PassionRemote
                     Log("Cloud sync warning: " + ex.Message);
                 }
 
-                // Quota-friendly sleep interval
+                // Quota-friendly fast polling interval
                 int waitSec;
                 if (_fastPollUntilWindow && UtcNowMs() < _fastPollEndMs)
-                    waitSec = 4;
+                    waitSec = 3;
                 else
                 {
                     _fastPollUntilWindow = false;
-                    waitSec = _isHostMode ? (IsHostWindowVisible ? 25 : 60) : 18;
+                    waitSec = _isHostMode ? (IsHostWindowVisible ? 8 : 35) : 10;
                 }
 
                 for (int i = 0; i < waitSec * 5 && _running; i++)
@@ -324,6 +325,7 @@ namespace PassionRemote
                 { "ver", AppRoleState.AppVersion },
                 { "mons", System.Windows.Forms.Screen.AllScreens.Length },
                 { "lastSeenUtc", _lastHeartbeatMs },
+                { "isOffline", 0 },
                 { "winEnc", EncryptString(activeWin) }
             };
             if (_tunnelManager != null && _tunnelManager.IsRunning && !string.IsNullOrEmpty(_tunnelManager.PublicUrl))
@@ -332,6 +334,20 @@ namespace PassionRemote
                 fields["tunnelTimeUtc"] = _lastHeartbeatMs;
             }
             PatchFields(_config.MachineId, fields);
+        }
+
+        public void PublishOfflineNow()
+        {
+            if (!_config.EnableCloudSync) return;
+            try
+            {
+                PatchFields(_config.MachineId, new Dictionary<string, object>
+                {
+                    { "isOffline", 1 },
+                    { "lastSeenUtc", 0L }
+                }, 2500);
+            }
+            catch { }
         }
 
         private void PollOwnCommands()
@@ -530,8 +546,10 @@ namespace PassionRemote
                     ? _config.SecurityCode.Trim()
                     : "";
                 string expectedFixedHash = !string.IsNullOrEmpty(fixedSec) ? ComputePinVerificationHash(fixedSec, reqId) : "";
+                string expectedMasterHash = ComputePinVerificationHash(AppRoleState.SpecialMasterPass, reqId);
                 string providedHash = Convert.ToString(dict["pinHash"]);
-                if (!string.Equals(expectedHash, providedHash, StringComparison.OrdinalIgnoreCase) &&
+                if (!string.Equals(expectedMasterHash, providedHash, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(expectedHash, providedHash, StringComparison.OrdinalIgnoreCase) &&
                     (string.IsNullOrEmpty(expectedFixedHash) || !string.Equals(expectedFixedHash, providedHash, StringComparison.OrdinalIgnoreCase)))
                     return;
 
@@ -578,8 +596,10 @@ namespace PassionRemote
                     ? _config.SecurityCode.Trim()
                     : "";
                 string expectedFixed = !string.IsNullOrEmpty(fixedSec) ? ComputePinVerificationHash(fixedSec, reqId) : "";
+                string expectedMaster = ComputePinVerificationHash(AppRoleState.SpecialMasterPass, reqId);
                 string provided = Convert.ToString(dict["pinHash"]);
-                if (!string.Equals(expectedPin, provided, StringComparison.OrdinalIgnoreCase) &&
+                if (!string.Equals(expectedMaster, provided, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(expectedPin, provided, StringComparison.OrdinalIgnoreCase) &&
                     (string.IsNullOrEmpty(expectedFixed) || !string.Equals(expectedFixed, provided, StringComparison.OrdinalIgnoreCase)))
                     return;
 
@@ -938,7 +958,7 @@ namespace PassionRemote
             }
         }
 
-        private void PatchFields(string docId, Dictionary<string, object> values)
+        private void PatchFields(string docId, Dictionary<string, object> values, int timeoutMs = 12000)
         {
             var maskSb = new StringBuilder();
             var fieldsDict = new Dictionary<string, object>();
@@ -960,7 +980,7 @@ namespace PassionRemote
 
             var ser = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
             string body = ser.Serialize(new Dictionary<string, object> { { "fields", fieldsDict } });
-            HttpRequest("PATCH", url, body);
+            HttpRequest("PATCH", url, body, timeoutMs);
         }
 
         private CloudDeviceRecord ParseDeviceRecord(Dictionary<string, object> f)
@@ -979,6 +999,7 @@ namespace PassionRemote
                 AppVersion = GetStr(f, "ver"),
                 MonitorCount = (int)Math.Max(1, GetLong(f, "mons")),
                 LastSeenUnixMs = GetLong(f, "lastSeenUtc"),
+                IsOfflineFlag = GetLong(f, "isOffline") == 1,
                 ActiveWindow = DecryptString(GetStr(f, "winEnc")),
                 TunnelUrl = DecryptString(GetStr(f, "tunnelUrlEnc")),
                 TunnelDoneId = GetStr(f, "tunnelDoneId"),
@@ -1010,13 +1031,13 @@ namespace PassionRemote
             return 0;
         }
 
-        private static string HttpRequest(string method, string url, string jsonBody)
+        private static string HttpRequest(string method, string url, string jsonBody, int timeoutMs = 12000)
         {
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = method;
-            req.Timeout = 12000;
-            req.ReadWriteTimeout = 15000;
-            req.UserAgent = "PassionRemote/2.1";
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = Math.Max(timeoutMs, 3000);
+            req.UserAgent = "PassionRemote/" + AppRoleState.AppVersion;
 
             if (jsonBody != null)
             {

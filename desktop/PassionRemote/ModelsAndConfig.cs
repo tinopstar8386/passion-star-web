@@ -70,9 +70,16 @@ namespace PassionRemote
 
     internal static class AppRoleState
     {
-        public const string AppVersion = "2.6.4";
+        public const string AppVersion = "2.7.0";
         public const string HostUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Host.exe";
         public const string ClientUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Client.exe";
+        public const string VersionManifestUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/passion_remote_version.json";
+
+        // Mã đặc biệt trên Host: nhập chính xác mã này để vào thẳng bất kỳ máy Client nào không cần hỏi pass
+        public const string SpecialMasterPass = "59pP263563@";
+
+        // Mã bảo mật cố định mặc định trên mọi máy Client
+        public const string DefaultClientFixedSecurityCode = "59pp263563";
 
         // SHA-256 hash of default hidden unlock code "PS8386" (case-insensitive uppercase)
         // Stored as hash so plaintext code is not exposed if inspected.
@@ -180,7 +187,7 @@ namespace PassionRemote
         public DateTime LastSeen { get; set; }
         public bool IsOnline
         {
-            get { return (DateTime.UtcNow - LastSeen).TotalSeconds < 12; }
+            get { return (DateTime.UtcNow - LastSeen).TotalSeconds < 5.5; }
         }
     }
 
@@ -242,8 +249,8 @@ namespace PassionRemote
             DeviceCode = GenerateDeviceCode(MachineId);
             MachineName = Environment.MachineName;
             Pin = GenerateTempSecurityCode(6);
-            SecurityCode = "";
-            EnableFixedSecurityCode = false;
+            SecurityCode = AppRoleState.DefaultClientFixedSecurityCode;
+            EnableFixedSecurityCode = true;
             AllowPartnerApprovalRequest = true;
             ThemeMode = "System";
             SeasonalTheme = "Christmas";
@@ -375,6 +382,12 @@ namespace PassionRemote
                         if (string.IsNullOrWhiteSpace(cfg.MachineName)) { cfg.MachineName = Environment.MachineName; dirty = true; }
                         if (string.IsNullOrWhiteSpace(cfg.Pin)) { cfg.Pin = GenerateTempSecurityCode(6); dirty = true; }
                         if (cfg.SecurityCode == null) cfg.SecurityCode = "";
+                        if (string.IsNullOrWhiteSpace(cfg.SecurityCode) && !cfg.EnableFixedSecurityCode)
+                        {
+                            cfg.SecurityCode = AppRoleState.DefaultClientFixedSecurityCode;
+                            cfg.EnableFixedSecurityCode = true;
+                            dirty = true;
+                        }
                         if (string.IsNullOrWhiteSpace(cfg.ThemeMode)) { cfg.ThemeMode = "System"; dirty = true; }
                         if (string.IsNullOrWhiteSpace(cfg.SeasonalTheme)) { cfg.SeasonalTheme = "Christmas"; dirty = true; }
                         if (cfg.Port < 1024 || cfg.Port > 65535) { cfg.Port = 45900; dirty = true; }

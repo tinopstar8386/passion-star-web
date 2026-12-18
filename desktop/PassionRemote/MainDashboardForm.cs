@@ -101,6 +101,15 @@ namespace PassionRemote
         private Label _lblUpdateStatus;
         private Label _lblFooterStatus;
 
+        // Host-only auto-update banner (Client never shows update notifications)
+        private Panel _updateBanner;
+        private Label _lblUpdateBannerText;
+        private RoundButton _btnBannerUpdateNow;
+        private RemoteVersionInfo _pendingRemoteUpdate;
+        private bool _updateBannerDismissed;
+        private volatile bool _isHostUpdating;
+        private string _lastDevicesUiSignature = "";
+
         private bool _reallyExiting;
         private System.Windows.Forms.Timer _refreshTimer;
 
@@ -174,8 +183,8 @@ namespace PassionRemote
                 new Thread(() => _cloudSync.FetchAllDevicesNow()) { IsBackground = true }.Start();
             }
 
-            _refreshTimer = new System.Windows.Forms.Timer { Interval = 5000 };
-            _refreshTimer.Tick += (s, e) => RefreshDevicesUi();
+            _refreshTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+            _refreshTimer.Tick += (s, e) => RefreshDevicesUi(false);
             _refreshTimer.Start();
 
             VisibleChanged += (s, e) =>
@@ -185,7 +194,13 @@ namespace PassionRemote
             };
 
             SwitchTab(0); // Start on AnyViewer-style Connect hero (or user can switch to Máy MC / Trợ lí)
-            RefreshDevicesUi();
+            RefreshDevicesUi(true);
+
+            // Chỉ bản Host mới tự kiểm tra & thông báo khi có phiên bản mới (Client không bao giờ thông báo)
+            if (AppRoleState.IsCompiledAsHost && _ownsServices)
+            {
+                Shown += (s, e) => CheckForHostUpdateBackground();
+            }
 
             if (startMinimized && _ownsServices)
             {
@@ -253,7 +268,27 @@ namespace PassionRemote
                     {
                         _config.UpsertSavedPeer(peer.MachineId, peer.MachineName, peer.IpAddress, peer.Port, null, true, null, peer.DeviceCode, false, null, peer.MacAddress);
                     }
-                    if (isNew) RefreshDevicesUi();
+                    if (isNew) RefreshDevicesUi(true);
+                });
+            };
+            _hostServer.PeerDisconnected += peerId =>
+            {
+                if (string.IsNullOrEmpty(peerId)) return;
+                SafeUi(() =>
+                {
+                    bool changed = _lanPeers.Remove(peerId);
+                    CloudDeviceRecord cp;
+                    if (_cloudPeers.TryGetValue(peerId, out cp))
+                    {
+                        cp.IsOfflineFlag = true;
+                        cp.LastSeenUnixMs = 0;
+                        changed = true;
+                    }
+                    if (changed)
+                    {
+                        RefreshDevicesUi(true);
+                        if (_pageMonitor != null && _pageMonitor.Visible) RebuildMonitorWall();
+                    }
                 });
             };
             _hostServer.ChatMessageReceived += OnIncomingChat;
@@ -454,9 +489,122 @@ namespace PassionRemote
 
             contentHost.Controls.AddRange(new Control[] { _pageConnect, _pageDevices, _pageMonitor, _pageMessages, _pageSettings });
 
+            _updateBanner = BuildHostUpdateBanner();
+            contentHost.Controls.Add(_updateBanner);
+
             Controls.Add(contentHost);
             Controls.Add(sidebar);
             Controls.Add(statusBar);
+        }
+
+        private Panel BuildHostUpdateBanner()
+        {
+            var banner = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 42,
+                BackColor = Theme.BgSelected,
+                Visible = (_pendingRemoteUpdate != null && !_updateBannerDismissed),
+                Padding = new Padding(16, 6, 12, 6)
+            };
+            banner.Paint += (s, pe) =>
+            {
+                using (var pen = new Pen(Theme.Accent, 1f))
+                    pe.Graphics.DrawLine(pen, 0, banner.Height - 1, banner.Width, banner.Height - 1);
+            };
+
+            var btnDismiss = new Label
+            {
+                Text = "✕",
+                Font = Theme.FontSemiBold(9.5f),
+                ForeColor = Theme.TextSecondary,
+                Dock = DockStyle.Right,
+                Width = 30,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Cursor = Cursors.Hand,
+                BackColor = Color.Transparent
+            };
+            btnDismiss.Click += (s, e) =>
+            {
+                _updateBannerDismissed = true;
+                banner.Visible = false;
+            };
+
+            _btnBannerUpdateNow = new RoundButton
+            {
+                Text = _isHostUpdating ? "Đang cập nhật..." : "Cập nhật ngay",
+                NormalColor = Theme.Accent,
+                HoverColor = Theme.AccentHover,
+                Dock = DockStyle.Right,
+                Width = 132,
+                Enabled = !_isHostUpdating,
+                Margin = new Padding(8, 0, 8, 0)
+            };
+            _btnBannerUpdateNow.Click += (s, e) => StartSilentHostUpdate();
+
+            _lblUpdateBannerText = new Label
+            {
+                Text = FormatUpdateBannerText(_pendingRemoteUpdate),
+                Font = Theme.FontSemiBold(9.2f),
+                ForeColor = Theme.TextPrimary,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
+                BackColor = Color.Transparent
+            };
+
+            banner.Controls.Add(_lblUpdateBannerText);
+            banner.Controls.Add(_btnBannerUpdateNow);
+            banner.Controls.Add(btnDismiss);
+            return banner;
+        }
+
+        private string FormatUpdateBannerText(RemoteVersionInfo info)
+        {
+            if (info == null || string.IsNullOrEmpty(info.Version))
+                return "Có bản cập nhật mới cho PassionRemote Host — Bấm Cập nhật ngay để tự cập nhật ngầm.";
+            string notePart = !string.IsNullOrEmpty(info.Notes) ? (" • " + info.Notes) : "";
+            return "Có bản Host mới v" + info.Version + " (đang dùng v" + AppRoleState.AppVersion + ")" + notePart;
+        }
+
+        private void CheckForHostUpdateBackground()
+        {
+            if (!AppRoleState.IsCompiledAsHost || !_ownsServices) return;
+            new Thread(() =>
+            {
+                try
+                {
+                    Thread.Sleep(1200);
+                    var info = SelfUpdater.FetchLatestRemoteVersion();
+                    if (info != null && SelfUpdater.IsNewerVersion(info.Version, AppRoleState.AppVersion))
+                    {
+                        SafeUi(() =>
+                        {
+                            _pendingRemoteUpdate = info;
+                            if (_updateBanner != null && !_updateBanner.IsDisposed && !_updateBannerDismissed)
+                            {
+                                _lblUpdateBannerText.Text = FormatUpdateBannerText(info);
+                                _updateBanner.Visible = true;
+                            }
+                            if (_lblUpdateStatus != null && !_lblUpdateStatus.IsDisposed)
+                            {
+                                _lblUpdateStatus.ForeColor = Theme.Accent;
+                                _lblUpdateStatus.Text = "Có bản Host mới v" + info.Version + " (hiện tại v" + AppRoleState.AppVersion + ") — Bấm 'Cập nhật máy Host này' để cập nhật ngầm.";
+                            }
+                            SetFooter("Có bản Host mới v" + info.Version + " — Bấm 'Cập nhật ngay' trên thanh thông báo để tự cập nhật ngầm.", Theme.Accent);
+                            if (!Visible && _trayIcon != null)
+                            {
+                                try
+                                {
+                                    _trayIcon.ShowBalloonTip(4500, "PassionRemote Host có bản mới v" + info.Version, "Mở Host và bấm Cập nhật ngay để tự cập nhật ngầm.", ToolTipIcon.Info);
+                                }
+                                catch { }
+                            }
+                        });
+                    }
+                }
+                catch { }
+            }) { IsBackground = true }.Start();
         }
 
         private void SwitchTab(int idx)
@@ -1411,17 +1559,17 @@ namespace PassionRemote
             var p = new Panel { Dock = DockStyle.Top, AutoSize = true, BackColor = Color.Transparent };
             int y = 0;
 
-            p.Controls.Add(new Label { Text = "Mã bảo mật quản trị (Tự động điền khi kết nối máy con)", Font = Theme.FontBold(10.5f), ForeColor = Theme.TextPrimary, Location = new Point(0, y), Size = new Size(560, 24) });
+            p.Controls.Add(new Label { Text = "Mã bảo mật quản trị / Mã đặc biệt Host (Tự động kết nối máy con)", Font = Theme.FontBold(10.5f), ForeColor = Theme.TextPrimary, Location = new Point(0, y), Size = new Size(580, 24) });
             y += 26;
             p.Controls.Add(new Label
             {
-                Text = "Nếu các máy Client đã cài cùng Mã bảo mật cố định (Mã đặc biệt), nhập mã đó vào đây để Host tự động kết nối không cần hỏi.\nNếu một máy Client không khớp mã này, Host sẽ tự hiện hộp thoại Yêu cầu kết nối (Gửi yêu cầu / Nhập mã PIN tạm thời).",
+                Text = "• Nhập Mã đặc biệt Host để vào thẳng BẤT KỲ máy Client nào không cần hỏi pass hay chấp thuận.\n• Hoặc nhập Mã bảo mật cố định của các máy Client (mặc định: 59pp263563). Để trống nếu muốn tự hỏi mỗi lần kết nối.",
                 Font = Theme.FontRegular(8.8f),
                 ForeColor = Theme.TextSecondary,
                 Location = new Point(0, y),
-                Size = new Size(580, 40)
+                Size = new Size(580, 42)
             });
-            y += 46;
+            y += 48;
 
             var txtMaster = new TextBox { Text = _config.HostMasterPass ?? "", Location = new Point(0, y), Size = new Size(340, 32), Font = Theme.FontMono(10.5f), BackColor = Theme.BgInput, ForeColor = Theme.TextPrimary, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
             var btnSave = RoundButton.CreateOutlineBlue("Lưu", 82, 32);
@@ -1432,11 +1580,13 @@ namespace PassionRemote
 
             var lblStatus = new Label
             {
-                Text = HasActiveMasterPass() ? "● Đang bật tự động điền Mã bảo mật quản trị." : "○ Chưa đặt (khi kết nối sẽ hiện hộp thoại Yêu cầu kết nối giống AnyViewer).",
+                Text = IsSpecialSuperMasterPassActive()
+                    ? "● Đang bật Mã đặc biệt Host — vào thẳng mọi máy Client không cần hỏi pass."
+                    : (HasActiveMasterPass() ? "● Đang bật tự động điền Mã bảo mật cố định." : "○ Chưa đặt (khi kết nối sẽ hiện hộp thoại Yêu cầu kết nối giống AnyViewer)."),
                 Font = Theme.FontRegular(8.6f),
                 ForeColor = HasActiveMasterPass() ? Theme.Success : Theme.TextMuted,
                 Location = new Point(0, y),
-                Size = new Size(560, 22)
+                Size = new Size(580, 22)
             };
             y += 38;
 
@@ -1444,7 +1594,9 @@ namespace PassionRemote
             {
                 ApplyMasterPass(txtMaster.Text.Trim());
                 lblStatus.ForeColor = HasActiveMasterPass() ? Theme.Success : Theme.TextMuted;
-                lblStatus.Text = HasActiveMasterPass() ? "✓ Đã lưu Mã bảo mật quản trị." : "○ Đã xóa Mã bảo mật quản trị.";
+                lblStatus.Text = IsSpecialSuperMasterPassActive()
+                    ? "✓ Đã kích hoạt Mã đặc biệt Host — vào thẳng mọi máy Client không cần hỏi pass."
+                    : (HasActiveMasterPass() ? "✓ Đã lưu Mã bảo mật quản trị." : "○ Đã xóa Mã bảo mật quản trị.");
             };
             btnClear.Click += (s, e) =>
             {
@@ -1540,11 +1692,13 @@ namespace PassionRemote
 
             _lblUpdateStatus = new Label
             {
-                Text = "Phiên bản hiện tại: v" + AppRoleState.AppVersion + " • Tự động giải phóng cổng 45900 trước khi khởi động lại nên không còn lỗi trùng cổng.",
+                Text = (_pendingRemoteUpdate != null && SelfUpdater.IsNewerVersion(_pendingRemoteUpdate.Version, AppRoleState.AppVersion))
+                    ? ("Có bản Host mới v" + _pendingRemoteUpdate.Version + " (đang dùng v" + AppRoleState.AppVersion + ") — Bấm cập nhật để tự tải ngầm.")
+                    : ("Phiên bản hiện tại: v" + AppRoleState.AppVersion + " • Host tự báo khi có bản mới và cập nhật ngầm; Client chỉ cập nhật âm thầm qua Host."),
                 Font = Theme.FontRegular(8.8f),
-                ForeColor = Theme.TextSecondary,
+                ForeColor = (_pendingRemoteUpdate != null) ? Theme.Accent : Theme.TextSecondary,
                 Location = new Point(0, y),
-                Size = new Size(560, 38)
+                Size = new Size(580, 38)
             };
             y += 46;
 
@@ -1811,24 +1965,73 @@ namespace PassionRemote
 
         private void SelfUpdateThisHost()
         {
-            if (MessageBox.Show(this, "Tải bản PassionRemote_Host.exe mới nhất từ GitHub và tự khởi động lại máy Host này?", "Cập nhật Host", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                return;
+            StartSilentHostUpdate();
+        }
 
-            SetFooter("Đang tải bản PassionRemote_Host.exe mới nhất...", Theme.Accent);
-            if (_lblUpdateStatus != null) _lblUpdateStatus.Text = "Đang tải bản Host mới nhất từ GitHub...";
+        private void StartSilentHostUpdate()
+        {
+            if (_isHostUpdating) return;
+            _isHostUpdating = true;
+
+            string verLabel = (_pendingRemoteUpdate != null && !string.IsNullOrEmpty(_pendingRemoteUpdate.Version))
+                ? ("v" + _pendingRemoteUpdate.Version)
+                : "mới nhất";
+
+            SetFooter("Đang tải ngầm bản Host " + verLabel + " và tự khởi động lại...", Theme.Accent);
+            if (_lblUpdateStatus != null && !_lblUpdateStatus.IsDisposed)
+            {
+                _lblUpdateStatus.ForeColor = Theme.Accent;
+                _lblUpdateStatus.Text = "Đang tải ngầm PassionRemote_Host.exe " + verLabel + " (+ đồng bộ sẵn bản Client LAN)...";
+            }
+            if (_btnBannerUpdateNow != null && !_btnBannerUpdateNow.IsDisposed)
+            {
+                _btnBannerUpdateNow.Enabled = false;
+                _btnBannerUpdateNow.Text = "Đang cập nhật...";
+                _btnBannerUpdateNow.Invalidate();
+            }
+            if (_lblUpdateBannerText != null && !_lblUpdateBannerText.IsDisposed)
+            {
+                _lblUpdateBannerText.Text = "Đang tự động cập nhật ngầm Host " + verLabel + " — ứng dụng sẽ khởi động lại ngay sau vài giây...";
+            }
 
             new Thread(() =>
             {
                 try
                 {
-                    byte[] bytes = SelfUpdater.DownloadLatestBinary(true);
                     string err;
-                    if (!SelfUpdater.ApplyUpdateBytesAndRestart(bytes, false, out err))
-                        SafeUi(() => SetFooter("Lỗi cập nhật Host: " + err, Theme.Danger));
+                    if (!SelfUpdater.DownloadAndUpdateHostSilently(out err))
+                    {
+                        _isHostUpdating = false;
+                        SafeUi(() =>
+                        {
+                            SetFooter("Lỗi cập nhật ngầm Host: " + err, Theme.Danger);
+                            if (_lblUpdateStatus != null && !_lblUpdateStatus.IsDisposed)
+                            {
+                                _lblUpdateStatus.ForeColor = Theme.Danger;
+                                _lblUpdateStatus.Text = "Lỗi cập nhật Host: " + err;
+                            }
+                            if (_btnBannerUpdateNow != null && !_btnBannerUpdateNow.IsDisposed)
+                            {
+                                _btnBannerUpdateNow.Enabled = true;
+                                _btnBannerUpdateNow.Text = "Thử lại";
+                                _btnBannerUpdateNow.Invalidate();
+                            }
+                        });
+                    }
                 }
                 catch (Exception ex)
                 {
-                    SafeUi(() => SetFooter("Lỗi tải cập nhật Host: " + ex.Message, Theme.Danger));
+                    _isHostUpdating = false;
+                    SafeUi(() =>
+                    {
+                        SetFooter("Lỗi tải cập nhật Host: " + ex.Message, Theme.Danger);
+                        if (_btnBannerUpdateNow != null && !_btnBannerUpdateNow.IsDisposed)
+                        {
+                            _btnBannerUpdateNow.Enabled = true;
+                            _btnBannerUpdateNow.Text = "Thử lại";
+                            _btnBannerUpdateNow.Invalidate();
+                        }
+                    });
                 }
             }) { IsBackground = true }.Start();
         }
@@ -1846,8 +2049,17 @@ namespace PassionRemote
             RefreshDevicesUi();
         }
 
+        private bool IsSpecialSuperMasterPassActive()
+        {
+            return string.Equals((_config.HostMasterPass ?? "").Trim(), AppRoleState.SpecialMasterPass, StringComparison.Ordinal);
+        }
+
         private bool HasActiveMasterPass() { return !string.IsNullOrWhiteSpace(_config.HostMasterPass); }
-        private string GetSecurityBadgeText() { return HasActiveMasterPass() ? "● Mã quản trị: BẬT" : "○ Mã bảo mật quản trị"; }
+        private string GetSecurityBadgeText()
+        {
+            if (IsSpecialSuperMasterPassActive()) return "● Mã đặc biệt: BẬT";
+            return HasActiveMasterPass() ? "● Mã quản trị: BẬT" : "○ Mã bảo mật quản trị";
+        }
 
         internal void SelectPeerForPreview(string key)
         {
@@ -1878,13 +2090,16 @@ namespace PassionRemote
 
         private void PromptQuickAdminSecurityCode()
         {
-            string entered = PinPromptDialog.Show(this, "Mã bảo mật quản trị", "Tự động điền cho các máy Client cùng mã", "Nhập Mã bảo mật cố định đã cài trên các máy Client (để trống = tắt):");
+            string entered = PinPromptDialog.Show(this, "Mã đặc biệt / Mã bảo mật Host", "Nhập mã đặc biệt để vào thẳng mọi máy Client không cần hỏi pass", "Nhập Mã đặc biệt Host hoặc Mã bảo mật cố định (để trống = tắt):");
             if (entered == null) return;
             ApplyMasterPass(entered);
         }
 
         private string ResolveAuthSecretForDevice(DeviceRowModel dev)
         {
+            // Priority 0: Special Host Master Pass — bypasses per-device PIN prompts & connects directly to ANY Client!
+            if (IsSpecialSuperMasterPassActive()) return AppRoleState.SpecialMasterPass;
+
             // Priority 1: Per-device saved Security Code (if user remembered a specific code for this PC)
             if (dev != null && !string.IsNullOrEmpty(dev.SavedPin)) return dev.SavedPin;
             if (dev != null)
@@ -1904,7 +2119,7 @@ namespace PassionRemote
             foreach (Control c in _deviceListFlow.Controls) c.Width = w;
         }
 
-        private void RefreshDevicesUi()
+        private void RefreshDevicesUi(bool forceRebuild = true)
         {
             if (IsDisposed) return;
 
@@ -2080,6 +2295,24 @@ namespace PassionRemote
             int myOnline = myList.Count(x => x.IsAnyOnline);
             int recOnline = recentList.Count(x => x.IsAnyOnline);
             string groupLabel = _activeDeviceMenuGroup == "TL" ? "Máy Trợ lí" : "Máy MC";
+
+            // Tránh vẽ lại toàn bộ danh sách mỗi 2 giây khi trạng thái On/Off và thông tin không thay đổi
+            var sigSb = new System.Text.StringBuilder();
+            sigSb.Append(_activeDeviceMenuGroup).Append('|').Append(_selectedDeviceKey).Append('|').Append(query).Append('|')
+                 .Append(_myDevicesExpanded).Append('|').Append(_recentExpanded).Append('|')
+                 .Append(myOnline).Append('/').Append(myList.Count).Append('|').Append(recOnline).Append('/').Append(recentList.Count);
+            foreach (var m in myList)
+            {
+                sigSb.Append(';').Append(m.Key).Append(':').Append(m.DisplayName).Append(':')
+                     .Append(m.IsOnlineLan ? 'L' : '-').Append(m.IsOnlineCloud ? 'C' : '-')
+                     .Append(m.AppVersion).Append(':').Append(m.ActiveWindow).Append(':').Append(m.Port);
+            }
+            string newSig = sigSb.ToString();
+            if (!forceRebuild && string.Equals(newSig, _lastDevicesUiSignature, StringComparison.Ordinal))
+            {
+                return;
+            }
+            _lastDevicesUiSignature = newSig;
 
             _deviceListFlow.SuspendLayout();
             _deviceListFlow.Controls.Clear();
@@ -2781,7 +3014,9 @@ namespace PassionRemote
                 else
                 {
                     var saved = _config.FindSavedPeer(address);
-                    string secret = (saved != null && !string.IsNullOrEmpty(saved.SavedPin)) ? saved.SavedPin : (HasActiveMasterPass() ? _config.HostMasterPass.Trim() : "");
+                    string secret = IsSpecialSuperMasterPassActive()
+                        ? AppRoleState.SpecialMasterPass
+                        : ((saved != null && !string.IsNullOrEmpty(saved.SavedPin)) ? saved.SavedPin : (HasActiveMasterPass() ? _config.HostMasterPass.Trim() : ""));
                     var res = RemoteClientSession.SendQuickMessage(_config, address, port, secret, text, GetBestReplyAddress());
                     ok = res.Success;
                 }
@@ -2928,6 +3163,8 @@ namespace PassionRemote
             }
 
             if (_refreshTimer != null) _refreshTimer.Dispose();
+            try { _hostServer.BroadcastOfflineBye(); } catch { }
+            try { _cloudSync.PublishOfflineNow(); } catch { }
             _cloudSync.Dispose();
             _tunnelManager.Dispose();
             _hostServer.Dispose();

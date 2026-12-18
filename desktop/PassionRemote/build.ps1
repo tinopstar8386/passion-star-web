@@ -183,3 +183,19 @@ if ($LASTEXITCODE -ne 0) {
 }
 $wfi = Get-Item $outWolExe
 Write-Host ("  OK: {0} ({1:N0} bytes)" -f $wfi.FullName, $wfi.Length) -ForegroundColor Green
+
+# Tự động xuất file passion_remote_version.json cho cơ chế thông báo cập nhật ngầm trên máy Host
+$modelsSrc = Get-Content (Join-Path $scriptDir "ModelsAndConfig.cs") -Raw -Encoding UTF8
+$verMatch = [regex]::Match($modelsSrc, 'public\s+const\s+string\s+AppVersion\s*=\s*"([^"]+)"')
+if ($verMatch.Success) {
+    $appVer = $verMatch.Groups[1].Value
+    $verJsonPath = Join-Path $rootDir "passion_remote_version.json"
+    $manifestObj = @{
+        version   = $appVer
+        updatedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+        notes     = "Cập nhật ngầm Host, mã đặc biệt & phát hiện trạng thái On/Off nhanh"
+    }
+    $manifestJson = $manifestObj | ConvertTo-Json -Depth 2
+    [System.IO.File]::WriteAllText($verJsonPath, $manifestJson + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ("  OK: {0} (v{1})" -f $verJsonPath, $appVer) -ForegroundColor Green
+}
