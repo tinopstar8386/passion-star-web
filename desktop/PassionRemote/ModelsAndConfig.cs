@@ -70,7 +70,7 @@ namespace PassionRemote
 
     internal static class AppRoleState
     {
-        public const string AppVersion = "2.6.3";
+        public const string AppVersion = "2.6.4";
         public const string HostUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Host.exe";
         public const string ClientUpdateUrl = "https://raw.githubusercontent.com/tinopstar8386/passion-star-web/main/PassionRemote_Client.exe";
 
@@ -635,7 +635,7 @@ namespace PassionRemote
             return result;
         }
 
-        public static bool QuickTcpProbe(string ipOrHost, int port, int timeoutMs = 650)
+        public static bool QuickTcpProbe(string ipOrHost, int port, int timeoutMs = 800)
         {
             if (string.IsNullOrWhiteSpace(ipOrHost) || port <= 0) return false;
             string trimmed = ipOrHost.Trim();
@@ -649,7 +649,18 @@ namespace PassionRemote
                     if (!ar.AsyncWaitHandle.WaitOne(timeoutMs, false))
                         return false;
                     tcp.EndConnect(ar);
-                    return tcp.Connected;
+                    if (!tcp.Connected) return false;
+
+                    // Verify the remote PassionRemote server actually responds (not a zombie/stuck socket!)
+                    tcp.ReceiveTimeout = Math.Max(600, timeoutMs);
+                    tcp.SendTimeout = Math.Max(600, timeoutMs);
+                    var st = tcp.GetStream();
+                    byte[] req = Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nHost: probe\r\nConnection: close\r\n\r\n");
+                    st.Write(req, 0, req.Length);
+                    st.Flush();
+                    byte[] resp = new byte[4];
+                    int read = st.Read(resp, 0, 4);
+                    return read == 4 && resp[0] == (byte)'H' && resp[1] == (byte)'T' && resp[2] == (byte)'T' && resp[3] == (byte)'P';
                 }
             }
             catch

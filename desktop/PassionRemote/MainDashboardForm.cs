@@ -1659,10 +1659,10 @@ namespace PassionRemote
             if (dev == null) return null;
             int port = dev.Port > 0 ? dev.Port : _config.Port;
 
-            // 1. Direct LAN IP (even if UDP broadcast didn't detect it, Cloud synced LanIp!)
+            // 1. Direct LAN IP — always verify live protocol response (rejects hung/zombie port-45900 sockets!)
             if (!string.IsNullOrEmpty(dev.Address) && !dev.Address.StartsWith("cloud://", StringComparison.OrdinalIgnoreCase) && !NetworkHelpers.IsWebSocketAddress(dev.Address))
             {
-                if (dev.IsOnlineLan || NetworkHelpers.QuickTcpProbe(dev.Address, port, 650))
+                if (NetworkHelpers.QuickTcpProbe(dev.Address, port, 850))
                     return dev.Address;
             }
 
@@ -1711,20 +1711,28 @@ namespace PassionRemote
             {
                 try
                 {
+                    bool lanUpdated = false;
+                    string lanErr = "";
                     string directAddr = TryResolveFastDirectAddress(sel);
                     if (!string.IsNullOrEmpty(directAddr))
                     {
                         byte[] exeBytes = LoadOrDownloadLatestClientBinary();
                         var res = RemoteClientSession.PushSelfUpdate(_config, directAddr, sel.Port, secret, exeBytes);
-                        SafeUi(() =>
+                        lanUpdated = res.Success;
+                        lanErr = res.ErrorMessage;
+                        if (lanUpdated)
                         {
-                            _lblDetailFeedback.ForeColor = res.Success ? Theme.Success : Theme.Danger;
-                            _lblDetailFeedback.Text = res.Success
-                                ? ("Đã cập nhật " + sel.DisplayName + " qua LAN — đang tự khởi động lại (~2 giây) ✓")
-                                : ("Lỗi cập nhật: " + res.ErrorMessage);
-                        });
+                            SafeUi(() =>
+                            {
+                                _lblDetailFeedback.ForeColor = Theme.Success;
+                                _lblDetailFeedback.Text = "Đã cập nhật " + sel.DisplayName + " qua LAN — đang tự khởi động lại (~2 giây) ✓";
+                            });
+                            return;
+                        }
                     }
-                    else if (_config.EnableCloudSync && !string.IsNullOrEmpty(sel.MachineId) && sel.IsOnlineCloud)
+
+                    // Fallback to Cloud Update whenever LAN is unreachable OR LAN push failed!
+                    if (_config.EnableCloudSync && !string.IsNullOrEmpty(sel.MachineId) && sel.IsOnlineCloud)
                     {
                         bool ok = _cloudSync.SendCloudUpdateCommand(sel.MachineId, secret);
                         SafeUi(() =>
@@ -1732,12 +1740,18 @@ namespace PassionRemote
                             _lblDetailFeedback.ForeColor = ok ? Theme.Success : Theme.Danger;
                             _lblDetailFeedback.Text = ok
                                 ? ("Đã gửi lệnh tự cập nhật qua Cloud tới " + sel.DisplayName + " (~10–20 giây) ✓")
-                                : "Không gửi được lệnh cập nhật Cloud.";
+                                : ("Lỗi cập nhật: " + (string.IsNullOrEmpty(lanErr) ? "Không gửi được lệnh Cloud." : lanErr));
                         });
                     }
                     else
                     {
-                        SafeUi(() => { _lblDetailFeedback.ForeColor = Theme.Warning; _lblDetailFeedback.Text = "Máy đang ngoại tuyến — không thể đẩy cập nhật."; });
+                        SafeUi(() =>
+                        {
+                            _lblDetailFeedback.ForeColor = Theme.Danger;
+                            _lblDetailFeedback.Text = !string.IsNullOrEmpty(lanErr)
+                                ? ("Lỗi cập nhật: " + lanErr)
+                                : "Máy đang ngoại tuyến — không thể đẩy cập nhật.";
+                        });
                     }
                 }
                 catch (Exception ex)
@@ -1773,13 +1787,14 @@ namespace PassionRemote
                     string secret = ResolveAuthSecretForDevice(dev);
                     if (string.IsNullOrEmpty(secret)) continue;
 
+                    bool sentOk = false;
                     string directAddr = TryResolveFastDirectAddress(dev);
                     if (!string.IsNullOrEmpty(directAddr) && lanBytes != null)
                     {
                         var r = RemoteClientSession.PushSelfUpdate(_config, directAddr, dev.Port, secret, lanBytes);
-                        if (r.Success) okCount++;
+                        if (r.Success) { okCount++; sentOk = true; }
                     }
-                    else if (_config.EnableCloudSync && !string.IsNullOrEmpty(dev.MachineId) && dev.IsOnlineCloud)
+                    if (!sentOk && _config.EnableCloudSync && !string.IsNullOrEmpty(dev.MachineId) && dev.IsOnlineCloud)
                     {
                         if (_cloudSync.SendCloudUpdateCommand(dev.MachineId, secret)) okCount++;
                     }
@@ -1956,9 +1971,18 @@ namespace PassionRemote
                     if (string.IsNullOrEmpty(existing.TailscaleIp) && !string.IsNullOrEmpty(cp.TailscaleIp)) existing.TailscaleIp = cp.TailscaleIp;
                     if (string.IsNullOrEmpty(existing.MacAddress) && !string.IsNullOrEmpty(cp.MacAddress)) existing.MacAddress = cp.MacAddress;
                     if (cp.MonitorCount > existing.MonitorCount) existing.MonitorCount = cp.MonitorCount;
-                    if (string.IsNullOrEmpty(existing.AppVersion) && !string.IsNullOrEmpty(cp.AppVersion)) existing.AppVersion = cp.AppVersion;
+                    if (!existing.IsOnlineLan && cp.IsOnlineCloud)
+                    {
+                        if (cp.Port > 0) existing.Port = cp.Port;
+                        if (!string.IsNullOrEmpty(cp.LanIp)) existing.Address = cp.LanIp;
+                        if (!string.IsNullOrEmpty(cp.AppVersion)) existing.AppVersion = cp.AppVersion;
+                        existing.InMyDevices = true;
+                    }
+                    else if (string.IsNullOrEmpty(existing.AppVersion) && !string.IsNullOrEmpty(cp.AppVersion))
+                    {
+                        existing.AppVersion = cp.AppVersion;
+                    }
                     if (string.IsNullOrEmpty(existing.DeviceCode) && !string.IsNullOrEmpty(cp.DeviceCode)) existing.DeviceCode = cp.DeviceCode;
-                    if (!existing.IsOnlineLan && cp.IsOnlineCloud) existing.InMyDevices = true;
                 }
                 else
                 {
