@@ -1158,6 +1158,7 @@
       position: fixed; inset: 0; z-index: 1000; background: rgba(3, 6, 14, 0.68);
       backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
       display: flex; align-items: center; justify-content: center; padding: 16px;
+      overscroll-behavior: contain;
       opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.24s var(--spring-snappy), visibility 0.24s;
     }
     #exportPreviewModal { z-index: 1300; }
@@ -1168,6 +1169,7 @@
     .c-modal-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; }
     .c-modal-dialog {
       width: 100%; max-width: 490px; max-height: 89dvh; overflow-y: auto;
+      overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
       background: var(--bg-panel-solid); border: 1px solid var(--border-strong); border-radius: 20px;
       padding: 20px 22px; box-shadow: var(--shadow-popover);
       transform: scale(0.94) translateY(12px); transition: transform 0.28s var(--spring-bouncy);
@@ -1727,16 +1729,23 @@
       .kbd-grid { grid-template-columns: 1fr !important; }
 
       /* Bottom-Sheet Modals chuẩn iOS có thanh kéo (Grabber Pill) & Safe-Area đáy */
-      .c-modal-backdrop { align-items: flex-end; padding: 0; }
+      .c-modal-backdrop { align-items: flex-end; padding: 0; overscroll-behavior: contain; }
       .c-modal-dialog {
         max-width: 100% !important; max-height: 91dvh;
         border-radius: 24px 24px 0 0;
-        padding: 22px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+        padding: 24px 16px calc(20px + env(safe-area-inset-bottom, 0px));
         transform: translateY(100%); position: relative;
+        overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
       }
       .c-modal-dialog::before {
-        content: ""; position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
-        width: 38px; height: 4px; border-radius: 99px; background: var(--border-strong);
+        content: ""; position: absolute; top: 9px; left: 50%; transform: translateX(-50%);
+        width: 42px; height: 4px; border-radius: 99px; background: var(--border-strong);
+      }
+      .c-modal-dialog [style*="overflow-y:auto"],
+      .c-modal-dialog [style*="overflow-y: auto"],
+      .c-modal-dialog .exp-people-tree {
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
       }
       .c-modal-backdrop.open .c-modal-dialog { transform: translateY(0); }
       .pcal-cell { height: 54px; border-radius: 11px; }
@@ -11808,53 +11817,147 @@
     } catch (_) {}
 
     function initMobileModalSwipeDownToClose() {
+      const INTERACTIVE_SEL = "button, a, input, textarea, select, label, [contenteditable='true'], #exportPreviewViewport, .exp-zoom-bar, .no-swipe-close";
+
+      function isScrollableVertically(el) {
+        if (!el || el.nodeType !== 1) return false;
+        const style = getComputedStyle(el);
+        const oy = style.overflowY;
+        return (oy === "auto" || oy === "scroll" || oy === "overlay") && (el.scrollHeight > el.clientHeight + 2);
+      }
+
+      function hasScrollableAncestorOrSelf(target, dialog) {
+        let cur = target && target.nodeType === 1 ? target : null;
+        while (cur && cur !== dialog) {
+          if (cur.scrollTop > 1 || isScrollableVertically(cur)) return true;
+          const style = getComputedStyle(cur);
+          if ((style.overflowX === "auto" || style.overflowX === "scroll") && cur.scrollWidth > cur.clientWidth + 2) {
+            return true;
+          }
+          cur = cur.parentElement;
+        }
+        return dialog.scrollTop > 1 || isScrollableVertically(dialog);
+      }
+
+      function isTouchOnDragHandle(target, dialog, clientY) {
+        if (!target || target.closest(INTERACTIVE_SEL)) return false;
+        if (dialog.scrollTop > 1) return false;
+        const rect = dialog.getBoundingClientRect();
+        if (clientY - rect.top <= 34) return true;
+        if (target.closest(".c-modal-header, #pcalHeaderAnim")) return true;
+        return false;
+      }
+
+      function dismissSwipedModal(backdrop) {
+        if (!backdrop || !backdrop.id) return;
+        const id = backdrop.id;
+        if (id === "customInputModal") {
+          resolveCustomInput(null);
+        } else if (id === "leaveNoteModal") {
+          noteModalApproveImmediate = false;
+          closeModalById("leaveNoteModal");
+        } else if (id === "personalCalModal") {
+          closePersonalCalModal();
+        } else {
+          closeModalById(id);
+        }
+      }
+
       document.querySelectorAll(".c-modal-dialog").forEach(dialog => {
         if (dialog.dataset.swipeBound === "1") return;
         dialog.dataset.swipeBound = "1";
+        let startX = 0;
         let startY = 0;
-        let currentDy = 0;
-        let tracking = false;
+        let currentVisualDy = 0;
+        let dragStartTs = 0;
+        let fromHandle = false;
+        let gestureMode = "idle"; // "idle" | "pending" | "drag" | "scroll"
+        let clearTransitionTimer = null;
 
         dialog.addEventListener("touchstart", (e) => {
+          gestureMode = "idle";
+          currentVisualDy = 0;
           if (window.innerWidth > 920 || e.touches.length !== 1) return;
-          const body = dialog.querySelector(".c-modal-body");
-          const canSwipeFromHeader = Boolean(e.target.closest(".c-modal-head"));
-          const bodyAtTop = !body || body.scrollTop <= 2;
-          if (!canSwipeFromHeader && !bodyAtTop) return;
-          startY = e.touches[0].clientY;
-          currentDy = 0;
-          tracking = true;
-          dialog.style.transition = "none";
+          const touch = e.touches[0];
+          const target = e.target;
+
+          fromHandle = isTouchOnDragHandle(target, dialog, touch.clientY);
+          if (!fromHandle) {
+            // Nội dung dài có thanh cuộn hoặc đang chạm vùng tương tác -> ưu tiên 100% cuộn nội dung, không bao giờ kéo tắt hộp
+            if (target && target.closest(`${INTERACTIVE_SEL}, .pcal-grid, .c-modal-footer`)) return;
+            if (hasScrollableAncestorOrSelf(target, dialog)) return;
+          }
+
+          startX = touch.clientX;
+          startY = touch.clientY;
+          gestureMode = "pending";
         }, { passive: true });
 
         dialog.addEventListener("touchmove", (e) => {
-          if (!tracking || e.touches.length !== 1) return;
-          const dy = e.touches[0].clientY - startY;
-          if (dy > 0) {
-            currentDy = dy;
-            dialog.style.transform = `translateY(${Math.min(dy, 260)}px)`;
-            dialog.style.opacity = String(Math.max(0.45, 1 - dy / 340));
-          } else {
-            currentDy = 0;
-            dialog.style.transform = "";
-            dialog.style.opacity = "";
+          if (gestureMode === "idle" || gestureMode === "scroll" || e.touches.length !== 1) return;
+          const touch = e.touches[0];
+          const dx = touch.clientX - startX;
+          const dy = touch.clientY - startY;
+          const deadzone = fromHandle ? 12 : 20;
+          const dirRatio = fromHandle ? 1.35 : 1.7;
+
+          if (gestureMode === "pending") {
+            // Đang vuốt lên để cuộn xuống hoặc vuốt ngang -> khóa chế độ cuộn, hủy hoàn toàn kéo tắt
+            if (dy < -6 || (Math.abs(dx) > 10 && Math.abs(dx) >= Math.abs(dy))) {
+              gestureMode = "scroll";
+              return;
+            }
+            if (dy >= deadzone && dy > Math.abs(dx) * dirRatio) {
+              if (dialog.scrollTop > 1 || (!fromHandle && hasScrollableAncestorOrSelf(e.target, dialog))) {
+                gestureMode = "scroll";
+                return;
+              }
+              gestureMode = "drag";
+              dragStartTs = Date.now();
+              if (clearTransitionTimer) {
+                clearTimeout(clearTransitionTimer);
+                clearTransitionTimer = null;
+              }
+              dialog.style.transition = "none";
+            } else {
+              return;
+            }
           }
-        }, { passive: true });
+
+          if (gestureMode === "drag") {
+            if (e.cancelable) e.preventDefault();
+            const visualDy = Math.max(0, dy - deadzone);
+            currentVisualDy = visualDy;
+            dialog.style.transform = `translate3d(0, ${Math.min(visualDy, 300)}px, 0)`;
+            dialog.style.opacity = String(Math.max(0.55, 1 - visualDy / 420));
+          }
+        }, { passive: false });
 
         const finishSwipe = () => {
-          if (!tracking) return;
-          tracking = false;
-          dialog.style.transition = "transform 0.2s ease, opacity 0.2s ease";
-          if (currentDy > 90) {
-            dialog.style.transform = "";
-            dialog.style.opacity = "";
-            const backdrop = dialog.closest(".c-modal-backdrop");
-            if (backdrop && backdrop.id) closeModalById(backdrop.id);
-          } else {
-            dialog.style.transform = "";
-            dialog.style.opacity = "";
+          const wasDragging = gestureMode === "drag";
+          gestureMode = "idle";
+          if (!wasDragging) {
+            currentVisualDy = 0;
+            return;
           }
-          currentDy = 0;
+          const elapsed = Math.max(1, Date.now() - dragStartTs);
+          const velocity = currentVisualDy / elapsed;
+          const shouldClose = currentVisualDy > 110 || (fromHandle && currentVisualDy > 60 && velocity > 0.65);
+
+          dialog.style.transition = "transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease";
+          dialog.style.transform = "";
+          dialog.style.opacity = "";
+
+          if (shouldClose) {
+            const backdrop = dialog.closest(".c-modal-backdrop");
+            dismissSwipedModal(backdrop);
+          }
+
+          clearTransitionTimer = setTimeout(() => {
+            dialog.style.transition = "";
+            clearTransitionTimer = null;
+          }, 260);
+          currentVisualDy = 0;
         };
         dialog.addEventListener("touchend", finishSwipe, { passive: true });
         dialog.addEventListener("touchcancel", finishSwipe, { passive: true });
