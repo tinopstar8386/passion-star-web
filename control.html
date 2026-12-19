@@ -697,8 +697,34 @@
       gap: 10px;
     }
     .invite-card.is-active { border-color: var(--accent-border); }
-    .invite-card.is-used { opacity: 0.85; }
-    .invite-card.is-revoked { opacity: 0.65; }
+    .invite-card.is-used { border-color: var(--success-border); background: color-mix(in srgb, var(--success-soft) 45%, var(--surface-2)); }
+    .invite-card.is-revoked { opacity: 0.72; }
+    .used-alert-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--warning-soft);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: var(--text);
+      font-size: 13px;
+      flex-wrap: wrap;
+    }
+    .used-alert-banner.show { display: flex; }
+    .used-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--success-soft);
+      border: 1px solid var(--success-border);
+      color: var(--success);
+      font-size: 11px;
+      font-weight: 600;
+    }
     .invite-top {
       display: flex;
       align-items: center;
@@ -1249,11 +1275,23 @@
             <div class="panel-head" style="margin-bottom:0;">
               <div>
                 <h3 class="panel-title">Danh sách link bảo mật đã cấp</h3>
-                <p class="panel-sub">Mỗi link hoạt động độc lập. Thu hồi hoặc dùng xong 1 link không ảnh hưởng các link khác.</p>
+                <p class="panel-sub">Tự động đồng bộ realtime — link vừa dùng sẽ tự chuyển sang mục Đã dùng ngay lập tức.</p>
               </div>
               <div class="row-actions">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="reloadFromFirebase()">Làm mới</button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="copyAllActiveInvites()">Copy tất cả link đang mở</button>
                 <button type="button" class="btn btn-ghost btn-sm" onclick="cleanupInactiveInvites()">Dọn link cũ</button>
+              </div>
+            </div>
+
+            <div class="used-alert-banner" id="usedAlertBanner">
+              <div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">
+                <span class="dot warn"></span>
+                <span id="usedAlertText"></span>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="btn btn-primary btn-sm" onclick="setInviteFilter('used')">Xem mục Đã dùng</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="dismissUsedAlert()">Đóng</button>
               </div>
             </div>
 
@@ -1261,7 +1299,7 @@
               <div class="row-actions" style="gap:6px;">
                 <button type="button" class="filter-chip active" data-inv-filter="active" onclick="setInviteFilter('active')">Đang mở (<span id="invCountActive">0</span>)</button>
                 <button type="button" class="filter-chip" data-inv-filter="used" onclick="setInviteFilter('used')">Đã dùng (<span id="invCountUsed">0</span>)</button>
-                <button type="button" class="filter-chip" data-inv-filter="inactive" onclick="setInviteFilter('inactive')">Hủy / Hết hạn</button>
+                <button type="button" class="filter-chip" data-inv-filter="inactive" onclick="setInviteFilter('inactive')">Hủy / Hết hạn (<span id="invCountInactive">0</span>)</button>
                 <button type="button" class="filter-chip" data-inv-filter="all" onclick="setInviteFilter('all')">Tất cả</button>
               </div>
               <div class="segmented">
@@ -1617,7 +1655,7 @@
   <!-- ======================== FIREBASE SDK 10.8.1 ======================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-    import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
@@ -1631,7 +1669,7 @@
     try {
       const app = initializeApp(firebaseConfig);
       const db = getFirestore(app);
-      window.__hubFb = { db, doc, getDoc, setDoc };
+      window.__hubFb = { db, doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot };
     } catch (err) {
       console.error("[Assistant Hub] Firebase init error:", err);
       window.__hubFb = null;
@@ -1839,6 +1877,83 @@
       txt.textContent = text;
     }
 
+    let realtimeUnsub = null;
+    let hasInitialSnapshot = false;
+
+    function applyCloudDoc(data, isLiveUpdate = false) {
+      const prevInvites = hubDoc.invites || {};
+      const nextInvites = data.invites || {};
+
+      // Phát hiện link vừa chuyển sang ĐÃ DÙNG theo thời gian thực để cảnh báo Admin
+      if (isLiveUpdate && hasInitialSnapshot) {
+        const newlyUsed = [];
+        for (const [id, inv] of Object.entries(nextInvites)) {
+          if (inv && inv.status === "used" && prevInvites[id] && prevInvites[id].status !== "used") {
+            newlyUsed.push(inv);
+          }
+        }
+        if (newlyUsed.length > 0) {
+          const latest = newlyUsed[0];
+          const who = latest.usedBy ? `${latest.usedBy.name || ""} (${latest.usedBy.email || ""})` : "nhân sự";
+          const label = latest.note ? `${latest.note} — ${latest.teamName || latest.teamId}` : `${latest.teamName || latest.teamId} (${latest.id})`;
+          const msg = `Link ${label} vừa được sử dụng bởi ${who} và đã chuyển sang mục Đã dùng.`;
+          showUsedAlertBanner(msg);
+          showToast(msg, "info");
+        }
+      }
+
+      hubDoc = {
+        ...hubDoc,
+        ...data,
+        groups: data.groups || {},
+        groupOrder: Array.isArray(data.groupOrder) ? data.groupOrder : Object.keys(data.groups || {}),
+        otps: data.otps || {},
+        invites: nextInvites,
+        auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs : [],
+        inOutLogs: Array.isArray(data.inOutLogs) ? data.inOutLogs : [],
+        settings: { ...hubDoc.settings, ...(data.settings || {}) }
+      };
+      localStorage.setItem(CACHE_KEY, JSON.stringify(hubDoc));
+      const count = Object.keys(hubDoc.groups).length;
+      setFbStatus("ok", `Firebase Realtime • ${count} nhóm`);
+      syncAllViews();
+      hasInitialSnapshot = true;
+    }
+
+    function showUsedAlertBanner(text) {
+      const banner = document.getElementById("usedAlertBanner");
+      const txtEl = document.getElementById("usedAlertText");
+      if (!banner || !txtEl) return;
+      txtEl.textContent = text;
+      banner.classList.add("show");
+    }
+
+    function dismissUsedAlert() {
+      const banner = document.getElementById("usedAlertBanner");
+      if (banner) banner.classList.remove("show");
+    }
+
+    function subscribeFirebaseRealtime() {
+      const fb = window.__hubFb;
+      if (!fb || !fb.onSnapshot) return;
+      if (realtimeUnsub) return;
+      try {
+        realtimeUnsub = fb.onSnapshot(
+          fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID),
+          (snap) => {
+            if (snap.exists()) {
+              applyCloudDoc(snap.data() || {}, true);
+            }
+          },
+          (err) => {
+            console.warn("[Assistant Hub] Realtime listener warning:", err);
+          }
+        );
+      } catch (e) {
+        console.warn("[Assistant Hub] onSnapshot init failed:", e);
+      }
+    }
+
     async function loadFromFirebase(silent = false) {
       const fb = window.__hubFb;
       if (!fb) {
@@ -1849,26 +1964,10 @@
       try {
         const snap = await fb.getDoc(fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID));
         if (snap.exists()) {
-          const data = snap.data() || {};
-          hubDoc = {
-            ...hubDoc,
-            ...data,
-            groups: data.groups || {},
-            groupOrder: Array.isArray(data.groupOrder) ? data.groupOrder : Object.keys(data.groups || {}),
-            otps: data.otps || {},
-            invites: data.invites || {},
-            auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs : [],
-            inOutLogs: Array.isArray(data.inOutLogs) ? data.inOutLogs : [],
-            settings: { ...hubDoc.settings, ...(data.settings || {}) }
-          };
-          localStorage.setItem(CACHE_KEY, JSON.stringify(hubDoc));
-          const count = Object.keys(hubDoc.groups).length;
-          setFbStatus("ok", `Firebase • ${count} nhóm`);
-          syncAllViews();
+          applyCloudDoc(snap.data() || {}, false);
           if (!silent) showToast("Đã tải dữ liệu mới nhất từ Firebase", "success");
           return true;
         } else {
-          // Chưa có doc trên Firebase -> tự động kéo từ Sheet đẩy lên
           setFbStatus("warn", "Đang khởi tạo từ Sheet...");
           await pullSheetToFirebase(true);
           return true;
@@ -1891,7 +1990,24 @@
         hubDoc.updatedAt = new Date().toISOString();
         await fb.setDoc(fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID), hubDoc, { merge: true });
         localStorage.setItem(CACHE_KEY, JSON.stringify(hubDoc));
-        setFbStatus("ok", `Firebase • ${Object.keys(hubDoc.groups).length} nhóm`);
+        setFbStatus("ok", `Firebase Realtime • ${Object.keys(hubDoc.groups).length} nhóm`);
+        syncAllViews();
+        if (toastMsg) showToast(toastMsg, "success");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function patchHubFields(fieldsPatch, toastMsg = "") {
+      const fb = window.__hubFb;
+      if (!fb) throw new Error("Firebase SDK chưa sẵn sàng.");
+      setLoading(true);
+      try {
+        const nowIso = new Date().toISOString();
+        hubDoc.updatedAt = nowIso;
+        const payload = { ...fieldsPatch, updatedAt: nowIso };
+        await fb.updateDoc(fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID), payload);
+        localStorage.setItem(CACHE_KEY, JSON.stringify(hubDoc));
         syncAllViews();
         if (toastMsg) showToast(toastMsg, "success");
       } finally {
@@ -2299,14 +2415,14 @@
         hubDoc.invites = hubDoc.invites || {};
         const now = Date.now();
         const expiresAt = now + inviteTtlMinutes * 60 * 1000;
+        const patch = {};
 
         for (let i = 0; i < count; i++) {
           const id = "INV_" + randomHex(8).toUpperCase();
           const sig = randomHex(24);
           const otp = randomOtp6();
           const note = rawNotes[i] || (count > 1 ? `Nhân sự #${i + 1}` : "");
-
-          hubDoc.invites[id] = {
+          const invObj = {
             id,
             sig,
             teamId: selectedOtpTeam,
@@ -2319,13 +2435,15 @@
             expiresAt,
             usedBy: null
           };
+          hubDoc.invites[id] = invObj;
+          patch[`invites.${id}`] = invObj;
         }
 
         document.getElementById("inviteNotesInput").value = "";
         inviteFilter = "active";
         document.querySelectorAll("[data-inv-filter]").forEach(b => b.classList.toggle("active", b.getAttribute("data-inv-filter") === "active"));
 
-        await saveToFirebase(`Đã tạo ${count} link bảo mật riêng cho nhóm ${g.name}`);
+        await patchHubFields(patch, `Đã tạo ${count} link bảo mật riêng cho nhóm ${g.name}`);
       } catch (err) {
         showToast("Lỗi tạo link bảo mật: " + err.message, "error");
       } finally {
@@ -2361,10 +2479,16 @@
 
       const activeCount = scoped.filter(inv => getInviteEffectiveState(inv, now) === "active").length;
       const usedCount = scoped.filter(inv => getInviteEffectiveState(inv, now) === "used").length;
+      const inactiveCount = scoped.filter(inv => {
+        const s = getInviteEffectiveState(inv, now);
+        return s === "revoked" || s === "expired";
+      }).length;
       const elAct = document.getElementById("invCountActive");
       const elUsed = document.getElementById("invCountUsed");
+      const elInact = document.getElementById("invCountInactive");
       if (elAct) elAct.textContent = activeCount;
       if (elUsed) elUsed.textContent = usedCount;
+      if (elInact) elInact.textContent = inactiveCount;
 
       const filtered = scoped.filter(inv => {
         const st = getInviteEffectiveState(inv, now);
@@ -2375,7 +2499,10 @@
       });
 
       if (!filtered.length) {
-        wrap.innerHTML = '<div class="empty-state" style="border:1px dashed var(--border); border-radius:12px;">Không có link bảo mật nào trong mục này.</div>';
+        const emptyHint = inviteFilter === "active" && usedCount > 0
+          ? `Không còn link nào đang mở. Có ${usedCount} link đã sử dụng ở mục "Đã dùng".`
+          : "Không có link bảo mật nào trong mục này.";
+        wrap.innerHTML = `<div class="empty-state" style="border:1px dashed var(--border); border-radius:12px;">${emptyHint}</div>`;
         return;
       }
 
@@ -2383,10 +2510,11 @@
         const st = getInviteEffectiveState(inv, now);
         const url = buildInviteUrl(inv);
         const teamColor = getTeamColor(inv.teamId);
+        const usedAtText = inv.usedBy?.usedAt ? new Date(inv.usedBy.usedAt).toLocaleString("vi-VN") : "";
         const statusBadge = st === "active"
           ? `<span class="status-text ok"><span class="dot ok"></span><span class="mono" data-inv-timer="${escapeHtml(inv.id)}">${formatRemainingShort(inv.expiresAt, now)}</span></span>`
           : st === "used"
-            ? `<span class="status-text" style="color:var(--accent);"><span class="dot" style="background:var(--accent);"></span><span>Đã dùng${inv.usedBy ? `: ${escapeHtml(inv.usedBy.name || inv.usedBy.email)}` : ""}</span></span>`
+            ? `<span class="used-pill"><span class="dot ok"></span>ĐÃ SỬ DỤNG${usedAtText ? ` • ${escapeHtml(usedAtText)}` : ""}</span>`
             : st === "revoked"
               ? `<span class="status-text err"><span class="dot err"></span><span>Đã thu hồi</span></span>`
               : `<span class="status-text warn"><span class="dot warn"></span><span>Hết hạn</span></span>`;
@@ -2405,8 +2533,9 @@
             </div>
 
             ${st === "used" && inv.usedBy ? `
-              <div style="font-size:12px; color:var(--text-2);">
-                Người đăng ký: <b>${escapeHtml(inv.usedBy.name || "-")}</b> • <span class="mono">${escapeHtml(inv.usedBy.email || "-")}</span> • Idol: <span class="mono">${escapeHtml(inv.usedBy.idol || "-")}</span>
+              <div style="font-size:12px; color:var(--text-2); padding:8px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);">
+                Link này đã hoàn tất đăng ký và bị khóa vĩnh viễn.<br>
+                Người dùng: <b style="color:var(--text);">${escapeHtml(inv.usedBy.name || "-")}</b> • <span class="mono">${escapeHtml(inv.usedBy.email || "-")}</span> • Idol: <span class="mono">${escapeHtml(inv.usedBy.idol || "-")}</span>
               </div>
             ` : `
               <div class="invite-url-line">
@@ -2423,7 +2552,9 @@
                   <button type="button" class="btn btn-accent btn-sm" onclick="copySingleInviteZalo('${escapeHtml(inv.id)}')">Copy mẫu gửi Zalo</button>
                   <button type="button" class="btn btn-secondary btn-sm" onclick="copySingleInviteLink('${escapeHtml(inv.id)}')">Copy link</button>
                   <a class="btn btn-secondary btn-sm" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Mở thử</a>
-                ` : ""}
+                ` : (st === "used" && inv.usedBy?.email ? `
+                  <button type="button" class="btn btn-danger-soft btn-sm" onclick="quickRevokeRow('${escapeHtml(inv.teamId)}', '${escapeHtml(inv.usedBy.email)}')">Thu hồi quyền email này</button>
+                ` : "")}
               </div>
               <div class="row-actions">
                 ${st === "active"
@@ -2443,12 +2574,20 @@
       if (invitesTicker) return;
       invitesTicker = setInterval(() => {
         const now = Date.now();
+        let needsRerender = false;
         document.querySelectorAll("[data-inv-timer]").forEach(el => {
           const id = el.getAttribute("data-inv-timer");
           const inv = hubDoc.invites?.[id];
           if (!inv) return;
+          if (Number(inv.expiresAt || 0) <= now) {
+            needsRerender = true;
+            return;
+          }
           el.textContent = formatRemainingShort(inv.expiresAt, now);
         });
+        if (needsRerender) {
+          syncAllViews();
+        }
       }, 1000);
     }
 
@@ -2481,14 +2620,15 @@
       if (!inv) return;
       const ok = await askConfirm("Thu hồi link bảo mật", `Vô hiệu hóa ngay link ${inv.note ? `"${inv.note}" (` + inv.id + ")" : inv.id}? Các link khác vẫn hoạt động bình thường.`, "Thu hồi link");
       if (!ok) return;
-      inv.status = "revoked";
-      inv.revokedAt = Date.now();
-      await saveToFirebase("Đã thu hồi link bảo mật");
+      const updated = { ...inv, status: "revoked", revokedAt: Date.now() };
+      hubDoc.invites[invId] = updated;
+      await patchHubFields({ [`invites.${invId}`]: updated }, "Đã thu hồi link bảo mật");
     }
 
     async function deleteSingleInvite(invId) {
+      const fb = window.__hubFb;
       delete hubDoc.invites[invId];
-      await saveToFirebase("Đã xoá mục khỏi danh sách");
+      await patchHubFields({ [`invites.${invId}`]: fb.deleteField() }, "Đã xoá mục khỏi danh sách");
     }
 
     async function cleanupInactiveInvites() {
@@ -2497,8 +2637,13 @@
       if (!keys.length) return showToast("Không có link cũ nào cần dọn", "info");
       const ok = await askConfirm("Dọn dẹp link cũ", `Xoá ${keys.length} link đã dùng, đã hủy hoặc hết hạn khỏi danh sách?`, "Dọn dẹp");
       if (!ok) return;
-      keys.forEach(id => delete hubDoc.invites[id]);
-      await saveToFirebase(`Đã dọn ${keys.length} link cũ`);
+      const fb = window.__hubFb;
+      const patch = {};
+      keys.forEach(id => {
+        delete hubDoc.invites[id];
+        patch[`invites.${id}`] = fb.deleteField();
+      });
+      await patchHubFields(patch, `Đã dọn ${keys.length} link cũ`);
     }
 
     function copyZaloLinks() {
@@ -3259,8 +3404,7 @@
           return;
         }
 
-        const updatedInvites = { ...(freshDoc.invites || {}) };
-        updatedInvites[uInviteId] = {
+        const usedInvite = {
           ...freshInv,
           status: "used",
           usedBy: { name, email, idol: uSelectedIdol, usedAt: Date.now() }
@@ -3275,14 +3419,13 @@
           status: gasRes.statusMessage || "Cấp quyền thành công"
         });
 
-        await fb.setDoc(
+        await fb.updateDoc(
           fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID),
           {
-            invites: updatedInvites,
+            [`invites.${uInviteId}`]: usedInvite,
             auditLogs: updatedAudit.slice(0, 200),
             updatedAt: new Date().toISOString()
-          },
-          { merge: true }
+          }
         );
 
         if (uCountdownTimer) clearInterval(uCountdownTimer);
@@ -3384,7 +3527,9 @@
         unlockAdminUI();
       }
 
-      loadFromFirebase(true);
+      loadFromFirebase(true).then(() => {
+        subscribeFirebaseRealtime();
+      });
     };
 
     window.addEventListener("DOMContentLoaded", () => {
