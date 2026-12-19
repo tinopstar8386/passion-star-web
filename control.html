@@ -3355,15 +3355,40 @@
       const oldGroups = hubDoc.groups || {};
       const nextGroups = {};
       const nextOrder = [];
+      const usedOldKeys = new Set();
+
       masterGroups.forEach(g => {
         const code = g.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9:]/g, "").toUpperCase() || g.id.toUpperCase();
-        let matchedOld = oldGroups[code] || null;
-        if (!matchedOld) {
+        let matchedKey = "";
+        if (oldGroups[code] && !usedOldKeys.has(code)) {
+          matchedKey = code;
+        }
+        if (!matchedKey) {
           for (const [ok, ov] of Object.entries(oldGroups)) {
+            if (usedOldKeys.has(ok)) continue;
             const res = window.PSRoster.resolveGroup(ov?.name || ok);
-            if (res && res.id === g.id) { matchedOld = ov; break; }
+            if (res && res.id === g.id) { matchedKey = ok; break; }
           }
         }
+        // Khớp dự phòng theo tỷ lệ trùng thành viên Idol (>= 50%) để giữ nguyên Link 1/2 khi đổi tên nhóm hoàn toàn
+        if (!matchedKey) {
+          const newSet = new Set((g.members || []).map(m => window.PSRoster.normKey(m)));
+          let bestScore = 0;
+          for (const [ok, ov] of Object.entries(oldGroups)) {
+            if (usedOldKeys.has(ok)) continue;
+            const oldIdols = Array.isArray(ov?.idols) ? ov.idols : [];
+            if (!oldIdols.length) continue;
+            const hits = oldIdols.filter(m => newSet.has(window.PSRoster.normKey(m))).length;
+            const ratio = hits / Math.max(oldIdols.length, newSet.size, 1);
+            if (ratio >= 0.5 && ratio > bestScore) {
+              bestScore = ratio;
+              matchedKey = ok;
+            }
+          }
+        }
+        const matchedOld = matchedKey ? oldGroups[matchedKey] : null;
+        if (matchedKey) usedOldKeys.add(matchedKey);
+
         nextOrder.push(code);
         nextGroups[code] = {
           ...(matchedOld || {}),
@@ -3377,7 +3402,11 @@
       });
       hubDoc.groups = nextGroups;
       hubDoc.groupOrder = nextOrder;
-      await saveToFirebase(`Đã đồng bộ ${nextOrder.length} nhóm từ Master Roster (giữ nguyên Link 1/2)`);
+      // Dùng updateDoc (patchHubFields) để THAY THẾ SẠCH toàn bộ map groups (xóa hẳn nhóm cũ/trùng, giữ nguyên invites/otps/logs)
+      await patchHubFields(
+        { groups: nextGroups, groupOrder: nextOrder },
+        `Đã đồng bộ ${nextOrder.length} nhóm từ Master Roster (giữ nguyên Link 1/2)`
+      );
     }
 
     function openCreateTeamModal() {
@@ -3454,10 +3483,19 @@
       if (!g) return;
       const ok = await askConfirm("Xoá nhóm", `Xoá nhóm ${g.name} (${teamId}) khỏi Firebase? File Google Sheet trên Drive không bị xoá.`, "Xoá nhóm");
       if (!ok) return;
+      const fb = window.__hubFb;
       delete hubDoc.groups[teamId];
       delete hubDoc.otps[teamId];
       hubDoc.groupOrder = (hubDoc.groupOrder || []).filter(k => k !== teamId);
-      await saveToFirebase(`Đã xoá nhóm ${g.name}`);
+      // Bắt buộc dùng deleteField() qua updateDoc (setDoc merge:true sẽ KHÔNG xóa key trong map lồng nhau trên Firestore!)
+      await patchHubFields(
+        {
+          [`groups.${teamId}`]: fb.deleteField(),
+          [`otps.${teamId}`]: fb.deleteField(),
+          groupOrder: hubDoc.groupOrder
+        },
+        `Đã xoá nhóm ${g.name}`
+      );
     }
 
     async function handleAddIdolInline(e, teamId) {
@@ -3697,7 +3735,14 @@
             status: String(row[5] ?? "")
           }));
         }
-        await saveToFirebase(silent ? "" : `Đã đẩy ${order.length} nhóm từ Google Sheet lên Firebase`);
+        try {
+          await patchHubFields(
+            { groups, groupOrder: order, auditLogs: hubDoc.auditLogs },
+            silent ? "" : `Đã đẩy ${order.length} nhóm từ Google Sheet lên Firebase`
+          );
+        } catch {
+          await saveToFirebase(silent ? "" : `Đã đẩy ${order.length} nhóm từ Google Sheet lên Firebase`);
+        }
       } catch (err) {
         showToast("Lỗi kéo dữ liệu Sheet: " + err.message, "error");
       }

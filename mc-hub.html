@@ -1976,10 +1976,19 @@
       if (window.PSRoster) {
         window.PSRoster.bindFirestore(db, window.__mcHubFb, {
           onSync: () => {
-            Object.assign(DEFAULT_GROUP_CODES, window.PSRoster.getDefaultGroupCodes());
-            Object.assign(DISPLAY_NAME_MAP, window.PSRoster.getDisplayNameMap());
-            Object.assign(GROUP_VISUAL_DEFAULTS, window.PSRoster.getGroupVisualDefaults());
-            if (typeof rebuildMergedGroups === "function" && booted) rebuildMergedGroups();
+            try {
+              const replaceObj = (target, src) => {
+                Object.keys(target).forEach(k => delete target[k]);
+                Object.assign(target, src);
+              };
+              replaceObj(DEFAULT_GROUP_CODES, window.PSRoster.getDefaultGroupCodes());
+              replaceObj(DISPLAY_NAME_MAP, window.PSRoster.getDisplayNameMap());
+              replaceObj(GROUP_VISUAL_DEFAULTS, window.PSRoster.getGroupVisualDefaults());
+              if (typeof rebuildMergedGroups === "function" && typeof booted !== "undefined" && booted) {
+                rebuildMergedGroups();
+                if (!IS_MC_MODE && typeof renderAdminWorkspace === "function") renderAdminWorkspace();
+              }
+            } catch (_) {}
           }
         });
       }
@@ -2734,9 +2743,9 @@
         ensureGroup(gk, { name: saved.name || gk, subtitle: saved.subtitle || '' });
       });
 
-      // Nếu chưa có nhóm nào (offline chưa tải được lần đầu), nạp bộ nhóm mặc định
+      // Nếu chưa có nhóm nào (offline chưa tải được lần đầu), nạp bộ nhóm mặc định từ PSRoster
       if (map.size === 0) {
-        ['Orion', 'Royen:One', 'Angelik', 'Fashion', 'Lullaby', 'Miracle', 'Bnart'].forEach(n => ensureGroup(n));
+        window.PSRoster.getGroups().map(g => g.displayName).forEach(n => ensureGroup(n));
       }
 
       // Auto-match chéo lần 2 cho các nhóm vừa thêm

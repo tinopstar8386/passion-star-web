@@ -1059,7 +1059,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
     import {
-      getFirestore, doc, getDoc, setDoc, onSnapshot
+      getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot
     } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -1073,7 +1073,7 @@
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
-    window.__rmFb = { db, doc, getDoc, setDoc, onSnapshot };
+    window.__rmFb = { db, doc, getDoc, setDoc, updateDoc, onSnapshot };
     if (typeof window.__bootRosterManager === "function") {
       window.__bootRosterManager();
     }
@@ -1778,7 +1778,7 @@
       btn.disabled = true;
 
       try {
-        const { db, doc, getDoc, setDoc } = window.__rmFb;
+        const { db, doc, getDoc, setDoc, updateDoc } = window.__rmFb;
         const normalized = window.PSRoster.normalizeGroups(draftGroups);
         draftGroups = normalized;
 
@@ -1786,7 +1786,7 @@
         await window.PSRoster.saveToFirestore(db, window.__rmFb, normalized, { updatedBy: "roster_manager" });
         const syncedNotes = ["Master Roster"];
 
-        // 2. Đồng bộ sang Control Center (system_config/assistant_hub_v1) — giữ nguyên link1/link2/otp/invites
+        // 2. Đồng bộ sang Control Center (system_config/assistant_hub_v1) — thay thế sạch map groups & giữ nguyên 100% link1/link2/otp/invites
         if ($("chkSyncControl").checked) {
           try {
             const hubRef = doc(db, "system_config", "assistant_hub_v1");
@@ -1795,20 +1795,43 @@
             const oldGroups = (hubData.groups && typeof hubData.groups === "object") ? hubData.groups : {};
             const nextGroups = {};
             const nextOrder = [];
+            const usedOldKeys = new Set();
 
             normalized.forEach(g => {
               const code = g.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9:]/g, "").toUpperCase() || g.id.toUpperCase();
-              // Tìm nhóm cũ khớp tên hoặc alias để giữ nguyên link1, link2
-              let matchedOld = oldGroups[code] || null;
-              if (!matchedOld) {
+              let matchedKey = "";
+              if (oldGroups[code] && !usedOldKeys.has(code)) {
+                matchedKey = code;
+              }
+              if (!matchedKey) {
                 for (const [ok, ov] of Object.entries(oldGroups)) {
+                  if (usedOldKeys.has(ok)) continue;
                   const resolved = window.PSRoster.resolveGroup(ov?.name || ok);
                   if (resolved && resolved.id === g.id) {
-                    matchedOld = ov;
+                    matchedKey = ok;
                     break;
                   }
                 }
               }
+              // Khớp dự phòng theo tỷ lệ trùng Idol (>= 50%) để không mất Link 1/2 khi đổi tên nhóm hoàn toàn
+              if (!matchedKey) {
+                const newSet = new Set((g.members || []).map(m => window.PSRoster.normKey(m)));
+                let bestScore = 0;
+                for (const [ok, ov] of Object.entries(oldGroups)) {
+                  if (usedOldKeys.has(ok)) continue;
+                  const oldIdols = Array.isArray(ov?.idols) ? ov.idols : [];
+                  if (!oldIdols.length) continue;
+                  const hits = oldIdols.filter(m => newSet.has(window.PSRoster.normKey(m))).length;
+                  const ratio = hits / Math.max(oldIdols.length, newSet.size, 1);
+                  if (ratio >= 0.5 && ratio > bestScore) {
+                    bestScore = ratio;
+                    matchedKey = ok;
+                  }
+                }
+              }
+              const matchedOld = matchedKey ? oldGroups[matchedKey] : null;
+              if (matchedKey) usedOldKeys.add(matchedKey);
+
               nextOrder.push(code);
               nextGroups[code] = {
                 ...(matchedOld || {}),
@@ -1821,12 +1844,22 @@
               };
             });
 
-            await setDoc(hubRef, {
-              ...hubData,
-              groupOrder: nextOrder,
-              groups: nextGroups,
-              updatedAt: new Date().toISOString()
-            }, { merge: true });
+            const nowIso = new Date().toISOString();
+            if (hubSnap.exists()) {
+              // updateDoc THAY THẾ SẠCH field `groups` (không deep-merge giữ lại nhóm đã xóa/đổi tên như setDoc merge:true!)
+              await updateDoc(hubRef, {
+                groupOrder: nextOrder,
+                groups: nextGroups,
+                updatedAt: nowIso
+              });
+            } else {
+              await setDoc(hubRef, {
+                ...hubData,
+                groupOrder: nextOrder,
+                groups: nextGroups,
+                updatedAt: nowIso
+              });
+            }
             syncedNotes.push("Control Center");
           } catch (err) {
             console.warn("[Sync Control Center]", err);
@@ -1841,33 +1874,45 @@
             const metaData = metaSnap.exists() ? (metaSnap.data() || {}) : {};
             const oldEmps = Array.isArray(metaData.employees) ? metaData.employees : [];
 
-            // Giữ nguyên toàn bộ nhân sự KHÔNG phải Livestream (MEDIA, GIMBAL, TEACHER, MANAGER, MC, OPERATION, ACCOUNTANT...)
+            const isNonLiveDept = (rUp, gUp) => (
+              rUp.includes("MEDIA") || gUp.includes("MEDIA") || gUp.includes("GIMBAL") ||
+              rUp.includes("TEACHER") || gUp.includes("TEACHER") ||
+              rUp.includes("MANAGER") || gUp.includes("MANAGER") ||
+              rUp.includes("ACCOUNTANT") || gUp.includes("ACCOUNTANT") ||
+              rUp.includes("MC") || gUp === "MC" ||
+              rUp.includes("OPERATION") || gUp.includes("OPERATION") ||
+              rUp.includes("TRANSLAT") || gUp.includes("TRANSLAT") ||
+              rUp.includes("TECH") || gUp.includes("TECH") ||
+              rUp.includes("HR") || gUp === "HR"
+            );
+
+            // Giữ nguyên toàn bộ nhân sự KHÔNG phải Livestream (Media, Gimbal, Teacher, Manager, Operation, Translation, MC, Accountant, HR...)
             const nonLiveEmps = oldEmps.filter(emp => {
               const rUp = String(emp?.role || "").toUpperCase();
               const gUp = String(emp?.group || "").toUpperCase();
-              const isNonLive =
-                rUp.includes("MEDIA") || gUp.includes("MEDIA") || gUp.includes("GIMBAL") ||
-                rUp.includes("TEACHER") || gUp.includes("TEACHER") ||
-                rUp.includes("MANAGER") || gUp === "MANAGER" ||
-                rUp.includes("ACCOUNTANT") || gUp.includes("ACCOUNTANT") ||
-                rUp.includes("MC") || gUp === "MC" ||
-                rUp.includes("OPERATION") || gUp === "OPERATION" ||
-                rUp.includes("HR");
-              return isNonLive;
+              return isNonLiveDept(rUp, gUp) || (rUp && !rUp.includes("LIVE"));
             });
 
             const liveEmps = [];
-            const nextOffGroups = { ...(metaData.groups && typeof metaData.groups === "object" ? metaData.groups : {}) };
+            // Giữ lại các nhóm phòng ban phụ (VD: GIMBAL_MEDIA) và dọn sạch các khóa nhóm livestream cũ đã đổi tên/xóa
+            const nextOffGroups = {};
+            for (const [gk, gv] of Object.entries(metaData.groups && typeof metaData.groups === "object" ? metaData.groups : {})) {
+              const kUp = String(gk || "").toUpperCase();
+              const nUp = String(gv?.name || "").toUpperCase();
+              if (isNonLiveDept(kUp, nUp) || isNonLiveDept(nUp, kUp)) {
+                nextOffGroups[gk] = gv;
+              }
+            }
 
+            const nowIso = new Date().toISOString();
             normalized.forEach(g => {
               const fullGrp = g.teacher ? `TEAM ${g.teacher} - ${g.name}` : g.name;
               nextOffGroups[g.name] = {
-                ...(nextOffGroups[g.name] || {}),
                 key: g.name,
                 name: g.displayName,
                 teacher: g.teacher || "",
                 isTraffic: Boolean(g.isTraffic),
-                updatedAt: new Date().toISOString()
+                updatedAt: nowIso
               };
               g.members.forEach((mUpper, mi) => {
                 const disp = (g.displayMembers && g.displayMembers[mi]) || mUpper;
@@ -1880,12 +1925,21 @@
               });
             });
 
-            await setDoc(metaRef, {
-              schemaVersion: 2,
-              employees: [...liveEmps, ...nonLiveEmps],
-              groups: nextOffGroups,
-              updatedAt: new Date().toISOString()
-            }, { merge: true });
+            if (metaSnap.exists()) {
+              await updateDoc(metaRef, {
+                schemaVersion: 2,
+                employees: [...liveEmps, ...nonLiveEmps],
+                groups: nextOffGroups,
+                updatedAt: nowIso
+              });
+            } else {
+              await setDoc(metaRef, {
+                schemaVersion: 2,
+                employees: [...liveEmps, ...nonLiveEmps],
+                groups: nextOffGroups,
+                updatedAt: nowIso
+              });
+            }
 
             // Cập nhật trafficGroups & màu badges trong system_config/general
             const genRef = doc(db, "system_config", "general");
