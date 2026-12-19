@@ -290,10 +290,10 @@
         @media (max-width: 768px) {
             input, select, textarea { font-size: 16px !important; }
         }
-        .view-container.active { display: flex; animation: fadeUp 0.3s ease forwards; }
-        @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-        .animate-row { animation: slideFadeIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; opacity: 0; }
-        @keyframes slideFadeIn { 0% { opacity: 0; transform: translateX(-30px); } 100% { opacity: 1; transform: translateX(0); } }
+        .view-container.active { display: flex; animation: fadeUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-row { animation: slideFadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards; opacity: 0; }
+        @keyframes slideFadeIn { 0% { opacity: 0; transform: translateY(6px); } 100% { opacity: 1; transform: translateY(0); } }
 
         /* === COMMON UI (GỐC PC) === */
         .panel-left, .event-sidebar { background: var(--bg-panel); border-radius: var(--radius-lg); padding: 20px; box-shadow: var(--shadow-panel); border: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; max-height: 100%; }
@@ -2422,13 +2422,21 @@
             if (window.isMakeupViewerMode && tabId !== 'daily') {
                 tabId = 'daily';
             }
-            document.querySelectorAll('.view-container').forEach(el => el.classList.remove('active'));
-            document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
             const tabBtn = document.getElementById('tab-' + tabId);
             const viewContainer = document.getElementById('view-' + tabId);
-            if (tabBtn) tabBtn.classList.add('active');
-            if (viewContainer) viewContainer.classList.add('active');
-            if (tabId === 'event' && !window.isMakeupViewerMode) generateEventTable();
+            const alreadyActive = Boolean(viewContainer && viewContainer.classList.contains('active'));
+            if (!alreadyActive) {
+                document.querySelectorAll('.view-container').forEach(el => el.classList.remove('active'));
+                document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+                if (tabBtn) tabBtn.classList.add('active');
+                if (viewContainer) viewContainer.classList.add('active');
+            }
+            if (tabId === 'event' && !window.isMakeupViewerMode) {
+                const evContainer = document.getElementById('tableContainerEvent');
+                if (!alreadyActive || !evContainer || !evContainer.innerHTML.trim()) {
+                    generateEventTable();
+                }
+            }
             if (!window.isMakeupViewerMode) {
                 try {
                     localStorage.setItem(LOCAL_STORAGE_KEY_ACTIVE_TAB, tabId);
@@ -2952,13 +2960,21 @@
         }
 
         // === TAB LỊCH HÀNG NGÀY ===
+        let _lastTogglesHtml = '';
+        let _lastShiftHtml = '';
+        let _lastDailyTableSig = '';
+        let _hasPlayedDailyIntro = false;
+        let _lastEventTableSig = '';
+        let _hasPlayedEventIntro = false;
+
         function renderToggles() {
             renderViewerTeamsSummary();
             const container = document.getElementById('togglesContainer');
             const showDailyRoom = document.getElementById('showDailyMakeupRoom')?.checked ?? true;
             const shiftContainer = document.getElementById('shiftContainer');
             if (!container || !shiftContainer) return;
-            container.innerHTML = ''; shiftContainer.innerHTML = '';
+            const toggleParts = [];
+            const shiftParts = [];
             
             teams.forEach((team, index) => {
                 const room = team.room === '2' ? '2' : 'G';
@@ -2971,7 +2987,7 @@
                 const roomClass = room === '2' ? 'room-2-active' : 'room-g-active';
                 const roomLabel = room === '2' ? 'TẦNG 2' : 'TẦNG G';
 
-                container.innerHTML += `
+                toggleParts.push(`
                     <div class="team-item" style="flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 12px; margin-bottom: 8px;">
                         <div style="display: flex; align-items: center; justify-content: space-between;">
                             <div style="display:flex; align-items:center; gap:6px;">
@@ -3007,14 +3023,25 @@
                                 ${team.makeupStart ? `<button type="button" onclick="updateTeamMakeupStart(${index}, '')" title="Xóa giờ riêng, quay về tự động" style="padding: 2px 5px; font-size: 10px; font-weight: 800; border-radius: 4px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text-muted); cursor: pointer;">↺</button>` : ''}
                             </div>
                         </div>
-                    </div>`;
+                    </div>`);
                 
-                shiftContainer.innerHTML += `
+                shiftParts.push(`
                     <div style="display:flex; flex-direction:column; align-items:center;">
                         <span style="font-size:10px; font-weight:700; color:var(--text-muted); margin-bottom:4px;">${team.name}</span>
                         <input type="text" class="num-input" style="width:100%; text-align:center;" value="${team.shift}" onchange="updateShift(${index}, this.value)">
-                    </div>`;
+                    </div>`);
             });
+
+            const nextTogglesHtml = toggleParts.join('');
+            const nextShiftHtml = shiftParts.join('');
+            if (nextTogglesHtml !== _lastTogglesHtml || !container.children.length) {
+                container.innerHTML = nextTogglesHtml;
+                _lastTogglesHtml = nextTogglesHtml;
+            }
+            if (nextShiftHtml !== _lastShiftHtml || !shiftContainer.children.length) {
+                shiftContainer.innerHTML = nextShiftHtml;
+                _lastShiftHtml = nextShiftHtml;
+            }
         }
 
         window.toggleTeam = function(index) { 
@@ -3195,7 +3222,6 @@
         function renderDailyTable() {
             const tbody = document.getElementById('timelineBody'); 
             if (!tbody) return;
-            tbody.innerHTML = ''; 
             
             const showDailyRoom = document.getElementById('showDailyMakeupRoom')?.checked ?? true;
             const thDailyRoom = document.getElementById('thDailyRoom');
@@ -3223,6 +3249,9 @@
             let lastTeamStartTime = 0;
             let lastTeamEndTime = 0;
             const draggableFlag = canDragNow() ? "true" : "false";
+            const shouldAnimateIntro = !_hasPlayedDailyIntro;
+            const rowsHtml = [];
+            const sigParts = [`room:${showDailyRoom ? 1 : 0}`, `mode:${timingMode}`, `drag:${draggableFlag}`];
             
             teams.forEach((team, index) => {
                 if (activeStatus[index]) {
@@ -3282,8 +3311,12 @@
                         ? `<span class="badge badge-room badge-room-2" ${isViewer ? '' : `onclick="toggleTeamRoom(${index})" title="Bấm để đổi phòng: TẦNG G / TẦNG 2" style="cursor:pointer;"`}>TẦNG&nbsp;2</span>`
                         : `<span class="badge badge-room badge-room-g" ${isViewer ? '' : `onclick="toggleTeamRoom(${index})" title="Bấm để đổi phòng: TẦNG G / TẦNG 2" style="cursor:pointer;"`}>TẦNG&nbsp;G</span>`;
 
-                    tbody.innerHTML += `
-                        <tr class="animate-row time-row-daily drag-row" data-start="${startMakeup}" data-end="${endMakeup}" data-live="${liveTime}" style="animation-delay: ${index * 0.05}s" draggable="${draggableFlag}" ${isViewer ? '' : `ondragstart="startDragDailyTable(event, ${index})" ondragover="allowDropDailyTable(event)" ondragleave="dragLeaveDailyTable(event)" ondrop="dropDailyTable(event, ${index})" ondragend="endDragDailyTable(event)"`}>
+                    sigParts.push(`${index}|${team.name}|${room}|${displayShiftMinutes}|${startMakeup}|${endMakeup}|${liveTime}|${isViewer ? 1 : 0}`);
+                    const animClass = shouldAnimateIntro ? 'animate-row ' : '';
+                    const animStyle = shouldAnimateIntro ? `style="animation-delay: ${Math.min(rowsHtml.length * 0.03, 0.24)}s"` : '';
+
+                    rowsHtml.push(`
+                        <tr class="${animClass}time-row-daily drag-row" data-start="${startMakeup}" data-end="${endMakeup}" data-live="${liveTime}" ${animStyle} draggable="${draggableFlag}" ${isViewer ? '' : `ondragstart="startDragDailyTable(event, ${index})" ondragover="allowDropDailyTable(event)" ondragleave="dragLeaveDailyTable(event)" ondrop="dropDailyTable(event, ${index})" ondragend="endDragDailyTable(event)"`}>
                             <td class="hide-on-capture" style="color: var(--text-muted); cursor: grab; font-size: 20px;">
                                 <span class="drag-icon-pc">⋮⋮</span>
                                 <div class="mobile-move-btns">
@@ -3296,9 +3329,16 @@
                             <td><span class="badge badge-shift">${formatTime(displayShiftMinutes)}</span></td>
                             <td><span class="badge badge-makeup" contenteditable="${isViewer ? 'false' : 'true'}" ${isViewer ? '' : `onfocus="const tr=this.closest('tr'); if(tr) tr.setAttribute('draggable','false');" onblur="const tr=this.closest('tr'); if(tr) tr.setAttribute('draggable', canDragNow()?'true':'false'); updateDailyMakeupInline(${index}, this.innerText);" onkeydown="handleContentEditableKey(event)" title="Nhấp để sửa giờ bắt đầu Makeup (vd: 7:35 hoặc 7:35 - 8:15)"`}>${formatTime(startMakeup)} - ${formatTime(endMakeup)}</span></td>
                             <td><span class="badge badge-live">${formatTime(liveTime)}</span></td>
-                        </tr>`;
+                        </tr>`);
                 }
             });
+
+            const nextSig = sigParts.join(';');
+            if (nextSig !== _lastDailyTableSig || (!tbody.children.length && rowsHtml.length > 0)) {
+                tbody.innerHTML = rowsHtml.join('');
+                _lastDailyTableSig = nextSig;
+                if (rowsHtml.length > 0) _hasPlayedDailyIntro = true;
+            }
             renderViewerTeamsSummary();
             checkLiveStatus();
         }
@@ -3442,7 +3482,9 @@
 
                 for (let i = 0; i < loopCount; i++) {
                     const isLastRow = (i === loopCount - 1);
-                    html += `<tr class="animate-row ${isLastRow ? 'hide-on-capture' : ''}" style="animation-delay: ${i * 0.05}s">`;
+                    const rowAnimClass = !_hasPlayedEventIntro ? 'animate-row ' : '';
+                    const rowAnimStyle = !_hasPlayedEventIntro ? ` style="animation-delay: ${Math.min(i * 0.03, 0.24)}s"` : '';
+                    html += `<tr class="${rowAnimClass}${isLastRow ? 'hide-on-capture' : ''}"${rowAnimStyle}>`;
                     
                     for(let col = 0; col < 2; col++) {
                         const border = col > 0 ? 'border-left: 3px solid var(--text-main);' : '';
@@ -3478,7 +3520,9 @@
 
                 for (let i = 0; i < maxRows; i++) {
                     const isLastRow = (i === maxRows - 1); 
-                    html += `<tr class="animate-row ${isLastRow ? 'hide-on-capture' : ''}" style="animation-delay: ${i * 0.05}s">`;
+                    const rowAnimClass = !_hasPlayedEventIntro ? 'animate-row ' : '';
+                    const rowAnimStyle = !_hasPlayedEventIntro ? ` style="animation-delay: ${Math.min(i * 0.03, 0.24)}s"` : '';
+                    html += `<tr class="${rowAnimClass}${isLastRow ? 'hide-on-capture' : ''}"${rowAnimStyle}>`;
                     
                     for(let r = 0; r < count; r++) {
                         const border = r > 0 ? 'border-left: 3px solid var(--text-main);' : '';
@@ -3609,10 +3653,17 @@
             document.getElementById('outFooter').style.display = footerText.trim() === '' ? 'none' : 'block';
             document.getElementById('outFooter').innerText = footerText;
 
-            if (isMobileView()) {
-                document.getElementById('tableContainerEvent').innerHTML = buildMobileStackedEventTableHTML();
-            } else {
-                document.getElementById('tableContainerEvent').innerHTML = buildDesktopEventTableHTML();
+            const container = document.getElementById('tableContainerEvent');
+            if (container) {
+                const nextHtml = isMobileView()
+                    ? buildMobileStackedEventTableHTML()
+                    : buildDesktopEventTableHTML();
+                const sigHtml = nextHtml.replace(/\s*animate-row\s*/g, '').replace(/\s*style="animation-delay:[^"]*"/g, '');
+                if (sigHtml !== _lastEventTableSig || !container.children.length) {
+                    container.innerHTML = nextHtml;
+                    _lastEventTableSig = sigHtml;
+                    _hasPlayedEventIntro = true;
+                }
             }
             if (typeof updateIdolCoinRosterPreview === 'function') updateIdolCoinRosterPreview();
         }
@@ -3971,8 +4022,6 @@
             activeStatus = teams.map(t => t.isActiveOriginal !== undefined ? t.isActiveOriginal : true);
         }
         syncMakeupViewerStaticDOM();
-        renderToggles();
-        renderDailyTable();
         if (!window.isMakeupViewerMode) {
             const hasSavedEvent = loadSavedEventTimeline();
             if (!hasSavedEvent) {
@@ -3981,8 +4030,8 @@
                 generateEventTable();  
             }
         }
+        // updateDailyDateDisplay() đã gọi checkTeamOffStatusForDate -> renderToggles() + renderDailyTable() một lần duy nhất
         updateDailyDateDisplay(); 
-        checkLiveStatus();     
         updateDailyFooter();
 
         // Tự động khôi phục đúng Tab trước khi người dùng bấm F5 (ưu tiên ?tab=event từ liên kết idol-coin.html)
@@ -4000,10 +4049,30 @@
             }
         } catch(e) {}
 
+        // Gom nhiều snapshot Firestore về gần nhau thành 1 lần cập nhật giao diện duy nhất (tránh load giựt nhiều nhịp)
+        let _realtimeRefreshTimer = null;
+        let _realtimeRefreshNeedsCal = false;
+        function scheduleRealtimeDailyRefresh(refreshCal = false) {
+            if (refreshCal) _realtimeRefreshNeedsCal = true;
+            if (_realtimeRefreshTimer) clearTimeout(_realtimeRefreshTimer);
+            _realtimeRefreshTimer = setTimeout(() => {
+                _realtimeRefreshTimer = null;
+                const needCal = _realtimeRefreshNeedsCal;
+                _realtimeRefreshNeedsCal = false;
+                updateDailyDateDisplay();
+                if (needCal && document.getElementById('customDatePickerPopover')?.classList.contains('show')) {
+                    renderCustomCalendarGrid();
+                }
+            }, 80);
+        }
+
         // === 2. LẤY DỮ LIỆU TỪ FIREBASE SIÊU TỐC ===
         async function initFirebaseTimeline() {
             const container = document.getElementById('togglesContainer');
-            if(container) container.innerHTML = "<div style='padding: 10px; font-weight: bold; color: var(--text-muted); text-align: center;'>⏳ Đang tải dữ liệu từ Firebase...</div>";
+            // Chỉ hiện trạng thái đang tải nếu chưa có cache giao diện hiển thị sẵn (tránh xóa khung rồi bung lại gây giựt layout)
+            if (container && (!teams || teams.length === 0 || !container.children.length)) {
+                container.innerHTML = "<div style='padding: 10px; font-weight: bold; color: var(--text-muted); text-align: center;'>⏳ Đang tải dữ liệu từ Firebase...</div>";
+            }
 
             function getFormattedDate(d) {
                 let month = '' + (d.getMonth() + 1), day = '' + d.getDate(), year = d.getFullYear();
@@ -4246,7 +4315,7 @@
                         });
                         
                         activeStatus = teams.map(t => t.isActiveOriginal); 
-                        updateDailyDateDisplay(); 
+                        scheduleRealtimeDailyRefresh(false);
                         showToast("Đã đồng bộ dữ liệu thành công!", "success", 2000);
 
                         // Realtime sync v2 từ off_month_leaves (cửa sổ 3 tháng), off_meta/roster_and_groups và system_config (0 lệnh đọc kép!)
@@ -4267,10 +4336,7 @@
                                             t.isOffToday = !t.isTraffic && isTeamOffOnDate(t.name, todayStr, realtimeLeaves);
                                             t.isOffTomorrow = !t.isTraffic && isTeamOffOnDate(t.name, tomorrowStr, realtimeLeaves);
                                         });
-                                        updateDailyDateDisplay();
-                                        if (document.getElementById('customDatePickerPopover')?.classList.contains('show')) {
-                                            renderCustomCalendarGrid();
-                                        }
+                                        scheduleRealtimeDailyRefresh(true);
                                     },
                                     (err, ym) => console.warn(`[Timeline onSnapshot off_month_leaves/${ym}]`, err)
                                 );
@@ -4300,7 +4366,7 @@
                                             t.isOffToday = !t.isTraffic && isTeamOffOnDate(t.name, todayStr, curLeaves);
                                             t.isOffTomorrow = !t.isTraffic && isTeamOffOnDate(t.name, tomorrowStr, curLeaves);
                                         });
-                                        updateDailyDateDisplay();
+                                        scheduleRealtimeDailyRefresh(false);
                                     },
                                     err => console.warn("[Timeline onSnapshot off_meta]", err)
                                 );
@@ -4329,7 +4395,7 @@
                                         teams.forEach(t => {
                                             t.isTraffic = window.isTrafficGroup ? window.isTrafficGroup(t.name) : t.isTraffic;
                                         });
-                                        updateDailyDateDisplay();
+                                        scheduleRealtimeDailyRefresh(false);
                                     }
                                 });
 
@@ -4351,7 +4417,7 @@
                                                 }
                                             });
                                         }
-                                        updateDailyDateDisplay();
+                                        scheduleRealtimeDailyRefresh(false);
                                     });
                                 }
 
