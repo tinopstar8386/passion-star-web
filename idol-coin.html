@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Idol Score Board · Passion Star</title>
 <script src="./animate-kit/firebase-meter.js"></script>
+<script src="./shared/roster-config.js"></script>
 <link rel="stylesheet" href="./animate-kit/idol-board-pro.css">
 <script src="./animate-kit/idol-board-pro.js"></script>
 <link rel="icon" href="./icon/timeline.svg" type="image/svg+xml">
@@ -1583,23 +1584,9 @@ const STORAGE_ZOOM_KEY = 'ps_idol_coin_zoom';
 
 const GROUP_COLORS = ['#db2777', '#7c3aed', '#0891b2', '#ea580c', '#16a34a', '#ca8a04', '#2563eb', '#dc2626'];
 
-const DEFAULT_ROSTER_GROUPS = [
-  { id: 'angelik',   name: 'ANGELIK',   color: '#db2777', aliases: [],          members: ['SUNNY', 'CHLOE', 'DOLIA', 'SWEETIE', 'JENNY', 'NYA', 'DAMIE'] },
-  { id: 'fashion',   name: 'FASHION',   color: '#7c3aed', aliases: [],          members: ['DYLAN', 'TAT', 'NAUL', 'TBOO', 'FENG', 'BEN'] },
-  { id: 'orion',     name: 'ORION',     color: '#0891b2', aliases: [],          members: ['WILLY', 'NEKO', 'ROY', 'CHRIST', 'TARMIX', 'ACET'] },
-  { id: 'royen_one', name: 'ROYEN:ONE', color: '#ea580c', aliases: ['ROYEN'],   members: ['KAI', 'COBRA', 'SUGAR', 'MARYZ', 'DRAKE', 'ZANE', 'WREN'] },
-  { id: 'miracle',   name: 'MIRACLE',   color: '#16a34a', aliases: [],          members: ['SURI', 'BAMBI', 'KONI', 'SOFIE', 'CARROT', 'ALICE', 'ANGEL'] },
-  { id: 'elris',     name: 'ELRIS',     color: '#ca8a04', aliases: ['LULLABY'], members: ['CHISTY', 'NINI', 'LILY', 'ANNA', 'ZUMI', 'NARI', 'MOKA'] }
-];
+const DEFAULT_ROSTER_GROUPS = window.PSRoster.getDefaultGroups();
 
-const INITIAL_SEED_COINS = {
-  WILLY: 36101, NEKO: 11334, ROY: 122, CHRIST: 14064, TARMIX: 2653, ACET: 114,
-  KAI: 72355, COBRA: 64802, SUGAR: 21779, MARYZ: 47626, DRAKE: 2830, ZANE: 0, WREN: 16629,
-  CHISTY: 420, NINI: 91, LILY: 2209, ANNA: 22233, ZUMI: 108, NARI: 113, MOKA: 0,
-  SUNNY: 50109, CHLOE: 300865, DOLIA: 81077, SWEETIE: 13409, JENNY: 20001, NYA: 15262, DAMIE: 2002,
-  DYLAN: 229201, TAT: 24187, NAUL: 184331, TBOO: 272186, FENG: 17589, BEN: 5312,
-  SURI: 56927, BAMBI: 0, KONI: 1112, SOFIE: 17111, CARROT: 287076, ALICE: 16605, ANGEL: 82
-};
+const INITIAL_SEED_COINS = {};
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 const $ = id => document.getElementById(id);
@@ -1609,7 +1596,7 @@ const parseCoin = v => parseInt(String(v ?? '').replace(/[^\d]/g, ''), 10) || 0;
 const normKey = s => String(s ?? '').trim().toUpperCase().replace(/[\s:_\-.\(\)]+/g, '');
 
 const CLIENT_ID = uid();
-let roster = { groups: JSON.parse(JSON.stringify(DEFAULT_ROSTER_GROUPS)), updatedAt: 0 };
+let roster = window.PSRoster.getState();
 let S = null;
 let latestTimelineEvent = null;
 let boardSaveTimer = null;
@@ -1626,8 +1613,8 @@ let deltaClearTm = null;
 
 // ==================== KHỞI TẠO DỮ LIỆU BAN ĐẦU ====================
 function buildInitialBoardFromRoster(rGroups) {
-  // Thứ tự mặc định khớp Lịch Thi Đấu Công Hội: ORION, ROYEN:ONE, ELRIS (LULLABY), ANGELIK, FASHION, MIRACLE
-  const preferredOrder = ['orion', 'royen_one', 'elris', 'angelik', 'fashion', 'miracle'];
+  // Thứ tự mặc định tự động theo cấu hình trung tâm (shared/roster-config.js)
+  const preferredOrder = window.PSRoster.getPreferredOrderIds();
   const orderedGroups = [
     ...preferredOrder.map(id => rGroups.find(g => g.id === id)).filter(Boolean),
     ...rGroups.filter(g => !preferredOrder.includes(g.id))
@@ -1661,15 +1648,7 @@ function buildInitialBoardFromRoster(rGroups) {
 }
 
 function loadLocalState() {
-  try {
-    const rawR = localStorage.getItem(STORAGE_ROSTER_KEY);
-    if (rawR) {
-      const parsedR = JSON.parse(rawR);
-      if (parsedR && Array.isArray(parsedR.groups) && parsedR.groups.length > 0) {
-        roster = parsedR;
-      }
-    }
-  } catch (e) {}
+  roster = window.PSRoster.getState();
 
   try {
     const rawB = localStorage.getItem(STORAGE_BOARD_KEY);
@@ -1962,13 +1941,9 @@ function schedulePushRoster(delayMs = 0) {
     if (!window.__fb) return;
     try {
       setCloudUI('sync', 'Đang lưu thành viên...');
-      const { db, doc, setDoc } = window.__fb;
-      await setDoc(doc(db, 'system_config', 'idol_roster'), {
-        groups: roster.groups,
-        updatedAt: roster.updatedAt,
-        updatedBy: CLIENT_ID,
-        lastUpdatedISO: new Date().toISOString()
-      });
+      const { db } = window.__fb;
+      const saved = await window.PSRoster.saveToFirestore(db, window.__fb, roster.groups, { updatedBy: CLIENT_ID });
+      roster = { groups: saved.groups, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy };
       setCloudUI('ok', 'Firebase Live');
     } catch (err) {
       console.error('Lỗi lưu idol_roster:', err);
@@ -2001,15 +1976,16 @@ window.__onFirebaseReady = async function() {
     }
   }
 
-  // 1. Lắng nghe danh sách nhóm & thành viên (system_config/idol_roster)
-  onSnapshot(doc(db, 'system_config', 'idol_roster'), (snap) => {
-    fbReady.roster = true;
-    if (snap.exists()) {
-      const data = snap.data();
-      if (data && Array.isArray(data.groups) && data.groups.length > 0) {
-        if (data.updatedBy !== CLIENT_ID && (data.updatedAt || 0) >= (roster.updatedAt || 0)) {
-          roster = { groups: data.groups, updatedAt: data.updatedAt || Date.now(), updatedBy: data.updatedBy };
-          try { localStorage.setItem(STORAGE_ROSTER_KEY, JSON.stringify(roster)); } catch (e) {}
+  // 1. Lắng nghe danh sách nhóm & thành viên tập trung (system_config/idol_roster qua PSRoster)
+  window.PSRoster.bindFirestore(db, window.__fb, {
+    autoSeed: true,
+    autoUpgradeStale: true,
+    updatedBy: CLIENT_ID,
+    onSync: (st) => {
+      fbReady.roster = true;
+      if (st && Array.isArray(st.groups) && st.groups.length > 0) {
+        if (st.updatedBy !== CLIENT_ID && (st.updatedAt || 0) >= (roster.updatedAt || 0)) {
+          roster = { groups: st.groups, updatedAt: st.updatedAt || Date.now(), updatedBy: st.updatedBy };
           autoAssignMissingGroupsInBoard();
           updateTimelineBadgeUI();
           render(true);
@@ -2018,13 +1994,11 @@ window.__onFirebaseReady = async function() {
       }
       setCloudUI('ok', 'Firebase Live');
       reconcileLinkedTimelineIfNeeded();
-    } else {
-      // Chưa có trên Firebase -> Đẩy dữ liệu mặc định lên ngay lập tức
-      saveRoster(true);
+    },
+    onError: (err) => {
+      console.error('Lỗi đọc idol_roster:', err);
+      setCloudUI('err', 'Offline (Lưu máy)');
     }
-  }, (err) => {
-    console.error('Lỗi đọc idol_roster:', err);
-    setCloudUI('err', 'Offline (Lưu máy)');
   });
 
   // 2. Lắng nghe bảng điểm các kỳ thi (system_config/idol_coin_board)
@@ -2907,12 +2881,15 @@ window.deleteRosterGroup = function(gid) {
 };
 
 window.resetDefaultRosterConfirm = function() {
+  const defGroups = window.PSRoster.getDefaultGroups();
+  const totalDef = defGroups.reduce((sum, g) => sum + (g.members || []).length, 0);
+  const namesStr = defGroups.map(g => g.displayName || g.name).join(', ');
   openDialog('↺ Khôi Phục Danh Sách Thành Viên Gốc', `
-    <p style="margin:0;font-size:13px;line-height:1.5">Khôi phục lại 6 nhóm (ANGELIK, FASHION, ORION, ROYEN:ONE, MIRACLE, ELRIS) với 40 thành viên mặc định và lưu lên Firebase?</p>
+    <p style="margin:0;font-size:13px;line-height:1.5">Khôi phục lại ${defGroups.length} nhóm (${esc(namesStr)}) với ${totalDef} thành viên chuẩn từ <code>shared/roster-config.js</code> và lưu lên Firebase?</p>
   `, [
     { label: 'Hủy', cls: 'light', onClick: closeDialogModal },
     { label: 'Khôi phục', onClick: () => {
-      roster.groups = JSON.parse(JSON.stringify(DEFAULT_ROSTER_GROUPS));
+      roster.groups = window.PSRoster.getDefaultGroups();
       saveRoster(true);
       syncRosterToCurrentContest();
       renderRosterModal();

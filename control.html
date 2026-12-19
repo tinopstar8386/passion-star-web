@@ -10,6 +10,7 @@
   <title>Passion Star — Control Center</title>
   <link rel="manifest" href="./manifest-control.json">
   <link rel="icon" href="./icon/control.svg" type="image/svg+xml">
+  <script src="./shared/roster-config.js"></script>
   <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/control.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1661,7 +1662,11 @@
                 <h2 class="panel-title">Quản lý nhóm, tên Idol &amp; Link bảng tính</h2>
                 <p class="panel-sub">Chỉnh sửa tên nhóm, đổi tên từng Idol, thêm/xoá Idol và tuỳ chỉnh Link 1, Link 2 — lưu trực tiếp lên Firebase.</p>
               </div>
-              <button type="button" class="btn btn-primary" onclick="openCreateTeamModal()">+ Tạo nhóm mới</button>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <a href="roster-manager.html" target="_blank" class="btn btn-secondary">Quản lý Tập Trung ↗</a>
+                <button type="button" class="btn btn-secondary" onclick="syncGroupsFromMasterRoster()">Đồng bộ từ Master Roster</button>
+                <button type="button" class="btn btn-primary" onclick="openCreateTeamModal()">+ Tạo nhóm mới</button>
+              </div>
             </div>
             <input type="text" id="manageSearch" class="input" style="max-width:360px;" placeholder="Tìm nhanh theo tên nhóm hoặc tên Idol..." oninput="renderTeamsGrid()">
           </div>
@@ -2013,6 +2018,7 @@
       const app = initializeApp(firebaseConfig);
       const db = getFirestore(app);
       window.__hubFb = { db, doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot };
+      if (window.PSRoster) window.PSRoster.bindFirestore(db, window.__hubFb);
     } catch (err) {
       console.error("[Assistant Hub] Firebase init error:", err);
       window.__hubFb = null;
@@ -3340,6 +3346,38 @@
           </article>
         `;
       }).join("");
+    }
+
+    async function syncGroupsFromMasterRoster() {
+      if (!window.PSRoster) return showToast("Chưa tải cấu hình Master Roster", "error");
+      const masterGroups = window.PSRoster.getGroups();
+      if (!masterGroups.length) return showToast("Master Roster đang trống", "error");
+      const oldGroups = hubDoc.groups || {};
+      const nextGroups = {};
+      const nextOrder = [];
+      masterGroups.forEach(g => {
+        const code = g.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9:]/g, "").toUpperCase() || g.id.toUpperCase();
+        let matchedOld = oldGroups[code] || null;
+        if (!matchedOld) {
+          for (const [ok, ov] of Object.entries(oldGroups)) {
+            const res = window.PSRoster.resolveGroup(ov?.name || ok);
+            if (res && res.id === g.id) { matchedOld = ov; break; }
+          }
+        }
+        nextOrder.push(code);
+        nextGroups[code] = {
+          ...(matchedOld || {}),
+          id: code,
+          name: g.displayName,
+          idols: [...(g.displayMembers || g.members || [])],
+          link1: matchedOld?.link1 || "",
+          link2: matchedOld?.link2 || "",
+          updatedAt: new Date().toISOString()
+        };
+      });
+      hubDoc.groups = nextGroups;
+      hubDoc.groupOrder = nextOrder;
+      await saveToFirebase(`Đã đồng bộ ${nextOrder.length} nhóm từ Master Roster (giữ nguyên Link 1/2)`);
     }
 
     function openCreateTeamModal() {

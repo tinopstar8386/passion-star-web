@@ -12,6 +12,7 @@
   <title>Off Schedule — Quản Trị Lịch Nghỉ & Đồng Bộ Timeline | Passion Star</title>
   <script src="./animate-kit/firebase-meter.js"></script>
   <script src="./animate-kit/off-cloud-v2.js"></script>
+  <script src="./shared/roster-config.js"></script>
   <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/off.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -41,6 +42,7 @@
       ? window.PSOffCloudV2.initFirestoreDb(app, { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager })
       : getFirestore(app);
     window.fs = { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot, runTransaction };
+    if (window.PSRoster) window.PSRoster.bindFirestore(window.db, window.fs);
     window.dispatchEvent(new CustomEvent("ps-firebase-ready"));
   </script>
 
@@ -2264,11 +2266,8 @@
         </div>
         <div>
           <label class="c-label">💃 Tên Nhóm:</label>
-          <input type="text" id="empFormSubgroup" list="subgroupSuggestions" class="c-input" placeholder="Orion, Elris, Fashion..." oninput="autoSuggestEmpBadge()">
-          <datalist id="subgroupSuggestions">
-            <option value="Angelik"></option><option value="Orion"></option><option value="Fashion"></option>
-            <option value="Royen:One"></option><option value="Elris"></option><option value="Miracle"></option><option value="Bnart"></option>
-          </datalist>
+          <input type="text" id="empFormSubgroup" list="subgroupSuggestions" class="c-input" placeholder="Angelik, Orion, Lullaby..." oninput="autoSuggestEmpBadge()">
+          <datalist id="subgroupSuggestions"></datalist>
         </div>
       </div>
       <div id="empFormOtherRow" class="c-field" style="display:none;">
@@ -2884,26 +2883,19 @@
     const ADMIN_PIN_CODE = "0908";
     const DEFAULT_GITHUB_BASE = "https://tinopstar8386.github.io/passion-star-web/";
 
-    const DEFAULT_BADGES = {
-      "ANGELIK": "linear-gradient(135deg, #10b981, #059669)",
-      "ORION": "linear-gradient(135deg, #8b5cf6, #6d28d9)",
-      "FASHION": "linear-gradient(135deg, #f59e0b, #d97706)",
-      "ROYEN:ONE": "linear-gradient(135deg, #ec4899, #be185d)",
-      "ELRIS": "linear-gradient(135deg, #06b6d4, #0284c7)",
-      "BEE": "linear-gradient(135deg, #eab308, #ca8a04)",
-      "MIRACLE": "linear-gradient(135deg, #f43f5e, #e11d48)",
-      "LULLABY": "linear-gradient(135deg, #ec4899, #8b5cf6)",
-      "BNART": "linear-gradient(135deg, #14b8a6, #0d9488)",
-      "VNART": "linear-gradient(135deg, #14b8a6, #0d9488)",
-      "GIMBAL": "linear-gradient(135deg, #3b82f6, #1d4ed8)",
-      "MEDIA": "linear-gradient(135deg, #2563eb, #1e40af)",
-      "TEACHER": "linear-gradient(135deg, #6366f1, #4338ca)",
-      "MANAGER": "linear-gradient(135deg, #f97316, #c2410c)",
-      "ACCOUNTANT": "linear-gradient(135deg, #84cc16, #4d7c0f)",
-      "OPERATION": "linear-gradient(135deg, #0ea5e9, #0369a1)",
-      "MC": "linear-gradient(135deg, #a855f7, #7e22ce)",
-      "VIP": "linear-gradient(135deg, #f59e0b, #ef4444)"
-    };
+    const DEFAULT_BADGES = window.PSRoster.getDefaultBadges();
+
+    function refreshSubgroupSuggestionsFromRoster() {
+      const dl = document.getElementById("subgroupSuggestions");
+      if (!dl || !window.PSRoster) return;
+      dl.innerHTML = window.PSRoster.getGroups().map(g => `<option value="${String(g.displayName || g.name).replace(/"/g, "&quot;")}"></option>`).join("");
+    }
+    document.addEventListener("DOMContentLoaded", refreshSubgroupSuggestionsFromRoster);
+    window.PSRoster.onChange(() => {
+      Object.assign(DEFAULT_BADGES, window.PSRoster.getDefaultBadges());
+      refreshSubgroupSuggestionsFromRoster();
+      if (typeof renderAll === "function") renderAll();
+    });
 
     const BADGE_SWATCH_PRESETS = [
       "linear-gradient(135deg, #6366f1, #8b5cf6)",
@@ -2964,7 +2956,7 @@
       deletedBadges: [],
       portalLinkSalt: "",
       portalGroupSalts: {},
-      trafficGroups: ["ORION", "ROYEN:ONE"],
+      trafficGroups: window.PSRoster.getTrafficGroups(),
       customGroups: [],
       complianceIgnored: {},
       auditLogs: [],
@@ -3837,12 +3829,8 @@
         if (gUp.startsWith("TEAM ")) {
           const leftPart = gClean.includes("-") ? gClean.split("-")[0] : gClean.split(" ").slice(0, 2).join(" ");
           detected = extractTeacherCode(leftPart);
-        } else if (["ANGELIK", "ORION"].includes(gUp)) {
-          detected = "KEN";
-        } else if (["FASHION", "ROYEN:ONE"].includes(gUp)) {
-          detected = "U";
-        } else if (["BEE", "ELRIS", "MIRACLE", "LULLABY", "BNART", "VNART"].includes(gUp)) {
-          detected = "DINO";
+        } else {
+          detected = window.PSRoster ? window.PSRoster.getTeacher(gUp) : "";
         }
 
         if (detected && detected !== "OTHER" && !registryMap.has(detected)) {
@@ -3893,7 +3881,7 @@
         rUp.includes("ACCOUNTANT") || gUp.includes("ACCOUNTANT") ||
         rUp.includes("HR");
 
-      const knownLiveSubs = ["ANGELIK", "ORION", "FASHION", "ROYEN:ONE", "ELRIS", "BEE", "MIRACLE", "LULLABY", "BNART", "VNART"];
+      const knownLiveSubs = window.PSRoster ? window.PSRoster.getKnownLiveSubs() : [];
 
       if (!isNonLiveDept && (rUp.includes("LIVE") || gUp.startsWith("TEAM ") || knownLiveSubs.includes(gUp))) {
         let teacherKey = "OTHER";
@@ -3931,39 +3919,20 @@
             }
           }
           if (teacherKey === "OTHER") {
-            if (["ANGELIK", "ORION"].includes(checkSub)) teacherKey = "KEN";
-            else if (["FASHION", "ROYEN:ONE"].includes(checkSub) || checkSub.includes("ROYEN")) teacherKey = "U";
-            else if (["BEE", "ELRIS", "MIRACLE", "LULLABY", "BNART", "VNART"].includes(checkSub)) teacherKey = "DINO";
+            const rosterTeacher = window.PSRoster ? window.PSRoster.getTeacher(checkSub) : "";
+            if (rosterTeacher) teacherKey = rosterTeacher;
           }
         }
 
         const teacherLabel = formatTeacherTeamLabel(teacherKey);
         const subUp = subName.toUpperCase();
-        // Canonicalize BEE + ELRIS badge inside TEAM DINO so Elris & Bee never duplicate!
+        // Tự động chuẩn hóa tên nhóm & alias theo cấu hình trung tâm PSRoster (VD: ELRIS/BEE -> Lullaby)
         let canonKey = subUp || gUp || "LIVESTREAM";
         let displaySub = subName || rawGroup || "Livestream";
-
-        if (canonKey === "BEE" || canonKey === "ELRIS" || (canonKey === "TEAM DINO" && bUp === "ELRIS")) {
-          if (bUp === "ELRIS" || canonKey === "ELRIS" || canonKey === "BEE") {
-            canonKey = "ELRIS";
-            displaySub = subUp === "BEE" && bUp === "ELRIS" ? "Elris" : (subName || "Elris");
-          }
-        } else if (canonKey === "VNART" || canonKey === "BNART") {
-          canonKey = "BNART";
-          displaySub = "Bnart";
-        } else if (canonKey === "ROYEN:ONE" || canonKey.includes("ROYEN")) {
-          canonKey = "ROYEN:ONE";
-          displaySub = "Royen:One";
-        } else if (canonKey === "ORION") {
-          displaySub = "Orion";
-        } else if (canonKey === "ANGELIK") {
-          displaySub = "Angelik";
-        } else if (canonKey === "FASHION") {
-          displaySub = "Fashion";
-        } else if (canonKey === "MIRACLE") {
-          displaySub = "Miracle";
-        } else if (canonKey === "LULLABY") {
-          displaySub = "Lullaby";
+        const matchedRosterGrp = window.PSRoster ? (window.PSRoster.resolveGroup(canonKey) || window.PSRoster.resolveGroup(bUp)) : null;
+        if (matchedRosterGrp) {
+          canonKey = matchedRosterGrp.name;
+          displaySub = matchedRosterGrp.displayName;
         }
 
         const fullGroupValue = rawGroup.includes("-")

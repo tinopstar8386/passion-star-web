@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Bảng Xếp Hạng Idol · Passion Star</title>
 <script src="./animate-kit/firebase-meter.js"></script>
+<script src="./shared/roster-config.js"></script>
 <link rel="stylesheet" href="./animate-kit/idol-board-pro.css">
 <script src="./animate-kit/idol-board-pro.js"></script>
 <link rel="icon" href="./icon/timeline.svg" type="image/svg+xml">
@@ -874,14 +875,7 @@ const STORAGE_ROSTER_KEY = 'ps_idol_coin_roster_v2';
 const STORAGE_LANG_KEY = 'ps_idol_view_lang';
 const GROUP_COLORS = ['#db2777', '#7c3aed', '#0891b2', '#ea580c', '#16a34a', '#ca8a04', '#2563eb', '#dc2626'];
 
-const DEFAULT_ROSTER_GROUPS = [
-  { id: 'angelik',   name: 'ANGELIK',   color: '#db2777', aliases: [],          members: ['SUNNY', 'CHLOE', 'DOLIA', 'SWEETIE', 'JENNY', 'NYA', 'DAMIE'] },
-  { id: 'fashion',   name: 'FASHION',   color: '#7c3aed', aliases: [],          members: ['DYLAN', 'TAT', 'NAUL', 'TBOO', 'FENG', 'BEN'] },
-  { id: 'orion',     name: 'ORION',     color: '#0891b2', aliases: [],          members: ['WILLY', 'NEKO', 'ROY', 'CHRIST', 'TARMIX', 'ACET'] },
-  { id: 'royen_one', name: 'ROYEN:ONE', color: '#ea580c', aliases: ['ROYEN'],   members: ['KAI', 'COBRA', 'SUGAR', 'MARYZ', 'DRAKE', 'ZANE', 'WREN'] },
-  { id: 'miracle',   name: 'MIRACLE',   color: '#16a34a', aliases: [],          members: ['SURI', 'BAMBI', 'KONI', 'SOFIE', 'CARROT', 'ALICE', 'ANGEL'] },
-  { id: 'elris',     name: 'ELRIS',     color: '#ca8a04', aliases: ['LULLABY'], members: ['CHISTY', 'NINI', 'LILY', 'ANNA', 'ZUMI', 'NARI', 'MOKA'] }
-];
+const DEFAULT_ROSTER_GROUPS = window.PSRoster.getDefaultGroups();
 
 const I18N = {
   vi: {
@@ -1013,7 +1007,7 @@ const $ = id => document.getElementById(id);
 const fmt = n => (Number(n) || 0).toLocaleString(lang === 'zh' ? 'zh-CN' : 'vi-VN');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-let roster = { groups: JSON.parse(JSON.stringify(DEFAULT_ROSTER_GROUPS)), updatedAt: 0 };
+let roster = window.PSRoster.getState();
 let S = null;
 let hasInitializedRanks = false;
 let prevRankMap = new Map();
@@ -1119,13 +1113,7 @@ function detectRankChanges(activeRows) {
 
 // ==================== LOAD LOCAL & FIREBASE ====================
 function loadLocalState() {
-  try {
-    const rawR = localStorage.getItem(STORAGE_ROSTER_KEY);
-    if (rawR) {
-      const parsedR = JSON.parse(rawR);
-      if (parsedR && Array.isArray(parsedR.groups) && parsedR.groups.length > 0) roster = parsedR;
-    }
-  } catch (e) {}
+  roster = window.PSRoster.getState();
   try {
     const rawB = localStorage.getItem(STORAGE_BOARD_KEY);
     if (rawB) {
@@ -1138,12 +1126,10 @@ function loadLocalState() {
 window.__onFirebaseReady = function() {
   const { db, doc, onSnapshot } = window.__fb;
 
-  onSnapshot(doc(db, 'system_config', 'idol_roster'), (snap) => {
-    if (snap.exists()) {
-      const data = snap.data();
-      if (data && Array.isArray(data.groups) && data.groups.length > 0) {
-        roster = { groups: data.groups, updatedAt: data.updatedAt || Date.now() };
-        try { localStorage.setItem(STORAGE_ROSTER_KEY, JSON.stringify(roster)); } catch (e) {}
+  window.PSRoster.bindFirestore(db, window.__fb, {
+    onSync: (st) => {
+      if (st && Array.isArray(st.groups) && st.groups.length > 0) {
+        roster = { groups: st.groups, updatedAt: st.updatedAt || Date.now() };
         render(false);
       }
     }

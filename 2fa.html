@@ -10,6 +10,7 @@
     <meta name="theme-color" content="#090d16">
     <title>Tra cứu Tài khoản & 2FA Security System - Passion Star</title>
     <script src="./animate-kit/firebase-meter.js"></script>
+    <script src="./shared/roster-config.js"></script>
     <link rel="icon" href="./icon/2fa.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/2fa.png">
     <link rel="manifest" href="manifest.json">
@@ -580,7 +581,7 @@
     </style>
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-        import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+        import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
         const firebaseConfig = {
             apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
             authDomain: "passionstar-2014d.firebaseapp.com",
@@ -591,7 +592,15 @@
         };
         const app = initializeApp(firebaseConfig);
         window.db = getFirestore(app);
-        window.fs = { doc, setDoc, getDoc };
+        window.fs = { doc, setDoc, getDoc, onSnapshot };
+        if (window.PSRoster) {
+            window.PSRoster.bindFirestore(window.db, window.fs, {
+                onSync: () => {
+                    if (typeof populateTeamFilterFromRoster === 'function') populateTeamFilterFromRoster();
+                    if (typeof filterData === 'function') filterData();
+                }
+            });
+        }
     </script>
 </head>
 <body class="text-slate-800 min-h-screen flex flex-col">
@@ -1161,15 +1170,9 @@
                         </button>
                     </div>
 
-                    <!-- Team Multi-filter -->
+                    <!-- Team Multi-filter (tự động nạp từ shared/roster-config.js & Firebase) -->
                     <select id="filterTeamSelect" onchange="filterData()" class="h-8 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer">
                         <option value="all">⚡ Tất cả Team</option>
-                        <option value="royen">Royen:one</option>
-                        <option value="orion">Orion</option>
-                        <option value="fashion">Fashion</option>
-                        <option value="angelik">Angelik</option>
-                        <option value="miracle">Miracle</option>
-                        <option value="elris">Elris</option>
                     </select>
 
                     <!-- 2FA Live Key Filter -->
@@ -3683,35 +3686,29 @@
 
         
         // ================= 26 APPROVED UPGRADES JAVASCRIPT ENGINE =================
-        // Mục 1: Brand Gradient Badges
+        // Nạp tự động danh sách lọc Team từ nguồn trung tâm PSRoster
+        function populateTeamFilterFromRoster() {
+            const sel = document.getElementById('filterTeamSelect');
+            if (!sel || !window.PSRoster) return;
+            const prev = sel.value || 'all';
+            const opts = window.PSRoster.getFilterOptions();
+            sel.innerHTML = '<option value="all">⚡ Tất cả Team</option>' +
+                opts.map(o => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
+            if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+        }
+        document.addEventListener('DOMContentLoaded', populateTeamFilterFromRoster);
+
+        // Mục 1: Brand Gradient Badges (động 100% theo PSRoster)
         function getTeamBadgeHtml(teamName, isMobile = false) {
             const raw = String(teamName || '').trim();
-            const lower = raw.toLowerCase();
-            let badgeClass = 'team-badge-default';
-            let icon = 'fa-solid fa-users';
-
-            if (lower.includes('royen')) {
-                badgeClass = 'team-badge-royen';
-                icon = 'fa-solid fa-crown';
-            } else if (lower.includes('orion')) {
-                badgeClass = 'team-badge-orion';
-                icon = 'fa-solid fa-rocket';
-            } else if (lower.includes('fashion')) {
-                badgeClass = 'team-badge-fashion';
-                icon = 'fa-solid fa-wand-magic-sparkles';
-            } else if (lower.includes('angelik')) {
-                badgeClass = 'team-badge-angelik';
-                icon = 'fa-solid fa-gem';
-            } else if (lower.includes('miracle')) {
-                badgeClass = 'team-badge-miracle';
-                icon = 'fa-solid fa-star';
-            } else if (lower.includes('elris')) {
-                badgeClass = 'team-badge-elris';
-                icon = 'fa-solid fa-bolt-lightning';
-            }
-
+            const style = window.PSRoster ? window.PSRoster.getTeamBadgeStyle(raw) : null;
+            const icon = (style && style.icon) ? style.icon : 'fa-solid fa-users';
             const padding = isMobile ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-xs';
-            return `<span class="inline-flex items-center gap-1.5 ${padding} rounded-lg font-black tracking-wide shadow-2xs max-w-full truncate ${badgeClass}"><i class="${icon} text-[10px] shrink-0"></i><span class="truncate">${escapeHtml(raw)}</span></span>`;
+            if (style && style.matched) {
+                const inlineStyle = `background:${style.softBg};color:${style.color};border:1px solid ${style.softBorder};`;
+                return `<span style="${inlineStyle}" class="inline-flex items-center gap-1.5 ${padding} rounded-lg font-black tracking-wide shadow-2xs max-w-full truncate"><i class="${icon} text-[10px] shrink-0"></i><span class="truncate">${escapeHtml(raw)}</span></span>`;
+            }
+            return `<span class="inline-flex items-center gap-1.5 ${padding} rounded-lg font-black tracking-wide shadow-2xs max-w-full truncate team-badge-default"><i class="${icon} text-[10px] shrink-0"></i><span class="truncate">${escapeHtml(raw)}</span></span>`;
         }
 
         // Mục 6: Service Logos
@@ -4826,9 +4823,16 @@
                 });
             }
 
-            // 2. Team Multi-Filter
+            // 2. Team Multi-Filter (khớp theo tên nhóm + alias từ PSRoster)
             if (teamFilter !== 'all') {
-                filtered = filtered.filter(item => (item.team || '').toLowerCase().includes(teamFilter));
+                const rosterOpt = window.PSRoster
+                    ? window.PSRoster.getFilterOptions().find(o => o.value === teamFilter || o.matchTerms.includes(teamFilter))
+                    : null;
+                const terms = rosterOpt ? rosterOpt.matchTerms : [teamFilter];
+                filtered = filtered.filter(item => {
+                    const tLower = (item.team || '').toLowerCase();
+                    return terms.some(term => term && tLower.includes(term));
+                });
             }
 
             // 3. 2FA Status Filter (kết hợp cả card lọc nhanh thiếu 2FA và dropdown)

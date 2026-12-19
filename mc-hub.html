@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Passion Star | MC Hub</title>
   <script src="./animate-kit/firebase-meter.js"></script>
+  <script src="./shared/roster-config.js"></script>
   <link rel="icon" href="./icon/mchub.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1955,7 +1956,7 @@
   <!-- FIREBASE SDK -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-    import { getFirestore, doc, getDoc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     try {
       const firebaseConfig = {
@@ -1968,7 +1969,17 @@
       };
       const app = initializeApp(firebaseConfig);
       const db = getFirestore(app);
-      window.__mcHubFb = { db, doc, getDoc, setDoc, updateDoc };
+      window.__mcHubFb = { db, doc, getDoc, setDoc, updateDoc, onSnapshot };
+      if (window.PSRoster) {
+        window.PSRoster.bindFirestore(db, window.__mcHubFb, {
+          onSync: () => {
+            Object.assign(DEFAULT_GROUP_CODES, window.PSRoster.getDefaultGroupCodes());
+            Object.assign(DISPLAY_NAME_MAP, window.PSRoster.getDisplayNameMap());
+            Object.assign(GROUP_VISUAL_DEFAULTS, window.PSRoster.getGroupVisualDefaults());
+            if (typeof rebuildMergedGroups === "function" && booted) rebuildMergedGroups();
+          }
+        });
+      }
       if (typeof window.__bootMcHub === 'function') {
         window.__bootMcHub();
       }
@@ -1998,23 +2009,9 @@
     const DEFAULT_MCFORM_SECRET = 'PS_MCFORM_SHIELD_2026_V1';
     const TRACKER_APP_ID = 'passion-media-tracker';
 
-    const DEFAULT_GROUP_CODES = {
-      'Angelik': 'ANGELIK88',
-      'Fashion': 'FASHION88',
-      'Royen:One': 'ROYEN88',
-      'Bnart': 'BNART88',
-      'BEE': 'BEE88',
-      'Orion': 'ORION88'
-    };
+    const DEFAULT_GROUP_CODES = window.PSRoster.getDefaultGroupCodes();
 
-    const DISPLAY_NAME_MAP = {
-      'royen_one.official': 'ROYEN:ONE',
-      'angelik_276': 'Angelik',
-      'novarch_here': 'Fashion',
-      'miraclelive_01': 'Miracle',
-      'orion.here': 'Orion',
-      'pselris101': 'Lullaby'
-    };
+    const DISPLAY_NAME_MAP = window.PSRoster.getDisplayNameMap();
 
     const GRADIENT_PRESETS = [
       'linear-gradient(135deg, #0284c7, #1d4ed8)',
@@ -2027,16 +2024,7 @@
       'linear-gradient(135deg, #475569, #1e293b)'
     ];
 
-    const GROUP_VISUAL_DEFAULTS = {
-      'ORION': { name: 'Orion', subtitle: 'Team Thầy Ken • Nhóm Lưu Lượng', grad: GRADIENT_PRESETS[0] },
-      'ANGELIK': { name: 'Angelik', subtitle: 'Team Thầy Ken', grad: GRADIENT_PRESETS[2] },
-      'ROYEN:ONE': { name: 'Royen:One', subtitle: 'Team Cô U • Nhóm Lưu Lượng', grad: GRADIENT_PRESETS[1] },
-      'FASHION': { name: 'Fashion', subtitle: 'Team Cô U', grad: GRADIENT_PRESETS[7] },
-      'LULLABY': { name: 'Lullaby', subtitle: 'Team Thầy Dino', grad: GRADIENT_PRESETS[3] },
-      'ELRIS': { name: 'Elris / Lullaby', subtitle: 'Team Thầy Dino', grad: GRADIENT_PRESETS[3] },
-      'MIRACLE': { name: 'Miracle', subtitle: 'Team Thầy Dino', grad: GRADIENT_PRESETS[4] },
-      'BNART': { name: 'Bnart', subtitle: 'Team Thầy Dino', grad: GRADIENT_PRESETS[6] }
-    };
+    const GROUP_VISUAL_DEFAULTS = window.PSRoster.getGroupVisualDefaults();
 
     const GLOBAL_LINK_PRESETS = [
       { title: 'Bảng Xếp Hạng Idol (Coin)', url: 'idol-coin-view.html', desc: 'Xem trực tiếp bảng điểm & xếp hạng thi đấu Idol', tag: 'Bảng điểm', icon: 'fa-trophy' },
@@ -2062,7 +2050,7 @@
 
     let cloudSources = {
       loaded: false,
-      offGeneral: { portalLinkSalt: '', portalGroupSalts: {}, trafficGroups: ['ORION', 'ROYEN:ONE'], badges: {} },
+      offGeneral: { portalLinkSalt: '', portalGroupSalts: {}, trafficGroups: window.PSRoster.getTrafficGroups(), badges: {} },
       offGroups: [],          // [{ key, label, fullGroup, teamLabel, count }]
       trackerCodes: { ...DEFAULT_GROUP_CODES },
       trackerAliases: {},
@@ -2129,17 +2117,19 @@
         s = s.split('-').slice(1).join('-').trim();
       } else if (s.includes(' - ') && !s.includes('/')) {
         s = s.split(' - ').pop().trim();
-      } else if (/^TEAM\s+(?:THẦY\s+|CÔ\s+)?\S+\s+(ROYEN:ONE|ORION|ANGELIK|ARUMI|FASHION|LULLABY|ELRIS|BEE|MIRACLE|BNART|VNART)$/i.test(s)) {
+      } else if (new RegExp(`^TEAM\\s+(?:THẦY\\s+|CÔ\\s+)?\\S+\\s+(${window.PSRoster.getTeamMatchRegexPattern()})$`, 'i').test(s)) {
         s = s.replace(/^TEAM\s+(?:THẦY\s+|CÔ\s+)?\S+\s+/i, '').trim();
       }
       return s;
     }
 
     function canonicalGroupKey(raw) {
+      if (window.PSRoster) {
+        const g = window.PSRoster.resolveGroup(raw);
+        if (g) return g.name;
+      }
       let sub = extractShortGroupName(raw).toUpperCase().replace(/\s*\/\s*/g, '/');
       if (!sub) return '';
-      if (sub === 'BEE' || sub === 'ELRIS' || sub === 'LULLABY') return 'LULLABY';
-      if (sub === 'VNART') return 'BNART';
       return sub.replace(/\s+/g, ' ').trim();
     }
 
@@ -2268,7 +2258,7 @@
       const norm = String(trackerGroupName).trim().toLowerCase();
       const directKey = Object.keys(codes).find(k => k.trim().toLowerCase() === norm);
       if (directKey) return directKey;
-      const candidates = ['Angelik', 'Fashion', 'Royen:One', 'Bnart', 'BEE', 'Orion', ...Object.keys(codes)];
+      const candidates = [...window.PSRoster.getGroups().map(g => g.displayName), ...Object.keys(codes)];
       for (const c of candidates) {
         if (getTrackerDisplayName(c).toLowerCase() === norm || groupAliasesMatch(c, trackerGroupName)) {
           const mk = Object.keys(codes).find(k => k.trim().toLowerCase() === c.trim().toLowerCase());
@@ -2463,7 +2453,7 @@
       const directKey = Object.keys(codes).find(k => k.trim().toLowerCase() === norm);
       if (directKey && codes[directKey]) return String(codes[directKey]).trim().toUpperCase();
       // Kiểm tra alias ngược (VD: Lullaby -> BEE / Elris)
-      const candidates = ['Angelik', 'Fashion', 'Royen:One', 'Bnart', 'BEE', 'Orion', ...Object.keys(codes)];
+      const candidates = [...window.PSRoster.getGroups().map(g => g.displayName), ...Object.keys(codes)];
       for (const c of candidates) {
         if (getTrackerDisplayName(c).toLowerCase() === norm || groupAliasesMatch(c, trackerGroupName)) {
           const mk = Object.keys(codes).find(k => k.trim().toLowerCase() === c.trim().toLowerCase());

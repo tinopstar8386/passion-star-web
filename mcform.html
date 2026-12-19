@@ -12,6 +12,7 @@
   <title>MCForm — Cổng Đăng Ký Lịch Nghỉ & Đổi Ca | Passion Star</title>
   <script src="./animate-kit/firebase-meter.js"></script>
   <script src="./animate-kit/off-cloud-v2.js"></script>
+  <script src="./shared/roster-config.js"></script>
   <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/mcform.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -41,6 +42,7 @@
       ? window.PSOffCloudV2.initFirestoreDb(app, { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager })
       : getFirestore(app);
     window.fs = { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, deleteField, FieldPath, writeBatch, onSnapshot, runTransaction };
+    if (window.PSRoster) window.PSRoster.bindFirestore(window.db, window.fs);
     window.dispatchEvent(new CustomEvent("ps-firebase-ready"));
   </script>
 
@@ -1889,23 +1891,7 @@
        - Đồng bộ động 100% với nhân sự TEACHER DANCE trên Firebase
        ========================================================================= */
 
-    const DEFAULT_BADGES = {
-      "ANGELIK": "linear-gradient(135deg, #10b981, #059669)",
-      "ORION": "linear-gradient(135deg, #0284c7, #1d4ed8)",
-      "FASHION": "linear-gradient(135deg, #475569, #1e293b)",
-      "ROYEN:ONE": "linear-gradient(135deg, #2563eb, #3b82f6)",
-      "ELRIS": "linear-gradient(135deg, #f59e0b, #d97706)",
-      "BEE": "linear-gradient(135deg, #eab308, #ca8a04)",
-      "LULLABY": "linear-gradient(135deg, #ef4444, #d97706)",
-      "MIRACLE": "linear-gradient(135deg, #ec4899, #be185d)",
-      "BNART": "linear-gradient(135deg, #14b8a6, #0d9488)",
-      "VNART": "linear-gradient(135deg, #14b8a6, #0d9488)",
-      "GIMBAL/MEDIA": "linear-gradient(135deg, #0ea5e9, #0369a1)",
-      "MEDIA": "linear-gradient(135deg, #0ea5e9, #0369a1)",
-      "TEACHER": "linear-gradient(135deg, #f59e0b, #b45309)",
-      "MC": "linear-gradient(135deg, #f59e0b, #ea580c)",
-      "OPERATION": "linear-gradient(135deg, #0ea5e9, #0284c7)"
-    };
+    const DEFAULT_BADGES = window.PSRoster.getDefaultBadges();
 
     const DEFAULT_PORTAL_LINK_SECRET = "PS_MCFORM_SHIELD_2026_V1";
 
@@ -2004,7 +1990,7 @@
     let offGroupsMap = {};
     let leavesRawMap = new Map();
     let leavesByKey = new Map();
-    let sysConfig = { quotas: {}, badges: { ...DEFAULT_BADGES }, portalLinkSalt: "", portalGroupSalts: {}, trafficGroups: ["ORION", "ROYEN:ONE"] };
+    let sysConfig = { quotas: {}, badges: { ...DEFAULT_BADGES }, portalLinkSalt: "", portalGroupSalts: {}, trafficGroups: window.PSRoster.getTrafficGroups() };
     let portalAccessAuthorized = false;
     let portalDenyReason = ""; // 'MISSING_LINK' | 'INVALID_SIG' | 'NOT_FOUND'
 
@@ -2590,7 +2576,8 @@
         rUp.includes("ACCOUNTANT") || gUp.includes("ACCOUNTANT") ||
         gUp === "HR" || gUp === "TECH" || gUp === "OPERATION" || gUp === "TRANSLATION";
 
-      if (!isNonLive && (rUp.includes("LIVE") || gUp.startsWith("TEAM ") || ["ANGELIK", "ORION", "FASHION", "ROYEN:ONE", "ELRIS", "BEE", "LULLABY", "MIRACLE", "BNART", "VNART"].includes(gUp))) {
+      const knownLiveSubs = window.PSRoster ? window.PSRoster.getKnownLiveSubs() : [];
+      if (!isNonLive && (rUp.includes("LIVE") || gUp.startsWith("TEAM ") || knownLiveSubs.includes(gUp))) {
         let teacherCode = "OTHER";
         const mTeam = gUp.match(/^TEAM\s+([^-:]+?)(?:\s*[-:]\s*(.+))?$/);
         let sub = rawGroup;
@@ -2605,12 +2592,9 @@
             teacherCode = extractTeacherCode(tPart);
             sub = mTeam[2] ? mTeam[2].trim() : "";
           }
-        } else if (["ANGELIK", "ORION"].includes(gUp) || bUp === "ANGELIK" || bUp === "ORION") {
-          teacherCode = "KEN";
-        } else if (["FASHION", "ROYEN:ONE"].includes(gUp) || gUp.includes("ROYEN") || bUp === "FASHION" || bUp === "ROYEN:ONE") {
-          teacherCode = "U";
-        } else if (["BEE", "ELRIS", "LULLABY", "MIRACLE", "BNART", "VNART"].includes(gUp) || ["BEE", "ELRIS", "LULLABY", "MIRACLE", "BNART", "VNART"].includes(bUp)) {
-          teacherCode = "DINO";
+        } else {
+          const detectedT = window.PSRoster ? (window.PSRoster.getTeacher(gUp) || window.PSRoster.getTeacher(bUp)) : "";
+          if (detectedT) teacherCode = detectedT;
         }
 
         // Check off_groups mapping ONLY if emp.group did not explicitly specify TEAM <CODE>
@@ -2627,27 +2611,11 @@
         const subUp = normStr(sub);
         let canonKey = subUp || bUp || gUp || "LIVESTREAM";
         let displaySub = sub || rawBadge || "Livestream";
-
-        if (canonKey === "BEE" || canonKey === "ELRIS" || (canonKey === "TEAM DINO" && bUp === "ELRIS")) {
-          if (bUp === "ELRIS" || canonKey === "ELRIS") {
-            canonKey = "ELRIS";
-            displaySub = "Elris";
-          } else {
-            canonKey = "BEE";
-            displaySub = "Bee";
-          }
-        } else if (canonKey === "VNART" || canonKey === "BNART") {
-          canonKey = "BNART";
-          displaySub = "Bnart";
-        } else if (canonKey.includes("ROYEN")) {
-          canonKey = "ROYEN:ONE";
-          displaySub = "Royen:One";
-        } else if (canonKey === "ORION") displaySub = "Orion";
-        else if (canonKey === "ANGELIK") displaySub = "Angelik";
-        else if (canonKey === "FASHION") displaySub = "Fashion";
-        else if (canonKey === "MIRACLE") displaySub = "Miracle";
-        else if (canonKey === "LULLABY") displaySub = "Lullaby";
-        else if (displaySub) {
+        const matchedRosterGrp = window.PSRoster ? (window.PSRoster.resolveGroup(canonKey) || window.PSRoster.resolveGroup(bUp)) : null;
+        if (matchedRosterGrp) {
+          canonKey = matchedRosterGrp.name;
+          displaySub = matchedRosterGrp.displayName;
+        } else if (displaySub) {
           displaySub = displaySub.charAt(0).toUpperCase() + displaySub.slice(1).toLowerCase();
         }
 

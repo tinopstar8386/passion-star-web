@@ -89,8 +89,33 @@ function onEdit(e) {
 const DB_SHEET_NAME = "_KPI_TARGET_DB";
 
 /**
- * Bảng cấu hình Team mặc định theo THỨ TỰ VÀNG CHUẨN GỐC
- * (ANGELIK -> FASHION -> ORION -> ROYEN:ONE -> MIRACLE -> ELRIS)
+ * Đọc danh sách Team & Idol tập trung trực tiếp từ Firebase (system_config/idol_roster)
+ * để Google Sheets tự đồng bộ với shared/roster-config.js và roster-manager.html
+ */
+function fetchMasterRosterFromFirebase() {
+  try {
+    const url = "https://firestore.googleapis.com/v1/projects/passionstar-2014d/databases/(default)/documents/system_config/idol_roster";
+    const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (resp.getResponseCode() !== 200) return null;
+    const json = JSON.parse(resp.getContentText());
+    const vals = json && json.fields && json.fields.groups && json.fields.groups.arrayValue && json.fields.groups.arrayValue.values;
+    if (!Array.isArray(vals) || !vals.length) return null;
+    return vals.map(function (item) {
+      const f = (item.mapValue && item.mapValue.fields) || {};
+      const mems = (f.members && f.members.arrayValue && f.members.arrayValue.values) || [];
+      return {
+        name: f.name && f.name.stringValue ? f.name.stringValue.toUpperCase() : "",
+        defaultIdols: mems.map(function (m) { return m.stringValue ? m.stringValue.toUpperCase() : ""; }).filter(Boolean)
+      };
+    }).filter(function (g) { return g.name; });
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Bảng cấu hình Team mặc định đồng bộ 100% với shared/roster-config.js
+ * (ANGELIK -> FASHION -> ROYEN:ONE -> MIRACLE -> LULLABY -> ORION)
  */
 const DEFAULT_TEAMS_CONFIG = [
   {
@@ -98,7 +123,7 @@ const DEFAULT_TEAMS_CONFIG = [
     target: 3600000,
     basic: 2500000,
     hRow: 6,
-    defaultIdols: ["SUNNY", "CHLOE", "DOLIA", "SWEETIE", "JENNY", "NYA"],
+    defaultIdols: ["MEW", "CHLOE", "SUNNY", "DOLIA", "SWEETIE", "DAMIE", "JENNY", "TANNY"],
     lastRowName: ""
   },
   {
@@ -106,7 +131,7 @@ const DEFAULT_TEAMS_CONFIG = [
     target: 3700000,
     basic: 3000000,
     hRow: 4,
-    defaultIdols: ["DYLAN", "NAUL", "TAT", "TBOO", "FENG", "LILL RAID"],
+    defaultIdols: ["NAUL", "DYLAN", "TBOO", "FENG", "BEN", "TAT"],
     lastRowName: ""
   },
   {
@@ -114,7 +139,7 @@ const DEFAULT_TEAMS_CONFIG = [
     target: 1500000,
     basic: 1000000,
     hRow: 9,
-    defaultIdols: ["WILLY", "SOREN", "NEKO", "ROY", "DESNAS", "CHRIST", "TARMIX"],
+    defaultIdols: ["ROY", "WILLY", "CHRIST", "TARMIX", "FELIX", "TARUS"],
     lastRowName: ""
   },
   {
@@ -122,7 +147,7 @@ const DEFAULT_TEAMS_CONFIG = [
     target: 4200000,
     basic: 2700000,
     hRow: 5,
-    defaultIdols: ["KAI", "DRAKE", "KYO", "COBRA", "MARYZ", "SUGAR", "VINCT", "WREN"],
+    defaultIdols: ["KAI", "COBRA", "DRAKE", "WREN", "MARYZ", "JIWYN"],
     lastRowName: ""
   },
   {
@@ -130,28 +155,28 @@ const DEFAULT_TEAMS_CONFIG = [
     target: 5400000,
     basic: 3500000,
     hRow: 7,
-    defaultIdols: ["SURI", "BAMBI", "KONI", "HAKIRA", "SOFIE", "CARROT"],
+    defaultIdols: ["BAMBI", "CARROT", "KONI", "SOFIE", "KATTY"],
     lastRowName: ""
   },
   {
-    name: "ELRIS",
+    name: "LULLABY",
     target: 2000000,
     basic: 1500000,
     hRow: 8,
-    defaultIdols: ["COOKIES", "ALICE", "NINI", "RUBY", "ANGEL"],
+    defaultIdols: ["ZUMI", "NINI", "CHISTY", "NARI", "ANNA", "KARI"],
     lastRowName: ""
   }
 ];
 
 /**
  * Cấu hình vị trí chuẩn mực (Golden Anchors) của 6 nhóm trong sheet DATA:
- * - Top teams: FASHION (Cột B=2, Hàng 2), ROYEN:ONE (Cột W=23, Hàng 2), ELRIS (Cột AR=44, Hàng 2)
+ * - Top teams: FASHION (Cột B=2, Hàng 2), ROYEN:ONE (Cột W=23, Hàng 2), LULLABY/ELRIS (Cột AR=44, Hàng 2)
  * - Bottom teams: ANGELIK (Cột B=2, Hàng 44), MIRACLE (Cột W=23, Hàng 44), ORION (Cột AR=44, Hàng 44)
  */
 const TEAM_ANCHORS = [
   { name: "FASHION", isTop: true, startCol: 2, defRange: "B2:H37", defLabel: "$A$2:$A$37", defTotal: 34, defKpi: 36 },
   { name: "ROYEN:ONE", isTop: true, startCol: 23, defRange: "W2:AE37", defLabel: "$A$2:$A$37", defTotal: 34, defKpi: 36 },
-  { name: "ELRIS", isTop: true, startCol: 44, defRange: "AR2:AW37", defLabel: "$A$2:$A$37", defTotal: 34, defKpi: 36 },
+  { name: "LULLABY", isTop: true, startCol: 44, defRange: "AR2:AW37", defLabel: "$A$2:$A$37", defTotal: 34, defKpi: 36 },
   { name: "ANGELIK", isTop: false, startCol: 2, defRange: "B44:H79", defLabel: "$A$44:$A$79", defTotal: 34, defKpi: 36 },
   { name: "MIRACLE", isTop: false, startCol: 23, defRange: "W44:AC79", defLabel: "$A$44:$A$79", defTotal: 34, defKpi: 36 },
   { name: "ORION", isTop: false, startCol: 44, defRange: "AR44:AY79", defLabel: "$A$44:$A$79", defTotal: 34, defKpi: 36 }
@@ -326,7 +351,7 @@ function getTeamBlockInfo(dashSheet, row) {
       let matched = cellVal;
       if (cellVal === "ROYEN ONE") matched = "ROYEN:ONE";
       else if (cellVal === "BNART") matched = "MIRACLE";
-      else if (cellVal === "BEE") matched = "ELRIS";
+      else if (cellVal === "BEE" || cellVal === "ELRIS") matched = "LULLABY";
       return { teamName: matched, startRow: r };
     }
   }

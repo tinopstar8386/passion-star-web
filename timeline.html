@@ -11,6 +11,7 @@
     <title>Timeline Makeup Passion Star</title>
     <script src="./animate-kit/firebase-meter.js"></script>
     <script src="./animate-kit/off-cloud-v2.js"></script>
+    <script src="./shared/roster-config.js"></script>
     <link rel="icon" href="./icon/timeline.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/timeline.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1859,15 +1860,7 @@
         const LOCAL_STORAGE_KEY_DAILY = 'ps_timeline_daily_data';
         let firestoreDailyDebounceTimer = null;
 
-        const DEFAULT_DAILY_TEAMS = [
-            { name: "Royen:One", shift: "07:20", duration: 40, liveDelay: 5, room: "2", calcMode: "auto", isActiveOriginal: true, isTraffic: true },
-            { name: "Elris", shift: "07:20", duration: 40, liveDelay: 5, room: "G", calcMode: "auto", isActiveOriginal: true, isTraffic: false },
-            { name: "Orion", shift: "08:00", duration: 45, liveDelay: 5, room: "2", calcMode: "auto", isActiveOriginal: true, isTraffic: true },
-            { name: "Angelik", shift: "08:00", duration: 45, liveDelay: 5, room: "G", calcMode: "auto", isActiveOriginal: true, isTraffic: false },
-            { name: "Miracle", shift: "08:40", duration: 40, liveDelay: 5, room: "G", calcMode: "auto", isActiveOriginal: true, isTraffic: false },
-            { name: "BEE", shift: "08:45", duration: 40, liveDelay: 5, room: "2", calcMode: "auto", isActiveOriginal: true, isTraffic: false },
-            { name: "Bnart", shift: "09:20", duration: 40, liveDelay: 5, room: "G", calcMode: "auto", isActiveOriginal: true, isTraffic: false }
-        ];
+        const DEFAULT_DAILY_TEAMS = window.PSRoster.getDailyTimelineTeams();
 
         function getDailyTimelinePayload() {
             return {
@@ -2456,16 +2449,16 @@
             
             const tClean = String(teamName).toLowerCase().replace(/[\s:_ -]/g, '');
             
-            // Từ khóa nhận diện riêng biệt cho từng team / idol (tránh nhận nhầm giáo viên như Ken, Dino, U)
+            // Từ khóa nhận diện động từ cấu hình trung tâm PSRoster (tránh nhận nhầm giáo viên như Ken, Dino, U)
             const coreKeys = new Set();
-            if (tClean.includes('elris') || tClean.includes('bee')) { coreKeys.add('elris'); coreKeys.add('bee'); }
-            else if (tClean.includes('bnart') || tClean.includes('vnart')) { coreKeys.add('bnart'); coreKeys.add('vnart'); }
-            else if (tClean.includes('royen')) { coreKeys.add('royen'); coreKeys.add('royenone'); }
-            else if (tClean.includes('orion')) { coreKeys.add('orion'); }
-            else if (tClean.includes('angelik')) { coreKeys.add('angelik'); }
-            else if (tClean.includes('fashion')) { coreKeys.add('fashion'); }
-            else if (tClean.includes('miracle')) { coreKeys.add('miracle'); }
-            else { coreKeys.add(tClean); }
+            const resolvedGrp = window.PSRoster ? window.PSRoster.resolveGroup(teamName) : null;
+            if (resolvedGrp) {
+                coreKeys.add(String(resolvedGrp.name || '').toLowerCase().replace(/[\s:_ -]/g, ''));
+                coreKeys.add(String(resolvedGrp.displayName || '').toLowerCase().replace(/[\s:_ -]/g, ''));
+                (resolvedGrp.aliases || []).forEach(al => coreKeys.add(String(al || '').toLowerCase().replace(/[\s:_ -]/g, '')));
+            } else {
+                coreKeys.add(tClean);
+            }
 
             // Nhận diện nhân sự Livestream thuộc team từ danh sách nhân sự off_employees
             const memberNames = new Set();
@@ -3624,15 +3617,8 @@
             if (typeof updateIdolCoinRosterPreview === 'function') updateIdolCoinRosterPreview();
         }
 
-        // === LIÊN KẾT DANH SÁCH THÀNH VIÊN CUỘC THI VỚI IDOL-COIN.HTML ===
-        window.globalIdolRosterGroups = [
-            { id: 'angelik', name: 'ANGELIK', aliases: [], members: ['SUNNY', 'CHLOE', 'DOLIA', 'SWEETIE', 'JENNY', 'NYA', 'DAMIE'] },
-            { id: 'fashion', name: 'FASHION', aliases: [], members: ['DYLAN', 'TAT', 'NAUL', 'TBOO', 'FENG', 'BEN'] },
-            { id: 'orion', name: 'ORION', aliases: [], members: ['WILLY', 'NEKO', 'ROY', 'CHRIST', 'TARMIX', 'ACET'] },
-            { id: 'royen_one', name: 'ROYEN:ONE', aliases: ['ROYEN'], members: ['KAI', 'COBRA', 'SUGAR', 'MARYZ', 'DRAKE', 'ZANE', 'WREN'] },
-            { id: 'miracle', name: 'MIRACLE', aliases: [], members: ['SURI', 'BAMBI', 'KONI', 'SOFIE', 'CARROT', 'ALICE', 'ANGEL'] },
-            { id: 'elris', name: 'ELRIS', aliases: ['LULLABY'], members: ['CHISTY', 'NINI', 'LILY', 'ANNA', 'ZUMI', 'NARI', 'MOKA'] }
-        ];
+        // === LIÊN KẾT DANH SÁCH THÀNH VIÊN CUỘC THI VỚI NGUỒN TRUNG TÂM PSROSTER ===
+        window.globalIdolRosterGroups = window.PSRoster.getGroups();
 
         function updateIdolCoinRosterPreview() {
             const badge = document.getElementById('idolCoinSummaryBadge');
@@ -4036,7 +4022,7 @@
                     clearInterval(checkDb);
                     try {
                         // 1. Nạp cấu hình chung & kiểm tra nâng cấp v2 trước tiên (chỉ 1 Read — chặn ngay link hết hạn trước khi tải dữ liệu!)
-                        let trafficGroups = ["ORION", "ROYEN:ONE"];
+                        let trafficGroups = window.PSRoster ? window.PSRoster.getTrafficGroups() : ["ORION", "ROYEN:ONE"];
                         let remoteDailyConfig = null;
                         let cloudGeneralData = null;
                         try {
@@ -4168,14 +4154,11 @@
                             // CHỈ ÁP DỤNG CHO NHÓM XOAY CA NHIỀU NGƯỜI (ORION 9 NGƯỜI, ROYEN:ONE 10 NGƯỜI)
                             // Các idol đơn lẻ (Elris, Angelik, Fashion, Miracle) khi có lịch nghỉ phép trên off.html bắt buộc phải OFF trên Timeline
                             const cleanAliases = new Set([clean]);
-                            if (clean === 'ROYENONE' || clean === 'ROYEN' || clean.includes('ROYEN')) {
-                                cleanAliases.add('ROYENONE');
-                                cleanAliases.add('ROYEN');
-                                cleanAliases.add('TEAMUROYENONE');
-                            }
-                            if (clean === 'ORION' || clean.includes('ORION')) {
-                                cleanAliases.add('ORION');
-                                cleanAliases.add('TEAMKENORION');
+                            const rGrp = window.PSRoster ? window.PSRoster.resolveGroup(nameOrId) : null;
+                            if (rGrp) {
+                                cleanAliases.add(String(rGrp.name || '').toUpperCase().replace(/[\s:_ -]/g, ''));
+                                (rGrp.aliases || []).forEach(al => cleanAliases.add(String(al || '').toUpperCase().replace(/[\s:_ -]/g, '')));
+                                if (rGrp.teacher) cleanAliases.add(`TEAM${rGrp.teacher}${String(rGrp.name || '').toUpperCase().replace(/[\s:_ -]/g, '')}`);
                             }
 
                             const tList = window.trafficGroups || trafficGroups || [];
@@ -4372,10 +4355,12 @@
                                     });
                                 }
 
-                                window.fs.onSnapshot(window.fs.doc(window.db, "system_config", "idol_roster"), (docSnap) => {
-                                    if (docSnap.exists() && Array.isArray(docSnap.data()?.groups)) {
-                                        window.globalIdolRosterGroups = docSnap.data().groups;
-                                        if (typeof updateIdolCoinRosterPreview === 'function') updateIdolCoinRosterPreview();
+                                window.PSRoster.bindFirestore(window.db, window.fs, {
+                                    onSync: (st) => {
+                                        if (st && Array.isArray(st.groups) && st.groups.length > 0) {
+                                            window.globalIdolRosterGroups = st.groups;
+                                            if (typeof updateIdolCoinRosterPreview === 'function') updateIdolCoinRosterPreview();
+                                        }
                                     }
                                 });
                             }
