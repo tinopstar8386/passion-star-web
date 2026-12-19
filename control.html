@@ -837,12 +837,16 @@
     .invite-card.is-active { border-color: var(--accent-border); }
     .invite-card.is-used { border-color: var(--success-border); background: color-mix(in srgb, var(--success-soft) 42%, var(--surface-2)); }
     .invite-card.is-revoked { opacity: 0.72; }
+    .invite-card.is-highlight {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent-border);
+    }
     .invite-card.just-created {
-      animation: inviteCardPop 0.42s cubic-bezier(0.22, 1.12, 0.36, 1) both;
-      box-shadow: 0 0 0 2px var(--accent), 0 10px 26px -10px var(--accent-soft);
+      animation: inviteCardPop 0.26s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+      will-change: transform, opacity;
     }
     @keyframes inviteCardPop {
-      0% { opacity: 0; transform: translateY(16px) scale(0.91); }
+      0% { opacity: 0; transform: translateY(8px) scale(0.985); }
       100% { opacity: 1; transform: translateY(0) scale(1); }
     }
 
@@ -1355,7 +1359,7 @@
             <span class="mono" style="font-size:11px; color:var(--text-3);">6 chữ số</span>
           </label>
           <div class="pin-wrap" style="margin-bottom:14px;">
-            <input type="password" id="pinInput" class="input pin-input" inputmode="numeric" placeholder="••••••" autocomplete="current-password" required>
+            <input type="password" id="pinInput" class="input pin-input" inputmode="numeric" placeholder="••••••" autocomplete="current-password" autofocus required>
             <button type="button" class="pin-eye" onclick="togglePinEye()" title="Hiện/Ẩn PIN">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
@@ -2630,6 +2634,14 @@
       });
     }
 
+    function focusPinInput() {
+      const inp = document.getElementById("pinInput");
+      const box = document.getElementById("adminLoginBox");
+      if (!inp || !box || box.style.display === "none") return;
+      if (sessionStorage.getItem("ps_admin_auth") === "1") return;
+      try { inp.focus({ preventScroll: true }); } catch { inp.focus(); }
+    }
+
     function logoutAdmin() {
       sessionStorage.removeItem("ps_admin_auth");
       document.getElementById("adminShell").classList.remove("active");
@@ -2638,6 +2650,7 @@
       document.getElementById("adminLoginBox").style.display = "block";
       document.getElementById("btnLockAdmin").style.display = "none";
       document.getElementById("pinInput").value = "";
+      requestAnimationFrame(focusPinInput);
       showToast("Đã khóa phiên quản trị", "info");
     }
 
@@ -2849,17 +2862,30 @@
           createdIds.push(id);
         }
 
-        justCreatedInviteIds = new Set(createdIds);
-        setTimeout(() => { justCreatedInviteIds.clear(); }, 2200);
+        pendingAnimateIds = new Set(createdIds);
+        highlightInviteIds = new Set(createdIds);
+        if (highlightClearTimer) clearTimeout(highlightClearTimer);
+        highlightClearTimer = setTimeout(() => {
+          highlightInviteIds.clear();
+          document.querySelectorAll(".invite-card.is-highlight").forEach(el => el.classList.remove("is-highlight"));
+        }, 1800);
 
         document.getElementById("inviteNotesInput").value = "";
         inviteFilter = "active";
         document.querySelectorAll("[data-inv-filter]").forEach(b => b.classList.toggle("active", b.getAttribute("data-inv-filter") === "active"));
 
-        await patchHubFields(patch, `Đã tạo ${count} link bảo mật riêng cho nhóm ${g.name}`);
-        if (navigator.vibrate) try { navigator.vibrate([12, 30, 12]); } catch {}
+        // Render ngay lập tức 1 lần duy nhất cho mượt, không đợi round-trip gây nháy lại
+        renderInvitesList();
         const wrapEl = document.getElementById("invitesListWrap");
-        if (wrapEl) wrapEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        if (wrapEl) {
+          const rect = wrapEl.getBoundingClientRect();
+          if (rect.top > window.innerHeight - 120 || rect.bottom < 0) {
+            wrapEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        }
+
+        await patchHubFields(patch, `Đã tạo ${count} link bảo mật riêng cho nhóm ${g.name}`);
+        if (navigator.vibrate) try { navigator.vibrate([10, 24, 10]); } catch {}
       } catch (err) {
         showToast("Lỗi tạo link bảo mật: " + err.message, "error");
       } finally {
@@ -2867,7 +2893,10 @@
       }
     }
 
-    let justCreatedInviteIds = new Set();
+    let pendingAnimateIds = new Set();
+    let highlightInviteIds = new Set();
+    let highlightClearTimer = null;
+    let lastInvitesRenderSig = "";
 
     function getInviteEffectiveState(inv, now) {
       if (inv.status === "used") return "used";
@@ -2916,6 +2945,22 @@
         return true;
       });
 
+      const renderSig = [
+        inviteFilter,
+        inviteScope,
+        inviteScope === "team" ? selectedOtpTeam : "",
+        activeCount,
+        usedCount,
+        inactiveCount,
+        filtered.map(inv => `${inv.id}|${getInviteEffectiveState(inv, now)}|${inv.note || ""}|${inv.allowedIdol || ""}|${inv.otp || ""}|${inv.usedBy?.email || ""}|${inv.usedBy?.usedAt || ""}`).join(";")
+      ].join("#");
+
+      if (renderSig === lastInvitesRenderSig && pendingAnimateIds.size === 0) {
+        ensureInvitesTicker();
+        return;
+      }
+      lastInvitesRenderSig = renderSig;
+
       if (!filtered.length) {
         const emptyHint = inviteFilter === "active" && usedCount > 0
           ? `Không còn link nào đang mở. Có ${usedCount} link đã sử dụng ở mục "Đã dùng".`
@@ -2925,12 +2970,16 @@
       }
 
       let popIdx = 0;
+      const animatedNow = [];
       wrap.innerHTML = filtered.map(inv => {
         const st = getInviteEffectiveState(inv, now);
         const url = buildInviteUrl(inv);
         const teamColor = getTeamColor(inv.teamId);
-        const isNew = justCreatedInviteIds.has(inv.id);
-        const delayStyle = isNew ? `style="animation-delay:${(popIdx++) * 55}ms;"` : "";
+        const shouldAnimate = pendingAnimateIds.has(inv.id);
+        const isHighlighted = highlightInviteIds.has(inv.id);
+        if (shouldAnimate) animatedNow.push(inv.id);
+        const delayStyle = shouldAnimate && popIdx > 0 ? `style="animation-delay:${popIdx * 30}ms;"` : "";
+        if (shouldAnimate) popIdx++;
         const usedAtText = inv.usedBy?.usedAt ? new Date(inv.usedBy.usedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "";
 
         const statusBadge = st === "active"
@@ -2942,7 +2991,7 @@
               : `<span class="status-text warn" style="font-size:11.5px;"><span class="dot warn"></span>Hết hạn</span>`;
 
         return `
-          <article class="invite-card ${st === "active" ? "is-active" : st === "used" ? "is-used" : "is-revoked"} ${isNew ? "just-created" : ""}" ${delayStyle}>
+          <article class="invite-card ${st === "active" ? "is-active" : st === "used" ? "is-used" : "is-revoked"}${shouldAnimate ? " just-created" : ""}${isHighlighted ? " is-highlight" : ""}" data-invite-id="${escapeHtml(inv.id)}" ${delayStyle}>
             <div class="stack-sm" style="gap:8px;">
               <div class="invite-top">
                 <div class="invite-team-head">
@@ -2999,6 +3048,13 @@
           </article>
         `;
       }).join("");
+
+      if (animatedNow.length) {
+        animatedNow.forEach(id => pendingAnimateIds.delete(id));
+        wrap.querySelectorAll(".invite-card.just-created").forEach(el => {
+          el.addEventListener("animationend", () => el.classList.remove("just-created"), { once: true });
+        });
+      }
 
       ensureInvitesTicker();
     }
@@ -3958,6 +4014,9 @@
 
       if (sessionStorage.getItem("ps_admin_auth") === "1") {
         unlockAdminUI();
+      } else {
+        requestAnimationFrame(focusPinInput);
+        setTimeout(focusPinInput, 80);
       }
 
       loadFromFirebase(true).then(() => {
@@ -3966,6 +4025,10 @@
     };
 
     window.addEventListener("DOMContentLoaded", () => {
+      const p = new URLSearchParams(window.location.search);
+      if (!p.has("t") && !p.has("sig") && (p.get("mode") || "").toLowerCase() !== "user" && sessionStorage.getItem("ps_admin_auth") !== "1") {
+        focusPinInput();
+      }
       if (window.__hubFb !== undefined) window.__bootAssistantHub();
     });
   </script>
