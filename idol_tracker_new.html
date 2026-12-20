@@ -2982,7 +2982,7 @@
   </div>
 
   <!-- 4.5C MODAL XÁC NHẬN XÓA CHUẨN CARBON (KHÔNG DÙNG WINDOW.CONFIRM TRÌNH DUYỆT) -->
-  <div id="carbonConfirmModal" class="c-modal-backdrop hidden" onclick="if(event.target===this)closeCarbonConfirm()">
+  <div id="carbonConfirmModal" class="c-modal-backdrop hidden" style="z-index:820;" onclick="if(event.target===this)closeCarbonConfirm()">
     <div class="c-modal-card" style="max-width:400px;">
       <div class="c-modal-body" style="padding:22px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;">
         <div style="width:46px;height:46px;border-radius:14px;background:rgba(244,63,94,0.16);border:1px solid rgba(244,63,94,0.38);color:#fb7185;display:flex;align-items:center;justify-content:center;font-size:1.2rem;">
@@ -3195,8 +3195,9 @@
         <div id="apifyAddAccWrap" class="c-collapse">
           <div class="c-collapse-inner">
             <div style="padding:12px;border-radius:12px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.32);display:flex;flex-direction:column;gap:9px;">
+              <input type="hidden" id="apifyEditAccId" value="">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <strong style="font-size:0.78rem;color:#34d399;display:flex;align-items:center;gap:6px;">
+                <strong id="apifyAddAccFormTitle" style="font-size:0.78rem;color:#34d399;display:flex;align-items:center;gap:6px;">
                   <i class="fa-solid fa-key"></i>
                   <span>Thêm Tài Khoản Apify Mới (Đồng bộ Firebase cho mọi máy Admin)</span>
                 </strong>
@@ -7921,16 +7922,42 @@
       closeModalSmooth('apifyModal');
     }
 
-    function toggleAddApifyAccForm(forceState = null) {
+    function toggleAddApifyAccForm(forceState = null, keepEditState = false) {
       if (isOperatorSession()) return;
       const wrap = document.getElementById('apifyAddAccWrap');
       if (!wrap) return;
       const isOpen = wrap.classList.contains('open');
       const next = forceState === null ? !isOpen : Boolean(forceState);
+      if (!keepEditState) {
+        const editEl = document.getElementById('apifyEditAccId');
+        const titleEl = document.getElementById('apifyAddAccFormTitle');
+        const nameInp = document.getElementById('apifyNewAccName');
+        const tokInp = document.getElementById('apifyNewAccToken');
+        if (editEl) editEl.value = '';
+        if (titleEl) titleEl.innerHTML = '<i class="fa-solid fa-key"></i><span>Thêm Tài Khoản Apify Mới (Đồng bộ Firebase cho mọi máy Admin)</span>';
+        if (next && nameInp) nameInp.value = '';
+        if (next && tokInp) tokInp.value = '';
+      }
       setCollapseOpen('apifyAddAccWrap', next);
       if (next) {
         setTimeout(() => document.getElementById('apifyNewAccToken')?.focus(), 60);
       }
+    }
+
+    function editCustomApifyAccount(accId, ev) {
+      if (ev) ev.stopPropagation();
+      if (isOperatorSession()) return;
+      const target = customApifyAccounts.find(a => String(a.id) === String(accId));
+      if (!target) return;
+      const editEl = document.getElementById('apifyEditAccId');
+      const titleEl = document.getElementById('apifyAddAccFormTitle');
+      const nameInp = document.getElementById('apifyNewAccName');
+      const tokInp = document.getElementById('apifyNewAccToken');
+      if (editEl) editEl.value = String(target.id);
+      if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-pen-to-square"></i><span>Đổi Key API / Sửa Tên: ${escapeHtml(target.name)}</span>`;
+      if (nameInp) nameInp.value = target.name || '';
+      if (tokInp) tokInp.value = '';
+      toggleAddApifyAccForm(true, true);
     }
 
     function toggleApifyTokenVisibility() {
@@ -7961,6 +7988,7 @@
 
     async function addCustomApifyAccount() {
       if (isOperatorSession()) return;
+      const editId = String(document.getElementById('apifyEditAccId')?.value || '').trim();
       const nameInp = document.getElementById('apifyNewAccName');
       const tokenInp = document.getElementById('apifyNewAccToken');
       const btn = document.getElementById('btnAddApifyAccSubmit');
@@ -7972,7 +8000,7 @@
         tokenInp?.focus();
         return;
       }
-      if (APIFY_ACCOUNTS.some(a => a.token === rawToken)) {
+      if (APIFY_ACCOUNTS.some(a => a.token === rawToken && String(a.id) !== editId)) {
         showToast('⚠️ Token Apify này đã có sẵn trong danh sách xoay vòng rồi!', 'warning');
         tokenInp?.focus();
         return;
@@ -8006,20 +8034,35 @@
 
         const remainingUsd = Math.max(0, maxUsd - usedUsd);
         const percentUsed = Math.min(100, (usedUsd / (maxUsd || 5.0)) * 100);
-        const nextNum = APIFY_ACCOUNTS.length + 1;
-        const displayName = rawName || (username ? `Acc ${nextNum} (${username})` : `Acc ${nextNum}`);
-        const newId = `custom_${Date.now()}`;
 
-        customApifyAccounts.push({
-          id: newId,
-          name: displayName,
-          token: rawToken,
-          username,
-          addedAt: Date.now()
-        });
+        let targetId = '';
+        let displayName = '';
+        const editIdx = editId ? customApifyAccounts.findIndex(a => String(a.id) === editId) : -1;
+        if (editIdx >= 0) {
+          targetId = String(customApifyAccounts[editIdx].id);
+          displayName = rawName || customApifyAccounts[editIdx].name || (username ? `Acc (${username})` : 'Acc Apify');
+          customApifyAccounts[editIdx] = {
+            ...customApifyAccounts[editIdx],
+            name: displayName,
+            token: rawToken,
+            username: username || customApifyAccounts[editIdx].username || '',
+            updatedAt: Date.now()
+          };
+        } else {
+          const nextNum = APIFY_ACCOUNTS.length + 1;
+          displayName = rawName || (username ? `Acc ${nextNum} (${username})` : `Acc ${nextNum}`);
+          targetId = `custom_${Date.now()}`;
+          customApifyAccounts.push({
+            id: targetId,
+            name: displayName,
+            token: rawToken,
+            username,
+            addedAt: Date.now()
+          });
+        }
         rebuildApifyAccountsList();
 
-        apifyQuotaCache[newId] = {
+        apifyQuotaCache[targetId] = {
           ok: true,
           maxUsd,
           usedUsd,
@@ -8034,7 +8077,7 @@
 
         // Nếu acc hiện tại đã hết quota mà acc mới còn tiền -> tự chuyển sang acc mới luôn
         if (remainingUsd > 0.05 && isApifyAccExhaustedInCache(APIFY_ACCOUNTS[activeApifyIndex]?.id)) {
-          const newIdx = APIFY_ACCOUNTS.findIndex(a => a.id === newId);
+          const newIdx = APIFY_ACCOUNTS.findIndex(a => String(a.id) === targetId);
           if (newIdx >= 0) {
             activeApifyIndex = newIdx;
             try { localStorage.setItem('apify_active_account_index', String(activeApifyIndex)); } catch (e) {}
@@ -8051,7 +8094,12 @@
         if (eyeIcon) eyeIcon.className = 'fa-solid fa-eye';
         toggleAddApifyAccForm(false);
         renderApifyQuotaCards();
-        showToast(`✅ Đã thêm ${displayName} (Còn $${remainingUsd.toFixed(2)} / $${maxUsd.toFixed(2)}) vào hệ thống xoay vòng!`, 'success');
+        showToast(
+          editIdx >= 0
+            ? `✅ Đã cập nhật Key API cho ${displayName} (Còn $${remainingUsd.toFixed(2)} / $${maxUsd.toFixed(2)})!`
+            : `✅ Đã thêm ${displayName} (Còn $${remainingUsd.toFixed(2)} / $${maxUsd.toFixed(2)}) vào hệ thống xoay vòng!`,
+          'success'
+        );
       } catch (err) {
         showToast('⚠️ Không thể thêm Acc Apify: ' + (err?.message || 'Lỗi kết nối'), 'error');
       } finally {
@@ -8183,8 +8231,9 @@
           }
         }
 
-        const delBtnHtml = acc.isCustom
-          ? `<span role="button" tabindex="0" onclick="removeCustomApifyAccount('${escapeHtml(String(acc.id))}', event)" title="Xóa tài khoản Apify này" style="width:20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#fb7185;background:rgba(244,63,94,0.14);font-size:0.62rem;cursor:pointer;"><i class="fa-solid fa-trash-can"></i></span>`
+        const customBtnsHtml = acc.isCustom
+          ? `<button type="button" onclick="editCustomApifyAccount('${escapeHtml(String(acc.id))}', event)" title="Đổi Key API / Sửa tên tài khoản này" style="width:22px;height:22px;border-radius:6px;border:none;display:inline-flex;align-items:center;justify-content:center;color:#38bdf8;background:rgba(56,189,248,0.14);font-size:0.62rem;cursor:pointer;"><i class="fa-solid fa-pen"></i></button>
+             <button type="button" onclick="removeCustomApifyAccount('${escapeHtml(String(acc.id))}', event)" title="Xóa tài khoản Apify này" style="width:22px;height:22px;border-radius:6px;border:none;display:inline-flex;align-items:center;justify-content:center;color:#fb7185;background:rgba(244,63,94,0.14);font-size:0.62rem;cursor:pointer;"><i class="fa-solid fa-trash-can"></i></button>`
           : '';
         const resetInfo = q ? formatApifyResetInfo(q.cycleEndAt) : null;
         const resetRowHtml = resetInfo
@@ -8198,7 +8247,7 @@
             </div>`;
 
         return `
-          <button type="button" onclick="switchApifyAcc(${idx})" style="padding:11px 12px;border-radius:13px;text-align:left;background:${isAct ? 'rgba(6,182,212,0.13)' : 'var(--bg-subtle)'};border:1px solid ${isAct ? '#06b6d4' : 'var(--border-hairline)'};display:flex;flex-direction:column;gap:7px;">
+          <div role="button" tabindex="0" onclick="switchApifyAcc(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchApifyAcc(${idx});}" style="padding:11px 12px;border-radius:13px;text-align:left;background:${isAct ? 'rgba(6,182,212,0.13)' : 'var(--bg-subtle)'};border:1px solid ${isAct ? '#06b6d4' : 'var(--border-hairline)'};display:flex;flex-direction:column;gap:7px;cursor:pointer;color:var(--text-primary);">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;width:100%;">
               <div style="min-width:0;">
                 <strong style="font-size:0.76rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(acc.name)}</strong>
@@ -8206,7 +8255,7 @@
               </div>
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
                 <span class="sb-pill" style="font-size:0.56rem;${isAct ? 'background:#06b6d4;color:#fff;' : ''}">${isAct ? 'ĐANG DÙNG' : 'CHỌN'}</span>
-                ${delBtnHtml}
+                ${customBtnsHtml}
               </div>
             </div>
             <div style="width:100%;padding-top:6px;border-top:1px solid var(--border-hairline);display:flex;flex-direction:column;gap:5px;">
@@ -8223,7 +8272,7 @@
               </div>
               ${resetRowHtml}
             </div>
-          </button>
+          </div>
         `;
       }).join('');
 
@@ -10787,7 +10836,7 @@
       autoFillAeUrl, submitAccountEditorForm, deleteAccountItem, deleteAccountFromEditorModal, toggleAccountPrivateQuick, toggleModalAccountPrivate,
       openBypassModal, closeBypassModal, setBpQuickReason, handleBpSwitchToggle, disableBypassCurrent, submitBypassForm,
       openApifyModal, closeApifyModal, refreshApifyQuotas, switchApifyAcc, renderApifyDuplicateHandleWarning,
-      toggleAddApifyAccForm, toggleApifyTokenVisibility, addCustomApifyAccount, removeCustomApifyAccount,
+      toggleAddApifyAccForm, toggleApifyTokenVisibility, addCustomApifyAccount, editCustomApifyAccount, removeCustomApifyAccount,
       scanSingleApify, scanModalAccountApify, scanGroupApify, runBulkApifyScan, runQuickStatsApifyScan, stopApifyScan, forceUnlockApify,
       openAccountGrowthModal, openModalAccountGrowth, closeAccountGrowthModal,
       setAccountGrowthRange, setAccountGrowthMetric, toggleGrowthManualForm,
