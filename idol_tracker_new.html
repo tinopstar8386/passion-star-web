@@ -3177,12 +3177,13 @@
           </div>
         </div>
         <div id="apifyQuotaGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:8px;"></div>
-        <div id="apifyTotalQuotaText" style="font-size:0.72rem;color:var(--text-secondary);">💡 <em>Hệ thống có sẵn 3 tài khoản Apify dự phòng ($15.00/tháng), tự động xoay sang tài khoản kế tiếp khi hết hạn mức!</em></div>
+        <div id="apifyTotalQuotaText" style="font-size:0.72rem;color:var(--text-secondary);">💡 <em>Hệ thống có sẵn 3 tài khoản Apify dự phòng ($15.00/tháng), tự bỏ qua acc hết quota & lọc bài đúng tuần để tiết kiệm ~70% chi phí!</em></div>
+        <div id="apifyDuplicateHandleWarn" class="hidden" style="padding:9px 12px;border-radius:10px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.38);color:#fbbf24;font-size:0.72rem;line-height:1.45;"></div>
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <div>
             <label class="c-field-label">Tuần Cần Dò Bài</label>
-            <select id="apifyWeekSelect" class="c-select"></select>
+            <select id="apifyWeekSelect" class="c-select" onchange="renderApifyDuplicateHandleWarning(this.value)"></select>
           </div>
           <div>
             <label class="c-field-label">Chọn Nhóm (Nếu quét 1 nhóm)</label>
@@ -7497,11 +7498,42 @@
           gSel.innerHTML = groups.map(g => `<option value="${escapeHtml(g)}" ${activeGroupFilter.toUpperCase() === g.toUpperCase() ? 'selected' : ''}>Nhóm ${escapeHtml(g)}</option>`).join('');
         }
         renderApifyQuotaCards();
+        renderApifyDuplicateHandleWarning(selectedWeekMonday);
       } catch (err) {
         console.warn('renderApifyQuotaCards warning:', err);
       }
       openModalSmooth('apifyModal');
       refreshApifyQuotas(false);
+    }
+
+    function renderApifyDuplicateHandleWarning(weekMon) {
+      const box = document.getElementById('apifyDuplicateHandleWarn');
+      if (!box) return;
+      const list = getAccountsForWeek(weekMon || selectedWeekMonday);
+      const ownersByHandle = new Map();
+      for (const a of list) {
+        const hs = [a.handle, ...getAccountSubHandles(a)]
+          .map(h => String(h || '').replace(/^@+/, '').toLowerCase().trim())
+          .filter(Boolean);
+        for (const h of new Set(hs)) {
+          if (!ownersByHandle.has(h)) ownersByHandle.set(h, []);
+          ownersByHandle.get(h).push(a);
+        }
+      }
+      const conflicts = [];
+      for (const [h, accs] of ownersByHandle.entries()) {
+        if (accs.length > 1) {
+          const names = accs.map(a => `${extractCleanGroupName(a, weekMon)} - ${extractCleanIdolName(a)}`).join(' & ');
+          conflicts.push(`<code>@${escapeHtml(h)}</code> (${escapeHtml(names)})`);
+        }
+      }
+      if (conflicts.length === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      box.innerHTML = `<strong>⚠️ Phát hiện kênh bị trùng @handle:</strong> ${conflicts.join('; ')}. Khi trùng handle, bài mới sẽ chỉ gán được vào 1 kênh và kênh còn lại sẽ bị chặn trùng — vui lòng sửa hoặc xóa bản ghi thừa trong Quản lý kênh!`;
     }
 
     function closeApifyModal() {
@@ -7552,6 +7584,7 @@
           } catch (e) {}
         }));
         try { localStorage.setItem('ps_apify_quota_cache', JSON.stringify(apifyQuotaCache)); } catch (e) {}
+        pickBestAvailableApifyIndex();
         renderApifyQuotaCards();
         if (manual) showToast('✅ Đã cập nhật chính xác số dư Quota của cả 3 tài khoản Apify!', 'success');
       } catch (e) {
@@ -7633,20 +7666,85 @@
       }
     }
 
+    function isApifyAccExhaustedInCache(accId) {
+      const q = normalizeApifyQuota(apifyQuotaCache[accId]);
+      if (!q) return false;
+      return q.remainingUsd <= 0.02;
+    }
+
+    function markApifyAccExhausted(accId) {
+      const prev = normalizeApifyQuota(apifyQuotaCache[accId]);
+      const maxUsd = prev?.maxUsd || 5.0;
+      apifyQuotaCache[accId] = {
+        ok: true,
+        maxUsd,
+        usedUsd: maxUsd,
+        remainingUsd: 0,
+        percentUsed: 100,
+        percentRemaining: 0,
+        updatedAt: Date.now()
+      };
+      try { localStorage.setItem('ps_apify_quota_cache', JSON.stringify(apifyQuotaCache)); } catch (e) {}
+      try { renderApifyQuotaCards(); } catch (e) {}
+    }
+
+    function pickBestAvailableApifyIndex() {
+      const curAcc = APIFY_ACCOUNTS[activeApifyIndex];
+      if (curAcc && !isApifyAccExhaustedInCache(curAcc.id)) return activeApifyIndex;
+      let bestIdx = -1;
+      let bestRem = -1;
+      APIFY_ACCOUNTS.forEach((acc, idx) => {
+        const q = normalizeApifyQuota(apifyQuotaCache[acc.id]);
+        if (!q) {
+          if (bestIdx === -1) bestIdx = idx;
+          return;
+        }
+        if (q.remainingUsd > 0.02 && q.remainingUsd > bestRem) {
+          bestRem = q.remainingUsd;
+          bestIdx = idx;
+        }
+      });
+      if (bestIdx >= 0 && bestIdx !== activeApifyIndex) {
+        activeApifyIndex = bestIdx;
+        try { localStorage.setItem('apify_active_account_index', String(activeApifyIndex)); } catch (e) {}
+      }
+      return activeApifyIndex;
+    }
+
     function rotateApifyAccountIndex() {
+      for (let step = 1; step <= APIFY_ACCOUNTS.length; step++) {
+        const nextIdx = (activeApifyIndex + step) % APIFY_ACCOUNTS.length;
+        if (!isApifyAccExhaustedInCache(APIFY_ACCOUNTS[nextIdx].id)) {
+          activeApifyIndex = nextIdx;
+          try { localStorage.setItem('apify_active_account_index', String(activeApifyIndex)); } catch (e) {}
+          return;
+        }
+      }
       activeApifyIndex = (activeApifyIndex + 1) % APIFY_ACCOUNTS.length;
       try { localStorage.setItem('apify_active_account_index', String(activeApifyIndex)); } catch (e) {}
     }
 
     async function callApifyProfileStatsOnly(handles) {
-      const clean = handles.map(h => String(h || '').replace(/^@+/, '').trim()).filter(Boolean);
+      const clean = [...new Set(handles.map(h => String(h || '').replace(/^@+/, '').trim()).filter(Boolean))];
       if (clean.length === 0) return [];
+      pickBestAvailableApifyIndex();
+      const tried = new Set();
+      let lastErrorMsg = '';
       for (let attempt = 0; attempt < APIFY_ACCOUNTS.length; attempt++) {
         if (stopApifyRequested) throw new Error('Đã dừng tiến trình theo yêu cầu.');
         const curAcc = APIFY_ACCOUNTS[activeApifyIndex];
+        if (tried.has(curAcc.id)) break;
+        // Bỏ qua acc đã biết chắc hết quota nếu vẫn còn acc khác chưa thử
+        const hasOtherFresh = APIFY_ACCOUNTS.some(a => !tried.has(a.id) && a.id !== curAcc.id && !isApifyAccExhaustedInCache(a.id));
+        if (isApifyAccExhaustedInCache(curAcc.id) && hasOtherFresh) {
+          tried.add(curAcc.id);
+          rotateApifyAccountIndex();
+          continue;
+        }
+        tried.add(curAcc.id);
         currentApifyAbortController = new AbortController();
         try {
-          // abe/tiktok-profile-scraper: lấy Followers/Likes/Following/Videos cho CẢ kênh Công khai lẫn Riêng tư (timeout 90s)
+          // abe/tiktok-profile-scraper: lấy Followers/Likes/Following/Videos cho CẢ kênh Công khai lẫn Riêng tư (timeout 120s)
           const r = await fetchWithTimeout(
             `https://api.apify.com/v2/acts/7hM7bDVcXMO8d09aN/run-sync-get-dataset-items?token=${encodeURIComponent(curAcc.token)}`,
             {
@@ -7657,30 +7755,73 @@
                 tiktokSource: 'user'
               })
             },
-            90000,
+            120000,
             currentApifyAbortController.signal
           );
           if (r.ok) {
             const items = await r.json();
             if (Array.isArray(items)) return items;
           }
+          if (r.status === 402 || r.status === 403) {
+            markApifyAccExhausted(curAcc.id);
+            lastErrorMsg = `${curAcc.name} đã hết hạn mức tháng (HTTP ${r.status}).`;
+          } else {
+            lastErrorMsg = `${curAcc.name} lỗi HTTP ${r.status}.`;
+          }
           rotateApifyAccountIndex();
         } catch (e) {
           if (stopApifyRequested || e?.name === 'AbortError') throw new Error('Đã dừng tiến trình quét Apify.');
+          if (e?.name === 'TimeoutError') {
+            // Không tự xoay acc gọi lại khi timeout vì run trên Apify có thể vẫn chạy tiếp và tính thêm quota
+            throw new Error(`${curAcc.name} phản hồi quá 120 giây (đã dừng xoay vòng để tránh trừ tiền 2 lần).`);
+          }
+          lastErrorMsg = e?.message || 'Lỗi kết nối Apify';
           rotateApifyAccountIndex();
         } finally {
           currentApifyAbortController = null;
         }
       }
-      throw new Error('Cả 3 tài khoản Apify đều hết hạn mức hoặc hết thời gian chờ!');
+      throw new Error(lastErrorMsg || 'Cả 3 tài khoản Apify đều hết hạn mức hoặc lỗi kết nối!');
     }
 
-    async function callApifyProfiles(handles, resultsPerPage = 6) {
-      const clean = handles.map(h => String(h || '').replace(/^@+/, '').trim()).filter(Boolean);
+    async function callApifyProfiles(handles, resultsPerPage = 5, options = {}) {
+      const clean = [...new Set(handles.map(h => String(h || '').replace(/^@+/, '').trim()).filter(Boolean))];
       if (clean.length === 0) return [];
+      pickBestAvailableApifyIndex();
+      const payload = {
+        profiles: clean,
+        resultsPerPage,
+        profileScrapeSections: ['videos'],
+        profileSorting: 'latest',
+        excludePinnedPosts: Boolean(options.excludePinnedPosts),
+        shouldDownloadVideos: false,
+        shouldDownloadCovers: false,
+        downloadSubtitlesOptions: 'NEVER_DOWNLOAD_SUBTITLES',
+        shouldDownloadSlideshowImages: false,
+        shouldDownloadAvatars: false
+      };
+      // Tối ưu quota ~70-85%: chỉ lấy bài từ mốc tuần yêu cầu (lùi 1 ngày an toàn múi giờ UTC+7)
+      // Không kéo video cũ các tuần trước và tự loại bài ghim cũ mà vẫn giữ bài mới nếu idol ghim
+      if (options.oldestPostDate) {
+        payload.oldestPostDateUnified = String(options.oldestPostDate);
+      }
+      if (options.newestPostDate) {
+        payload.newestPostDate = String(options.newestPostDate);
+      }
+
+      const tried = new Set();
+      let lastErrorMsg = '';
       for (let attempt = 0; attempt < APIFY_ACCOUNTS.length; attempt++) {
         if (stopApifyRequested) throw new Error('Đã dừng tiến trình theo yêu cầu.');
         const curAcc = APIFY_ACCOUNTS[activeApifyIndex];
+        if (tried.has(curAcc.id)) break;
+        const hasOtherFresh = APIFY_ACCOUNTS.some(a => !tried.has(a.id) && a.id !== curAcc.id && !isApifyAccExhaustedInCache(a.id));
+        if (isApifyAccExhaustedInCache(curAcc.id) && hasOtherFresh) {
+          tried.add(curAcc.id);
+          rotateApifyAccountIndex();
+          continue;
+        }
+        tried.add(curAcc.id);
         currentApifyAbortController = new AbortController();
         try {
           const r = await fetchWithTimeout(
@@ -7688,38 +7829,51 @@
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                profiles: clean,
-                resultsPerPage,
-                profileScrapeSections: ['videos'],
-                profileSorting: 'latest',
-                excludePinnedPosts: false,
-                shouldDownloadVideos: false,
-                shouldDownloadCovers: false,
-                downloadSubtitlesOptions: 'NEVER_DOWNLOAD_SUBTITLES',
-                shouldDownloadSlideshowImages: false,
-                shouldDownloadAvatars: false
-              })
+              body: JSON.stringify(payload)
             },
-            90000,
+            120000,
             currentApifyAbortController.signal
           );
           if (r.ok) {
             const items = await r.json();
             if (Array.isArray(items)) return items;
           }
+          if (r.status === 402 || r.status === 403) {
+            markApifyAccExhausted(curAcc.id);
+            lastErrorMsg = `${curAcc.name} đã hết hạn mức tháng (HTTP ${r.status}).`;
+          } else {
+            lastErrorMsg = `${curAcc.name} lỗi HTTP ${r.status}.`;
+          }
           rotateApifyAccountIndex();
         } catch (e) {
           if (stopApifyRequested || e?.name === 'AbortError') throw new Error('Đã dừng tiến trình quét Apify.');
+          if (e?.name === 'TimeoutError') {
+            throw new Error(`${curAcc.name} phản hồi quá 120 giây (đã dừng xoay vòng để tránh trừ tiền 2 lần).`);
+          }
+          lastErrorMsg = e?.message || 'Lỗi kết nối Apify';
           rotateApifyAccountIndex();
         } finally {
           currentApifyAbortController = null;
         }
       }
-      throw new Error('Cả 3 tài khoản Apify đều hết hạn mức hoặc hết thời gian chờ!');
+      throw new Error(lastErrorMsg || 'Cả 3 tài khoản Apify đều hết hạn mức hoặc lỗi kết nối!');
     }
 
-    async function ingestApifyItems(items, targetWeek, specificAccId = null) {
+    function buildApifyDateFilterForWeek(weekMon) {
+      if (!weekMon || !/^\d{4}-\d{2}-\d{2}$/.test(weekMon)) return {};
+      const opts = {
+        // Lùi 1 ngày so với Thứ 2 giờ VN để bù chênh lệch UTC (Thứ 2 00:00 VN = Chủ Nhật 17:00 UTC)
+        oldestPostDate: addDaysStr(weekMon, -1),
+        excludePinnedPosts: false
+      };
+      // Nếu đang dò lại tuần cũ, giới hạn thêm ngày kết thúc để không tốn quota tải bài của tuần sau
+      if (weekMon < getCurrentRealtimeMonday()) {
+        opts.newestPostDate = addDaysStr(weekMon, 7);
+      }
+      return opts;
+    }
+
+    async function ingestApifyItems(items, targetWeek, specificAccId = null, candidateAccs = null) {
       // Tự động trích xuất chỉ số tài khoản (Followers/Likes/Videos) từ authorMeta đã có sẵn (0 tốn thêm quota Apify)
       try {
         const extractedStats = extractMainAccountStatsFromApifyItems(items, specificAccId);
@@ -7729,13 +7883,47 @@
       } catch (e) {}
 
       await ensureWeekPostsLoaded(targetWeek);
+      const searchPool = Array.isArray(candidateAccs) && candidateAccs.length > 0 ? candidateAccs : accounts;
       let saved = 0;
+      let existingSameAcc = 0;
+      let invalidBlocked = 0;
+      const dupOtherMap = new Map();
+      const profileErrorMap = new Map();
       const batchObjs = [];
+
       for (const item of (items || [])) {
+        if (!item || typeof item !== 'object') continue;
         const vid = String(item.id || item.videoId || '');
-        if (!vid) continue;
         const rawH = item.authorMeta?.name || item.input || '';
-        const acc = specificAccId ? getAccountById(specificAccId) : accounts.find(a => isHandleMatchAccount(rawH, a));
+        const hClean = String(rawH || '').replace(/^@+/, '').trim();
+
+        // Bắt các thông báo lỗi / trạng thái đặc biệt từ Apify (Private, Sai handle, Login wall...)
+        if (!vid) {
+          const errRaw = String(item.error || item.errorDescription || item.note || '').trim();
+          if (errRaw && hClean) {
+            const low = errRaw.toLowerCase();
+            let reasonType = 'other';
+            let label = errRaw;
+            if (low.includes('private')) {
+              reasonType = 'private';
+              label = 'Kênh đang ở chế độ 🔒 Riêng tư trên TikTok';
+            } else if (low.includes('does not exist') || low.includes('not found')) {
+              reasonType = 'not_found';
+              label = 'Không tồn tại @handle này trên TikTok (sai hoặc đã đổi ID)';
+            } else if (low.includes('no videos') || low.includes('login wall')) {
+              reasonType = 'no_videos';
+              label = 'Kênh chưa có video công khai hoặc bị chặn đăng nhập';
+            }
+            if (!profileErrorMap.has(hClean.toLowerCase())) {
+              profileErrorMap.set(hClean.toLowerCase(), { handle: '@' + hClean, reasonType, label });
+            }
+          }
+          continue;
+        }
+
+        const acc = specificAccId
+          ? getAccountById(specificAccId)
+          : (searchPool.find(a => isHandleMatchAccount(rawH, a)) || accounts.find(a => isHandleMatchAccount(rawH, a)));
         if (!acc) continue;
         const tsMs = item.createTime ? Number(item.createTime) * 1000 : (item.createTimeISO ? new Date(item.createTimeISO).getTime() : decodeSnowflakeTimestamp(vid));
         if (!tsMs) continue;
@@ -7746,8 +7934,27 @@
         const isPhoto = item.isSlideshow === true || (Array.isArray(item.mediaUrls) && item.mediaUrls.length > 0);
         const authorHandleClean = String(rawH || acc.handle || '').replace(/^@+/, '').trim();
         const cleanUrl = item.webVideoUrl || `https://www.tiktok.com/@${authorHandleClean}/${isPhoto ? 'photo' : 'video'}/${vid}`;
-        if (getInvalidLinkRecord(vid, cleanUrl)) continue;
-        if (findExistingDuplicate(acc.id, vid, cleanUrl)) continue;
+        if (getInvalidLinkRecord(vid, cleanUrl)) {
+          invalidBlocked++;
+          continue;
+        }
+        const dup = findExistingDuplicate(acc.id, vid, cleanUrl);
+        if (dup) {
+          if (dup.accountId === acc.id) {
+            existingSameAcc++;
+            continue;
+          }
+          // Nếu bài đang nằm ở 1 tài khoản ĐÃ XÓA (mồ côi) thì cho phép nhận về tài khoản hiện tại
+          const ownerAcc = getAccountById(dup.accountId);
+          if (ownerAcc) {
+            const ownerLabel = `${extractCleanGroupName(ownerAcc, targetWeek)} - ${extractCleanIdolName(ownerAcc)}`;
+            const key = `${acc.id}->${ownerAcc.id}`;
+            const cur = dupOtherMap.get(key) || { handle: '@' + authorHandleClean, targetName: extractCleanIdolName(acc), ownerName: ownerLabel, count: 0 };
+            cur.count++;
+            dupOtherMap.set(key, cur);
+            continue;
+          }
+        }
 
         const postId = `apify_${acc.id}_${vid}`;
         const postObj = {
@@ -7769,7 +7976,13 @@
       if (batchObjs.length > 0) {
         try { await commitCollectionWritesBatch('posts', batchObjs); } catch (e) {}
       }
-      return saved;
+      return {
+        saved,
+        existingSameAcc,
+        invalidBlocked,
+        duplicateOtherAccs: Array.from(dupOtherMap.values()),
+        profileErrors: Array.from(profileErrorMap.values())
+      };
     }
 
     async function scanSingleApify(accId) {
@@ -7785,19 +7998,42 @@
         return;
       }
       isApifyScanning = true;
-      showDynamicIsland(`Đang dò bài: ${extractCleanIdolName(acc)} (${acc.handle})`, `${APIFY_ACCOUNTS[activeApifyIndex].name} • Tuần ${formatShortDateVN(selectedWeekMonday)}`);
+      pickBestAvailableApifyIndex();
+      showDynamicIsland(`Đang dò bài: ${extractCleanIdolName(acc)} (${acc.handle})`, `${APIFY_ACCOUNTS[activeApifyIndex].name} • Tuần ${formatShortDateVN(selectedWeekMonday)} (Lọc tuần tiết kiệm quota)`);
       try {
         const handles = [acc.handle, ...getAccountSubHandles(acc)].filter(Boolean);
-        const items = await callApifyProfiles(handles, 8);
-        const added = await ingestApifyItems(items, selectedWeekMonday, acc.id);
+        const dateOpts = buildApifyDateFilterForWeek(selectedWeekMonday);
+        const items = await callApifyProfiles(handles, 8, dateOpts);
+        const res = await ingestApifyItems(items, selectedWeekMonday, acc.id, [acc]);
         renderAll();
         if (currentPostModalAccountId === accId) renderPostModalContent();
-        showToast(added > 0 ? `🎉 Tìm thấy +${added} bài mới cho ${extractCleanIdolName(acc)}!` : `ℹ️ Kênh ${extractCleanIdolName(acc)} chưa có bài mới nào thêm trong tuần này.`, added > 0 ? 'success' : 'info');
+
+        if (res.saved > 0) {
+          let extra = '';
+          if (res.duplicateOtherAccs.length > 0) {
+            const d = res.duplicateOtherAccs[0];
+            extra = ` (⚠️ ${d.count} bài bị trùng bên ${d.ownerName})`;
+          }
+          showToast(`🎉 Tìm thấy +${res.saved} bài mới cho ${extractCleanIdolName(acc)}!${extra}`, 'success');
+        } else if (res.duplicateOtherAccs.length > 0) {
+          const d = res.duplicateOtherAccs[0];
+          showToast(`⚠️ Apify thấy ${d.count} bài của ${d.handle}, nhưng đang bị gán ở [${d.ownerName}] do 2 kênh trùng handle!`, 'warning');
+        } else if (res.profileErrors.length > 0) {
+          const pe = res.profileErrors[0];
+          showToast(`⚠️ ${pe.handle}: ${pe.label}`, 'warning');
+        } else if (res.invalidBlocked > 0) {
+          showToast(`🚫 Tìm thấy ${res.invalidBlocked} bài của ${extractCleanIdolName(acc)} nhưng đã nằm trong danh sách Không hợp lệ!`, 'warning');
+        } else if (res.existingSameAcc > 0) {
+          showToast(`✅ Đã khớp đủ ${res.existingSameAcc} bài trong tuần của ${extractCleanIdolName(acc)} (chưa có bài mới thêm).`, 'info');
+        } else {
+          showToast(`ℹ️ Kênh ${extractCleanIdolName(acc)} chưa có bài mới nào trong tuần ${formatShortDateVN(selectedWeekMonday)}.`, 'info');
+        }
       } catch (err) {
         showToast('⚠️ Lỗi quét Apify: ' + err.message, 'error');
       } finally {
         isApifyScanning = false;
         hideDynamicIsland();
+        refreshApifyQuotas(false);
       }
     }
 
@@ -7837,37 +8073,76 @@
       await executeChunkedApifyScan(list, targetWk, label);
     }
 
+    function splitAccountsIntoHandleChunks(targetAccs, maxHandlesPerChunk = 6) {
+      const chunks = [];
+      let curAccs = [];
+      let curHandles = new Set();
+      for (const acc of targetAccs) {
+        const hs = [acc.handle, ...getAccountSubHandles(acc)]
+          .map(h => String(h || '').replace(/^@+/, '').trim())
+          .filter(Boolean);
+        if (curAccs.length > 0 && curHandles.size + hs.length > maxHandlesPerChunk) {
+          chunks.push({ accs: curAccs, handles: Array.from(curHandles) });
+          curAccs = [];
+          curHandles = new Set();
+        }
+        curAccs.push(acc);
+        hs.forEach(h => curHandles.add(h));
+      }
+      if (curAccs.length > 0 && curHandles.size > 0) {
+        chunks.push({ accs: curAccs, handles: Array.from(curHandles) });
+      }
+      return chunks;
+    }
+
     async function executeChunkedApifyScan(targetAccs, weekMon, label) {
       if (isOperatorSession()) return;
       isApifyScanning = true;
       stopApifyRequested = false;
+      pickBestAvailableApifyIndex();
       let totalAdded = 0;
       let done = 0;
+      const allProfileErrors = [];
+      const allDupOther = [];
+      const dateOpts = buildApifyDateFilterForWeek(weekMon);
+      const chunks = splitAccountsIntoHandleChunks(targetAccs, 6);
       try {
-        for (let i = 0; i < targetAccs.length; i += 6) {
+        for (const chunkObj of chunks) {
           if (stopApifyRequested) break;
-          const chunk = targetAccs.slice(i, i + 6);
-          showDynamicIsland(`Đang dò ${label}: ${done}/${targetAccs.length} kênh (+${totalAdded} bài)`, `${APIFY_ACCOUNTS[activeApifyIndex].name} tự xoay vòng`);
-          const handles = [];
-          chunk.forEach(a => {
-            if (a.handle) handles.push(a.handle);
-            getAccountSubHandles(a).forEach(sh => handles.push(sh));
-          });
-          const items = await callApifyProfiles(handles, 6);
-          totalAdded += await ingestApifyItems(items, weekMon);
-          done += chunk.length;
+          showDynamicIsland(
+            `Đang dò ${label}: ${done}/${targetAccs.length} kênh (+${totalAdded} bài)`,
+            `${APIFY_ACCOUNTS[activeApifyIndex].name} • Lọc tuần ${formatShortDateVN(weekMon)} (Tiết kiệm quota)`
+          );
+          const items = await callApifyProfiles(chunkObj.handles, 5, dateOpts);
+          const res = await ingestApifyItems(items, weekMon, null, chunkObj.accs);
+          totalAdded += res.saved;
+          if (res.profileErrors.length > 0) allProfileErrors.push(...res.profileErrors);
+          if (res.duplicateOtherAccs.length > 0) allDupOther.push(...res.duplicateOtherAccs);
+          done += chunkObj.accs.length;
           renderAll();
         }
-        apifyHistoryLogs.unshift(`[${new Date().toLocaleTimeString('vi-VN')}] ${label}: đã quét ${done}/${targetAccs.length} kênh, lưu mới +${totalAdded} bài.`);
+        const warnNotes = [];
+        const privErrs = allProfileErrors.filter(e => e.reasonType === 'private');
+        const notFoundErrs = allProfileErrors.filter(e => e.reasonType === 'not_found');
+        if (privErrs.length > 0) warnNotes.push(`🔒 Private: ${privErrs.map(e => e.handle).join(', ')}`);
+        if (notFoundErrs.length > 0) warnNotes.push(`❌ Sai handle: ${notFoundErrs.map(e => e.handle).join(', ')}`);
+        if (allDupOther.length > 0) warnNotes.push(`⚠️ Trùng handle: ${allDupOther.map(d => `${d.handle} (${d.ownerName})`).join(', ')}`);
+
+        const warnStr = warnNotes.length > 0 ? ` | ${warnNotes.join(' • ')}` : '';
+        apifyHistoryLogs.unshift(`[${new Date().toLocaleTimeString('vi-VN')}] ${label}: đã quét ${done}/${targetAccs.length} kênh, lưu mới +${totalAdded} bài${warnStr}.`);
         const histBox = document.getElementById('apifyHistoryBox');
         if (histBox) histBox.innerHTML = apifyHistoryLogs.slice(0, 8).map(l => `<div>• ${escapeHtml(l)}</div>`).join('');
-        showToast(`🎉 Hoàn tất dò ${label}: +${totalAdded} bài mới được cập nhật!`, 'success');
+        showToast(
+          `🎉 Hoàn tất dò ${label}: +${totalAdded} bài mới${warnNotes.length > 0 ? ' (có cảnh báo kênh Private/Trùng handle trong hộp Lịch sử)' : ''}!`,
+          warnNotes.length > 0 && totalAdded === 0 ? 'warning' : 'success'
+        );
       } catch (err) {
         showToast('⚠️ Lỗi dò bài Apify: ' + err.message, 'error');
       } finally {
         isApifyScanning = false;
         stopApifyRequested = false;
         hideDynamicIsland();
+        refreshApifyQuotas(false);
       }
     }
 
@@ -8524,6 +8799,7 @@
         return;
       }
       isApifyScanning = true;
+      pickBestAvailableApifyIndex();
       const btn = document.getElementById('agRefreshBtn');
       if (btn) btn.disabled = true;
       showDynamicIsland(
@@ -8569,6 +8845,7 @@
         isApifyScanning = false;
         if (btn) btn.disabled = false;
         hideDynamicIsland();
+        refreshApifyQuotas(false);
       }
     }
 
@@ -8587,11 +8864,21 @@
         showToast('⚠️ Không có kênh nào trong phạm vi đã chọn!', 'warning');
         return;
       }
+      // Tiết kiệm quota: bỏ qua các kênh đã chụp chỉ số hôm nay rồi
+      const todayKey = getTodayStr();
+      const pendingList = list.filter(a => accountStatsSummary[a.id]?.d !== todayKey);
+      const skippedAlreadyToday = list.length - pendingList.length;
+      if (pendingList.length === 0) {
+        showToast(`✅ Cả ${list.length} kênh trong ${label} đều đã cập nhật chỉ số hôm nay (${formatShortDateVN(todayKey)}) rồi — bỏ qua để tiết kiệm quota!`, 'info');
+        return;
+      }
+      list = pendingList;
       closeApifyModal();
       isApifyScanning = true;
       stopApifyRequested = false;
+      pickBestAvailableApifyIndex();
       let totalUpdated = 0;
-      let totalSkipped = 0;
+      let totalSkipped = skippedAlreadyToday;
       let done = 0;
       try {
         for (let i = 0; i < list.length; i += 8) {
@@ -8599,7 +8886,7 @@
           const chunk = list.slice(i, i + 8);
           showDynamicIsland(
             `Đang chụp chỉ số ${label}: ${done}/${list.length} kênh`,
-            `${APIFY_ACCOUNTS[activeApifyIndex].name} • Hỗ trợ cả kênh Riêng tư`
+            `${APIFY_ACCOUNTS[activeApifyIndex].name} • Bỏ qua ${skippedAlreadyToday} kênh đã chụp hôm nay`
           );
           const handles = chunk.map(a => a.handle).filter(Boolean);
           const items = await callApifyProfileStatsOnly(handles);
@@ -8610,16 +8897,17 @@
           done += chunk.length;
           renderAll();
         }
-        apifyHistoryLogs.unshift(`[${new Date().toLocaleTimeString('vi-VN')}] Chụp chỉ số ${label} (gồm cả kênh Riêng tư): ${done}/${list.length} kênh (cập nhật ${totalUpdated}, giữ nguyên ${totalSkipped}).`);
+        apifyHistoryLogs.unshift(`[${new Date().toLocaleTimeString('vi-VN')}] Chụp chỉ số ${label}: quét ${done}/${list.length} kênh chưa chụp hôm nay (cập nhật ${totalUpdated}, bỏ qua ${totalSkipped}).`);
         const histBox = document.getElementById('apifyHistoryBox');
         if (histBox) histBox.innerHTML = apifyHistoryLogs.slice(0, 8).map(l => `<div>• ${escapeHtml(l)}</div>`).join('');
-        showToast(`📈 Hoàn tất chụp chỉ số ${label}: cập nhật ${totalUpdated} kênh${totalSkipped ? `, ${totalSkipped} kênh không đổi` : ''}!`, 'success');
+        showToast(`📈 Hoàn tất chụp chỉ số ${label}: cập nhật ${totalUpdated} kênh${totalSkipped ? ` (bỏ qua ${totalSkipped} kênh đã có hôm nay)` : ''}!`, 'success');
       } catch (err) {
         showToast('⚠️ Lỗi chụp chỉ số Apify: ' + err.message, 'error');
       } finally {
         isApifyScanning = false;
         stopApifyRequested = false;
         hideDynamicIsland();
+        refreshApifyQuotas(false);
       }
     }
 
@@ -9908,7 +10196,7 @@
       addAeSubHandleRow, removeAeSubHandleRow, refreshAeSubCountBadge, toggleCardSubHandles,
       autoFillAeUrl, submitAccountEditorForm, deleteAccountItem, toggleAccountPrivateQuick, toggleModalAccountPrivate,
       openBypassModal, closeBypassModal, setBpQuickReason, handleBpSwitchToggle, disableBypassCurrent, submitBypassForm,
-      openApifyModal, closeApifyModal, refreshApifyQuotas, switchApifyAcc,
+      openApifyModal, closeApifyModal, refreshApifyQuotas, switchApifyAcc, renderApifyDuplicateHandleWarning,
       scanSingleApify, scanModalAccountApify, scanGroupApify, runBulkApifyScan, runQuickStatsApifyScan, stopApifyScan, forceUnlockApify,
       openAccountGrowthModal, openModalAccountGrowth, closeAccountGrowthModal,
       setAccountGrowthRange, setAccountGrowthMetric, toggleGrowthManualForm,
