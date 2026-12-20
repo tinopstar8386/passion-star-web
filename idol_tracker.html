@@ -2269,7 +2269,7 @@
 
         <!-- RIGHT: FOCUSED PRIMARY ACTIONS -->
         <div class="tb-right">
-          <button type="button" id="topApifyOpenBtn" class="c-btn c-btn-cyan admin-only" onclick="openApifyModal()" title="Tự động dò bài TikTok qua 3 tài khoản Apify">
+          <button type="button" id="topApifyOpenBtn" class="c-btn c-btn-cyan admin-only" onclick="openApifyModal()" title="Tự động dò bài TikTok qua nhiều tài khoản Apify tự xoay vòng">
             <span id="topApifyStatusDot" style="width:7px;height:7px;border-radius:50%;background:#10b981;flex-shrink:0;"></span>
             <i id="topApifyIcon" class="fa-solid fa-wand-magic-sparkles"></i>
             <span>Dò Bài Apify</span>
@@ -2411,6 +2411,9 @@
             </section>
           </div>
         </div>
+
+        <!-- BANNER CẢNH BÁO TRÙNG TÊN / TRÙNG @HANDLE (CHỈ ADMIN) -->
+        <div id="globalDuplicateBanner" class="admin-only hidden" style="padding:10px 14px;border-radius:13px;background:rgba(244,63,94,0.1);border:1px solid rgba(244,63,94,0.38);color:var(--text-primary);font-size:0.76rem;line-height:1.5;display:flex;flex-direction:column;gap:6px;"></div>
 
         <!-- VIEW 1: BOARD (GROUP HUBS & IDOL CARDS) -->
         <section id="view_board" style="display:flex;flex-direction:column;gap:14px;"></section>
@@ -2733,7 +2736,7 @@
         <div id="aeNewGroupBox" class="c-collapse flex-slot-13">
           <div class="c-collapse-inner">
             <div style="background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.3);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
-              <input type="text" id="aeCustomGroupName" class="c-input" placeholder="Nhập tên nhóm mới * (VD: Miracle)">
+              <input type="text" id="aeCustomGroupName" class="c-input" placeholder="Nhập tên nhóm mới * (VD: Miracle)" oninput="checkAeLiveConflicts()">
               <input type="text" id="aeCustomGroupTitle" class="c-input" style="height:34px;" placeholder="Tiêu đề nhóm (Tùy chọn, VD: TEAM MIRACLE)">
             </div>
           </div>
@@ -2742,7 +2745,7 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <div>
             <label id="aeNameLabel" class="c-field-label">Tên Idol *</label>
-            <input type="text" id="aeName" required class="c-input" placeholder="VD: Dolia">
+            <input type="text" id="aeName" required class="c-input" placeholder="VD: Dolia" oninput="checkAeLiveConflicts()">
           </div>
           <div>
             <label class="c-field-label">Áp Dụng Từ Tuần</label>
@@ -2797,12 +2800,20 @@
           </div>
         </div>
 
-        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;">
-          <button type="button" class="c-btn" onclick="closeAccountEditorModal()">Hủy</button>
-          <button type="submit" class="c-btn c-btn-primary">
-            <i class="fa-solid fa-floppy-disk"></i>
-            <span>Lưu Tài Khoản</span>
+        <div id="aeConflictBox" class="hidden" style="padding:10px 12px;border-radius:11px;font-size:0.74rem;line-height:1.48;display:flex;flex-direction:column;gap:6px;"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:6px;">
+          <button type="button" id="aeDeleteBtn" class="c-btn c-btn-rose hidden" onclick="deleteAccountFromEditorModal()">
+            <i class="fa-solid fa-trash-can"></i>
+            <span>Xóa Kênh</span>
           </button>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-left:auto;">
+            <button type="button" class="c-btn" onclick="closeAccountEditorModal()">Hủy</button>
+            <button type="submit" id="aeSubmitBtn" class="c-btn c-btn-primary">
+              <i class="fa-solid fa-floppy-disk"></i>
+              <span>Lưu Tài Khoản</span>
+            </button>
+          </div>
         </div>
       </form>
     </div>
@@ -3144,9 +3155,9 @@
     </div>
   </div>
 
-  <!-- 4.7 MODAL TỰ ĐỘNG DÒ BÀI APIFY (3 TÀI KHOẢN XOAY VÒNG — CHỈ DÀNH CHO ADMIN) -->
+  <!-- 4.7 MODAL TỰ ĐỘNG DÒ BÀI APIFY (NHIỀU TÀI KHOẢN XOAY VÒNG — CHỈ DÀNH CHO ADMIN) -->
   <div id="apifyModal" class="c-modal-backdrop admin-only hidden" onclick="if(event.target===this)closeApifyModal()">
-    <div class="c-modal-card" style="max-width:660px;">
+    <div class="c-modal-card" style="max-width:680px;">
       <div style="padding:15px 20px;background:linear-gradient(135deg,rgba(6,182,212,0.16),rgba(99,102,241,0.16));border-bottom:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;">
         <div style="display:flex;align-items:center;gap:10px;">
           <div style="width:40px;height:40px;border-radius:12px;background:rgba(6,182,212,0.18);border:1px solid rgba(34,211,238,0.4);color:#22d3ee;display:flex;align-items:center;justify-content:center;font-size:1.1rem;">
@@ -3154,18 +3165,22 @@
           </div>
           <div>
             <div style="display:flex;align-items:center;gap:7px;">
-              <strong style="font-family:var(--font-display);font-size:0.98rem;">Tự Động Dò Bài TikTok (Apify 3 Acc)</strong>
+              <strong style="font-family:var(--font-display);font-size:0.98rem;">Tự Động Dò Bài TikTok (Apify)</strong>
               <span class="sb-pill" style="background:rgba(6,182,212,0.2);color:#22d3ee;">Auto-Rotate</span>
             </div>
-            <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">Quét video & photo mode mới nhất trong tuần, tự xoay vòng khi hết quota</div>
+            <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">Quét video & photo mode mới nhất trong tuần, hỗ trợ thêm không giới hạn acc xoay vòng</div>
           </div>
         </div>
         <button type="button" class="sb-icon-btn" onclick="closeApifyModal()"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="c-modal-body" style="display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <span class="c-field-label" style="margin:0;">Trạng Thái Quota 3 Tài Khoản Apify</span>
-          <div style="display:flex;gap:6px;">
+          <span id="apifyQuotaCountLabel" class="c-field-label" style="margin:0;">Trạng Thái Quota Tài Khoản Apify</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="c-btn c-btn-xs" style="border-color:rgba(16,185,129,0.45);color:#34d399;" onclick="toggleAddApifyAccForm()">
+              <i class="fa-solid fa-plus"></i>
+              <span>Thêm Acc Apify</span>
+            </button>
             <button type="button" class="c-btn c-btn-xs" onclick="forceUnlockApify()" title="Mở khóa nếu tiến trình mạng bị treo">
               <i class="fa-solid fa-unlock-keyhole" style="color:#fbbf24;"></i>
               <span>Mở khóa treo</span>
@@ -3176,8 +3191,45 @@
             </button>
           </div>
         </div>
+
+        <div id="apifyAddAccWrap" class="c-collapse">
+          <div class="c-collapse-inner">
+            <div style="padding:12px;border-radius:12px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.32);display:flex;flex-direction:column;gap:9px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong style="font-size:0.78rem;color:#34d399;display:flex;align-items:center;gap:6px;">
+                  <i class="fa-solid fa-key"></i>
+                  <span>Thêm Tài Khoản Apify Mới (Đồng bộ Firebase cho mọi máy Admin)</span>
+                </strong>
+                <button type="button" class="c-btn c-btn-xs" onclick="toggleAddApifyAccForm(false)">Đóng</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px;">
+                <div>
+                  <label class="c-field-label" style="font-size:0.65rem;">Tên gợi nhớ (để trống tự lấy từ Apify)</label>
+                  <input type="text" id="apifyNewAccName" class="c-input" style="height:34px;font-size:0.78rem;" placeholder="VD: Acc 4 (backup_1)">
+                </div>
+                <div>
+                  <label class="c-field-label" style="font-size:0.65rem;">Apify Personal API Token *</label>
+                  <div style="display:flex;gap:5px;">
+                    <input type="password" id="apifyNewAccToken" class="c-input mono" style="height:34px;font-size:0.76rem;flex:1;" placeholder="apify_api_xxxxxxxxxxxxxxxxxxxx" autocomplete="off">
+                    <button type="button" class="c-btn c-btn-xs" onclick="toggleApifyTokenVisibility()" title="Hiện / Ẩn token">
+                      <i id="apifyTokenEyeIcon" class="fa-solid fa-eye"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:0.67rem;color:var(--text-muted);">Lấy token tại <strong>console.apify.com → Settings → API &amp; Integrations</strong>. Hệ thống sẽ tự kiểm tra token sống &amp; số dư $ trước khi lưu.</span>
+                <button type="button" id="btnAddApifyAccSubmit" class="c-btn c-btn-sm c-btn-primary" onclick="addCustomApifyAccount()">
+                  <i class="fa-solid fa-circle-check"></i>
+                  <span>Kiểm tra &amp; Lưu Acc</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div id="apifyQuotaGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:8px;"></div>
-        <div id="apifyTotalQuotaText" style="font-size:0.72rem;color:var(--text-secondary);">💡 <em>Hệ thống có sẵn 3 tài khoản Apify dự phòng ($15.00/tháng), tự bỏ qua acc hết quota & lọc bài đúng tuần để tiết kiệm ~70% chi phí!</em></div>
+        <div id="apifyTotalQuotaText" style="font-size:0.72rem;color:var(--text-secondary);">💡 <em>Hệ thống tự động bỏ qua acc hết quota, xoay vòng sang acc còn số dư &amp; lọc bài đúng tuần để tiết kiệm ~70% chi phí!</em></div>
         <div id="apifyDuplicateHandleWarn" class="hidden" style="padding:9px 12px;border-radius:10px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.38);color:#fbbf24;font-size:0.72rem;line-height:1.45;"></div>
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -3427,11 +3479,45 @@
       }
     });
 
-    const APIFY_ACCOUNTS = [
-      { id: 1, name: 'Acc 1 (tinoo8386)', token: atob('YXBpZnlfYXBpX2YyM1Z5aWpoeU9ram5ub2NxVGxwbDlDUkMxNklpdzBoVnYzdg==') },
-      { id: 2, name: 'Acc 2 (viewable_org)', token: atob('YXBpZnlfYXBpX04wSGVNU2RlNXdtc09GVmFXV0hWUkFmdU1FSmM2dzM2dXV3Qw==') },
-      { id: 3, name: 'Acc 3 (virtuosic_gimlet)', token: atob('YXBpZnlfYXBpX1RCdDRSa3NiQ3FCZjdiTGNDR0tyMnRWdzQ5MGYxbDRxcVBRag==') }
+    const DEFAULT_APIFY_ACCOUNTS = [
+      { id: 1, name: 'Acc 1 (tinoo8386)', token: atob('YXBpZnlfYXBpX2YyM1Z5aWpoeU9ram5ub2NxVGxwbDlDUkMxNklpdzBoVnYzdg=='), isDefault: true },
+      { id: 2, name: 'Acc 2 (viewable_org)', token: atob('YXBpZnlfYXBpX04wSGVNU2RlNXdtc09GVmFXV0hWUkFmdU1FSmM2dzM2dXV3Qw=='), isDefault: true },
+      { id: 3, name: 'Acc 3 (virtuosic_gimlet)', token: atob('YXBpZnlfYXBpX1RCdDRSa3NiQ3FCZjdiTGNDR0tyMnRWdzQ5MGYxbDRxcVBRag=='), isDefault: true }
     ];
+    const APIFY_CUSTOM_ACCOUNTS_CACHE_KEY = 'ps_apify_custom_accounts_v1';
+    let customApifyAccounts = [];
+    const APIFY_ACCOUNTS = [...DEFAULT_APIFY_ACCOUNTS];
+    let isSavingAccountForm = false;
+
+    function rebuildApifyAccountsList() {
+      const seenTokens = new Set();
+      const merged = [];
+      for (const acc of DEFAULT_APIFY_ACCOUNTS) {
+        if (!acc?.token || seenTokens.has(acc.token)) continue;
+        seenTokens.add(acc.token);
+        merged.push(acc);
+      }
+      for (const raw of (Array.isArray(customApifyAccounts) ? customApifyAccounts : [])) {
+        if (!raw || typeof raw !== 'object') continue;
+        const tok = String(raw.token || '').trim();
+        if (!tok || seenTokens.has(tok)) continue;
+        seenTokens.add(tok);
+        merged.push({
+          id: String(raw.id || ('custom_' + computeHash32(tok))),
+          name: String(raw.name || `Acc ${merged.length + 1}`).trim(),
+          token: tok,
+          username: String(raw.username || '').trim(),
+          addedAt: Number(raw.addedAt) || 0,
+          isCustom: true
+        });
+      }
+      APIFY_ACCOUNTS.length = 0;
+      APIFY_ACCOUNTS.push(...merged);
+      if (activeApifyIndex < 0 || activeApifyIndex >= APIFY_ACCOUNTS.length) {
+        activeApifyIndex = 0;
+        try { localStorage.setItem('apify_active_account_index', '0'); } catch (e) {}
+      }
+    }
 
     // =========================================================================
     // STATE CHÍNH
@@ -5384,7 +5470,181 @@
 
     function renderAll() {
       renderSidebarAndStats();
+      renderGlobalDuplicateAccountsBanner();
       renderActiveView();
+    }
+
+    function normalizeIdolNameKey(nameStr) {
+      return String(nameStr || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function getAllNormalizedHandlesOfAccount(acc) {
+      if (!acc) return [];
+      const list = [];
+      const seen = new Set();
+      const mainH = normalizeTikTokHandle(acc.handle || '');
+      if (mainH) {
+        const k = mainH.replace(/^@+/, '').toLowerCase();
+        seen.add(k);
+        list.push({ key: k, display: mainH, isSub: false });
+      }
+      for (const sh of getAccountSubHandles(acc)) {
+        const k = sh.replace(/^@+/, '').toLowerCase();
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
+        list.push({ key: k, display: sh, isSub: true });
+      }
+      return list;
+    }
+
+    function findAccountConflicts({ editId = '', role = 'IDOL', groupName = '', idolName = '', handle = '', subHandles = [] }) {
+      const handleConflicts = [];
+      const nameConflicts = [];
+      const grpKey = String(groupName || '').trim().toUpperCase();
+      const targetNameKey = normalizeIdolNameKey(idolName);
+
+      const inputHandles = [];
+      const seenIn = new Set();
+      const normMain = normalizeTikTokHandle(handle || '');
+      if (normMain) {
+        const k = normMain.replace(/^@+/, '').toLowerCase();
+        seenIn.add(k);
+        inputHandles.push({ key: k, display: normMain, isSub: false });
+      }
+      for (const rawSub of (Array.isArray(subHandles) ? subHandles : [])) {
+        const nh = normalizeTikTokHandle(rawSub || '');
+        if (!nh) continue;
+        const k = nh.replace(/^@+/, '').toLowerCase();
+        if (!k || seenIn.has(k)) continue;
+        seenIn.add(k);
+        inputHandles.push({ key: k, display: nh, isSub: true });
+      }
+
+      for (const acc of accounts) {
+        if (!acc || (editId && acc.id === editId)) continue;
+        const accGrp = extractCleanGroupName(acc, selectedWeekMonday);
+        const accName = extractCleanIdolName(acc);
+        const accLabel = acc.role === 'GROUP' ? `${accGrp} (Kênh Nhóm)` : `${accGrp} - ${accName}`;
+
+        // 1. Kiểm tra trùng ID TikTok (@handle chính hoặc phụ)
+        const accHandles = getAllNormalizedHandlesOfAccount(acc);
+        for (const ih of inputHandles) {
+          const hit = accHandles.find(ah => ah.key === ih.key);
+          if (hit) {
+            handleConflicts.push({
+              handle: ih.display,
+              inputIsSub: ih.isSub,
+              existingIsSub: hit.isSub,
+              accId: acc.id,
+              accLabel,
+              accHandle: acc.handle
+            });
+          }
+        }
+
+        // 2. Kiểm tra trùng Tên Idol / Kênh Nhóm
+        if (role === 'IDOL' && acc.role === 'IDOL' && targetNameKey) {
+          const existingNameKey = normalizeIdolNameKey(accName);
+          if (existingNameKey && existingNameKey === targetNameKey) {
+            nameConflicts.push({
+              accId: acc.id,
+              accLabel,
+              accHandle: acc.handle,
+              sameGroup: accGrp.toUpperCase() === grpKey
+            });
+          }
+        } else if (role === 'GROUP' && acc.role === 'GROUP' && grpKey && accGrp.toUpperCase() === grpKey) {
+          nameConflicts.push({
+            accId: acc.id,
+            accLabel,
+            accHandle: acc.handle,
+            sameGroup: true
+          });
+        }
+      }
+
+      return { handleConflicts, nameConflicts };
+    }
+
+    function renderGlobalDuplicateAccountsBanner() {
+      const box = document.getElementById('globalDuplicateBanner');
+      if (!box) return;
+      if (isOperatorSession()) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+
+      const byHandle = new Map();
+      const byName = new Map();
+      for (const a of accounts) {
+        if (!a) continue;
+        for (const hObj of getAllNormalizedHandlesOfAccount(a)) {
+          if (!byHandle.has(hObj.key)) byHandle.set(hObj.key, []);
+          const arr = byHandle.get(hObj.key);
+          if (!arr.some(x => x.id === a.id)) arr.push(a);
+        }
+        if (a.role === 'IDOL') {
+          const nk = normalizeIdolNameKey(extractCleanIdolName(a));
+          if (nk) {
+            if (!byName.has(nk)) byName.set(nk, []);
+            byName.get(nk).push(a);
+          }
+        }
+      }
+
+      const handleIssues = [];
+      for (const [hk, list] of byHandle.entries()) {
+        if (list.length > 1) handleIssues.push({ handle: '@' + hk, list });
+      }
+      const nameIssues = [];
+      for (const [nk, list] of byName.entries()) {
+        if (list.length > 1) {
+          // Không lặp lại nếu cặp này đã hiện ở trùng handle giống hệt
+          const idsSig = list.map(x => x.id).sort().join('|');
+          const alreadyInHandle = handleIssues.some(hi => hi.list.map(x => x.id).sort().join('|') === idsSig);
+          if (!alreadyInHandle) {
+            nameIssues.push({ name: extractCleanIdolName(list[0]), list });
+          }
+        }
+      }
+
+      if (handleIssues.length === 0 && nameIssues.length === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+
+      const renderChips = (list) => list.map(a => {
+        const g = extractCleanGroupName(a, selectedWeekMonday);
+        const n = extractCleanIdolName(a);
+        const wkNote = a.startWeek ? ` (từ ${formatShortDateVN(a.startWeek)})` : '';
+        return `<button type="button" class="c-btn c-btn-xs" style="height:22px;padding:0 7px;font-size:0.68rem;border-color:rgba(244,63,94,0.45);" onclick="openAccountEditorModal('${escapeHtml(a.id)}')" title="Bấm để mở sửa hoặc xóa bản ghi thừa">${escapeHtml(g)} - ${escapeHtml(n)}${escapeHtml(wkNote)} ✏️</button>`;
+      }).join(' ');
+
+      const lines = [];
+      for (const hi of handleIssues) {
+        lines.push(`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>🚫 <strong>Trùng ID TikTok</strong> <code style="color:#fb7185;">${escapeHtml(hi.handle)}</code> (gây lỗi dò bài &amp; tốn quota Apify):</span> ${renderChips(hi.list)}</div>`);
+      }
+      for (const ni of nameIssues) {
+        lines.push(`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>⚠️ <strong>Trùng tên Idol</strong> <strong>${escapeHtml(ni.name)}</strong>:</span> ${renderChips(ni.list)}</div>`);
+      }
+
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <strong style="color:#fb7185;font-size:0.78rem;"><i class="fa-solid fa-triangle-exclamation"></i> Cảnh báo dữ liệu kênh đang bị trùng lặp (${handleIssues.length} trùng ID TikTok${nameIssues.length ? `, ${nameIssues.length} trùng tên` : ''})</strong>
+          <span style="font-size:0.68rem;color:var(--text-muted);">Bấm vào từng thẻ để sửa/xóa bản ghi thừa</span>
+        </div>
+        ${lines.join('')}
+      `;
     }
 
     // =========================================================================
@@ -7064,6 +7324,54 @@
       const list = collectAeSubHandles();
       badge.textContent = `${list.length} kênh phụ`;
       badge.className = `sb-pill ${list.length > 0 ? 'done' : ''}`;
+      checkAeLiveConflicts();
+    }
+
+    function checkAeLiveConflicts() {
+      const box = document.getElementById('aeConflictBox');
+      if (!box) return { handleConflicts: [], nameConflicts: [] };
+      const editId = document.getElementById('aeId')?.value || '';
+      const role = document.getElementById('aeRole')?.value || 'IDOL';
+      let grp = document.getElementById('aeGroup')?.value || '';
+      if (grp === '__NEW__') grp = document.getElementById('aeCustomGroupName')?.value.trim() || '';
+      const nameVal = document.getElementById('aeName')?.value.trim() || '';
+      const handle = normalizeTikTokHandle(document.getElementById('aeHandle')?.value || '');
+      const subHandles = collectAeSubHandles(handle);
+
+      const conflicts = findAccountConflicts({ editId, role, groupName: grp, idolName: nameVal, handle, subHandles });
+      const { handleConflicts, nameConflicts } = conflicts;
+      const prevAllowChecked = Boolean(document.getElementById('aeAllowDupNameCheck')?.checked);
+
+      if (handleConflicts.length === 0 && nameConflicts.length === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return conflicts;
+      }
+
+      const isBlocking = handleConflicts.length > 0;
+      box.classList.remove('hidden');
+      box.style.background = isBlocking ? 'rgba(244,63,94,0.12)' : 'rgba(245,158,11,0.12)';
+      box.style.border = isBlocking ? '1px solid rgba(244,63,94,0.45)' : '1px solid rgba(245,158,11,0.45)';
+      box.style.color = isBlocking ? '#fda4af' : '#fcd34d';
+
+      const rows = [];
+      for (const hc of handleConflicts) {
+        rows.push(`<div>🚫 <strong>Trùng ID TikTok <code>${escapeHtml(hc.handle)}</code></strong> — đã được gắn cho kênh <strong>${escapeHtml(hc.accLabel)}</strong>${hc.existingIsSub ? ' (kênh phụ)' : ''}. <em>Không thể lưu trùng ID để tránh lỗi dò bài &amp; tốn quota Apify!</em></div>`);
+      }
+      for (const nc of nameConflicts) {
+        const tag = nc.sameGroup ? 'trong CÙNG nhóm' : 'ở nhóm khác';
+        rows.push(`<div>⚠️ <strong>Trùng tên (${tag})</strong> — đã có sẵn <strong>${escapeHtml(nc.accLabel)}</strong> (<code>${escapeHtml(nc.accHandle)}</code>). Nếu Idol chuyển nhóm, hãy mở sửa kênh cũ thay vì tạo mới!</div>`);
+      }
+      if (!isBlocking && nameConflicts.length > 0) {
+        rows.push(`
+          <label style="display:flex;align-items:center;gap:7px;margin-top:2px;font-weight:700;cursor:pointer;color:var(--text-primary);">
+            <input type="checkbox" id="aeAllowDupNameCheck" ${prevAllowChecked ? 'checked' : ''}>
+            <span>Tôi đã kiểm tra và vẫn muốn lưu dù trùng tên này</span>
+          </label>
+        `);
+      }
+      box.innerHTML = rows.join('');
+      return conflicts;
     }
 
     function renderAeSubHandleRows(subHandles = []) {
@@ -7182,7 +7490,17 @@
         document.getElementById('aePrivateNote').value = '';
         setCollapseOpen('aePrivateNoteWrap', false);
       }
+      const delBtn = document.getElementById('aeDeleteBtn');
+      if (delBtn) delBtn.classList.toggle('hidden', !accId);
       openModalSmooth('accountEditorModal');
+      checkAeLiveConflicts();
+    }
+
+    function deleteAccountFromEditorModal() {
+      const id = document.getElementById('aeId')?.value;
+      if (!id) return;
+      closeAccountEditorModal();
+      setTimeout(() => deleteAccountItem(id), 120);
     }
 
     function closeAccountEditorModal() {
@@ -7191,11 +7509,13 @@
 
     function handleAeRoleChange(role) {
       document.getElementById('aeNameLabel').textContent = role === 'GROUP' ? 'Tên / Tiêu Đề Kênh Nhóm *' : 'Tên Idol *';
+      checkAeLiveConflicts();
     }
 
     function handleAeGroupChange(val) {
       setCollapseOpen('aeNewGroupBox', val === '__NEW__');
       if (val === '__NEW__') setTimeout(() => document.getElementById('aeCustomGroupName')?.focus(), 40);
+      checkAeLiveConflicts();
     }
 
     function autoFillAeUrl() {
@@ -7208,20 +7528,21 @@
 
     async function submitAccountEditorForm(e) {
       e.preventDefault();
+      if (isSavingAccountForm) return;
       const editId = document.getElementById('aeId').value;
       const role = document.getElementById('aeRole').value;
       let grp = document.getElementById('aeGroup').value;
+      let isNewCustomGrp = false;
+      let customGrpTitle = '';
       if (grp === '__NEW__') {
         const cName = document.getElementById('aeCustomGroupName').value.trim();
-        const cTitle = document.getElementById('aeCustomGroupTitle').value.trim();
+        customGrpTitle = document.getElementById('aeCustomGroupTitle').value.trim();
         if (!cName) {
           showToast('⚠️ Vui lòng nhập tên nhóm mới!', 'error');
           return;
         }
         grp = cName;
-        setGroupMetaEntry(grp, { isCustomCreated: true, deleted: false, ...(cTitle ? { customTitle: cTitle } : {}) });
-        expandedGroups.add(grp);
-        await persistGroupMeta();
+        isNewCustomGrp = true;
       }
 
       const nameVal = document.getElementById('aeName').value.trim() || (role === 'GROUP' ? 'Kênh Nhóm' : 'Idol');
@@ -7232,6 +7553,32 @@
       }
       const subHandles = collectAeSubHandles(handle);
       const subHandle = subHandles[0] || '';
+
+      // KIỂM TRA TRÙNG ID TIKTOK & TRÙNG TÊN IDOL TRƯỚC KHI LƯU
+      const { handleConflicts, nameConflicts } = checkAeLiveConflicts();
+      if (handleConflicts.length > 0) {
+        const hc = handleConflicts[0];
+        showToast(`🚫 ID TikTok ${hc.handle} đã tồn tại ở kênh [${hc.accLabel}]! Không thể lưu trùng để tránh lỗi Apify.`, 'error');
+        document.getElementById('aeHandle')?.focus();
+        return;
+      }
+      if (nameConflicts.length > 0 && !document.getElementById('aeAllowDupNameCheck')?.checked) {
+        const nc = nameConflicts[0];
+        showToast(`⚠️ Tên "${nameVal}" đã có sẵn ở [${nc.accLabel}] (${nc.accHandle})! Vui lòng kiểm tra lại hoặc tick xác nhận nếu thật sự khác người.`, 'warning');
+        document.getElementById('aeConflictBox')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
+
+      if (isNewCustomGrp) {
+        setGroupMetaEntry(grp, { isCustomCreated: true, deleted: false, ...(customGrpTitle ? { customTitle: customGrpTitle } : {}) });
+        expandedGroups.add(grp);
+        await persistGroupMeta();
+      }
+
+      isSavingAccountForm = true;
+      const submitBtn = document.getElementById('aeSubmitBtn');
+      if (submitBtn) submitBtn.disabled = true;
+
       const rawAeUrl = document.getElementById('aeUrl').value.trim();
       const url = /^https?:\/\//i.test(rawAeUrl) ? rawAeUrl : `https://www.tiktok.com/${handle}`;
       const effWeek = document.getElementById('aeEffectiveWeek').value || 'ALL';
@@ -7297,6 +7644,9 @@
         showToast(`✅ Đã lưu kênh ${accObj.name}!`, 'success');
       } catch (err) {
         warnFirestoreSyncError(`Lưu kênh ${accObj.name}`, err);
+      } finally {
+        isSavingAccountForm = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     }
 
@@ -7537,7 +7887,164 @@
     }
 
     function closeApifyModal() {
+      setCollapseOpen('apifyAddAccWrap', false);
       closeModalSmooth('apifyModal');
+    }
+
+    function toggleAddApifyAccForm(forceState = null) {
+      if (isOperatorSession()) return;
+      const wrap = document.getElementById('apifyAddAccWrap');
+      if (!wrap) return;
+      const isOpen = wrap.classList.contains('open');
+      const next = forceState === null ? !isOpen : Boolean(forceState);
+      setCollapseOpen('apifyAddAccWrap', next);
+      if (next) {
+        setTimeout(() => document.getElementById('apifyNewAccToken')?.focus(), 60);
+      }
+    }
+
+    function toggleApifyTokenVisibility() {
+      const inp = document.getElementById('apifyNewAccToken');
+      const icon = document.getElementById('apifyTokenEyeIcon');
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      if (icon) icon.className = show ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
+    }
+
+    async function persistCustomApifyAccounts() {
+      try {
+        localStorage.setItem(APIFY_CUSTOM_ACCOUNTS_CACHE_KEY, JSON.stringify(customApifyAccounts));
+      } catch (e) {}
+      if (!isOperatorSession()) {
+        try {
+          await setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'apify_accounts'),
+            { items: customApifyAccounts, updatedAt: Date.now() },
+            { merge: false }
+          );
+        } catch (err) {
+          warnFirestoreSyncError('Đồng bộ danh sách tài khoản Apify', err);
+        }
+      }
+    }
+
+    async function addCustomApifyAccount() {
+      if (isOperatorSession()) return;
+      const nameInp = document.getElementById('apifyNewAccName');
+      const tokenInp = document.getElementById('apifyNewAccToken');
+      const btn = document.getElementById('btnAddApifyAccSubmit');
+      const rawName = String(nameInp?.value || '').trim();
+      const rawToken = String(tokenInp?.value || '').trim();
+
+      if (!rawToken || rawToken.length < 16) {
+        showToast('⚠️ Vui lòng dán Apify API Token hợp lệ (VD: apify_api_...)!', 'error');
+        tokenInp?.focus();
+        return;
+      }
+      if (APIFY_ACCOUNTS.some(a => a.token === rawToken)) {
+        showToast('⚠️ Token Apify này đã có sẵn trong danh sách xoay vòng rồi!', 'warning');
+        tokenInp?.focus();
+        return;
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Đang kiểm tra token...</span>';
+      }
+      try {
+        const meRes = await fetchWithTimeout(`https://api.apify.com/v2/users/me?token=${encodeURIComponent(rawToken)}`, {}, 12000);
+        if (!meRes.ok) {
+          throw new Error(meRes.status === 401 || meRes.status === 403 ? 'Token Apify không đúng hoặc đã bị thu hồi (HTTP ' + meRes.status + ')' : 'Lỗi xác thực Apify (HTTP ' + meRes.status + ')');
+        }
+        const meJson = await meRes.json();
+        const username = String(meJson.data?.username || '').trim();
+        const maxUsd = Number(meJson.data?.plan?.maxMonthlyUsageUsd || meJson.data?.plan?.monthlyUsageCreditsUsd || 5.0);
+
+        let usedUsd = 0;
+        try {
+          const uRes = await fetchWithTimeout(`https://api.apify.com/v2/users/me/usage/monthly?token=${encodeURIComponent(rawToken)}`, {}, 12000);
+          if (uRes.ok) {
+            const uJson = await uRes.json();
+            usedUsd = Number(uJson.data?.totalUsageCreditsUsdAfterVolumeDiscount || 0);
+          }
+        } catch (_) {}
+
+        const remainingUsd = Math.max(0, maxUsd - usedUsd);
+        const percentUsed = Math.min(100, (usedUsd / (maxUsd || 5.0)) * 100);
+        const nextNum = APIFY_ACCOUNTS.length + 1;
+        const displayName = rawName || (username ? `Acc ${nextNum} (${username})` : `Acc ${nextNum}`);
+        const newId = `custom_${Date.now()}`;
+
+        customApifyAccounts.push({
+          id: newId,
+          name: displayName,
+          token: rawToken,
+          username,
+          addedAt: Date.now()
+        });
+        rebuildApifyAccountsList();
+
+        apifyQuotaCache[newId] = {
+          ok: true,
+          maxUsd,
+          usedUsd,
+          remainingUsd,
+          percentUsed,
+          percentRemaining: Math.max(0, 100 - percentUsed),
+          updatedAt: Date.now()
+        };
+        try { localStorage.setItem('ps_apify_quota_cache', JSON.stringify(apifyQuotaCache)); } catch (e) {}
+
+        // Nếu acc hiện tại đã hết quota mà acc mới còn tiền -> tự chuyển sang acc mới luôn
+        if (remainingUsd > 0.05 && isApifyAccExhaustedInCache(APIFY_ACCOUNTS[activeApifyIndex]?.id)) {
+          const newIdx = APIFY_ACCOUNTS.findIndex(a => a.id === newId);
+          if (newIdx >= 0) {
+            activeApifyIndex = newIdx;
+            try { localStorage.setItem('apify_active_account_index', String(activeApifyIndex)); } catch (e) {}
+          }
+        }
+
+        await persistCustomApifyAccounts();
+        if (nameInp) nameInp.value = '';
+        if (tokenInp) {
+          tokenInp.value = '';
+          tokenInp.type = 'password';
+        }
+        const eyeIcon = document.getElementById('apifyTokenEyeIcon');
+        if (eyeIcon) eyeIcon.className = 'fa-solid fa-eye';
+        toggleAddApifyAccForm(false);
+        renderApifyQuotaCards();
+        showToast(`✅ Đã thêm ${displayName} (Còn $${remainingUsd.toFixed(2)} / $${maxUsd.toFixed(2)}) vào hệ thống xoay vòng!`, 'success');
+      } catch (err) {
+        showToast('⚠️ Không thể thêm Acc Apify: ' + (err?.message || 'Lỗi kết nối'), 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<i class="fa-solid fa-circle-check"></i><span>Kiểm tra &amp; Lưu Acc</span>';
+        }
+      }
+    }
+
+    function removeCustomApifyAccount(accId, ev) {
+      if (ev) ev.stopPropagation();
+      if (isOperatorSession()) return;
+      const target = customApifyAccounts.find(a => String(a.id) === String(accId));
+      if (!target) return;
+      openCarbonConfirm(
+        `Xóa tài khoản ${target.name}?`,
+        'Tài khoản Apify này sẽ bị gỡ khỏi danh sách xoay vòng (đồng bộ trên Firebase cho các máy Admin).',
+        async () => {
+          customApifyAccounts = customApifyAccounts.filter(a => String(a.id) !== String(accId));
+          delete apifyQuotaCache[accId];
+          rebuildApifyAccountsList();
+          pickBestAvailableApifyIndex();
+          try { localStorage.setItem('ps_apify_quota_cache', JSON.stringify(apifyQuotaCache)); } catch (e) {}
+          await persistCustomApifyAccounts();
+          renderApifyQuotaCards();
+          showToast(`🗑️ Đã gỡ ${target.name} khỏi danh sách xoay vòng Apify.`, 'info');
+        }
+      );
     }
 
     function switchApifyAcc(idx) {
@@ -7554,7 +8061,7 @@
       isRefreshingApifyQuota = true;
       const ic = document.getElementById('apifyRefreshIcon');
       if (ic) ic.classList.add('fa-spin');
-      if (manual) showToast('🔄 Đang kiểm tra số dư Quota của 3 tài khoản Apify...', 'info');
+      if (manual) showToast(`🔄 Đang kiểm tra số dư Quota của ${APIFY_ACCOUNTS.length} tài khoản Apify...`, 'info');
       try {
         await Promise.all(APIFY_ACCOUNTS.map(async (acc) => {
           try {
@@ -7586,7 +8093,7 @@
         try { localStorage.setItem('ps_apify_quota_cache', JSON.stringify(apifyQuotaCache)); } catch (e) {}
         pickBestAvailableApifyIndex();
         renderApifyQuotaCards();
-        if (manual) showToast('✅ Đã cập nhật chính xác số dư Quota của cả 3 tài khoản Apify!', 'success');
+        if (manual) showToast(`✅ Đã cập nhật chính xác số dư Quota của cả ${APIFY_ACCOUNTS.length} tài khoản Apify!`, 'success');
       } catch (e) {
         if (manual) showToast('⚠️ Không thể kết nối kiểm tra số dư Apify lúc này.', 'warning');
       } finally {
@@ -7598,6 +8105,8 @@
     function renderApifyQuotaCards() {
       const grid = document.getElementById('apifyQuotaGrid');
       if (!grid) return;
+      const lbl = document.getElementById('apifyQuotaCountLabel');
+      if (lbl) lbl.textContent = `Trạng Thái Quota (${APIFY_ACCOUNTS.length} Tài Khoản Apify)`;
       let totalRem = 0;
       let totalMax = 0;
       let hasData = false;
@@ -7634,6 +8143,10 @@
           }
         }
 
+        const delBtnHtml = acc.isCustom
+          ? `<span role="button" tabindex="0" onclick="removeCustomApifyAccount('${escapeHtml(String(acc.id))}', event)" title="Xóa tài khoản Apify này" style="width:20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#fb7185;background:rgba(244,63,94,0.14);font-size:0.62rem;cursor:pointer;"><i class="fa-solid fa-trash-can"></i></span>`
+          : '';
+
         return `
           <button type="button" onclick="switchApifyAcc(${idx})" style="padding:11px 12px;border-radius:13px;text-align:left;background:${isAct ? 'rgba(6,182,212,0.13)' : 'var(--bg-subtle)'};border:1px solid ${isAct ? '#06b6d4' : 'var(--border-hairline)'};display:flex;flex-direction:column;gap:7px;">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;width:100%;">
@@ -7641,7 +8154,10 @@
                 <strong style="font-size:0.76rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(acc.name)}</strong>
                 <span class="mono" style="font-size:0.62rem;color:var(--text-muted);">${escapeHtml(acc.token.slice(0, 14))}...</span>
               </div>
-              <span class="sb-pill" style="font-size:0.56rem;${isAct ? 'background:#06b6d4;color:#fff;' : ''}">${isAct ? 'ĐANG DÙNG' : 'CHỌN'}</span>
+              <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                <span class="sb-pill" style="font-size:0.56rem;${isAct ? 'background:#06b6d4;color:#fff;' : ''}">${isAct ? 'ĐANG DÙNG' : 'CHỌN'}</span>
+                ${delBtnHtml}
+              </div>
             </div>
             <div style="width:100%;padding-top:6px;border-top:1px solid var(--border-hairline);display:flex;flex-direction:column;gap:5px;">
               <div class="mono" style="display:flex;justify-content:space-between;font-size:0.71rem;">
@@ -7662,7 +8178,7 @@
 
       const totalTxt = document.getElementById('apifyTotalQuotaText');
       if (totalTxt && hasData && totalMax > 0) {
-        totalTxt.innerHTML = `💡 <em>Tổng hạn mức khả dụng 3 tài khoản: <strong style="color:#34d399;">$${totalRem.toFixed(2)} / $${totalMax.toFixed(2)}</strong> (${((totalRem / totalMax) * 100).toFixed(0)}%). Tự động xoay sang tài khoản kế tiếp khi hết quota!</em>`;
+        totalTxt.innerHTML = `💡 <em>Tổng hạn mức khả dụng ${APIFY_ACCOUNTS.length} tài khoản: <strong style="color:#34d399;">$${totalRem.toFixed(2)} / $${totalMax.toFixed(2)}</strong> (${((totalRem / totalMax) * 100).toFixed(0)}%). Tự bỏ qua acc hết quota &amp; lọc đúng tuần để tiết kiệm ~70% chi phí!</em>`;
       }
     }
 
@@ -7781,7 +8297,7 @@
           currentApifyAbortController = null;
         }
       }
-      throw new Error(lastErrorMsg || 'Cả 3 tài khoản Apify đều hết hạn mức hoặc lỗi kết nối!');
+      throw new Error(lastErrorMsg || `Tất cả ${APIFY_ACCOUNTS.length} tài khoản Apify đều hết hạn mức hoặc lỗi kết nối!`);
     }
 
     async function callApifyProfiles(handles, resultsPerPage = 5, options = {}) {
@@ -7856,7 +8372,7 @@
           currentApifyAbortController = null;
         }
       }
-      throw new Error(lastErrorMsg || 'Cả 3 tài khoản Apify đều hết hạn mức hoặc lỗi kết nối!');
+      throw new Error(lastErrorMsg || `Tất cả ${APIFY_ACCOUNTS.length} tài khoản Apify đều hết hạn mức hoặc lỗi kết nối!`);
     }
 
     function buildApifyDateFilterForWeek(weekMon) {
@@ -9860,7 +10376,7 @@
       ];
       if (!currentOperatorGroup) {
         actions.push(
-          { icon: '🤖', label: 'Dò bài tự động Apify cho các kênh thiếu KPI', sub: '3 tài khoản tự xoay vòng', run: () => openApifyModal() },
+          { icon: '🤖', label: 'Dò bài tự động Apify cho các kênh thiếu KPI', sub: `${APIFY_ACCOUNTS.length} tài khoản tự xoay vòng`, run: () => openApifyModal() },
           { icon: '📁', label: 'Tạo nhóm mới hoặc đổi tên / tiêu đề nhóm', sub: 'Quản lý nhóm', run: () => openGroupManageModal('', 'CREATE') },
           { icon: '⚙️', label: 'Mở Quản Trị Nhóm, Mã Code & Danh Bạ', sub: 'Admin Studio', run: () => switchWorkspaceView('studio') }
         );
@@ -9942,6 +10458,13 @@
         if (kpiC && typeof kpiC === 'object') kpiTargetsCloud = { default: kpiC.default || null, weeks: kpiC.weeks || {} };
       } catch (e) {}
       try {
+        if (!new URLSearchParams(window.location.search).get('group')) {
+          const savedCustomApify = JSON.parse(localStorage.getItem(APIFY_CUSTOM_ACCOUNTS_CACHE_KEY) || '[]');
+          if (Array.isArray(savedCustomApify)) {
+            customApifyAccounts = savedCustomApify;
+            rebuildApifyAccountsList();
+          }
+        }
         const idx = parseInt(localStorage.getItem('apify_active_account_index') || '0', 10);
         if (idx >= 0 && idx < APIFY_ACCOUNTS.length) activeApifyIndex = idx;
         apifyQuotaCache = JSON.parse(localStorage.getItem('ps_apify_quota_cache') || '{}');
@@ -10028,6 +10551,20 @@
         if (currentPostModalAccountId) renderPostModalContent();
         renderAll();
       });
+
+      // Đồng bộ danh sách tài khoản Apify thêm mới cho các thiết bị Admin (tuyệt đối không tải ở chế độ Operator)
+      if (!isOperatorSession()) {
+        onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'apify_accounts'), (snap) => {
+          if (snap.exists()) {
+            const d = snap.data() || {};
+            customApifyAccounts = Array.isArray(d.items) ? d.items : [];
+            rebuildApifyAccountsList();
+            try { localStorage.setItem(APIFY_CUSTOM_ACCOUNTS_CACHE_KEY, JSON.stringify(customApifyAccounts)); } catch (e) {}
+            pickBestAvailableApifyIndex();
+            renderApifyQuotaCards();
+          }
+        });
+      }
 
       // Đồng bộ mục tiêu KPI tuần giữa toàn bộ Admin & Operator (1 doc = 1 read / phiên)
       onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'kpi_targets'), (snap) => {
@@ -10192,11 +10729,12 @@
       openCarbonConfirm, closeCarbonConfirm, runCarbonConfirmAction,
       openGroupManageModal, closeGroupManageModal, setGroupModalMode, loadGroupIntoModal,
       pickGroupIcon, refreshGroupModalPreview, submitGroupManageForm, deleteEmptyGroupFromModal,
-      openAccountEditorModal, closeAccountEditorModal, handleAeRoleChange, handleAeGroupChange, toggleAePrivateNote,
+      openAccountEditorModal, closeAccountEditorModal, handleAeRoleChange, handleAeGroupChange, toggleAePrivateNote, checkAeLiveConflicts,
       addAeSubHandleRow, removeAeSubHandleRow, refreshAeSubCountBadge, toggleCardSubHandles,
-      autoFillAeUrl, submitAccountEditorForm, deleteAccountItem, toggleAccountPrivateQuick, toggleModalAccountPrivate,
+      autoFillAeUrl, submitAccountEditorForm, deleteAccountItem, deleteAccountFromEditorModal, toggleAccountPrivateQuick, toggleModalAccountPrivate,
       openBypassModal, closeBypassModal, setBpQuickReason, handleBpSwitchToggle, disableBypassCurrent, submitBypassForm,
       openApifyModal, closeApifyModal, refreshApifyQuotas, switchApifyAcc, renderApifyDuplicateHandleWarning,
+      toggleAddApifyAccForm, toggleApifyTokenVisibility, addCustomApifyAccount, removeCustomApifyAccount,
       scanSingleApify, scanModalAccountApify, scanGroupApify, runBulkApifyScan, runQuickStatsApifyScan, stopApifyScan, forceUnlockApify,
       openAccountGrowthModal, openModalAccountGrowth, closeAccountGrowthModal,
       setAccountGrowthRange, setAccountGrowthMetric, toggleGrowthManualForm,
