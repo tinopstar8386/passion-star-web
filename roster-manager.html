@@ -864,6 +864,13 @@
               <span>Đồng bộ danh sách team mới vào cấu hình lịch hàng ngày (giữ nguyên ca/phòng các team đã có).</span>
             </div>
           </label>
+          <label class="sync-check">
+            <input type="checkbox" id="chkSyncTracker" checked>
+            <div>
+              <strong>5. Idol Tracker (<span class="mono">passion-media-tracker/accounts</span>)</strong>
+              <span>Đồng bộ an toàn Idol có ghi <span class="mono">@tiktokid</span> &amp; Kênh Nhóm: cập nhật tên/nhóm/<span class="mono">@handle</span>, tạo mới kênh chưa có; giữ nguyên 100% bài đăng, kênh phụ, 🔒 Riêng tư &amp; lịch sử biến động (không xóa kênh cũ).</span>
+            </div>
+          </label>
         </div>
       </div>
     </section>
@@ -995,8 +1002,12 @@
           <input type="hidden" id="imTargetGroupIdx" value="0">
         </div>
         <div class="form-field">
-          <label class="form-label">TikTok Handle cá nhân (tuỳ chọn, cho Idol Tracker)</label>
+          <label class="form-label">TikTok Handle cá nhân (có ghi @tiktokid sẽ tự đồng bộ sang Idol Tracker)</label>
           <input type="text" id="imHandle" class="input mono" placeholder="VD: @chloe.cutene">
+        </div>
+        <div class="form-field">
+          <label class="form-label">TikTok Handle phụ (tuỳ chọn)</label>
+          <input type="text" id="imSubHandle" class="input mono" placeholder="VD: @tai_khoan_phu">
         </div>
       </div>
       <div class="modal-foot">
@@ -1059,7 +1070,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
     import {
-      getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot
+      getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, getDocs, writeBatch
     } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -1073,7 +1084,7 @@
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
-    window.__rmFb = { db, doc, getDoc, setDoc, updateDoc, onSnapshot };
+    window.__rmFb = { db, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, getDocs, writeBatch };
     if (typeof window.__bootRosterManager === "function") {
       window.__bootRosterManager();
     }
@@ -1275,7 +1286,7 @@
                 }).join("") : `<span style="font-size:12.5px; color:var(--text-3); font-style:italic;">Chưa có Idol nào trong team này.</span>`}
               </div>
               <form class="add-member-bar" onsubmit="handleAddMember(event, ${idx})">
-                <input type="text" id="addInp_${idx}" class="input" placeholder="Thêm 1 hoặc nhiều Idol (VD: Mew, Tanny)...">
+                <input type="text" id="addInp_${idx}" class="input" placeholder="Thêm Idol (VD: Mew, Kari @pstnnzxefg8)...">
                 <button type="submit" class="btn btn-sm btn-accent-soft"><i class="fa-solid fa-plus"></i> Thêm</button>
               </form>
             </div>
@@ -1310,16 +1321,49 @@
       if (!raw) return;
       const g = draftGroups[groupIdx];
       if (!g) return;
-      const names = raw.split(/[,;\n\t]+/).map(s => s.trim()).filter(Boolean);
+      const rawEntries = raw.split(/[,;\n\t]+/).map(s => s.trim()).filter(Boolean);
       let added = 0;
 
-      names.forEach(disp => {
+      for (const entry of rawEntries) {
+        // Hỗ trợ nhập nhanh: "Kari @pstnnzxefg8" hoặc "Kari (@pstnnzxefg8)" hoặc chỉ "Kari"
+        const mHandle = entry.match(/\s*\(?\s*(@[a-zA-Z0-9._-]+)\s*\)?\s*$/);
+        const parsedHandle = mHandle ? window.PSRoster.formatHandleAt(mHandle[1]) : "";
+        const disp = (mHandle ? entry.slice(0, mHandle.index) : entry).trim();
+        if (!disp) continue;
+
         const upper = disp.toUpperCase();
         const mk = window.PSRoster.normKey(upper);
-        // Gỡ khỏi nhóm khác nếu bị trùng (chuyển team tự động)
+
+        // Nếu có nhập @handle -> kiểm tra trùng với Idol khác
+        if (parsedHandle) {
+          const cleanH = window.PSRoster.cleanHandle(parsedHandle);
+          let dupOwner = "";
+          for (const og of draftGroups) {
+            (og.members || []).forEach((m, mi) => {
+              if (window.PSRoster.normKey(m) === mk) return;
+              const om = (og.memberMeta && og.memberMeta[m]) || {};
+              const hs = [om.handle, om.subHandle].map(h => window.PSRoster.cleanHandle(h)).filter(Boolean);
+              if (hs.includes(cleanH)) {
+                dupOwner = `${og.displayName} - ${(og.displayMembers && og.displayMembers[mi]) || m}`;
+              }
+            });
+          }
+          if (dupOwner) {
+            toast(`🚫 Bỏ qua "${disp}": ID ${parsedHandle} đã thuộc về ${dupOwner}!`, "err");
+            continue;
+          }
+        }
+
+        // Gỡ khỏi nhóm khác nếu bị trùng tên (chuyển team tự động, giữ lại handle cũ nếu không ghi đè)
+        let carriedMeta = null;
         draftGroups.forEach(og => {
           const oldIdx = (og.members || []).findIndex(m => window.PSRoster.normKey(m) === mk);
           if (oldIdx >= 0) {
+            const oldKey = og.members[oldIdx];
+            if (og.memberMeta && og.memberMeta[oldKey]) {
+              carriedMeta = { ...og.memberMeta[oldKey] };
+              delete og.memberMeta[oldKey];
+            }
             og.members.splice(oldIdx, 1);
             if (Array.isArray(og.displayMembers)) og.displayMembers.splice(oldIdx, 1);
           }
@@ -1328,9 +1372,14 @@
         if (!Array.isArray(g.displayMembers)) g.displayMembers = [...g.members];
         else g.displayMembers.push(disp);
         g.memberMeta = g.memberMeta || {};
-        g.memberMeta[upper] = { ...(g.memberMeta[upper] || {}), displayName: disp };
+        g.memberMeta[upper] = {
+          ...(carriedMeta || {}),
+          ...(g.memberMeta[upper] || {}),
+          displayName: disp,
+          ...(parsedHandle ? { handle: parsedHandle } : {})
+        };
         added++;
-      });
+      }
 
       inp.value = "";
       if (added > 0) {
@@ -1514,6 +1563,7 @@
       $("imMemberIdx").value = String(memberIdx);
       $("imName").value = disp;
       $("imHandle").value = meta.handle || "";
+      $("imSubHandle").value = meta.subHandle || "";
       setMoveTeamUI(groupIdx);
       $("idolModal").classList.add("open");
       setTimeout(() => $("imName").focus(), 40);
@@ -1525,11 +1575,39 @@
       const targetGIdx = Number($("imTargetGroupIdx").value);
       const newDisp = ($("imName").value || "").trim();
       const newHandle = window.PSRoster.formatHandleAt($("imHandle").value || "");
+      const newSubHandle = window.PSRoster.formatHandleAt($("imSubHandle")?.value || "");
       if (!newDisp) return toast("Tên Idol không được để trống", "err");
 
       const origG = draftGroups[origGIdx];
       const targetG = draftGroups[targetGIdx];
       if (!origG || !targetG) return;
+
+      const newNameKey = window.PSRoster.normKey(newDisp);
+      const inputHandles = [newHandle, newSubHandle]
+        .map(h => window.PSRoster.cleanHandle(h))
+        .filter(Boolean);
+
+      // Chống trùng @handle & trùng tên Idol ngay tại Roster Manager
+      for (let gi = 0; gi < draftGroups.length; gi++) {
+        const grp = draftGroups[gi];
+        const members = grp.members || [];
+        for (let mi = 0; mi < members.length; mi++) {
+          if (gi === origGIdx && mi === origMIdx) continue;
+          const mUp = members[mi];
+          const mDisp = (grp.displayMembers && grp.displayMembers[mi]) || mUp;
+          const meta = (grp.memberMeta && grp.memberMeta[mUp]) || {};
+          const existingHandles = [meta.handle, meta.subHandle]
+            .map(h => window.PSRoster.cleanHandle(h))
+            .filter(Boolean);
+          const dupH = inputHandles.find(ih => existingHandles.includes(ih));
+          if (dupH) {
+            return toast(`🚫 Trùng @${dupH} với ${grp.displayName} - ${mDisp}! Không thể lưu trùng ID TikTok.`, "err");
+          }
+          if (window.PSRoster.normKey(mDisp) === newNameKey && gi === targetGIdx) {
+            return toast(`⚠️ Idol "${newDisp}" đã có sẵn trong team ${grp.displayName}!`, "err");
+          }
+        }
+      }
 
       const oldUpper = origG.members[origMIdx];
       const oldMeta = (origG.memberMeta && origG.memberMeta[oldUpper]) || {};
@@ -1547,12 +1625,17 @@
       else targetG.displayMembers.splice(insertPos, 0, newDisp);
 
       targetG.memberMeta = targetG.memberMeta || {};
+      const cleanSub = newSubHandle && window.PSRoster.cleanHandle(newSubHandle) !== window.PSRoster.cleanHandle(newHandle)
+        ? newSubHandle
+        : "";
       targetG.memberMeta[newUpper] = {
         ...oldMeta,
         displayName: newDisp,
-        ...(newHandle ? { handle: newHandle } : {})
+        ...(newHandle ? { handle: newHandle } : {}),
+        ...(cleanSub ? { subHandle: cleanSub } : {})
       };
       if (!newHandle) delete targetG.memberMeta[newUpper].handle;
+      if (!cleanSub) delete targetG.memberMeta[newUpper].subHandle;
 
       draftGroups = window.PSRoster.normalizeGroups(draftGroups);
       closeModal("idolModal");
@@ -1989,6 +2072,307 @@
             syncedNotes.push("Timeline Daily");
           } catch (err) {
             console.warn("[Sync Timeline]", err);
+          }
+        }
+
+        // 5. Đồng bộ an toàn sang Idol Tracker (artifacts/passion-media-tracker/public/data/accounts)
+        // Quy tắc an toàn: CHỈ đồng bộ Idol có ghi @tiktokid & Kênh Nhóm có tiktokHandle; KHÔNG xóa kênh cũ; giữ nguyên 100% bài đăng, subHandles cũ, isPrivate, bypass, order & lịch sử tuần trước!
+        if ($("chkSyncTracker")?.checked) {
+          try {
+            const { collection, getDocs, writeBatch } = window.__rmFb;
+            const trackerCol = collection(db, "artifacts", "passion-media-tracker", "public", "data", "accounts");
+            const snap = await getDocs(trackerCol);
+            const existingDocs = [];
+            snap.forEach(s => existingDocs.push({ id: s.id, ...s.data() }));
+
+            const existingById = new Map(existingDocs.map(d => [d.id, d]));
+            const getCurrentMondayStr = () => {
+              const dt = new Date();
+              const day = dt.getDay();
+              const diff = dt.getDate() - day + (day === 0 ? -6 : 1);
+              dt.setDate(diff);
+              return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+            };
+            const curMon = getCurrentMondayStr();
+
+            const extractAllCleanHandles = (acc) => {
+              const out = new Set();
+              const add = (v) => {
+                const c = window.PSRoster.cleanHandle(v);
+                if (c) out.add(c);
+              };
+              add(acc.handle);
+              add(acc.subHandle);
+              if (Array.isArray(acc.subHandles)) acc.subHandles.forEach(add);
+              return out;
+            };
+
+            const collectMergedSubs = (mainH, oldSubs, extraSubs) => {
+              const mainC = window.PSRoster.cleanHandle(mainH);
+              const seen = new Set(mainC ? [mainC] : []);
+              const out = [];
+              const pushH = (raw) => {
+                const c = window.PSRoster.cleanHandle(raw);
+                if (!c || seen.has(c)) return;
+                seen.add(c);
+                out.push("@" + c);
+              };
+              (oldSubs || []).forEach(pushH);
+              (extraSubs || []).forEach(pushH);
+              return out;
+            };
+
+            const pendingWrites = new Map();
+            const claimedDocIds = new Set();
+            let maxOrder = existingDocs.reduce((m, d) => Math.max(m, Number(d.order) || 0), 0);
+            let createdCount = 0;
+            let updatedCount = 0;
+            let skippedConflictCount = 0;
+
+            // 5A. Đồng bộ Kênh Nhóm (giữ nguyên handle chính & subHandles hiện có trên tracker, chỉ bổ sung nếu thiếu)
+            const existingGroupDocs = existingDocs.filter(d => d.role === "GROUP");
+            for (const g of normalized) {
+              const teamHandles = [...new Set([g.tiktokHandle, ...(g.tiktokHandles || [])].map(h => window.PSRoster.cleanHandle(h)).filter(Boolean))];
+              let matched = existingById.get("grp_" + g.id) || null;
+              if (matched && claimedDocIds.has(matched.id)) matched = null;
+              if (!matched) {
+                matched = existingGroupDocs.find(d => {
+                  if (claimedDocIds.has(d.id)) return false;
+                  const res = window.PSRoster.resolveGroup(d.groupName || d.name || "");
+                  return res && res.id === g.id;
+                }) || null;
+              }
+              if (!matched && teamHandles.length > 0) {
+                matched = existingGroupDocs.find(d => {
+                  if (claimedDocIds.has(d.id)) return false;
+                  const hs = extractAllCleanHandles(d);
+                  return teamHandles.some(th => hs.has(th));
+                }) || null;
+              }
+
+              if (matched) {
+                claimedDocIds.add(matched.id);
+                const oldSubs = [matched.subHandle, ...(Array.isArray(matched.subHandles) ? matched.subHandles : [])].filter(Boolean);
+                const mainHandle = window.PSRoster.formatHandleAt(matched.handle || teamHandles[0] || "");
+                const mergedSubs = collectMergedSubs(mainHandle, oldSubs, teamHandles.map(h => "@" + h));
+                const nextName = `${g.displayName} (Kênh Nhóm)`;
+                const prevGrp = String(matched.groupName || "").trim();
+                const nextHistory = (matched.groupHistory && typeof matched.groupHistory === "object") ? { ...matched.groupHistory } : {};
+                if (prevGrp && prevGrp.toUpperCase() !== g.displayName.toUpperCase() && Object.keys(nextHistory).length > 0) {
+                  nextHistory[curMon] = g.displayName;
+                }
+                const changed =
+                  matched.groupName !== g.displayName ||
+                  matched.name !== nextName ||
+                  matched.handle !== mainHandle ||
+                  JSON.stringify(Array.isArray(matched.subHandles) ? matched.subHandles : []) !== JSON.stringify(mergedSubs);
+
+                if (changed && mainHandle) {
+                  pendingWrites.set(matched.id, {
+                    ...matched,
+                    groupName: g.displayName,
+                    name: nextName,
+                    handle: mainHandle,
+                    subHandle: mergedSubs[0] || "",
+                    subHandles: mergedSubs,
+                    url: matched.url || `https://www.tiktok.com/${mainHandle}`,
+                    groupHistory: nextHistory
+                  });
+                  updatedCount++;
+                }
+              } else if (teamHandles.length > 0) {
+                const newId = "grp_" + g.id;
+                const mainHandle = "@" + teamHandles[0];
+                const subs = teamHandles.slice(1).map(h => "@" + h);
+                maxOrder++;
+                pendingWrites.set(newId, {
+                  id: newId,
+                  role: "GROUP",
+                  groupName: g.displayName,
+                  idolName: "Kênh Nhóm",
+                  name: `${g.displayName} (Kênh Nhóm)`,
+                  handle: mainHandle,
+                  subHandle: subs[0] || "",
+                  subHandles: subs,
+                  url: `https://www.tiktok.com/${mainHandle}`,
+                  isPrivate: false,
+                  privateNote: "",
+                  effectiveWeek: "ALL",
+                  startWeek: "",
+                  initialGroup: g.displayName,
+                  groupHistory: {},
+                  order: maxOrder
+                });
+                claimedDocIds.add(newId);
+                createdCount++;
+              }
+            }
+
+            // 5B. Đồng bộ Idol CÓ GHI @tiktokid (2 pha: khớp tên/ID trước -> khớp handle sau -> tạo mới nếu chưa có)
+            const existingIdolDocs = existingDocs.filter(d => d.role !== "GROUP");
+            const rosterIdolTasks = [];
+            const seenRosterHandles = new Set();
+            for (const g of normalized) {
+              g.members.forEach((mUpper, mi) => {
+                const disp = (g.displayMembers && g.displayMembers[mi]) || mUpper;
+                const meta = (g.memberMeta && g.memberMeta[mUpper]) || {};
+                const handle = window.PSRoster.formatHandleAt(meta.handle || "");
+                if (!handle) return; // Chỉ đồng bộ Idol có ghi @tiktokid
+                const cleanH = window.PSRoster.cleanHandle(handle);
+                if (seenRosterHandles.has(cleanH)) {
+                  skippedConflictCount++;
+                  return;
+                }
+                seenRosterHandles.add(cleanH);
+                const subHandle = window.PSRoster.formatHandleAt(meta.subHandle || "");
+                rosterIdolTasks.push({
+                  group: g,
+                  mUpper,
+                  disp,
+                  nameKey: window.PSRoster.normKey(disp),
+                  slugId: "idol_" + window.PSRoster.slugId(mUpper),
+                  handle,
+                  cleanH,
+                  subHandle,
+                  matchedDoc: null
+                });
+              });
+            }
+
+            // Pha 1: Khớp theo ID chuẩn hoặc theo Tên Idol (ưu tiên khớp đúng tên + handle, rồi tên + nhóm, rồi tên duy nhất)
+            for (const task of rosterIdolTasks) {
+              const bySlug = existingById.get(task.slugId);
+              if (bySlug && bySlug.role !== "GROUP" && !claimedDocIds.has(bySlug.id)) {
+                task.matchedDoc = bySlug;
+                claimedDocIds.add(bySlug.id);
+                continue;
+              }
+              const sameNameDocs = existingIdolDocs.filter(d =>
+                !claimedDocIds.has(d.id) &&
+                window.PSRoster.normKey(d.idolName || d.name || "") === task.nameKey
+              );
+              if (sameNameDocs.length > 0) {
+                sameNameDocs.sort((a, b) => {
+                  const aH = extractAllCleanHandles(a).has(task.cleanH) ? 1 : 0;
+                  const bH = extractAllCleanHandles(b).has(task.cleanH) ? 1 : 0;
+                  if (aH !== bH) return bH - aH;
+                  const aG = window.PSRoster.normKey(a.groupName) === window.PSRoster.normKey(task.group.displayName) ? 1 : 0;
+                  const bG = window.PSRoster.normKey(b.groupName) === window.PSRoster.normKey(task.group.displayName) ? 1 : 0;
+                  return bG - aG;
+                });
+                task.matchedDoc = sameNameDocs[0];
+                claimedDocIds.add(sameNameDocs[0].id);
+              }
+            }
+
+            // Pha 2: Với các Idol chưa khớp tên/ID, thử khớp theo @handle chưa bị chiếm
+            for (const task of rosterIdolTasks) {
+              if (task.matchedDoc) continue;
+              const byHandle = existingIdolDocs.find(d => !claimedDocIds.has(d.id) && extractAllCleanHandles(d).has(task.cleanH));
+              if (byHandle) {
+                task.matchedDoc = byHandle;
+                claimedDocIds.add(byHandle.id);
+              }
+            }
+
+            // Lập tập handle đang bị giữ bởi các doc KHÔNG nằm trong lượt cập nhật này (chống vô tình tạo trùng handle trên tracker)
+            const otherDocHandles = new Map();
+            for (const d of existingDocs) {
+              if (claimedDocIds.has(d.id)) continue;
+              for (const ch of extractAllCleanHandles(d)) {
+                otherDocHandles.set(ch, d);
+              }
+            }
+
+            let seqNew = 0;
+            for (const task of rosterIdolTasks) {
+              // Bảo vệ chống ghi đè sinh trùng handle với 1 bản ghi ngoài luồng khác trên tracker
+              if (otherDocHandles.has(task.cleanH)) {
+                skippedConflictCount++;
+                continue;
+              }
+
+              if (task.matchedDoc) {
+                const ex = task.matchedDoc;
+                const oldSubs = [ex.subHandle, ...(Array.isArray(ex.subHandles) ? ex.subHandles : [])].filter(Boolean);
+                const mergedSubs = collectMergedSubs(task.handle, oldSubs, task.subHandle ? [task.subHandle] : []);
+                const nextName = `${task.group.displayName} - ${task.disp}`;
+                const nextUrl = `https://www.tiktok.com/${task.handle}`;
+                const prevGrp = String(ex.groupName || "").trim();
+                const nextHistory = (ex.groupHistory && typeof ex.groupHistory === "object") ? { ...ex.groupHistory } : {};
+                const groupChanged = prevGrp.toUpperCase() !== task.group.displayName.toUpperCase();
+                if (groupChanged) {
+                  nextHistory[curMon] = task.group.displayName;
+                }
+                const changed =
+                  groupChanged ||
+                  String(ex.idolName || "").trim() !== task.disp ||
+                  String(ex.name || "").trim() !== nextName ||
+                  window.PSRoster.cleanHandle(ex.handle) !== task.cleanH ||
+                  JSON.stringify(Array.isArray(ex.subHandles) ? ex.subHandles : []) !== JSON.stringify(mergedSubs);
+
+                if (changed) {
+                  pendingWrites.set(ex.id, {
+                    ...ex,
+                    role: "IDOL",
+                    groupName: task.group.displayName,
+                    idolName: task.disp,
+                    name: nextName,
+                    handle: task.handle,
+                    subHandle: mergedSubs[0] || "",
+                    subHandles: mergedSubs,
+                    url: nextUrl,
+                    initialGroup: ex.initialGroup || prevGrp || task.group.displayName,
+                    groupHistory: nextHistory
+                  });
+                  updatedCount++;
+                }
+              } else {
+                const newId = !existingById.has(task.slugId) && !pendingWrites.has(task.slugId)
+                  ? task.slugId
+                  : `acc_${Date.now()}_${++seqNew}`;
+                const subs = collectMergedSubs(task.handle, [], task.subHandle ? [task.subHandle] : []);
+                maxOrder++;
+                pendingWrites.set(newId, {
+                  id: newId,
+                  role: "IDOL",
+                  groupName: task.group.displayName,
+                  idolName: task.disp,
+                  name: `${task.group.displayName} - ${task.disp}`,
+                  handle: task.handle,
+                  subHandle: subs[0] || "",
+                  subHandles: subs,
+                  url: `https://www.tiktok.com/${task.handle}`,
+                  isPrivate: false,
+                  privateNote: "",
+                  effectiveWeek: "ALL",
+                  startWeek: "",
+                  initialGroup: task.group.displayName,
+                  groupHistory: {},
+                  order: maxOrder
+                });
+                createdCount++;
+              }
+            }
+
+            // Ghi batch an toàn lên Firestore (chỉ ghi các doc có thay đổi/tạo mới)
+            const writeEntries = Array.from(pendingWrites.entries());
+            for (let i = 0; i < writeEntries.length; i += 400) {
+              const batch = writeBatch(db);
+              for (const [docId, payload] of writeEntries.slice(i, i + 400)) {
+                batch.set(doc(db, "artifacts", "passion-media-tracker", "public", "data", "accounts", docId), payload, { merge: true });
+              }
+              await batch.commit();
+            }
+
+            const detailParts = [];
+            if (createdCount > 0) detailParts.push(`+${createdCount} mới`);
+            if (updatedCount > 0) detailParts.push(`${updatedCount} cập nhật`);
+            if (skippedConflictCount > 0) detailParts.push(`${skippedConflictCount} bỏ qua do trùng handle`);
+            syncedNotes.push(`Idol Tracker${detailParts.length ? ` (${detailParts.join(", ")})` : " (đã khớp)"}`);
+          } catch (err) {
+            console.warn("[Sync Idol Tracker]", err);
+            toast("⚠️ Đồng bộ sang Idol Tracker gặp lỗi: " + (err?.message || err), "err");
           }
         }
 
