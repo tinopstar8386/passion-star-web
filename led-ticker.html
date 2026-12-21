@@ -9,17 +9,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800;900&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bar-height: 76px;
-      --font-scale: 1;
+      --bar-height: 92px;
+      --font-scale: 1.15;
       --ticker-duration: 38s;
-      --bg-opacity: 0.88;
-      --gold-1: #fff3b0;
-      --gold-2: #f5b942;
-      --gold-3: #b87414;
-      --silver-1: #f8fafc;
-      --silver-2: #cbd5e1;
-      --bronze-1: #fed7aa;
-      --bronze-2: #ea8c49;
+      --bg-opacity: 0.9;
     }
 
     * {
@@ -35,72 +28,77 @@
       font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
       color: #ffffff;
       user-select: none;
+      background: #04060b;
     }
 
     /* Chế độ nền hỗ trợ Kommander Z1 */
     body.bg-transparent { background: transparent; }
-    body.bg-preview {
+    body.bg-preview { background: #04060b; }
+    body.bg-green { background: #00ff00; }
+    body.bg-blue { background: #0000ff; }
+    body.bg-black { background: #000000; }
+
+    /* Vùng chứa tự co giãn đúng tỷ lệ Resolution W × H — TUYỆT ĐỐI KHÔNG MÉO CHỮ / MÉO HÌNH */
+    .canvas-viewport {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+
+    #tickerStage {
+      width: 1920px;
+      height: 1080px;
+      position: relative;
+      overflow: hidden;
+      flex-shrink: 0;
+      transform-origin: center center;
+      box-shadow: 0 0 60px rgba(0, 0, 0, 0.75);
+    }
+
+    body.bg-preview #tickerStage {
       background:
         radial-gradient(circle at 20% 20%, rgba(245, 185, 66, 0.14), transparent 45%),
         radial-gradient(circle at 80% 75%, rgba(56, 189, 248, 0.12), transparent 45%),
         linear-gradient(135deg, #090c14 0%, #111827 50%, #070a12 100%);
     }
-    body.bg-green { background: #00ff00; }
-    body.bg-blue { background: #0000ff; }
-    body.bg-black { background: #000000; }
+    body.bg-transparent #tickerStage { background: transparent; box-shadow: none; }
+    body.bg-green #tickerStage { background: #00ff00; box-shadow: none; }
+    body.bg-blue #tickerStage { background: #0000ff; box-shadow: none; }
+    body.bg-black #tickerStage { background: #000000; box-shadow: none; }
 
-    /* Ảnh nền tùy chọn người dùng tải lên */
+    /* Lớp ảnh nền lồng sẵn trong khung Resolution (giữ nguyên tỷ lệ, không bao giờ bị biến dạng) */
     #customBgLayer {
-      position: fixed;
+      position: absolute;
       inset: 0;
-      z-index: 0;
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
+      z-index: 1;
       display: none;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
       pointer-events: none;
+      background: #000000;
     }
-    #customBgLayer.active {
+    #customBgLayer.active { display: flex; }
+
+    #customBgImg {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
       display: block;
     }
 
-    /* Chế độ Dải Độc Lập (strip-mode) dành riêng cho Kommander Z1:
-       Lấp đầy 100% chiều rộng & chiều cao khung Add website, KHÔNG CÒN MẢNG TRẮNG CHE LAYER DƯỚI */
-    body.strip-mode {
-      background: #080b14 !important;
+    #customBgLayer.fit-contain #customBgImg {
+      object-fit: contain;
     }
 
-    body.strip-mode .ticker-dock {
-      position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100vh;
-      border-top: 2px solid rgba(245, 185, 66, 0.85);
-      border-bottom: 2px solid rgba(245, 185, 66, 0.85);
-    }
-
-    body.strip-mode .ticker-alert-banner {
-      top: 0 !important;
-      bottom: 0 !important;
-      left: 0 !important;
-      right: 0 !important;
-      width: 100vw;
-      height: 100vh;
-      border-radius: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transform: scale(1.04);
-      font-size: calc(24px * var(--font-scale));
-    }
-
-    body.strip-mode .ticker-alert-banner.show {
-      transform: scale(1);
-    }
-
-    /* Thanh Layer Chạy Chữ (Phía trên hoặc Phía dưới) */
+    /* Thanh Layer Chạy Chữ (Trên / Dưới / Cả 2 / Khít 100% khung dải) */
     .ticker-dock {
-      position: fixed;
+      position: absolute;
       left: 0;
       right: 0;
       z-index: 20;
@@ -115,33 +113,27 @@
       );
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      border-top: 2px solid rgba(245, 185, 66, 0.72);
-      border-bottom: 2px solid rgba(245, 185, 66, 0.72);
+      border-top: 2px solid rgba(245, 185, 66, 0.78);
+      border-bottom: 2px solid rgba(245, 185, 66, 0.78);
       box-shadow: 0 0 32px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 243, 176, 0.25);
       overflow: hidden;
     }
 
-    .ticker-dock.pos-bottom {
-      bottom: 0;
-      top: auto;
-      border-bottom-width: 0;
-    }
+    .ticker-dock.pos-bottom { bottom: 0; top: auto; border-bottom-width: 0; }
+    .ticker-dock.pos-top { top: 0; bottom: auto; border-top-width: 0; }
+    .ticker-dock.pos-fill { top: 0; bottom: 0; height: 100%; }
 
-    .ticker-dock.pos-top {
-      top: 0;
-      bottom: auto;
-      border-top-width: 0;
-    }
+    .ticker-dock.hidden { display: none !important; }
 
     /* Nhãn cố định bên trái thanh ticker */
     .ticker-brand {
       position: relative;
       z-index: 5;
       height: 100%;
-      padding: 0 26px 0 22px;
+      padding: 0 calc(26px * var(--font-scale)) 0 calc(20px * var(--font-scale));
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: calc(12px * var(--font-scale));
       flex-shrink: 0;
       background: linear-gradient(135deg, #2a1d06 0%, #5c3c09 48%, #261905 100%);
       border-right: 2px solid rgba(255, 224, 130, 0.85);
@@ -166,7 +158,7 @@
     .brand-icon {
       width: calc(36px * var(--font-scale));
       height: calc(36px * var(--font-scale));
-      border-radius: 10px;
+      border-radius: calc(10px * var(--font-scale));
       background: linear-gradient(145deg, #fff3b0, #f5b942 60%, #b87414);
       color: #1c1202;
       display: flex;
@@ -178,11 +170,7 @@
       flex-shrink: 0;
     }
 
-    .brand-text {
-      display: flex;
-      flex-direction: column;
-      line-height: 1.1;
-    }
+    .brand-text { display: flex; flex-direction: column; line-height: 1.1; }
 
     .brand-title {
       font-family: 'Montserrat', sans-serif;
@@ -205,7 +193,6 @@
       white-space: nowrap;
     }
 
-    /* Vùng chạy chữ */
     .ticker-viewport {
       position: relative;
       flex: 1;
@@ -225,14 +212,8 @@
       animation: tickerLeftToRight var(--ticker-duration) linear infinite;
     }
 
-    .ticker-track.paused {
-      animation-play-state: paused;
-    }
-
-    /* Chạy chữ từ TRÁI sang PHẢI hoặc PHẢI sang TRÁI liền mạch 100% */
-    .ticker-track.dir-rtl {
-      animation-name: tickerRightToLeft;
-    }
+    .ticker-track.dir-rtl { animation-name: tickerRightToLeft; }
+    .ticker-track.paused { animation-play-state: paused; }
 
     @keyframes tickerLeftToRight {
       0% { transform: translate3d(-50%, 0, 0); }
@@ -247,128 +228,41 @@
     .ticker-group {
       display: inline-flex;
       align-items: center;
-      gap: 16px;
-      padding-right: 16px;
+      gap: calc(16px * var(--font-scale));
+      padding-right: calc(16px * var(--font-scale));
     }
 
-    /* Từng thẻ Idol trên thanh chạy chữ */
     .idol-pill {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      height: calc(var(--bar-height) - 22px);
-      padding: 0 16px 0 8px;
+      gap: calc(10px * var(--font-scale));
+      height: calc(54px * var(--font-scale));
+      padding: 0 calc(16px * var(--font-scale)) 0 calc(8px * var(--font-scale));
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       white-space: nowrap;
       position: relative;
       overflow: hidden;
     }
 
     .idol-pill.rank-1 {
-      background: linear-gradient(90deg, rgba(245, 185, 66, 0.34), rgba(184, 116, 20, 0.22));
+      background: linear-gradient(90deg, rgba(245, 185, 66, 0.36), rgba(184, 116, 20, 0.24));
       border: 1.5px solid rgba(255, 232, 138, 0.95);
       box-shadow: 0 0 18px rgba(245, 185, 66, 0.45);
     }
-
     .idol-pill.rank-2 {
-      background: linear-gradient(90deg, rgba(226, 232, 240, 0.26), rgba(148, 163, 184, 0.14));
+      background: linear-gradient(90deg, rgba(226, 232, 240, 0.28), rgba(148, 163, 184, 0.16));
       border: 1.5px solid rgba(226, 232, 240, 0.85);
-      box-shadow: 0 0 14px rgba(203, 213, 225, 0.3);
     }
-
     .idol-pill.rank-3 {
-      background: linear-gradient(90deg, rgba(251, 146, 60, 0.28), rgba(194, 65, 12, 0.15));
+      background: linear-gradient(90deg, rgba(251, 146, 60, 0.28), rgba(194, 65, 12, 0.16));
       border: 1.5px solid rgba(253, 186, 116, 0.85);
-      box-shadow: 0 0 14px rgba(249, 115, 22, 0.3);
     }
-
     .idol-pill.rank-elite {
-      background: linear-gradient(90deg, rgba(56, 189, 248, 0.18), rgba(168, 85, 247, 0.16));
-      border: 1px solid rgba(125, 211, 252, 0.55);
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.2), rgba(168, 85, 247, 0.18));
+      border: 1px solid rgba(125, 211, 252, 0.58);
     }
-
-    .idol-rank {
-      min-width: calc(36px * var(--font-scale));
-      height: calc(36px * var(--font-scale));
-      padding: 0 8px;
-      border-radius: 999px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 900;
-      font-size: calc(14px * var(--font-scale));
-      background: rgba(15, 23, 42, 0.9);
-      color: #e2e8f0;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-    }
-
-    .rank-1 .idol-rank {
-      background: linear-gradient(145deg, #fff5b8, #f5b942 60%, #b87414);
-      color: #1c1100;
-      border-color: #fffbeb;
-    }
-
-    .rank-2 .idol-rank {
-      background: linear-gradient(145deg, #ffffff, #cbd5e1 65%, #64748b);
-      color: #0f172a;
-      border-color: #ffffff;
-    }
-
-    .rank-3 .idol-rank {
-      background: linear-gradient(145deg, #ffedd5, #fb923c 60%, #9a3412);
-      color: #1c0a00;
-      border-color: #fed7aa;
-    }
-
-    .rank-elite .idol-rank {
-      background: linear-gradient(145deg, #38bdf8, #6366f1);
-      color: #ffffff;
-      border-color: #bae6fd;
-    }
-
-    .idol-name {
-      font-weight: 800;
-      font-size: calc(18px * var(--font-scale));
-      letter-spacing: 0.03em;
-      color: #ffffff;
-      text-transform: uppercase;
-    }
-
-    .rank-1 .idol-name { color: #fef08a; }
-
-    .idol-team {
-      font-size: calc(11px * var(--font-scale));
-      font-weight: 800;
-      padding: 3px 8px;
-      border-radius: 6px;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      background: rgba(255, 255, 255, 0.12);
-      color: #cbd5e1;
-    }
-
-    .idol-coins {
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 900;
-      font-size: calc(18px * var(--font-scale));
-      color: #fcd34d;
-      letter-spacing: 0.02em;
-    }
-
-    .rank-1 .idol-coins {
-      color: #fff3b0;
-      text-shadow: 0 0 12px rgba(245, 185, 66, 0.85);
-    }
-
-    .idol-sep {
-      color: rgba(245, 185, 66, 0.55);
-      font-size: calc(16px * var(--font-scale));
-      font-weight: 800;
-    }
-
     .idol-pill.rank-up-hot {
       box-shadow: 0 0 26px rgba(250, 204, 21, 0.95), inset 0 0 16px rgba(254, 240, 138, 0.45);
       border-color: #fff3b0 !important;
@@ -380,100 +274,143 @@
       100% { transform: scale(1.04); filter: brightness(1.22); }
     }
 
+    .idol-rank {
+      min-width: calc(36px * var(--font-scale));
+      height: calc(36px * var(--font-scale));
+      padding: 0 calc(8px * var(--font-scale));
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 900;
+      font-size: calc(14px * var(--font-scale));
+      background: rgba(15, 23, 42, 0.92);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+
+    .rank-1 .idol-rank { background: linear-gradient(145deg, #fff5b8, #f5b942 60%, #b87414); color: #1c1100; border-color: #fffbeb; }
+    .rank-2 .idol-rank { background: linear-gradient(145deg, #ffffff, #cbd5e1 65%, #64748b); color: #0f172a; border-color: #ffffff; }
+    .rank-3 .idol-rank { background: linear-gradient(145deg, #ffedd5, #fb923c 60%, #9a3412); color: #1c0a00; border-color: #fed7aa; }
+    .rank-elite .idol-rank { background: linear-gradient(145deg, #38bdf8, #6366f1); color: #ffffff; border-color: #bae6fd; }
+
+    .idol-name {
+      font-weight: 800;
+      font-size: calc(18px * var(--font-scale));
+      letter-spacing: 0.03em;
+      color: #ffffff;
+      text-transform: uppercase;
+    }
+    .rank-1 .idol-name { color: #fef08a; }
+
+    .idol-team {
+      font-size: calc(11px * var(--font-scale));
+      font-weight: 800;
+      padding: calc(3px * var(--font-scale)) calc(8px * var(--font-scale));
+      border-radius: 6px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .idol-coins {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 900;
+      font-size: calc(18px * var(--font-scale));
+      color: #fcd34d;
+      letter-spacing: 0.02em;
+    }
+    .rank-1 .idol-coins { color: #fff3b0; text-shadow: 0 0 12px rgba(245, 185, 66, 0.85); }
+
+    .idol-sep {
+      color: rgba(245, 185, 66, 0.58);
+      font-size: calc(16px * var(--font-scale));
+      font-weight: 800;
+    }
+
     .rank-delta {
       font-family: 'Montserrat', sans-serif;
       font-weight: 900;
       font-size: calc(12px * var(--font-scale));
       padding: 2px 7px;
       border-radius: 999px;
-      letter-spacing: 0.04em;
     }
+    .rank-delta.up { background: linear-gradient(135deg, #22c55e, #10b981); color: #022c22; box-shadow: 0 0 12px rgba(34, 197, 94, 0.75); }
+    .rank-delta.down { background: rgba(244, 63, 94, 0.25); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.5); }
 
-    .rank-delta.up {
-      background: linear-gradient(135deg, #22c55e, #10b981);
-      color: #022c22;
-      box-shadow: 0 0 12px rgba(34, 197, 94, 0.75);
+    .others-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      height: calc(50px * var(--font-scale));
+      padding: 0 calc(18px * var(--font-scale));
+      border-radius: 999px;
+      background: rgba(245, 185, 66, 0.12);
+      border: 1px dashed rgba(245, 185, 66, 0.48);
+      color: #e2e8f0;
+      font-size: calc(14px * var(--font-scale));
+      font-weight: 600;
+      white-space: nowrap;
     }
+    .others-pill strong { color: #fde68a; font-weight: 800; }
 
-    .rank-delta.down {
-      background: rgba(244, 63, 94, 0.25);
-      color: #fda4af;
-      border: 1px solid rgba(244, 63, 94, 0.5);
-    }
-
-    /* Banner lướt thông báo đổi thứ hạng ngay trên thanh chạy chữ */
+    /* Banner lướt thông báo đổi hạng */
     .ticker-alert-banner {
-      position: fixed;
+      position: absolute;
       left: 50%;
       z-index: 35;
       transform: translateX(-50%) scale(0.92);
       opacity: 0;
       pointer-events: none;
-      padding: 10px 28px;
+      padding: calc(12px * var(--font-scale)) calc(32px * var(--font-scale));
       border-radius: 999px;
       background: linear-gradient(90deg, #451a03 0%, #b45309 30%, #f59e0b 50%, #b45309 70%, #451a03 100%);
       border: 2px solid #fef08a;
-      box-shadow: 0 0 40px rgba(250, 204, 21, 0.85), 0 10px 30px rgba(0, 0, 0, 0.7);
+      box-shadow: 0 0 42px rgba(250, 204, 21, 0.88), 0 12px 30px rgba(0, 0, 0, 0.75);
       color: #fffbeb;
       font-family: 'Montserrat', sans-serif;
       font-weight: 900;
-      font-size: calc(18px * var(--font-scale));
+      font-size: calc(20px * var(--font-scale));
       letter-spacing: 0.06em;
       text-transform: uppercase;
       white-space: nowrap;
       transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .ticker-alert-banner.pos-bottom { bottom: calc(var(--bar-height) + 14px); top: auto; }
-    .ticker-alert-banner.pos-top { top: calc(var(--bar-height) + 14px); bottom: auto; }
-    .ticker-alert-banner.show {
-      opacity: 1;
-      transform: translateX(-50%) scale(1);
+    .ticker-alert-banner.pos-bottom { bottom: calc(var(--bar-height) + 18px); top: auto; }
+    .ticker-alert-banner.pos-top { top: calc(var(--bar-height) + 18px); bottom: auto; }
+    .ticker-alert-banner.pos-fill {
+      top: 0; bottom: 0; left: 0; right: 0;
+      width: 100%; height: 100%;
+      border-radius: 0;
+      display: flex; align-items: center; justify-content: center;
+      transform: scale(1.03);
     }
+    .ticker-alert-banner.show { opacity: 1; transform: translateX(-50%) scale(1); }
+    .ticker-alert-banner.pos-fill.show { transform: scale(1); }
 
-    /* Phần hiển thị các top dưới (#16–#47) để toàn diện không ẩn */
-    .others-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      height: calc(var(--bar-height) - 26px);
-      padding: 0 18px;
-      border-radius: 999px;
-      background: rgba(245, 185, 66, 0.1);
-      border: 1px dashed rgba(245, 185, 66, 0.45);
-      color: #e2e8f0;
-      font-size: calc(14px * var(--font-scale));
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    .others-pill strong {
-      color: #fde68a;
-      font-weight: 800;
-    }
-
-    /* Bảng điều khiển nổi (ẩn hoàn toàn khi ?clean=1 hoặc bấm phím H) */
+    /* BẢNG ĐIỀU KHIỂN (ẨN HOÀN TOÀN KHI ?clean=1 HOẶC PHÍM H) */
     .control-panel {
       position: fixed;
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
-      z-index: 50;
-      width: min(760px, 94vw);
-      background: rgba(11, 16, 29, 0.94);
-      border: 1px solid rgba(245, 185, 66, 0.35);
+      z-index: 60;
+      width: min(860px, 95vw);
+      max-height: 92vh;
+      overflow-y: auto;
+      background: rgba(10, 14, 26, 0.95);
+      border: 1px solid rgba(245, 185, 66, 0.42);
       border-radius: 20px;
-      padding: 22px 24px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+      padding: 20px 22px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
       backdrop-filter: blur(18px);
       color: #f1f5f9;
       transition: opacity 0.25s ease, transform 0.25s ease;
     }
 
     body.clean-mode .control-panel,
-    body.clean-mode .floating-toggle {
-      display: none !important;
-    }
+    body.clean-mode .floating-toggle { display: none !important; }
 
     .control-panel.minimized {
       opacity: 0;
@@ -486,23 +423,13 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding-bottom: 14px;
-      margin-bottom: 16px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
     }
 
-    .panel-header h1 {
-      font-size: 18px;
-      font-weight: 800;
-      color: #fde68a;
-      letter-spacing: 0.02em;
-    }
-
-    .panel-header p {
-      font-size: 12px;
-      color: #94a3b8;
-      margin-top: 3px;
-    }
+    .panel-header h1 { font-size: 17px; font-weight: 800; color: #fde68a; }
+    .panel-header p { font-size: 12px; color: #94a3b8; margin-top: 2px; }
 
     .status-badge {
       font-size: 11px;
@@ -518,15 +445,15 @@
     .ctrl-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
-      margin-bottom: 14px;
+      gap: 10px;
+      margin-bottom: 12px;
     }
 
     .ctrl-box {
       background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.09);
       border-radius: 12px;
-      padding: 10px 12px;
+      padding: 9px 11px;
     }
 
     .ctrl-box label {
@@ -536,24 +463,36 @@
       color: #94a3b8;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      margin-bottom: 7px;
+      margin-bottom: 6px;
     }
 
     .ctrl-box select,
-    .ctrl-box input[type="range"] {
+    .ctrl-box input[type="range"],
+    .ctrl-box input[type="number"],
+    .ctrl-box input[type="text"] {
       width: 100%;
     }
 
-    .ctrl-box select {
+    .ctrl-box select,
+    .ctrl-box input[type="number"],
+    .ctrl-box input[type="text"] {
       background: #0f172a;
       color: #f8fafc;
       border: 1px solid rgba(255, 255, 255, 0.18);
       border-radius: 8px;
-      padding: 7px 9px;
-      font-size: 13px;
+      padding: 6px 8px;
+      font-size: 12.5px;
       font-weight: 600;
       outline: none;
     }
+
+    .custom-res-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .custom-res-row span { color: #94a3b8; font-weight: 800; font-size: 12px; }
 
     .btn-row {
       display: flex;
@@ -564,47 +503,30 @@
       margin-top: 10px;
     }
 
-    .btn-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
 
     .btn {
       border: 1px solid rgba(255, 255, 255, 0.16);
       background: rgba(255, 255, 255, 0.07);
       color: #f8fafc;
       border-radius: 10px;
-      padding: 8px 14px;
+      padding: 8px 13px;
       font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
       transition: all 0.18s ease;
     }
-
-    .btn:hover {
-      background: rgba(255, 255, 255, 0.14);
-      border-color: rgba(245, 185, 66, 0.55);
-    }
-
-    .btn-gold {
-      background: linear-gradient(135deg, #f5b942, #d97706);
-      color: #1c1100;
-      border-color: #fde68a;
-    }
-
-    .btn-gold:hover {
-      filter: brightness(1.08);
-    }
+    .btn:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(245, 185, 66, 0.58); }
+    .btn-gold { background: linear-gradient(135deg, #f5b942, #d97706); color: #1c1100; border-color: #fde68a; }
 
     .floating-toggle {
       position: fixed;
       right: 16px;
       top: 50%;
       transform: translateY(-50%);
-      z-index: 45;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(245, 185, 66, 0.5);
+      z-index: 55;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(245, 185, 66, 0.55);
       color: #fde68a;
       border-radius: 999px;
       padding: 8px 14px;
@@ -613,22 +535,29 @@
       cursor: pointer;
       display: none;
     }
+    .floating-toggle.visible { display: inline-flex; align-items: center; gap: 6px; }
 
-    .floating-toggle.visible {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+    .hint-line {
+      font-size: 11.5px;
+      color: #cbd5e1;
+      margin-top: 12px;
+      line-height: 1.55;
+      background: rgba(245, 185, 66, 0.07);
+      padding: 10px 12px;
+      border-radius: 10px;
+      border-left: 3px solid #f5b942;
     }
+    .hint-line code { color: #fde68a; background: rgba(245, 185, 66, 0.15); padding: 1px 5px; border-radius: 4px; }
 
     .toast {
       position: fixed;
       top: 18px;
       right: 18px;
-      z-index: 80;
+      z-index: 90;
       padding: 10px 16px;
       border-radius: 12px;
-      background: rgba(15, 23, 42, 0.95);
-      border: 1px solid rgba(245, 185, 66, 0.6);
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(245, 185, 66, 0.65);
       color: #fef3c7;
       font-size: 13px;
       font-weight: 600;
@@ -638,73 +567,94 @@
       transition: all 0.25s ease;
       pointer-events: none;
     }
-
-    .toast.show {
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    .hint-line {
-      font-size: 11.5px;
-      color: #94a3b8;
-      margin-top: 12px;
-      line-height: 1.5;
-      background: rgba(255, 255, 255, 0.03);
-      padding: 9px 12px;
-      border-radius: 10px;
-      border-left: 3px solid #f5b942;
-    }
-
-    .hint-line code {
-      color: #fde68a;
-      background: rgba(245, 185, 66, 0.12);
-      padding: 1px 5px;
-      border-radius: 4px;
-    }
+    .toast.show { opacity: 1; transform: translateY(0); }
   </style>
 </head>
 <body class="bg-preview">
-  <div id="customBgLayer"></div>
+  <div class="canvas-viewport">
+    <div id="tickerStage">
+      <!-- ẢNH NỀN LỒNG TRỰC TIẾP (KHÔNG CẦN CHỒNG LAYER TRONG Z1) -->
+      <div id="customBgLayer">
+        <img id="customBgImg" alt="Ảnh nền LED" />
+      </div>
 
-  <!-- LAYER CHẠY CHỮ NGANG -->
-  <div id="tickerDock" class="ticker-dock pos-bottom">
-    <div class="ticker-brand">
-      <div class="brand-icon">★</div>
-      <div class="brand-text">
-        <span class="brand-title">TOP 15 KPI</span>
-        <span class="brand-sub" id="brandMonthLabel">ĐANG TẢI...</span>
-      </div>
-    </div>
-    <div class="ticker-viewport">
-      <div id="tickerTrack" class="ticker-track">
-        <div class="ticker-group" id="tickerGroupA">
-          <div class="idol-pill"><span class="idol-name">Đang đồng bộ dữ liệu Google Sheet...</span></div>
+      <!-- THANH CHẠY CHỮ CHÍNH (DƯỚI HOẶC TRÊN HOẶC KHÍT 100%) -->
+      <div id="tickerDockMain" class="ticker-dock pos-bottom">
+        <div class="ticker-brand">
+          <div class="brand-icon">★</div>
+          <div class="brand-text">
+            <span class="brand-title">TOP 15</span>
+            <span class="brand-sub" id="brandMonthLabelMain">ĐANG TẢI...</span>
+          </div>
         </div>
-        <div class="ticker-group" id="tickerGroupB" aria-hidden="true">
-          <div class="idol-pill"><span class="idol-name">Đang đồng bộ dữ liệu Google Sheet...</span></div>
+        <div class="ticker-viewport">
+          <div id="tickerTrackMain" class="ticker-track">
+            <div class="ticker-group" id="tickerGroupMainA">
+              <div class="idol-pill"><span class="idol-name">Đang đồng bộ dữ liệu Google Sheet...</span></div>
+            </div>
+            <div class="ticker-group" id="tickerGroupMainB" aria-hidden="true"></div>
+          </div>
         </div>
       </div>
+
+      <!-- THANH CHẠY CHỮ PHỤ (KHI CHỌN CẢ TRÊN & DƯỚI) -->
+      <div id="tickerDockTop" class="ticker-dock pos-top hidden">
+        <div class="ticker-brand">
+          <div class="brand-icon">★</div>
+          <div class="brand-text">
+            <span class="brand-title">TOP 15</span>
+            <span class="brand-sub" id="brandMonthLabelTop">ĐANG TẢI...</span>
+          </div>
+        </div>
+        <div class="ticker-viewport">
+          <div id="tickerTrackTop" class="ticker-track dir-rtl">
+            <div class="ticker-group" id="tickerGroupTopA"></div>
+            <div class="ticker-group" id="tickerGroupTopB" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="tickerAlertBanner" class="ticker-alert-banner pos-bottom"></div>
     </div>
   </div>
 
-  <div id="tickerAlertBanner" class="ticker-alert-banner pos-bottom"></div>
-
-  <!-- BẢNG ĐIỀU KHIỂN (ẨN KHI ?clean=1 HOẶC PHÍM H) -->
+  <!-- BẢNG ĐIỀU KHIỂN -->
   <div id="controlPanel" class="control-panel">
     <div class="panel-header">
       <div>
         <h1>LAYER NGANG CHẠY CHỮ LED — KOMMANDER Z1</h1>
-        <p>Chạy từ trái sang phải • Tự động cập nhật mỗi ngày từ Google Sheet KPI</p>
+        <p>Giữ chuẩn tỷ lệ độ phân giải • Không méo chữ/ảnh • Hỗ trợ ghép ảnh nền trực tiếp</p>
       </div>
       <div id="statusBadge" class="status-badge">Đang kết nối...</div>
     </div>
 
     <div class="ctrl-grid">
       <div class="ctrl-box">
+        <label>Độ phân giải (Resolution)</label>
+        <select id="resSelect">
+          <option value="1920x1080" selected>1920 × 1080 (Full HD Ngang)</option>
+          <option value="1920x2560">1920 × 2560 (LED Dọc 3:4)</option>
+          <option value="1080x1920">1080 × 1920 (Full HD Dọc)</option>
+          <option value="2560x1440">2560 × 1440 (2K Ngang)</option>
+          <option value="3840x2160">3840 × 2160 (4K Ngang)</option>
+          <option value="1920x120">1920 × 120 (Dải ngang mảnh)</option>
+          <option value="1920x90">1920 × 90 (Dải ngang siêu gọn)</option>
+          <option value="custom">Tự nhập W × H...</option>
+        </select>
+        <div id="customResRow" class="custom-res-row" style="display:none;">
+          <input type="number" id="customW" value="1920" min="320" max="7680" placeholder="Rộng" />
+          <span>×</span>
+          <input type="number" id="customH" value="1080" min="60" max="7680" placeholder="Cao" />
+        </div>
+      </div>
+
+      <div class="ctrl-box">
         <label>Vị trí thanh chạy chữ</label>
         <select id="posSelect">
           <option value="bottom" selected>Phía dưới (Bottom)</option>
           <option value="top">Phía trên (Top)</option>
+          <option value="both">Cả Trên &amp; Dưới (Ngược chiều)</option>
+          <option value="fill">Khít 100% khung (Chỉ dải chữ)</option>
         </select>
       </div>
 
@@ -717,13 +667,33 @@
       </div>
 
       <div class="ctrl-box">
-        <label>Chế độ nền (Kommander Z1)</label>
+        <label>Chế độ nền</label>
         <select id="bgSelect">
-          <option value="preview" selected>Nền tối xem trước</option>
+          <option value="preview" selected>Nền tối sang trọng</option>
+          <option value="black">Đen thuần (#000000 - Luma Key)</option>
+          <option value="green">Xanh lá (#00FF00 - Chroma Key)</option>
+          <option value="blue">Xanh dương (#0000FF)</option>
           <option value="transparent">Trong suốt (Transparent)</option>
-          <option value="green">Xanh lá (Chroma Key #00FF00)</option>
-          <option value="blue">Xanh dương (Chroma Key #0000FF)</option>
-          <option value="black">Đen thuần (#000000)</option>
+        </select>
+      </div>
+
+      <div class="ctrl-box">
+        <label>Chiều cao thanh: <span id="heightVal">92px</span></label>
+        <input id="heightRange" type="range" min="54" max="220" value="92" />
+      </div>
+
+      <div class="ctrl-box">
+        <label>Tốc độ chạy: <span id="speedVal">38s</span></label>
+        <input id="speedRange" type="range" min="15" max="90" value="38" />
+      </div>
+
+      <div class="ctrl-box">
+        <label>Tốc độ tự cập nhật</label>
+        <select id="refreshSelect">
+          <option value="10">10 giây (Nhanh)</option>
+          <option value="15">15 giây</option>
+          <option value="30" selected>30 giây (Treo cả ngày)</option>
+          <option value="60">60 giây (Tiết kiệm)</option>
         </select>
       </div>
 
@@ -735,52 +705,46 @@
       </div>
 
       <div class="ctrl-box">
-        <label>Tốc độ chạy: <span id="speedVal">38s</span></label>
-        <input id="speedRange" type="range" min="15" max="90" value="38" />
-      </div>
-
-      <div class="ctrl-box">
-        <label>Chiều cao thanh: <span id="heightVal">76px</span></label>
-        <input id="heightRange" type="range" min="54" max="128" value="76" />
-      </div>
-
-      <div class="ctrl-box">
-        <label>Tốc độ tự cập nhật</label>
-        <select id="refreshSelect">
-          <option value="5">5 giây (Cực nhanh - Live)</option>
-          <option value="10">10 giây (Nhanh)</option>
-          <option value="15">15 giây</option>
-          <option value="30" selected>30 giây (Treo cả ngày - Khuyên dùng)</option>
-          <option value="60">60 giây (24/24 tiết kiệm)</option>
+        <label>Hiển thị ảnh nền</label>
+        <select id="imgFitSelect">
+          <option value="cover" selected>Phủ đầy khung (Cover)</option>
+          <option value="contain">Giữ nguyên cả ảnh (Contain)</option>
         </select>
       </div>
 
       <div class="ctrl-box" style="grid-column: span 2;">
-        <label>Hiển thị Top dưới (#16+)</label>
+        <label>Link ảnh nền online (tùy chọn — lưu luôn vào link chiếu Z1)</label>
+        <input type="text" id="bgUrlInput" placeholder="Dán link ảnh https://... (hoặc bấm nút Chọn ảnh từ máy bên dưới)" />
+      </div>
+
+      <div class="ctrl-box">
+        <label>Top dưới (#16+)</label>
         <select id="othersModeSelect">
-          <option value="summary" selected>Ghi ... + Tên các top dưới (Toàn diện)</option>
-          <option value="top15only">Chỉ chạy đúng Top 1 – Top 15</option>
+          <option value="summary" selected>Ghi ... + Tên top dưới</option>
+          <option value="top15only">Chỉ Top 1 – Top 15</option>
         </select>
       </div>
     </div>
 
     <div class="btn-row">
       <div class="btn-group">
-        <button class="btn" id="btnUploadBg">Chọn ảnh nền chèn sau</button>
+        <button class="btn" id="btnUploadBg">Chọn ảnh nền từ máy</button>
         <input type="file" id="bgFileInput" accept="image/*" style="display:none" />
         <button class="btn" id="btnClearBg" style="display:none">Bỏ ảnh nền</button>
-        <button class="btn" id="btnRefresh">Làm mới dữ liệu</button>
+        <button class="btn" id="btnRefresh">Làm mới</button>
         <button class="btn" id="btnTestRank">Test đổi hạng</button>
         <button class="btn" id="btnTogglePause">Tạm dừng</button>
       </div>
       <div class="btn-group">
         <button class="btn" id="btnCopyUrl">Copy link chiếu Z1</button>
-        <button class="btn btn-gold" id="btnHidePanel">Ẩn bảng điều khiển (Phím H)</button>
+        <button class="btn btn-gold" id="btnHidePanel">Ẩn bảng điều khiển (H)</button>
       </div>
     </div>
 
     <div class="hint-line">
-      <strong>Cách đưa vào Kommander Z1 không bị nền trắng che ảnh:</strong> Bấm <strong>Copy link chiếu Z1</strong> (mặc định tự bật chế độ <code>strip=1</code> chỉ chứa đúng dải chạy chữ khít 100% khung). Trong Z1 chọn <em>Add website</em> → dán link → kéo khung Website thành dải ngang mảnh (VD: rộng <code>1920</code>, cao <code>90–120</code>) đặt ở mép trên hoặc mép dưới đè lên hình!
+      <strong>Mẹo dùng trên Kommander Z1 (không bị bẹp chữ &amp; chèn được lên hình):</strong><br/>
+      • <strong>Cách 1 (Dễ nhất — 1 nguồn duy nhất):</strong> Chọn đúng <em>Độ phân giải</em> màn LED (VD: <code>1920×2560</code> hoặc <code>1920×1080</code>) → chèn ảnh nền (từ máy hoặc link online) → chọn thanh ở <em>Phía dưới / Phía trên / Cả 2</em> → chiếu thẳng 1 nguồn <em>Add website</em> duy nhất!<br/>
+      • <strong>Cách 2 (Chồng lên hình có sẵn trong Z1):</strong> Tạo thêm <strong>Layer mới</strong> trong Z1 (Layer trên chứa Website, Layer dưới chứa hình). Chọn nền <code>Xanh lá</code> hoặc <code>Đen thuần</code> rồi bật <em>Chroma Key / Matting</em> của Z1, hoặc chỉnh <em>Website Resolution</em> trong Z1 khớp đúng <code>1920×120</code> để chữ tròn đẹp không bị ép bẹp!
     </div>
   </div>
 
@@ -789,6 +753,17 @@
 
   <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbxWZMMP-Vjp88qYVm3cO5hdITBcS6HolulxY2wqYqhW89Sie23JDrwIWE0aAu0GkJQ2/exec";
+    const TEAM_COLORS = {
+      "FASHION":   { bg: "rgba(245, 158, 11, 0.24)", text: "#fde68a", border: "rgba(245, 158, 11, 0.5)" },
+      "ROYEN:ONE": { bg: "rgba(56, 189, 248, 0.24)", text: "#bae6fd", border: "rgba(56, 189, 248, 0.5)" },
+      "ANGELIK":   { bg: "rgba(244, 114, 182, 0.24)", text: "#fbcfe8", border: "rgba(244, 114, 182, 0.5)" },
+      "MIRACLE":   { bg: "rgba(168, 85, 247, 0.24)", text: "#e9d5ff", border: "rgba(168, 85, 247, 0.5)" },
+      "ORION":     { bg: "rgba(52, 211, 153, 0.24)", text: "#a7f3d0", border: "rgba(52, 211, 153, 0.5)" },
+      "LULLABY":   { bg: "rgba(251, 113, 133, 0.24)", text: "#fecdd3", border: "rgba(251, 113, 133, 0.5)" }
+    };
+
+    let stageW = 1920;
+    let stageH = 1080;
     let refreshIntervalSec = 30;
     let refreshTimer = null;
     let lastDataSignature = "";
@@ -797,19 +772,10 @@
     let activeRankDeltas = {};
     let clearDeltaTimer = null;
     let alertBannerTimer = null;
-
-    const TEAM_COLORS = {
-      "FASHION": { bg: "rgba(245, 158, 11, 0.22)", text: "#fde68a", border: "rgba(245, 158, 11, 0.45)" },
-      "ROYEN:ONE": { bg: "rgba(56, 189, 248, 0.22)", text: "#bae6fd", border: "rgba(56, 189, 248, 0.45)" },
-      "ANGELIK": { bg: "rgba(244, 114, 182, 0.22)", text: "#fbcfe8", border: "rgba(244, 114, 182, 0.45)" },
-      "MIRACLE": { bg: "rgba(168, 85, 247, 0.22)", text: "#e9d5ff", border: "rgba(168, 85, 247, 0.45)" },
-      "ORION": { bg: "rgba(52, 211, 153, 0.22)", text: "#a7f3d0", border: "rgba(52, 211, 153, 0.45)" },
-      "LULLABY": { bg: "rgba(251, 113, 133, 0.22)", text: "#fecdd3", border: "rgba(251, 113, 133, 0.45)" }
-    };
-
     let currentData = null;
     let isPaused = false;
     let selectedSheet = "";
+    let bgUrlValue = "";
 
     const qs = new URLSearchParams(window.location.search);
 
@@ -821,48 +787,64 @@
       showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
     }
 
-    function formatCoins(n) {
-      return Number(n || 0).toLocaleString("en-US");
-    }
+    function formatCoins(n) { return Number(n || 0).toLocaleString("en-US"); }
 
     function escapeHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+      return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
     function getTeamStyle(team) {
       const key = String(team || "").trim().toUpperCase();
-      return TEAM_COLORS[key] || { bg: "rgba(148,163,184,0.2)", text: "#e2e8f0", border: "rgba(148,163,184,0.35)" };
+      return TEAM_COLORS[key] || { bg: "rgba(148,163,184,0.22)", text: "#e2e8f0", border: "rgba(148,163,184,0.4)" };
+    }
+
+    function fitStageToViewport() {
+      const stage = document.getElementById("tickerStage");
+      stage.style.width = stageW + "px";
+      stage.style.height = stageH + "px";
+      const scale = Math.min(window.innerWidth / stageW, window.innerHeight / stageH);
+      stage.style.transform = `scale(${scale})`;
+    }
+
+    function applyResolution(w, h, updateSelect = true) {
+      stageW = Math.max(320, Math.min(7680, Math.round(Number(w) || 1920)));
+      stageH = Math.max(60, Math.min(7680, Math.round(Number(h) || 1080)));
+      document.getElementById("customW").value = stageW;
+      document.getElementById("customH").value = stageH;
+
+      const key = `${stageW}x${stageH}`;
+      const sel = document.getElementById("resSelect");
+      if (updateSelect) {
+        const hasOpt = Array.from(sel.options).some((o) => o.value === key);
+        sel.value = hasOpt ? key : "custom";
+        document.getElementById("customResRow").style.display = hasOpt ? "none" : "flex";
+      }
+
+      // Nếu chiều cao tổng nhỏ (dải mảnh kiểu 1920x120), tự chọn mode fill vừa khít không bị cắt chữ
+      if (stageH <= 220) {
+        applyPosition("fill");
+        applyHeight(stageH);
+      } else {
+        // Tự cân chỉnh cỡ thanh mặc định hài hòa với độ rộng stage
+        const curH = Number(document.getElementById("heightRange").value) || 92;
+        applyHeight(curH);
+      }
+
+      fitStageToViewport();
     }
 
     function fetchJsonp(url) {
       return new Promise((resolve, reject) => {
         const cbName = "__ledTickerCb_" + Date.now() + "_" + Math.floor(Math.random() * 10000);
         const script = document.createElement("script");
-        const timer = setTimeout(() => {
-          cleanup();
-          reject(new Error("Hết thời gian kết nối API"));
-        }, 18000);
-
+        const timer = setTimeout(() => { cleanup(); reject(new Error("Hết thời gian kết nối API")); }, 18000);
         function cleanup() {
           clearTimeout(timer);
           delete window[cbName];
           if (script.parentNode) script.parentNode.removeChild(script);
         }
-
-        window[cbName] = (data) => {
-          cleanup();
-          resolve(data);
-        };
-
-        script.onerror = () => {
-          cleanup();
-          reject(new Error("Không thể tải dữ liệu JSONP"));
-        };
-
+        window[cbName] = (data) => { cleanup(); resolve(data); };
+        script.onerror = () => { cleanup(); reject(new Error("Không thể tải JSONP")); };
         const sep = url.includes("?") ? "&" : "?";
         script.src = url + sep + "callback=" + cbName;
         document.body.appendChild(script);
@@ -889,13 +871,10 @@
           data = await fetchJsonp(url);
         }
 
-        if (!data || data.status !== "success") {
-          throw new Error((data && data.message) || "Dữ liệu không hợp lệ");
-        }
+        if (!data || data.status !== "success") throw new Error((data && data.message) || "Dữ liệu không hợp lệ");
 
         const sig = JSON.stringify({ s: data.sheetName, r: data.ranking });
         const changed = sig !== lastDataSignature;
-
         const isSameSheet = currentData && currentData.sheetName === data.sheetName;
         if (changed && isSameSheet && Object.keys(prevRankMap).length > 0) {
           detectTickerRankChanges(data.ranking || []);
@@ -909,7 +888,7 @@
           renderTicker();
         }
 
-        badge.textContent = `${data.sheetName} • ${data.teamCount} nhóm / ${data.idolCount} idol • ${data.updatedAt}`;
+        badge.textContent = `${stageW}×${stageH} • ${data.sheetName} (${data.idolCount} idol)`;
         if (!silent) showToast(`Đã cập nhật ${data.sheetName} (${data.idolCount} Idol)`);
       } catch (err) {
         if (!silent) {
@@ -923,9 +902,7 @@
 
     function snapshotTickerRanks(ranking) {
       const nextMap = {};
-      ranking.forEach((item) => {
-        nextMap[item.name] = { rank: item.rank, total: item.total };
-      });
+      ranking.forEach((item) => { nextMap[item.name] = { rank: item.rank, total: item.total }; });
       prevRankMap = nextMap;
     }
 
@@ -944,23 +921,17 @@
       newRanking.forEach((item) => {
         const old = prevRankMap[item.name];
         if (!old) return;
-        const diff = old.rank - item.rank; // > 0 là thăng hạng
+        const diff = old.rank - item.rank;
         if (diff !== 0) {
           deltas[item.name] = diff;
-          if (diff > 0 && item.rank <= 15) {
-            climbers.push({ name: item.name, newRank: item.rank, diff: diff, total: item.total });
-          }
+          if (diff > 0 && item.rank <= 15) climbers.push({ name: item.name, newRank: item.rank, diff, total: item.total });
         }
       });
 
       if (Object.keys(deltas).length > 0) {
         activeRankDeltas = deltas;
         clearTimeout(clearDeltaTimer);
-        clearDeltaTimer = setTimeout(() => {
-          activeRankDeltas = {};
-          renderTicker();
-        }, 45000);
-
+        clearDeltaTimer = setTimeout(() => { activeRankDeltas = {}; renderTicker(); }, 45000);
         if (climbers.length > 0) {
           climbers.sort((a, b) => a.newRank - b.newRank);
           const hero = climbers[0];
@@ -972,21 +943,9 @@
       }
     }
 
-    function applyRefreshInterval(sec) {
-      const val = Math.max(5, Math.min(300, Number(sec) || 30));
-      refreshIntervalSec = val;
-      const sel = document.getElementById("refreshSelect");
-      if (sel) sel.value = String(val);
-      if (refreshTimer) clearInterval(refreshTimer);
-      refreshTimer = setInterval(() => loadRankingData(true), val * 1000);
-    }
-
     function populateMonths(sheets, activeSheetName) {
       const sel = document.getElementById("monthSelect");
-      if (sel.options.length > 1) {
-        if (activeSheetName) sel.value = activeSheetName;
-        return;
-      }
+      if (sel.options.length > 1) { if (activeSheetName) sel.value = activeSheetName; return; }
       sheets.forEach((s) => {
         const opt = document.createElement("option");
         opt.value = s.name;
@@ -1005,14 +964,9 @@
       let html = "";
       top15.forEach((item) => {
         const rank = item.rank;
-        const rankClass =
-          rank === 1 ? "rank-1" :
-          rank === 2 ? "rank-2" :
-          rank === 3 ? "rank-3" :
-          rank <= 6 ? "rank-elite" : "";
+        const rankClass = rank === 1 ? "rank-1" : (rank === 2 ? "rank-2" : (rank === 3 ? "rank-3" : (rank <= 6 ? "rank-elite" : "")));
         const crown = rank === 1 ? "👑 " : (rank === 2 ? "🥈 " : (rank === 3 ? "🥉 " : ""));
         const tStyle = getTeamStyle(item.team);
-
         const delta = activeRankDeltas[item.name] || 0;
         const hotClass = delta > 0 ? "rank-up-hot" : "";
         const deltaHtml = delta > 0
@@ -1032,9 +986,7 @@
       });
 
       if (othersMode === "summary" && others.length > 0) {
-        const previewList = others
-          .map((o) => `#${o.rank} ${escapeHtml(o.name)} (${formatCoins(o.total)})`)
-          .join(" • ");
+        const previewList = others.map((o) => `#${o.rank} ${escapeHtml(o.name)} (${formatCoins(o.total)})`).join(" • ");
         html += `
           <div class="others-pill">
             <strong>⋯ TOP DƯỚI (#16–#${15 + others.length}):</strong>
@@ -1043,37 +995,57 @@
           <span class="idol-sep">✦</span>
         `;
       }
-
       return html;
     }
 
     function renderTicker() {
       if (!currentData) return;
       const label = (currentData.sheetName || "").replace(/^DATA\s*/i, "");
-      document.getElementById("brandMonthLabel").textContent = label || "PASSION STAR";
+      document.getElementById("brandMonthLabelMain").textContent = label || "PASSION STAR";
+      document.getElementById("brandMonthLabelTop").textContent = label || "PASSION STAR";
 
       const itemsHtml = buildTickerHtml();
-      document.getElementById("tickerGroupA").innerHTML = itemsHtml;
-      document.getElementById("tickerGroupB").innerHTML = itemsHtml;
+      document.getElementById("tickerGroupMainA").innerHTML = itemsHtml;
+      document.getElementById("tickerGroupMainB").innerHTML = itemsHtml;
+      document.getElementById("tickerGroupTopA").innerHTML = itemsHtml;
+      document.getElementById("tickerGroupTopB").innerHTML = itemsHtml;
     }
 
     function applyPosition(pos) {
-      const dock = document.getElementById("tickerDock");
+      const mainDock = document.getElementById("tickerDockMain");
+      const topDock = document.getElementById("tickerDockTop");
       const alertEl = document.getElementById("tickerAlertBanner");
-      const isTop = pos === "top";
-      dock.classList.remove("pos-top", "pos-bottom");
-      dock.classList.add(isTop ? "pos-top" : "pos-bottom");
-      if (alertEl) {
-        alertEl.classList.remove("pos-top", "pos-bottom");
-        alertEl.classList.add(isTop ? "pos-top" : "pos-bottom");
+      const valid = ["bottom", "top", "both", "fill"].includes(pos) ? pos : "bottom";
+
+      mainDock.classList.remove("pos-top", "pos-bottom", "pos-fill");
+      alertEl.classList.remove("pos-top", "pos-bottom", "pos-fill");
+
+      if (valid === "both") {
+        mainDock.classList.add("pos-bottom");
+        topDock.classList.remove("hidden");
+        alertEl.classList.add("pos-bottom");
+      } else if (valid === "top") {
+        mainDock.classList.add("pos-top");
+        topDock.classList.add("hidden");
+        alertEl.classList.add("pos-top");
+      } else if (valid === "fill") {
+        mainDock.classList.add("pos-fill");
+        topDock.classList.add("hidden");
+        alertEl.classList.add("pos-fill");
+      } else {
+        mainDock.classList.add("pos-bottom");
+        topDock.classList.add("hidden");
+        alertEl.classList.add("pos-bottom");
       }
-      document.getElementById("posSelect").value = isTop ? "top" : "bottom";
+
+      document.getElementById("posSelect").value = valid;
     }
 
     function applyDirection(dir) {
-      const track = document.getElementById("tickerTrack");
       const normalized = dir === "rtl" ? "rtl" : "ltr";
-      track.classList.toggle("dir-rtl", normalized === "rtl");
+      document.getElementById("tickerTrackMain").classList.toggle("dir-rtl", normalized === "rtl");
+      // Thanh trên chạy ngược chiều với thanh dưới cho hiệu ứng cực bắt mắt
+      document.getElementById("tickerTrackTop").classList.toggle("dir-rtl", normalized !== "rtl");
       document.getElementById("dirSelect").value = normalized;
     }
 
@@ -1092,12 +1064,43 @@
     }
 
     function applyHeight(px) {
-      const val = Math.max(54, Math.min(128, Number(px) || 76));
+      const maxH = Math.min(240, stageH);
+      const val = Math.max(54, Math.min(maxH, Number(px) || 92));
       const scale = (val / 76).toFixed(2);
       document.documentElement.style.setProperty("--bar-height", val + "px");
       document.documentElement.style.setProperty("--font-scale", scale);
-      document.getElementById("heightRange").value = val;
+      document.getElementById("heightRange").value = Math.min(220, val);
       document.getElementById("heightVal").textContent = val + "px";
+    }
+
+    function applyRefreshInterval(sec) {
+      const val = Math.max(5, Math.min(300, Number(sec) || 30));
+      refreshIntervalSec = val;
+      document.getElementById("refreshSelect").value = String(val);
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(() => loadRankingData(true), val * 1000);
+    }
+
+    function applyBgImage(src, isExternalUrl = false) {
+      const layer = document.getElementById("customBgLayer");
+      const img = document.getElementById("customBgImg");
+      if (src) {
+        img.src = src;
+        layer.classList.add("active");
+        document.getElementById("btnClearBg").style.display = "inline-block";
+        bgUrlValue = isExternalUrl ? src : "";
+      } else {
+        img.removeAttribute("src");
+        layer.classList.remove("active");
+        document.getElementById("btnClearBg").style.display = "none";
+        bgUrlValue = "";
+      }
+    }
+
+    function applyImgFit(mode) {
+      const layer = document.getElementById("customBgLayer");
+      layer.classList.toggle("fit-contain", mode === "contain");
+      document.getElementById("imgFitSelect").value = mode === "contain" ? "contain" : "cover";
     }
 
     function togglePanel(forceHide) {
@@ -1108,18 +1111,11 @@
       btn.classList.toggle("visible", shouldHide);
     }
 
-    function syncStripSize() {
-      if (!document.body.classList.contains("strip-mode")) return;
-      const h = Math.max(44, window.innerHeight || 80);
-      const scale = Math.max(0.55, Math.min(2.6, h / 76)).toFixed(2);
-      document.documentElement.style.setProperty("--bar-height", h + "px");
-      document.documentElement.style.setProperty("--font-scale", scale);
-    }
-
     function buildCleanUrl() {
       const u = new URL(window.location.href);
       u.searchParams.set("clean", "1");
-      u.searchParams.set("strip", "1");
+      u.searchParams.set("w", String(stageW));
+      u.searchParams.set("h", String(stageH));
       u.searchParams.set("pos", document.getElementById("posSelect").value);
       u.searchParams.set("dir", document.getElementById("dirSelect").value);
       u.searchParams.set("bg", document.getElementById("bgSelect").value);
@@ -1127,48 +1123,64 @@
       u.searchParams.set("height", document.getElementById("heightRange").value);
       u.searchParams.set("others", document.getElementById("othersModeSelect").value);
       u.searchParams.set("refresh", String(refreshIntervalSec));
+      u.searchParams.set("fit", document.getElementById("imgFitSelect").value);
+      if (bgUrlValue) u.searchParams.set("bgurl", bgUrlValue);
+      else u.searchParams.delete("bgurl");
       if (selectedSheet) u.searchParams.set("sheet", selectedSheet);
       else u.searchParams.delete("sheet");
       return u.toString();
     }
 
     function initFromParams() {
-      applyPosition(qs.get("pos") || "bottom");
+      const wParam = qs.get("w");
+      const hParam = qs.get("h");
+      applyResolution(wParam || 1920, hParam || 1080, true);
+      if (qs.get("pos")) applyPosition(qs.get("pos"));
       applyDirection(qs.get("dir") || "ltr");
-      applyBackground(qs.get("bg") || (qs.get("clean") === "1" ? "transparent" : "preview"));
+      applyBackground(qs.get("bg") || "preview");
       applySpeed(qs.get("speed") || 38);
-      applyHeight(qs.get("height") || 76);
+      if (qs.get("height")) applyHeight(qs.get("height"));
       applyRefreshInterval(qs.get("refresh") || 30);
+      applyImgFit(qs.get("fit") || "cover");
 
+      if (qs.get("bgurl")) {
+        document.getElementById("bgUrlInput").value = qs.get("bgurl");
+        applyBgImage(qs.get("bgurl"), true);
+      }
       const othersParam = qs.get("others");
       if (othersParam === "top15only" || othersParam === "summary") {
         document.getElementById("othersModeSelect").value = othersParam;
       }
-
-      if (qs.get("sheet")) {
-        selectedSheet = qs.get("sheet");
-      }
-
-      if (qs.get("clean") === "1") {
-        document.body.classList.add("clean-mode");
-        // Mặc định bật strip-mode khi chiếu Z1 (trừ khi người dùng chọn nền Chroma Key green/blue/black)
-        const bgParam = qs.get("bg") || "";
-        const stripParam = qs.get("strip");
-        if (stripParam === "1" || (stripParam !== "0" && !["green", "blue", "black"].includes(bgParam))) {
-          document.body.classList.add("strip-mode");
-          syncStripSize();
-        }
-      }
+      if (qs.get("sheet")) selectedSheet = qs.get("sheet");
+      if (qs.get("clean") === "1") document.body.classList.add("clean-mode");
     }
 
-    window.addEventListener("resize", syncStripSize);
+    // Sự kiện UI
+    document.getElementById("resSelect").addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (val === "custom") {
+        document.getElementById("customResRow").style.display = "flex";
+        applyResolution(document.getElementById("customW").value, document.getElementById("customH").value, false);
+      } else {
+        document.getElementById("customResRow").style.display = "none";
+        const [w, h] = val.split("x");
+        applyResolution(w, h, false);
+      }
+      showToast(`Đã đổi độ phân giải sang ${stageW} × ${stageH}`);
+    });
 
-    // Gắn sự kiện điều khiển
+    ["customW", "customH"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", () => {
+        applyResolution(document.getElementById("customW").value, document.getElementById("customH").value, false);
+      });
+    });
+
     document.getElementById("posSelect").addEventListener("change", (e) => applyPosition(e.target.value));
     document.getElementById("dirSelect").addEventListener("change", (e) => applyDirection(e.target.value));
     document.getElementById("bgSelect").addEventListener("change", (e) => applyBackground(e.target.value));
     document.getElementById("speedRange").addEventListener("input", (e) => applySpeed(e.target.value));
     document.getElementById("heightRange").addEventListener("input", (e) => applyHeight(e.target.value));
+    document.getElementById("imgFitSelect").addEventListener("change", (e) => applyImgFit(e.target.value));
     document.getElementById("othersModeSelect").addEventListener("change", () => renderTicker());
     document.getElementById("refreshSelect").addEventListener("change", (e) => {
       applyRefreshInterval(e.target.value);
@@ -1177,6 +1189,12 @@
     document.getElementById("monthSelect").addEventListener("change", (e) => {
       selectedSheet = e.target.value;
       loadRankingData(false);
+    });
+
+    document.getElementById("bgUrlInput").addEventListener("change", (e) => {
+      const url = e.target.value.trim();
+      if (url) { applyBgImage(url, true); showToast("Đã gắn ảnh nền từ link!"); }
+      else applyBgImage("", false);
     });
 
     document.getElementById("btnRefresh").addEventListener("click", () => loadRankingData(false));
@@ -1190,10 +1208,12 @@
       clearTimeout(clearDeltaTimer);
       clearDeltaTimer = setTimeout(() => { activeRankDeltas = {}; renderTicker(); }, 9000);
     });
+
     document.getElementById("btnTogglePause").addEventListener("click", (e) => {
       isPaused = !isPaused;
-      document.getElementById("tickerTrack").classList.toggle("paused", isPaused);
-      e.target.textContent = isPaused ? "Tiếp tục chạy" : "Tạm dừng";
+      document.getElementById("tickerTrackMain").classList.toggle("paused", isPaused);
+      document.getElementById("tickerTrackTop").classList.toggle("paused", isPaused);
+      e.target.textContent = isPaused ? "Tiếp tục" : "Tạm dừng";
     });
 
     document.getElementById("btnHidePanel").addEventListener("click", () => togglePanel(true));
@@ -1203,39 +1223,33 @@
       const link = buildCleanUrl();
       try {
         await navigator.clipboard.writeText(link);
-        showToast("Đã copy link sạch (?clean=1) để dán vào Kommander Z1!");
+        showToast(`Đã copy link chiếu Z1 (${stageW}×${stageH})!`);
       } catch (_) {
         showToast("Link Z1: " + link);
       }
     });
 
-    document.getElementById("btnUploadBg").addEventListener("click", () => {
-      document.getElementById("bgFileInput").click();
-    });
-
+    document.getElementById("btnUploadBg").addEventListener("click", () => document.getElementById("bgFileInput").click());
     document.getElementById("bgFileInput").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = (ev) => {
-        const bgLayer = document.getElementById("customBgLayer");
-        bgLayer.style.backgroundImage = `url("${ev.target.result}")`;
-        bgLayer.classList.add("active");
-        document.getElementById("btnClearBg").style.display = "inline-block";
-        showToast("Đã chèn ảnh nền thành công!");
+        document.getElementById("bgUrlInput").value = "";
+        applyBgImage(ev.target.result, false);
+        showToast("Đã chèn ảnh nền giữ nguyên tỷ lệ (không méo)!");
       };
       reader.readAsDataURL(file);
     });
 
     document.getElementById("btnClearBg").addEventListener("click", () => {
-      const bgLayer = document.getElementById("customBgLayer");
-      bgLayer.style.backgroundImage = "";
-      bgLayer.classList.remove("active");
       document.getElementById("bgFileInput").value = "";
-      document.getElementById("btnClearBg").style.display = "none";
+      document.getElementById("bgUrlInput").value = "";
+      applyBgImage("", false);
       showToast("Đã gỡ ảnh nền");
     });
 
+    window.addEventListener("resize", fitStageToViewport);
     window.addEventListener("keydown", (e) => {
       if (e.key === "h" || e.key === "H") {
         if (document.body.classList.contains("clean-mode")) {
