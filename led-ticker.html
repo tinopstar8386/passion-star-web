@@ -646,7 +646,18 @@
         <input id="heightRange" type="range" min="54" max="128" value="76" />
       </div>
 
-      <div class="ctrl-box" style="grid-column: 1 / -1;">
+      <div class="ctrl-box">
+        <label>Tốc độ tự cập nhật</label>
+        <select id="refreshSelect">
+          <option value="5">5 giây (Cực nhanh - Live)</option>
+          <option value="10">10 giây (Nhanh)</option>
+          <option value="15" selected>15 giây (Khuyên dùng)</option>
+          <option value="30">30 giây (Cả ngày)</option>
+          <option value="60">60 giây (24/24 tiết kiệm)</option>
+        </select>
+      </div>
+
+      <div class="ctrl-box" style="grid-column: span 2;">
         <label>Hiển thị Top dưới (#16+)</label>
         <select id="othersModeSelect">
           <option value="summary" selected>Ghi ... + Tên các top dưới (Toàn diện)</option>
@@ -679,7 +690,10 @@
 
   <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbxWZMMP-Vjp88qYVm3cO5hdITBcS6HolulxY2wqYqhW89Sie23JDrwIWE0aAu0GkJQ2/exec";
-    const AUTO_REFRESH_MS = 60 * 1000; // Tự động cập nhật mỗi 1 phút
+    let refreshIntervalSec = 15;
+    let refreshTimer = null;
+    let lastDataSignature = "";
+    let isFetching = false;
 
     const TEAM_COLORS = {
       "FASHION": { bg: "rgba(245, 158, 11, 0.22)", text: "#fde68a", border: "rgba(245, 158, 11, 0.45)" },
@@ -753,6 +767,8 @@
     }
 
     async function loadRankingData(silent = false) {
+      if (isFetching) return;
+      isFetching = true;
       const badge = document.getElementById("statusBadge");
       if (!silent) badge.textContent = "Đang đồng bộ...";
 
@@ -774,16 +790,35 @@
           throw new Error((data && data.message) || "Dữ liệu không hợp lệ");
         }
 
+        const sig = JSON.stringify({ s: data.sheetName, r: data.ranking });
+        const changed = sig !== lastDataSignature;
+
         currentData = data;
         populateMonths(data.availableSheets || [], data.sheetName);
-        renderTicker();
+        if (changed || !silent) {
+          lastDataSignature = sig;
+          renderTicker();
+        }
 
         badge.textContent = `${data.sheetName} • ${data.teamCount} nhóm / ${data.idolCount} idol • ${data.updatedAt}`;
         if (!silent) showToast(`Đã cập nhật ${data.sheetName} (${data.idolCount} Idol)`);
       } catch (err) {
-        badge.textContent = "Lỗi kết nối API";
-        if (!silent) showToast("Lỗi tải dữ liệu: " + err.message);
+        if (!silent) {
+          badge.textContent = "Lỗi kết nối API";
+          showToast("Lỗi tải dữ liệu: " + err.message);
+        }
+      } finally {
+        isFetching = false;
       }
+    }
+
+    function applyRefreshInterval(sec) {
+      const val = Math.max(5, Math.min(300, Number(sec) || 15));
+      refreshIntervalSec = val;
+      const sel = document.getElementById("refreshSelect");
+      if (sel) sel.value = String(val);
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(() => loadRankingData(true), val * 1000);
     }
 
     function populateMonths(sheets, activeSheetName) {
@@ -909,6 +944,7 @@
       u.searchParams.set("speed", document.getElementById("speedRange").value);
       u.searchParams.set("height", document.getElementById("heightRange").value);
       u.searchParams.set("others", document.getElementById("othersModeSelect").value);
+      u.searchParams.set("refresh", String(refreshIntervalSec));
       if (selectedSheet) u.searchParams.set("sheet", selectedSheet);
       else u.searchParams.delete("sheet");
       return u.toString();
@@ -920,6 +956,7 @@
       applyBackground(qs.get("bg") || (qs.get("clean") === "1" ? "transparent" : "preview"));
       applySpeed(qs.get("speed") || 38);
       applyHeight(qs.get("height") || 76);
+      applyRefreshInterval(qs.get("refresh") || 15);
 
       const othersParam = qs.get("others");
       if (othersParam === "top15only" || othersParam === "summary") {
@@ -942,6 +979,10 @@
     document.getElementById("speedRange").addEventListener("input", (e) => applySpeed(e.target.value));
     document.getElementById("heightRange").addEventListener("input", (e) => applyHeight(e.target.value));
     document.getElementById("othersModeSelect").addEventListener("change", () => renderTicker());
+    document.getElementById("refreshSelect").addEventListener("change", (e) => {
+      applyRefreshInterval(e.target.value);
+      showToast(`Tự cập nhật mỗi ${refreshIntervalSec} giây`);
+    });
     document.getElementById("monthSelect").addEventListener("change", (e) => {
       selectedSheet = e.target.value;
       loadRankingData(false);
@@ -1007,7 +1048,6 @@
 
     initFromParams();
     loadRankingData(false);
-    setInterval(() => loadRankingData(true), AUTO_REFRESH_MS);
   </script>
 </body>
 </html>
