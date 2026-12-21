@@ -335,6 +335,68 @@
       font-weight: 800;
     }
 
+    .idol-pill.rank-up-hot {
+      box-shadow: 0 0 26px rgba(250, 204, 21, 0.95), inset 0 0 16px rgba(254, 240, 138, 0.45);
+      border-color: #fff3b0 !important;
+      animation: pillRankPulse 1.1s ease-in-out infinite alternate;
+    }
+
+    @keyframes pillRankPulse {
+      0% { transform: scale(1); filter: brightness(1); }
+      100% { transform: scale(1.04); filter: brightness(1.22); }
+    }
+
+    .rank-delta {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 900;
+      font-size: calc(12px * var(--font-scale));
+      padding: 2px 7px;
+      border-radius: 999px;
+      letter-spacing: 0.04em;
+    }
+
+    .rank-delta.up {
+      background: linear-gradient(135deg, #22c55e, #10b981);
+      color: #022c22;
+      box-shadow: 0 0 12px rgba(34, 197, 94, 0.75);
+    }
+
+    .rank-delta.down {
+      background: rgba(244, 63, 94, 0.25);
+      color: #fda4af;
+      border: 1px solid rgba(244, 63, 94, 0.5);
+    }
+
+    /* Banner lướt thông báo đổi thứ hạng ngay trên thanh chạy chữ */
+    .ticker-alert-banner {
+      position: fixed;
+      left: 50%;
+      z-index: 35;
+      transform: translateX(-50%) scale(0.92);
+      opacity: 0;
+      pointer-events: none;
+      padding: 10px 28px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #451a03 0%, #b45309 30%, #f59e0b 50%, #b45309 70%, #451a03 100%);
+      border: 2px solid #fef08a;
+      box-shadow: 0 0 40px rgba(250, 204, 21, 0.85), 0 10px 30px rgba(0, 0, 0, 0.7);
+      color: #fffbeb;
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 900;
+      font-size: calc(18px * var(--font-scale));
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ticker-alert-banner.pos-bottom { bottom: calc(var(--bar-height) + 14px); top: auto; }
+    .ticker-alert-banner.pos-top { top: calc(var(--bar-height) + 14px); bottom: auto; }
+    .ticker-alert-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
     /* Phần hiển thị các top dưới (#16–#47) để toàn diện không ẩn */
     .others-pill {
       display: inline-flex;
@@ -591,6 +653,8 @@
     </div>
   </div>
 
+  <div id="tickerAlertBanner" class="ticker-alert-banner pos-bottom"></div>
+
   <!-- BẢNG ĐIỀU KHIỂN (ẨN KHI ?clean=1 HOẶC PHÍM H) -->
   <div id="controlPanel" class="control-panel">
     <div class="panel-header">
@@ -651,8 +715,8 @@
         <select id="refreshSelect">
           <option value="5">5 giây (Cực nhanh - Live)</option>
           <option value="10">10 giây (Nhanh)</option>
-          <option value="15" selected>15 giây (Khuyên dùng)</option>
-          <option value="30">30 giây (Cả ngày)</option>
+          <option value="15">15 giây</option>
+          <option value="30" selected>30 giây (Treo cả ngày - Khuyên dùng)</option>
           <option value="60">60 giây (24/24 tiết kiệm)</option>
         </select>
       </div>
@@ -672,6 +736,7 @@
         <input type="file" id="bgFileInput" accept="image/*" style="display:none" />
         <button class="btn" id="btnClearBg" style="display:none">Bỏ ảnh nền</button>
         <button class="btn" id="btnRefresh">Làm mới dữ liệu</button>
+        <button class="btn" id="btnTestRank">Test đổi hạng</button>
         <button class="btn" id="btnTogglePause">Tạm dừng</button>
       </div>
       <div class="btn-group">
@@ -690,10 +755,14 @@
 
   <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbxWZMMP-Vjp88qYVm3cO5hdITBcS6HolulxY2wqYqhW89Sie23JDrwIWE0aAu0GkJQ2/exec";
-    let refreshIntervalSec = 15;
+    let refreshIntervalSec = 30;
     let refreshTimer = null;
     let lastDataSignature = "";
     let isFetching = false;
+    let prevRankMap = {};
+    let activeRankDeltas = {};
+    let clearDeltaTimer = null;
+    let alertBannerTimer = null;
 
     const TEAM_COLORS = {
       "FASHION": { bg: "rgba(245, 158, 11, 0.22)", text: "#fde68a", border: "rgba(245, 158, 11, 0.45)" },
@@ -793,7 +862,13 @@
         const sig = JSON.stringify({ s: data.sheetName, r: data.ranking });
         const changed = sig !== lastDataSignature;
 
+        const isSameSheet = currentData && currentData.sheetName === data.sheetName;
+        if (changed && isSameSheet && Object.keys(prevRankMap).length > 0) {
+          detectTickerRankChanges(data.ranking || []);
+        }
+
         currentData = data;
+        snapshotTickerRanks(data.ranking || []);
         populateMonths(data.availableSheets || [], data.sheetName);
         if (changed || !silent) {
           lastDataSignature = sig;
@@ -812,8 +887,59 @@
       }
     }
 
+    function snapshotTickerRanks(ranking) {
+      const nextMap = {};
+      ranking.forEach((item) => {
+        nextMap[item.name] = { rank: item.rank, total: item.total };
+      });
+      prevRankMap = nextMap;
+    }
+
+    function showTickerRankAlert(text) {
+      const el = document.getElementById("tickerAlertBanner");
+      if (!el) return;
+      el.textContent = text;
+      el.classList.add("show");
+      clearTimeout(alertBannerTimer);
+      alertBannerTimer = setTimeout(() => el.classList.remove("show"), 6500);
+    }
+
+    function detectTickerRankChanges(newRanking) {
+      const deltas = {};
+      const climbers = [];
+      newRanking.forEach((item) => {
+        const old = prevRankMap[item.name];
+        if (!old) return;
+        const diff = old.rank - item.rank; // > 0 là thăng hạng
+        if (diff !== 0) {
+          deltas[item.name] = diff;
+          if (diff > 0 && item.rank <= 15) {
+            climbers.push({ name: item.name, newRank: item.rank, diff: diff, total: item.total });
+          }
+        }
+      });
+
+      if (Object.keys(deltas).length > 0) {
+        activeRankDeltas = deltas;
+        clearTimeout(clearDeltaTimer);
+        clearDeltaTimer = setTimeout(() => {
+          activeRankDeltas = {};
+          renderTicker();
+        }, 45000);
+
+        if (climbers.length > 0) {
+          climbers.sort((a, b) => a.newRank - b.newRank);
+          const hero = climbers[0];
+          const msg = hero.newRank === 1
+            ? `👑 ĐỔI NGÔI TOP 1: ${hero.name} (${formatCoins(hero.total)}) 👑`
+            : `🔥 BỨT PHÁ HẠNG #${hero.newRank}: ${hero.name} (▲ +${hero.diff} HẠNG) 🔥`;
+          showTickerRankAlert(msg);
+        }
+      }
+    }
+
     function applyRefreshInterval(sec) {
-      const val = Math.max(5, Math.min(300, Number(sec) || 15));
+      const val = Math.max(5, Math.min(300, Number(sec) || 30));
       refreshIntervalSec = val;
       const sel = document.getElementById("refreshSelect");
       if (sel) sel.value = String(val);
@@ -853,10 +979,17 @@
         const crown = rank === 1 ? "👑 " : (rank === 2 ? "🥈 " : (rank === 3 ? "🥉 " : ""));
         const tStyle = getTeamStyle(item.team);
 
+        const delta = activeRankDeltas[item.name] || 0;
+        const hotClass = delta > 0 ? "rank-up-hot" : "";
+        const deltaHtml = delta > 0
+          ? `<span class="rank-delta up">▲ +${delta}</span>`
+          : (delta < 0 ? `<span class="rank-delta down">▼ ${Math.abs(delta)}</span>` : "");
+
         html += `
-          <div class="idol-pill ${rankClass}">
+          <div class="idol-pill ${rankClass} ${hotClass}">
             <span class="idol-rank">#${rank}</span>
             <span class="idol-name">${crown}${escapeHtml(item.name)}</span>
+            ${deltaHtml}
             <span class="idol-team" style="background:${tStyle.bg};color:${tStyle.text};border:1px solid ${tStyle.border};">${escapeHtml(item.team)}</span>
             <span class="idol-coins">${formatCoins(item.total)}</span>
           </div>
@@ -892,9 +1025,15 @@
 
     function applyPosition(pos) {
       const dock = document.getElementById("tickerDock");
+      const alertEl = document.getElementById("tickerAlertBanner");
+      const isTop = pos === "top";
       dock.classList.remove("pos-top", "pos-bottom");
-      dock.classList.add(pos === "top" ? "pos-top" : "pos-bottom");
-      document.getElementById("posSelect").value = pos === "top" ? "top" : "bottom";
+      dock.classList.add(isTop ? "pos-top" : "pos-bottom");
+      if (alertEl) {
+        alertEl.classList.remove("pos-top", "pos-bottom");
+        alertEl.classList.add(isTop ? "pos-top" : "pos-bottom");
+      }
+      document.getElementById("posSelect").value = isTop ? "top" : "bottom";
     }
 
     function applyDirection(dir) {
@@ -956,7 +1095,7 @@
       applyBackground(qs.get("bg") || (qs.get("clean") === "1" ? "transparent" : "preview"));
       applySpeed(qs.get("speed") || 38);
       applyHeight(qs.get("height") || 76);
-      applyRefreshInterval(qs.get("refresh") || 15);
+      applyRefreshInterval(qs.get("refresh") || 30);
 
       const othersParam = qs.get("others");
       if (othersParam === "top15only" || othersParam === "summary") {
@@ -989,6 +1128,16 @@
     });
 
     document.getElementById("btnRefresh").addEventListener("click", () => loadRankingData(false));
+    document.getElementById("btnTestRank").addEventListener("click", () => {
+      if (!currentData || !currentData.top15 || currentData.top15.length < 3) return;
+      const top1 = currentData.top15[0];
+      const top2 = currentData.top15[1];
+      activeRankDeltas = { [top1.name]: 1, [top2.name]: -1 };
+      renderTicker();
+      showTickerRankAlert(`👑 ĐỔI NGÔI TOP 1: ${top1.name} (${formatCoins(top1.total)}) 👑`);
+      clearTimeout(clearDeltaTimer);
+      clearDeltaTimer = setTimeout(() => { activeRankDeltas = {}; renderTicker(); }, 9000);
+    });
     document.getElementById("btnTogglePause").addEventListener("click", (e) => {
       isPaused = !isPaused;
       document.getElementById("tickerTrack").classList.toggle("paused", isPaused);
