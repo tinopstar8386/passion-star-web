@@ -1361,6 +1361,105 @@
       .toolbar select, .toolbar button { font-size: 11.5px; padding: 7px 9px; }
     }
 
+    .drive-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 85;
+      background: rgba(2, 6, 18, 0.78);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .drive-modal-backdrop.open { display: flex; }
+
+    .drive-modal {
+      width: min(720px, 96vw);
+      max-height: 88vh;
+      overflow-y: auto;
+      background: rgba(10, 14, 26, 0.97);
+      border: 1px solid rgba(245, 185, 66, 0.5);
+      border-radius: 20px;
+      padding: 20px 22px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+      color: #f8fafc;
+    }
+
+    .drive-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .drive-modal-head h2 { font-size: 16px; font-weight: 800; color: #fde68a; }
+
+    .drive-field { margin-bottom: 12px; }
+    .drive-field label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: #94a3b8;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .drive-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .drive-row input {
+      flex: 1;
+      min-width: 180px;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .drive-btn {
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      border-radius: 9px;
+      padding: 8px 13px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      cursor: pointer;
+    }
+    .drive-btn.green { background: linear-gradient(135deg, #10b981, #059669); color: #022c22; border-color: #6ee7b7; }
+    .drive-btn.gold { background: linear-gradient(135deg, #fde68a, #f59e0b); color: #1c1000; border-color: #fef3c7; }
+
+    .poster-drive-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+      gap: 10px;
+      margin-top: 8px;
+      max-height: 210px;
+      overflow-y: auto;
+    }
+
+    .poster-drive-card {
+      position: relative;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 2px solid rgba(255, 255, 255, 0.15);
+      background: #0f172a;
+      cursor: pointer;
+      aspect-ratio: 3 / 4;
+    }
+    .poster-drive-card:hover { border-color: #f5b942; }
+    .poster-drive-card.active { border-color: #34d399; box-shadow: 0 0 14px rgba(52, 211, 153, 0.55); }
+    .poster-drive-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .poster-drive-card span {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      padding: 4px 6px; font-size: 10px; font-weight: 700;
+      background: linear-gradient(transparent, rgba(0,0,0,0.88));
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
     .toast {
       position: fixed;
       bottom: 20px;
@@ -1416,7 +1515,7 @@
     </select>
     <button id="btnRefresh">Làm mới</button>
     <button id="btnTestRank">🎆 Test đổi hạng</button>
-    <button id="btnUploadBg" class="btn-cloud">☁ Đẩy ảnh nền lên LED</button>
+    <button id="btnOpenDriveModal" class="btn-cloud">📁 Ảnh nền Google Drive</button>
     <input type="file" id="bgFileInput" accept="image/*" style="display:none" />
     <button id="btnClearBg" style="display:none">Bỏ ảnh nền</button>
     <button id="btnExportPng" class="btn-primary">Xuất ảnh PNG (1920×2560)</button>
@@ -1530,6 +1629,40 @@
     </div>
   </div>
 
+  <div id="driveModalBackdrop" class="drive-modal-backdrop">
+    <div class="drive-modal">
+      <div class="drive-modal-head">
+        <h2>📁 Ảnh Nền Google Drive (Giữ 100% Nét Gốc • 0 KB Firebase)</h2>
+        <button class="drive-btn" id="btnCloseDriveModal">Đóng ✕</button>
+      </div>
+
+      <div class="drive-field">
+        <label>Dán link chia sẻ Google Drive (hoặc link ảnh trực tiếp)</label>
+        <div class="drive-row">
+          <input type="text" id="posterBgUrlInput" placeholder="https://drive.google.com/file/d/.../view?usp=sharing" />
+          <button class="drive-btn green" id="btnApplyPosterBgUrl">Áp dụng lên LED</button>
+        </div>
+      </div>
+
+      <div class="drive-field">
+        <label>Upload thẳng ảnh gốc lên Google Drive (dùng chung API LedDriveUpload.gs với trang Ticker)</label>
+        <div class="drive-row">
+          <input type="text" id="posterDriveApiInput" placeholder="(Tùy chọn) Link Web App của LedDriveUpload.gs..." />
+          <button class="drive-btn" id="btnSavePosterDriveApi">Lưu API</button>
+          <button class="drive-btn gold" id="btnUploadBg">📁 Chọn &amp; Upload ảnh gốc</button>
+        </div>
+      </div>
+
+      <div class="drive-field">
+        <label style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Kho ảnh Google Drive (chạm 1 phát đổi ngay trên Kommander Z1)</span>
+          <button class="drive-btn" id="btnReloadPosterDrive" style="padding:4px 9px;font-size:11px;">Tải lại kho</button>
+        </label>
+        <div id="posterDriveGrid" class="poster-drive-grid"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -1581,11 +1714,42 @@
     let currentTheme = "gold";
     let customBgImgObj = null;
     let hasCloudBg = false;
+    let posterBgUrl = "";
     let currentBgVersion = 0;
     let lastRemoteTestFxAt = 0;
     let fbPosterApi = null;
     let posterSyncDebounce = null;
+    let posterDriveApiUrl = "";
+    let posterSavedGallery = [];
+    let posterDriveFolderItems = [];
     const POSTER_CLIENT_ID = "ps_" + Math.random().toString(36).slice(2, 10);
+
+    function extractDriveFileId(rawUrl) {
+      const s = String(rawUrl || "").trim();
+      if (!s) return "";
+      let m = s.match(/\/file\/d\/([a-zA-Z0-9_-]{15,})/);
+      if (m) return m[1];
+      m = s.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{15,})/);
+      if (m) return m[1];
+      m = s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+      if (m) return m[1];
+      if (/^[a-zA-Z0-9_-]{22,}$/.test(s)) return s;
+      return "";
+    }
+
+    function normalizeDriveImage(rawUrl) {
+      const s = String(rawUrl || "").trim();
+      if (!s) return { url: "", thumb: "", fileId: "" };
+      const fileId = extractDriveFileId(s);
+      if (fileId) {
+        return {
+          fileId,
+          url: `https://lh3.googleusercontent.com/d/${fileId}=w3840`,
+          thumb: `https://lh3.googleusercontent.com/d/${fileId}=w400`
+        };
+      }
+      return { fileId: "", url: s, thumb: s };
+    }
 
     const qs = new URLSearchParams(window.location.search);
 
@@ -2828,6 +2992,7 @@
         theme: currentTheme,
         refresh: refreshIntervalSec,
         sheet: selectedSheet || "",
+        bgUrl: posterBgUrl || "",
         hasCloudBg: !!hasCloudBg,
         bgVersion: currentBgVersion,
         sender: POSTER_CLIENT_ID,
@@ -2844,20 +3009,99 @@
       else posterSyncDebounce = setTimeout(run, 350);
     }
 
-    function applyPosterBgDataUrl(dataUrl) {
+    function applyPosterBgDataUrl(src, isUrl = false) {
       const bgEl = document.getElementById("posterBgImage");
-      if (dataUrl) {
-        bgEl.style.backgroundImage = `url("${dataUrl}")`;
+      if (src) {
+        const norm = isUrl ? normalizeDriveImage(src) : { url: src, fileId: "" };
+        bgEl.style.backgroundImage = `url("${norm.url}")`;
         bgEl.classList.add("active");
         document.getElementById("btnClearBg").style.display = "inline-block";
+        posterBgUrl = isUrl ? norm.url : "";
         const img = new Image();
+        img.crossOrigin = "anonymous";
         img.onload = () => { customBgImgObj = img; };
-        img.src = dataUrl;
+        img.onerror = () => {
+          if (norm.fileId && !img.dataset.fbTried) {
+            img.dataset.fbTried = "1";
+            const fbUrl = `https://drive.google.com/thumbnail?id=${norm.fileId}&sz=w3840`;
+            bgEl.style.backgroundImage = `url("${fbUrl}")`;
+            img.src = fbUrl;
+          }
+        };
+        img.src = norm.url;
       } else {
         bgEl.style.backgroundImage = "";
         bgEl.classList.remove("active");
         customBgImgObj = null;
+        posterBgUrl = "";
         document.getElementById("btnClearBg").style.display = "none";
+      }
+      renderPosterDriveGrid();
+    }
+
+    function renderPosterDriveGrid() {
+      const box = document.getElementById("posterDriveGrid");
+      if (!box) return;
+      const merged = [];
+      const seen = new Set();
+      [...posterDriveFolderItems, ...posterSavedGallery].forEach((it) => {
+        if (!it || !it.url || seen.has(it.url)) return;
+        seen.add(it.url);
+        merged.push(it);
+      });
+
+      if (merged.length === 0) {
+        box.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:#64748b;padding:8px;">Chưa có ảnh trong kho. Dán link Google Drive ở trên rồi bấm <strong>Áp dụng lên LED</strong> hoặc gắn API <code>LedDriveUpload.gs</code>.</div>`;
+        return;
+      }
+
+      box.innerHTML = merged.map((it, i) => `
+        <div class="poster-drive-card ${posterBgUrl === it.url ? "active" : ""}" data-pidx="${i}">
+          <img src="${esc(it.thumb || it.url)}" alt="${esc(it.name || "Drive")}" loading="lazy" />
+          <span>${esc(it.name || "Ảnh Google Drive")}</span>
+        </div>
+      `).join("");
+
+      box.querySelectorAll(".poster-drive-card").forEach((c) => {
+        c.addEventListener("click", () => {
+          const item = merged[Number(c.getAttribute("data-pidx"))];
+          if (item) selectPosterDriveUrl(item.url, item.name, false);
+        });
+      });
+    }
+
+    async function selectPosterDriveUrl(rawUrl, customName = "", addToSaved = true) {
+      const norm = normalizeDriveImage(rawUrl);
+      if (!norm.url) return;
+      hasCloudBg = false;
+      posterBgUrl = norm.url;
+      document.getElementById("posterBgUrlInput").value = norm.url;
+      applyPosterBgDataUrl(norm.url, true);
+
+      if (addToSaved) {
+        const label = customName || (norm.fileId ? "Drive • " + norm.fileId.slice(0, 8) : "Ảnh URL");
+        posterSavedGallery = [{ name: label, url: norm.url, thumb: norm.thumb }, ...posterSavedGallery.filter((x) => x.url !== norm.url)].slice(0, 20);
+        if (fbPosterApi) await fbPosterApi.pushDriveConfig({ driveApiUrl: posterDriveApiUrl, savedGallery: posterSavedGallery });
+      }
+      if (fbPosterApi) {
+        await fbPosterApi.pushBackground("", 0);
+        await fbPosterApi.pushConfig(getPosterConfigPayload());
+      }
+      showToast("☁ Đã phát ảnh gốc Google Drive lên Poster LED!");
+    }
+
+    async function loadPosterDriveList(silent = false) {
+      if (!posterDriveApiUrl) return;
+      try {
+        const resp = await fetch(posterDriveApiUrl + (posterDriveApiUrl.includes("?") ? "&" : "?") + "_t=" + Date.now(), { redirect: "follow" });
+        const data = await resp.json();
+        if (data && data.status === "success" && Array.isArray(data.images)) {
+          posterDriveFolderItems = data.images;
+          renderPosterDriveGrid();
+          if (!silent) showToast(`Đã tải ${data.images.length} ảnh gốc từ Google Drive!`);
+        }
+      } catch (err) {
+        if (!silent) showToast("Lỗi tải thư mục Drive: " + err.message);
       }
     }
 
@@ -2932,7 +3176,12 @@
         }
         hasCloudBg = !!cfg.hasCloudBg;
         if (cfg.bgVersion) currentBgVersion = cfg.bgVersion;
-        if (!hasCloudBg) applyPosterBgDataUrl("");
+        if (!hasCloudBg) {
+          const u = cfg.bgUrl || "";
+          const inp = document.getElementById("posterBgUrlInput");
+          if (inp && document.activeElement !== inp) inp.value = u;
+          applyPosterBgDataUrl(u, !!u);
+        }
 
         if (cfg.testFxAt && cfg.testFxAt > lastRemoteTestFxAt) {
           lastRemoteTestFxAt = cfg.testFxAt;
@@ -2942,7 +3191,20 @@
         }
       },
       applyCloudBg: (dataUrl) => {
-        if (dataUrl && hasCloudBg) applyPosterBgDataUrl(dataUrl);
+        if (dataUrl && hasCloudBg) applyPosterBgDataUrl(dataUrl, false);
+      },
+      applyDriveConfig: (dcfg) => {
+        if (!dcfg) return;
+        const nextApi = String(dcfg.driveApiUrl || "").trim();
+        const apiChanged = nextApi !== posterDriveApiUrl;
+        posterDriveApiUrl = nextApi;
+        const inp = document.getElementById("posterDriveApiInput");
+        if (inp && document.activeElement !== inp) inp.value = posterDriveApiUrl;
+        if (Array.isArray(dcfg.savedGallery)) posterSavedGallery = dcfg.savedGallery;
+        renderPosterDriveGrid();
+        if (posterDriveApiUrl && apiChanged && !document.body.classList.contains("clean-mode")) {
+          loadPosterDriveList(true);
+        }
       },
       registerApi: (api) => { fbPosterApi = api; },
       setStatus: (ok, text) => {
@@ -3008,6 +3270,33 @@
       }
     });
 
+    const driveModalBackdrop = document.getElementById("driveModalBackdrop");
+    document.getElementById("btnOpenDriveModal").addEventListener("click", () => {
+      driveModalBackdrop.classList.add("open");
+      renderPosterDriveGrid();
+      if (posterDriveApiUrl && posterDriveFolderItems.length === 0) loadPosterDriveList(true);
+    });
+    document.getElementById("btnCloseDriveModal").addEventListener("click", () => driveModalBackdrop.classList.remove("open"));
+    driveModalBackdrop.addEventListener("click", (e) => { if (e.target === driveModalBackdrop) driveModalBackdrop.classList.remove("open"); });
+
+    document.getElementById("btnApplyPosterBgUrl").addEventListener("click", () => {
+      const u = document.getElementById("posterBgUrlInput").value.trim();
+      if (!u) { showToast("Hãy dán link Google Drive vào ô!"); return; }
+      selectPosterDriveUrl(u, "", true);
+    });
+
+    document.getElementById("btnSavePosterDriveApi").addEventListener("click", async () => {
+      posterDriveApiUrl = document.getElementById("posterDriveApiInput").value.trim();
+      if (fbPosterApi) await fbPosterApi.pushDriveConfig({ driveApiUrl: posterDriveApiUrl, savedGallery: posterSavedGallery });
+      if (posterDriveApiUrl) { showToast("Đã lưu Drive Upload API!"); loadPosterDriveList(false); }
+      else { posterDriveFolderItems = []; renderPosterDriveGrid(); showToast("Đã gỡ Drive API"); }
+    });
+
+    document.getElementById("btnReloadPosterDrive").addEventListener("click", () => {
+      if (!posterDriveApiUrl) { showToast("Chưa dán link Drive Upload API!"); return; }
+      loadPosterDriveList(false);
+    });
+
     document.getElementById("btnUploadBg").addEventListener("click", () => {
       document.getElementById("bgFileInput").click();
     });
@@ -3015,18 +3304,44 @@
     document.getElementById("bgFileInput").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      showToast("Đang nén ảnh nét cao & đẩy lên Firebase LED...");
+      e.target.value = "";
+
+      if (posterDriveApiUrl) {
+        showToast(`Đang upload ảnh gốc (${Math.round(file.size / 1024)}KB) lên Google Drive...`);
+        try {
+          const rawB64 = await new Promise((res, rej) => {
+            const r = new FileReader();
+            r.onload = (ev) => res(ev.target.result);
+            r.onerror = () => rej(new Error("Không đọc được file"));
+            r.readAsDataURL(file);
+          });
+          const resp = await fetch(posterDriveApiUrl, {
+            method: "POST",
+            redirect: "follow",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "upload", fileName: file.name, mimeType: file.type || "image/png", base64: rawB64 })
+          });
+          const data = await resp.json();
+          if (!data || data.status !== "success") throw new Error((data && data.message) || "Upload Drive thất bại");
+          await selectPosterDriveUrl(data.url, data.name, true);
+          loadPosterDriveList(true);
+          showToast(`☁ Đã lưu ảnh gốc (${data.sizeKB}KB) lên Google Drive & chiếu lên LED!`);
+        } catch (err) {
+          showToast("Lỗi upload Google Drive: " + err.message);
+        }
+        return;
+      }
+
+      showToast("Chưa gắn Drive API — đang đẩy tạm qua Firebase (nên gắn LedDriveUpload.gs để giữ ảnh gốc 100%!)");
       try {
         const compressed = await compressPosterImage(file, 1920);
         hasCloudBg = true;
         currentBgVersion = Date.now();
-        applyPosterBgDataUrl(compressed.dataUrl);
+        applyPosterBgDataUrl(compressed.dataUrl, false);
         if (fbPosterApi) {
           await fbPosterApi.pushBackground(compressed.dataUrl, compressed.sizeKB);
           await fbPosterApi.pushConfig(getPosterConfigPayload());
-          showToast(`☁ Đã phát ảnh nền mới (${compressed.sizeKB}KB) lên màn LED!`);
-        } else {
-          showToast("Đã chèn ảnh nền cục bộ!");
+          showToast(`Đã phát tạm ảnh nén (${compressed.sizeKB}KB) lên LED`);
         }
       } catch (err) {
         showToast("Lỗi tải ảnh: " + err.message);
@@ -3035,9 +3350,11 @@
 
     document.getElementById("btnClearBg").addEventListener("click", async () => {
       document.getElementById("bgFileInput").value = "";
+      document.getElementById("posterBgUrlInput").value = "";
       hasCloudBg = false;
+      posterBgUrl = "";
       currentBgVersion = Date.now();
-      applyPosterBgDataUrl("");
+      applyPosterBgDataUrl("", false);
       if (fbPosterApi) {
         await fbPosterApi.pushBackground("", 0);
         await fbPosterApi.pushConfig(getPosterConfigPayload());
@@ -3090,6 +3407,7 @@
         const db = getFirestore(app);
         const cfgRef = doc(db, "system_config", "led_poster_live");
         const bgRef = doc(db, "system_config", "led_poster_bg");
+        const driveCfgRef = doc(db, "system_config", "led_drive_config");
 
         bridge.registerApi({
           pushConfig: async (payload) => {
@@ -3097,10 +3415,17 @@
           },
           pushBackground: async (dataUrl, sizeKB) => {
             await setDoc(bgRef, { dataUrl: dataUrl || "", sizeKB: sizeKB || 0, updatedAt: Date.now() });
+          },
+          pushDriveConfig: async (dcfg) => {
+            await setDoc(driveCfgRef, { ...dcfg, updatedAt: Date.now() }, { merge: true });
           }
         });
 
         let latestBgDataUrl = "";
+
+        onSnapshot(driveCfgRef, (snap) => {
+          if (snap.exists()) bridge.applyDriveConfig(snap.data());
+        });
 
         onSnapshot(cfgRef, (snap) => {
           bridge.setStatus(true, "Firebase Live");
