@@ -64,6 +64,40 @@
       display: block;
     }
 
+    /* Chế độ Dải Độc Lập (strip-mode) dành riêng cho Kommander Z1:
+       Lấp đầy 100% chiều rộng & chiều cao khung Add website, KHÔNG CÒN MẢNG TRẮNG CHE LAYER DƯỚI */
+    body.strip-mode {
+      background: #080b14 !important;
+    }
+
+    body.strip-mode .ticker-dock {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      border-top: 2px solid rgba(245, 185, 66, 0.85);
+      border-bottom: 2px solid rgba(245, 185, 66, 0.85);
+    }
+
+    body.strip-mode .ticker-alert-banner {
+      top: 0 !important;
+      bottom: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform: scale(1.04);
+      font-size: calc(24px * var(--font-scale));
+    }
+
+    body.strip-mode .ticker-alert-banner.show {
+      transform: scale(1);
+    }
+
     /* Thanh Layer Chạy Chữ (Phía trên hoặc Phía dưới) */
     .ticker-dock {
       position: fixed;
@@ -746,7 +780,7 @@
     </div>
 
     <div class="hint-line">
-      Mẹo nhập vào <strong>Kommander Z1</strong>: Chọn vị trí (Trên/Dưới) + nền (Trong suốt hoặc Xanh lá), sau đó bấm <strong>Copy link chiếu Z1</strong> (đã gắn sẵn <code>?clean=1</code>) dán vào <em>Add Web Media</em> của Kommander Z1. Nhấn phím <code>H</code> bất kỳ lúc nào để ẩn/hiện bảng điều khiển.
+      <strong>Cách đưa vào Kommander Z1 không bị nền trắng che ảnh:</strong> Bấm <strong>Copy link chiếu Z1</strong> (mặc định tự bật chế độ <code>strip=1</code> chỉ chứa đúng dải chạy chữ khít 100% khung). Trong Z1 chọn <em>Add website</em> → dán link → kéo khung Website thành dải ngang mảnh (VD: rộng <code>1920</code>, cao <code>90–120</code>) đặt ở mép trên hoặc mép dưới đè lên hình!
     </div>
   </div>
 
@@ -1074,9 +1108,18 @@
       btn.classList.toggle("visible", shouldHide);
     }
 
+    function syncStripSize() {
+      if (!document.body.classList.contains("strip-mode")) return;
+      const h = Math.max(44, window.innerHeight || 80);
+      const scale = Math.max(0.55, Math.min(2.6, h / 76)).toFixed(2);
+      document.documentElement.style.setProperty("--bar-height", h + "px");
+      document.documentElement.style.setProperty("--font-scale", scale);
+    }
+
     function buildCleanUrl() {
       const u = new URL(window.location.href);
       u.searchParams.set("clean", "1");
+      u.searchParams.set("strip", "1");
       u.searchParams.set("pos", document.getElementById("posSelect").value);
       u.searchParams.set("dir", document.getElementById("dirSelect").value);
       u.searchParams.set("bg", document.getElementById("bgSelect").value);
@@ -1108,8 +1151,17 @@
 
       if (qs.get("clean") === "1") {
         document.body.classList.add("clean-mode");
+        // Mặc định bật strip-mode khi chiếu Z1 (trừ khi người dùng chọn nền Chroma Key green/blue/black)
+        const bgParam = qs.get("bg") || "";
+        const stripParam = qs.get("strip");
+        if (stripParam === "1" || (stripParam !== "0" && !["green", "blue", "black"].includes(bgParam))) {
+          document.body.classList.add("strip-mode");
+          syncStripSize();
+        }
       }
     }
+
+    window.addEventListener("resize", syncStripSize);
 
     // Gắn sự kiện điều khiển
     document.getElementById("posSelect").addEventListener("change", (e) => applyPosition(e.target.value));
