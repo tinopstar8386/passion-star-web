@@ -108,8 +108,11 @@
       width: 100%; height: 100%;
       background: #04060c; color: #ffffff;
       font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
-      overflow: hidden; user-select: none;
+      overflow: hidden !important; user-select: none;
+      -ms-overflow-style: none; scrollbar-width: none;
     }
+    html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }
+    body.clean-mode { background: #000000 !important; }
 
     /* ============== BỐ CỤC STUDIO 2 BÊN ============== */
     .studio-layout { width: 100vw; height: 100vh; display: flex; overflow: hidden; }
@@ -160,24 +163,23 @@
       width: 1920px; height: 2560px; position: relative; overflow: hidden;
       flex-shrink: 0; transform-origin: center center;
       background: #05060b; box-shadow: 0 0 80px rgba(0, 0, 0, 0.9);
-      perspective: 1600px;
     }
 
     .scene-layer {
       position: absolute; top: 0; right: 0; bottom: 0; left: 0;
       width: 100%; height: 100%; opacity: 0; pointer-events: none;
-      transform: translate3d(0, 0, 0) scale(1.02);
+      transform: scale(1.02);
       transition: opacity 0.85s ease, transform 0.85s ease;
-      will-change: opacity, transform;
     }
-    .scene-layer.active { opacity: 1; pointer-events: auto; transform: translate3d(0, 0, 0) scale(1); }
+    .scene-layer.active { opacity: 1; pointer-events: auto; transform: scale(1); }
 
     #slideScene { z-index: 10; background: #000000; }
 
     #slidesContainer {
       position: absolute; top: 0; right: 0; bottom: 0; left: 0;
-      z-index: 1; overflow: hidden; perspective: 1800px;
+      z-index: 1; overflow: hidden;
     }
+    #slidesContainer.use-3d { perspective: 1800px; }
 
     /* ============== CHUYỂN HÌNH SIÊU MƯỢT GPU + 4 CHẾ ĐỘ KHỚP KHUNG ============== */
     .slide-item {
@@ -519,16 +521,13 @@
       clip-path: polygon(26px 0, calc(100% - 26px) 0, 100% 26px, 100% calc(100% - 26px), calc(100% - 26px) 100%, 26px 100%, 0 calc(100% - 26px), 0 26px);
     }
 
-    /* TOP 1: VUA CHÍ TÔN — VIỀN VÀNG LỬA TỐC ĐỘ CAO + HÀO QUANG KÉP + NHỊP TIM ĐẾ VƯƠNG */
+    /* TOP 1: VUA CHÍ TÔN — VIỀN VÀNG LỬA TỐC ĐỘ CAO + HÀO QUANG KÉP (NHẸ CPU CHO Z1) */
     .podium-card.p1 {
       height: 502px;
       background: linear-gradient(135deg, #ffffff, #fef08a, #f59e0b, #fff7c2, #b45309, #fde047, #ffffff);
       background-size: 320% 320%;
-      animation: royalBorderFlow 2.6s ease infinite, p1AuraPulse 2.8s ease-in-out infinite;
-    }
-    @keyframes p1AuraPulse {
-      0%, 100% { filter: drop-shadow(0 0 26px rgba(250, 204, 21, 0.72)); }
-      50% { filter: drop-shadow(0 0 46px rgba(254, 240, 138, 0.96)); }
+      animation: royalBorderFlow 2.6s ease infinite;
+      box-shadow: 0 0 46px rgba(250, 204, 21, 0.65);
     }
 
     /* TOP 2: Á QUÂN BẠCH KIM BĂNG TINH — HIỆU ỨNG ÁNH BẠC SƯƠNG LAM */
@@ -536,11 +535,8 @@
       height: 438px;
       background: linear-gradient(135deg, #ffffff, #bae6fd, #94a3b8, #e0f2fe, #475569, #ffffff);
       background-size: 280% 280%;
-      animation: royalBorderFlow 4.2s ease infinite, p2FrostPulse 3.6s ease-in-out infinite;
-    }
-    @keyframes p2FrostPulse {
-      0%, 100% { filter: drop-shadow(0 0 18px rgba(186, 230, 253, 0.55)); }
-      50% { filter: drop-shadow(0 0 32px rgba(224, 242, 254, 0.85)); }
+      animation: royalBorderFlow 4.2s ease infinite;
+      box-shadow: 0 0 28px rgba(186, 230, 253, 0.45);
     }
 
     /* TOP 3: QUÝ QUÂN ĐỒNG LỬA HỔ PHÁCH — HIỆU ỨNG LỬA NÓNG RỰC ẤM */
@@ -548,11 +544,8 @@
       height: 416px;
       background: linear-gradient(135deg, #fff3e0, #fb923c, #ea580c, #fde047, #9a3412, #fb923c);
       background-size: 280% 280%;
-      animation: royalBorderFlow 3.8s ease infinite, p3BlazePulse 3.2s ease-in-out infinite;
-    }
-    @keyframes p3BlazePulse {
-      0%, 100% { filter: drop-shadow(0 0 16px rgba(251, 146, 60, 0.55)); }
-      50% { filter: drop-shadow(0 0 30px rgba(249, 115, 22, 0.88)); }
+      animation: royalBorderFlow 3.8s ease infinite;
+      box-shadow: 0 0 26px rgba(251, 146, 60, 0.45);
     }
 
     @keyframes royalBorderFlow { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
@@ -1291,7 +1284,8 @@
       var epicBannerTimer = null;
       var toastTimer = null;
       var inputDebounceTimers = {};
-      var animTickCount = 0;
+      var lastAnimFrameMs = 0;
+      var preloadQueueTimer = null;
 
       function getParam(key) {
         var search = window.location.search || "";
@@ -1742,8 +1736,13 @@
         }
       }
 
-      function mainAnimLoop() {
-        animTickCount++;
+      function mainAnimLoop(ts) {
+        requestAnimationFrame(mainAnimLoop);
+        var now = ts || Date.now();
+        // Giới hạn đều 30fps trên Canvas => giảm 50% CPU, chạy êm ru trên Kommander Z1 Built-in Browser!
+        if (now - lastAnimFrameMs < 32) return;
+        lastAnimFrameMs = now;
+
         var slideActive = document.getElementById("slideScene").classList.contains("active");
         var rankActive = document.getElementById("rankingScene").classList.contains("active");
 
@@ -1836,7 +1835,6 @@
         } else if (rankActive) {
           renderHofBgCanvas();
         }
-        requestAnimationFrame(mainAnimLoop);
       }
 
       // ============== DỰNG SLIDE + PRELOAD DECODE CHỐNG GIẬT ==============
@@ -1896,12 +1894,37 @@
         }
       }
 
+      function triggerLoadSlideImg(img) {
+        if (!img || img.getAttribute("data-load-started") === "1") return;
+        var src = img.getAttribute("data-src");
+        if (!src) return;
+        img.setAttribute("data-load-started", "1");
+        img.src = src;
+      }
+
+      function scheduleSequentialPreload(startPos) {
+        clearTimeout(preloadQueueTimer);
+        var imgs = document.querySelectorAll("#slidesContainer img.slide-photo");
+        if (!imgs || imgs.length === 0) return;
+        var idx = startPos;
+        function loadNext() {
+          if (idx >= imgs.length) return;
+          triggerLoadSlideImg(imgs[idx]);
+          idx++;
+          if (idx < imgs.length) {
+            preloadQueueTimer = setTimeout(loadNext, 550);
+          }
+        }
+        loadNext();
+      }
+
       function rebuildSlidesDom(forceRebuild) {
         applyImgFitClass();
         var valid = getValidSlides();
         var key = valid.map(function (v) { return v.primary; }).join("|");
         if (!forceRebuild && key === renderedSlidesKey) return;
         renderedSlidesKey = key;
+        clearTimeout(preloadQueueTimer);
 
         var container = document.getElementById("slidesContainer");
         container.innerHTML = "";
@@ -1921,18 +1944,21 @@
             var img = document.createElement("img");
             img.className = "slide-photo";
             img.alt = "Ảnh " + (sl.idx + 1);
+            img.setAttribute("data-src", sl.primary);
             attachRobustImgHandlers(img, bgImg, sl.fallbacks, sl.idx, function () {
               var errBox = document.createElement("div");
               errBox.className = "slide-error-overlay";
               errBox.innerHTML = "<h3>⚠ KHÔNG TẢI ĐƯỢC ẢNH TẤM " + (sl.idx + 1) + "</h3><p>Hãy mở ảnh trên Google Drive → <strong>Chia sẻ</strong> → <strong>Bất kỳ ai có đường liên kết đều có thể xem</strong>!</p>";
               div.appendChild(errBox);
             });
-            img.src = sl.primary;
             div.appendChild(bgImg);
             div.appendChild(img);
             container.appendChild(div);
           })(valid[pos], pos);
         }
+
+        // Tải tuần tự từng ảnh (tấm 1 ngay lập tức, các tấm sau nối tiếp cách 550ms) => không bao giờ nghẽn giật lúc mới mở!
+        scheduleSequentialPreload(0);
       }
 
       function updateSlideDots(validCount, currentIdx) {
@@ -2009,6 +2035,7 @@
 
           var trClass = pickTransitionClass(activeStepIdx);
           var motionClass = pickMotionClass(activeStepIdx);
+          document.getElementById("slidesContainer").classList.toggle("use-3d", trClass === "tr-flip3d");
           var items = document.querySelectorAll("#slidesContainer .slide-item");
           for (var i = 0; i < items.length; i++) {
             var el = items[i];
@@ -2017,9 +2044,16 @@
             el.className = "slide-item " + trClass + (isCur ? " current" : (isPrev ? " leaving" : ""));
             var img = el.querySelector("img.slide-photo");
             if (img) {
-              if (isCur) applyMotionSmoothly(img, motionClass);
-              else if (!isPrev) img.className = "slide-photo";
+              if (isCur) {
+                triggerLoadSlideImg(img);
+                applyMotionSmoothly(img, motionClass);
+              } else if (!isPrev) img.className = "slide-photo";
             }
+          }
+          // Đảm bảo ảnh tiếp theo luôn sẵn sàng trước khi chuyển cảnh
+          if (activeStepIdx + 1 < items.length) {
+            var nextImg = items[activeStepIdx + 1].querySelector("img.slide-photo");
+            if (nextImg) triggerLoadSlideImg(nextImg);
           }
           prevSlideDomIdx = activeStepIdx;
 
