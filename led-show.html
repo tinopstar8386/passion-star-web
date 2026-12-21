@@ -2780,7 +2780,7 @@
         else if (state.imgFit === "stretch") container.classList.add("fit-stretch");
       }
 
-      function attachRobustImgHandlers(img, backdropImg, fallbacks, slotIdx, onAllFailed) {
+      function attachRobustImgHandlers(img, backdropImg, fallbacks, primaryKey, onAllFailed) {
         var attempt = 0;
         img.referrerPolicy = "no-referrer";
         img.decoding = "async";
@@ -2806,30 +2806,33 @@
           } else {
             img.setAttribute("data-decoded", "1");
           }
-          slotStatusMap[slotIdx] = { ok: true, msg: "✓ Đã tải" };
-          updateSlotStatusUi(slotIdx);
+          slotStatusMap[primaryKey] = { ok: true, msg: "✓ Đã tải" };
+          updateAllSlotStatusUi();
         };
         img.onerror = function () {
           if (attempt < fallbacks.length) {
             var nextUrl = fallbacks[attempt++];
             img.src = nextUrl;
           } else {
-            slotStatusMap[slotIdx] = { ok: false, msg: "⚠ Chưa mở công khai Drive!" };
-            updateSlotStatusUi(slotIdx);
+            slotStatusMap[primaryKey] = { ok: false, msg: "⚠ Chưa mở công khai Drive!" };
+            updateAllSlotStatusUi();
             if (onAllFailed) onAllFailed();
           }
         };
       }
 
-      function updateSlotStatusUi(slotIdx) {
-        var slotEl = document.querySelector('.slide-slot[data-slot="' + slotIdx + '"]');
-        if (!slotEl) return;
-        var st = slotStatusMap[slotIdx];
-        var msgEl = slotEl.querySelector(".slot-msg");
-        if (st && !st.ok) slotEl.classList.add("error"); else slotEl.classList.remove("error");
-        if (msgEl) {
-          msgEl.textContent = st ? st.msg : "";
-          msgEl.className = "slot-msg " + (st ? (st.ok ? "ok" : "err") : "");
+      function updateAllSlotStatusUi() {
+        var slots = document.querySelectorAll(".slide-slot");
+        for (var i = 0; i < slots.length; i++) {
+          var idx = Number(slots[i].getAttribute("data-slot"));
+          var cand = getDriveCandidates(state.slides[idx] || "");
+          var st = cand.primary ? slotStatusMap[cand.primary] : null;
+          var msgEl = slots[i].querySelector(".slot-msg");
+          if (st && !st.ok) slots[i].classList.add("error"); else slots[i].classList.remove("error");
+          if (msgEl) {
+            msgEl.textContent = st ? st.msg : "";
+            msgEl.className = "slot-msg " + (st ? (st.ok ? "ok" : "err") : "");
+          }
         }
       }
 
@@ -2845,59 +2848,172 @@
         clearTimeout(preloadQueueTimer);
         var imgs = document.querySelectorAll("#slidesContainer img.slide-photo");
         if (!imgs || imgs.length === 0) return;
-        var idx = startPos;
+        // Chỉ xếp hàng tải những ảnh CHƯA tải (ảnh cũ đã tải sẵn bỏ qua 100%!)
+        var pending = [];
+        for (var i = startPos; i < imgs.length; i++) {
+          if (imgs[i].getAttribute("data-load-started") !== "1") pending.push(imgs[i]);
+        }
+        if (pending.length === 0) return;
+        var idx = 0;
         function loadNext() {
-          if (idx >= imgs.length) return;
-          triggerLoadSlideImg(imgs[idx]);
+          if (idx >= pending.length) return;
+          triggerLoadSlideImg(pending[idx]);
           idx++;
-          if (idx < imgs.length) {
-            preloadQueueTimer = setTimeout(loadNext, 550);
+          if (idx < pending.length) {
+            preloadQueueTimer = setTimeout(loadNext, 420);
           }
         }
         loadNext();
       }
 
+      // Dựng & cập nhật Slide thông minh theo Diffing URL:
+      // GIỮ NGUYÊN 100% ảnh đã tải, CHỈ tải ảnh mới thêm/đổi link, KHÔNG BAO GIỜ tải lại ảnh đầu tiên hay ảnh cũ!
       function rebuildSlidesDom(forceRebuild) {
         applyImgFitClass();
         var valid = getValidSlides();
         var key = valid.map(function (v) { return v.primary; }).join("|");
-        if (!forceRebuild && key === renderedSlidesKey) return;
+        var container = document.getElementById("slidesContainer");
+        var curEl = container.querySelector(".slide-item.current");
+        var curUrl = curEl ? (curEl.getAttribute("data-primary-url") || "") : "";
+
+        if (!forceRebuild && key === renderedSlidesKey) {
+          var samePos = curEl ? Number(curEl.getAttribute("data-slide-pos")) : -1;
+          return { changed: false, keptCurrent: samePos !== -1, newPos: samePos, validCount: valid.length };
+        }
         renderedSlidesKey = key;
         clearTimeout(preloadQueueTimer);
 
-        var container = document.getElementById("slidesContainer");
-        container.innerHTML = "";
-        prevSlideDomIdx = -1;
-
-        for (var pos = 0; pos < valid.length; pos++) {
-          (function (sl, pIdx) {
-            var div = document.createElement("div");
-            div.className = "slide-item tr-crossfade";
-            div.setAttribute("data-slide-pos", String(pIdx));
-
-            var bgImg = document.createElement("img");
-            bgImg.className = "slide-backdrop";
-            bgImg.alt = "";
-            bgImg.setAttribute("aria-hidden", "true");
-
-            var img = document.createElement("img");
-            img.className = "slide-photo";
-            img.alt = "Ảnh " + (sl.idx + 1);
-            img.setAttribute("data-src", sl.primary);
-            attachRobustImgHandlers(img, bgImg, sl.fallbacks, sl.idx, function () {
-              var errBox = document.createElement("div");
-              errBox.className = "slide-error-overlay";
-              errBox.innerHTML = "<h3>⚠ KHÔNG TẢI ĐƯỢC ẢNH TẤM " + (sl.idx + 1) + "</h3><p>Hãy mở ảnh trên Google Drive → <strong>Chia sẻ</strong> → <strong>Bất kỳ ai có đường liên kết đều có thể xem</strong>!</p>";
-              div.appendChild(errBox);
-            });
-            div.appendChild(bgImg);
-            div.appendChild(img);
-            container.appendChild(div);
-          })(valid[pos], pos);
+        // Gom tất cả node .slide-item đang có sẵn theo URL để tái sử dụng nguyên xi (KHÔNG innerHTML = "")
+        var pool = {};
+        var oldItems = Array.prototype.slice.call(container.children);
+        for (var o = 0; o < oldItems.length; o++) {
+          var u = oldItems[o].getAttribute("data-primary-url") || "";
+          if (!pool[u]) pool[u] = [];
+          pool[u].push(oldItems[o]);
         }
 
-        // Tải tuần tự từng ảnh (tấm 1 ngay lập tức, các tấm sau nối tiếp cách 550ms) => không bao giờ nghẽn giật lúc mới mở!
+        var desiredNodes = [];
+        var keptCurrent = false;
+        var newPosForCurrent = -1;
+
+        for (var pos = 0; pos < valid.length; pos++) {
+          var sl = valid[pos];
+          var node = null;
+          if (pool[sl.primary] && pool[sl.primary].length > 0) {
+            // Ưu tiên lấy đúng node đang .current nếu trùng URL
+            var pickIdx = 0;
+            for (var p = 0; p < pool[sl.primary].length; p++) {
+              if (pool[sl.primary][p].classList.contains("current")) { pickIdx = p; break; }
+            }
+            node = pool[sl.primary].splice(pickIdx, 1)[0];
+            node.setAttribute("data-slide-pos", String(pos));
+            var exImg = node.querySelector("img.slide-photo");
+            if (exImg) exImg.alt = "Ảnh " + (sl.idx + 1);
+          } else {
+            (function (slItem, pIdx) {
+              var div = document.createElement("div");
+              div.className = "slide-item tr-crossfade";
+              div.setAttribute("data-slide-pos", String(pIdx));
+              div.setAttribute("data-primary-url", slItem.primary);
+
+              var bgImg = document.createElement("img");
+              bgImg.className = "slide-backdrop";
+              bgImg.alt = "";
+              bgImg.setAttribute("aria-hidden", "true");
+
+              var img = document.createElement("img");
+              img.className = "slide-photo";
+              img.alt = "Ảnh " + (slItem.idx + 1);
+              img.setAttribute("data-src", slItem.primary);
+              attachRobustImgHandlers(img, bgImg, slItem.fallbacks, slItem.primary, function () {
+                var errBox = document.createElement("div");
+                errBox.className = "slide-error-overlay";
+                errBox.innerHTML = "<h3>⚠ KHÔNG TẢI ĐƯỢC ẢNH TẤM " + (slItem.idx + 1) + "</h3><p>Hãy mở ảnh trên Google Drive → <strong>Chia sẻ</strong> → <strong>Bất kỳ ai có đường liên kết đều có thể xem</strong>!</p>";
+                div.appendChild(errBox);
+              });
+              div.appendChild(bgImg);
+              div.appendChild(img);
+              node = div;
+            })(sl, pos);
+          }
+          if (node.classList.contains("current")) {
+            keptCurrent = true;
+            newPosForCurrent = pos;
+          }
+          desiredNodes.push(node);
+        }
+
+        // Gỡ bỏ duy nhất những node của ảnh vừa bị xóa
+        var poolKeys = Object.keys(pool);
+        for (var pk = 0; pk < poolKeys.length; pk++) {
+          var leftover = pool[poolKeys[pk]];
+          for (var l = 0; l < leftover.length; l++) {
+            if (leftover[l].parentNode === container) container.removeChild(leftover[l]);
+          }
+        }
+
+        // Chỉ chèn/di chuyển node nào thực sự mới hoặc lệch vị trí — ảnh cũ giữ nguyên 100% không chớp!
+        for (var k = 0; k < desiredNodes.length; k++) {
+          var targetNode = desiredNodes[k];
+          var curAtK = container.children[k];
+          if (curAtK !== targetNode) {
+            container.insertBefore(targetNode, curAtK || null);
+          }
+        }
+
+        if (keptCurrent) {
+          activeStepIdx = newPosForCurrent;
+          prevSlideDomIdx = newPosForCurrent;
+        } else {
+          prevSlideDomIdx = -1;
+        }
+
+        // Chỉ tải các ảnh MỚI THÊM chưa từng tải
         scheduleSequentialPreload(0);
+        return { changed: true, keptCurrent: keptCurrent, newPos: newPosForCurrent, validCount: valid.length };
+      }
+
+      // Đồng bộ trình chiếu sau khi thêm/xóa/sửa ảnh mà KHÔNG ép quay về ảnh đầu tiên nếu ảnh đang xem vẫn còn!
+      function syncPlaybackAfterSlidesChange(info, jumpToSlotIdx) {
+        var valid = getValidSlides();
+        var rankActive = document.getElementById("rankingScene").classList.contains("active");
+
+        if (typeof jumpToSlotIdx === "number" && jumpToSlotIdx >= 0) {
+          var pos = -1;
+          for (var k = 0; k < valid.length; k++) { if (valid[k].idx === jumpToSlotIdx) { pos = k; break; } }
+          if (pos !== -1) {
+            if (state.playMode === "ranking_only") state.playMode = "auto";
+            var pSel = document.getElementById("playModeSelect");
+            if (pSel) pSel.value = state.playMode;
+            showStep(pos);
+            return;
+          }
+        }
+
+        if (valid.length === 0) {
+          showStep(0);
+          return;
+        }
+
+        if (rankActive) {
+          activeStepIdx = valid.length;
+          updateSlideDots(valid.length, -1);
+          return;
+        }
+
+        if (info && info.keptCurrent && info.newPos >= 0) {
+          activeStepIdx = info.newPos;
+          prevSlideDomIdx = info.newPos;
+          updateSlideDots(valid.length, info.newPos);
+          highlightPlayingSlot(valid[info.newPos].idx);
+          var statusBadge = document.getElementById("playStateBadge");
+          if (statusBadge) statusBadge.textContent = "Ảnh " + (info.newPos + 1) + "/" + valid.length + " (" + state.slideSec + "s)";
+          return;
+        }
+
+        // Chỉ khi tấm đang chiếu vừa bị xóa mới chuyển mượt sang tấm kế tiếp hợp lệ
+        var fallbackStep = Math.min(Math.max(0, activeStepIdx), valid.length - 1);
+        showStep(fallbackStep);
       }
 
       function updateSlideDots(validCount, currentIdx) {
@@ -3381,15 +3497,14 @@
         }
       }
 
-      // ============== EDITOR DANH SÁCH ẢNH: THÊM ẢNH + KÉO THẢ ==============
+      // ============== EDITOR DANH SÁCH ẢNH: THÊM ẢNH + KÉO THẢ (KHÔNG TẢI LẠI ẢNH CŨ!) ==============
       function reorderSlides(fromIdx, toIdx) {
         if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= state.slides.length || toIdx >= state.slides.length) return;
         var moved = state.slides.splice(fromIdx, 1)[0];
         state.slides.splice(toIdx, 0, moved);
-        slotStatusMap = {};
         renderSlidesEditor();
-        rebuildSlidesDom(true);
-        showStep(0);
+        var info = rebuildSlidesDom(false);
+        syncPlaybackAfterSlidesChange(info, -1);
         pushShowConfig();
         showToast("Đã đổi thứ tự: Tấm " + (fromIdx + 1) + " → vị trí " + (toIdx + 1));
       }
@@ -3397,48 +3512,56 @@
       function applySingleSlideInput(idx, rawValue, jumpToThis) {
         var trimmed = String(rawValue || "").trim();
         var cand = getDriveCandidates(trimmed);
-        state.slides[idx] = cand.primary || trimmed;
-        if (!state.slides[idx]) delete slotStatusMap[idx];
+        var nextUrl = cand.primary || trimmed;
+        if (state.slides[idx] === nextUrl) return;
+        state.slides[idx] = nextUrl;
 
         var slotEl = document.querySelector('.slide-slot[data-slot="' + idx + '"]');
         if (slotEl) {
           var thumbBox = slotEl.querySelector(".slot-thumb");
           if (cand.thumb) {
-            thumbBox.innerHTML = "";
-            var ti = document.createElement("img");
-            ti.referrerPolicy = "no-referrer";
-            ti.src = cand.thumb;
-            ti.onerror = function () { if (cand.fallbacks[0]) ti.src = cand.fallbacks[0]; };
-            thumbBox.appendChild(ti);
+            var curTi = thumbBox.querySelector("img");
+            if (!curTi || curTi.getAttribute("data-thumb-url") !== cand.thumb) {
+              thumbBox.innerHTML = "";
+              var ti = document.createElement("img");
+              ti.referrerPolicy = "no-referrer";
+              ti.setAttribute("data-thumb-url", cand.thumb);
+              ti.src = cand.thumb;
+              ti.onerror = function () { if (cand.fallbacks[0]) ti.src = cand.fallbacks[0]; };
+              thumbBox.appendChild(ti);
+            }
           } else {
             thumbBox.textContent = "Ảnh " + (idx + 1);
           }
         }
 
-        rebuildSlidesDom(true);
-        var valid = getValidSlides();
-        var pos = -1;
-        for (var k = 0; k < valid.length; k++) { if (valid[k].idx === idx) { pos = k; break; } }
-        if (jumpToThis && pos !== -1) {
-          if (state.playMode === "ranking_only") state.playMode = "auto";
-          document.getElementById("playModeSelect").value = state.playMode;
-          showStep(pos);
-        } else {
-          showStep(0);
-        }
+        var info = rebuildSlidesDom(false);
+        syncPlaybackAfterSlidesChange(info, jumpToThis ? idx : -1);
+        updateAllSlotStatusUi();
         pushShowConfig();
       }
 
       function renderSlidesEditor() {
         var list = document.getElementById("slidesEditorList");
         if (!list) return;
+
+        // Tái sử dụng thẻ <img> thumbnail đã tải theo URL => bấm Thêm / Xóa không bao giờ chớp tải lại ảnh thu nhỏ!
+        var thumbPool = {};
+        var oldThumbs = list.querySelectorAll(".slot-thumb img[data-thumb-url]");
+        for (var t = 0; t < oldThumbs.length; t++) {
+          var tu = oldThumbs[t].getAttribute("data-thumb-url");
+          if (tu) {
+            if (!thumbPool[tu]) thumbPool[tu] = [];
+            thumbPool[tu].push(oldThumbs[t]);
+          }
+        }
         list.innerHTML = "";
 
         for (var i = 0; i < state.slides.length; i++) {
           (function (idx) {
             var raw = state.slides[idx];
             var cand = getDriveCandidates(raw);
-            var st = slotStatusMap[idx];
+            var st = cand.primary ? slotStatusMap[cand.primary] : null;
 
             var slot = document.createElement("div");
             slot.className = "slide-slot" + (st && !st.ok ? " error" : "");
@@ -3475,10 +3598,17 @@
             var thumb = document.createElement("div");
             thumb.className = "slot-thumb";
             if (cand.thumb) {
-              var ti = document.createElement("img");
-              ti.referrerPolicy = "no-referrer"; ti.src = cand.thumb;
-              ti.onerror = function () { if (cand.fallbacks[0]) ti.src = cand.fallbacks[0]; };
-              thumb.appendChild(ti);
+              var reusedTi = (thumbPool[cand.thumb] && thumbPool[cand.thumb].length > 0) ? thumbPool[cand.thumb].shift() : null;
+              if (reusedTi) {
+                thumb.appendChild(reusedTi);
+              } else {
+                var ti = document.createElement("img");
+                ti.referrerPolicy = "no-referrer";
+                ti.setAttribute("data-thumb-url", cand.thumb);
+                ti.src = cand.thumb;
+                ti.onerror = function () { if (cand.fallbacks[0]) ti.src = cand.fallbacks[0]; };
+                thumb.appendChild(ti);
+              }
             } else thumb.textContent = "Ảnh " + (idx + 1);
 
             var fields = document.createElement("div"); fields.className = "slot-fields";
@@ -3509,9 +3639,12 @@
             var btnDel = document.createElement("button"); btnDel.type = "button"; btnDel.className = "slot-btn del"; btnDel.textContent = "✕"; btnDel.title = "Xóa tấm này";
             btnDel.addEventListener("click", function () {
               if (state.slides.length > 1) {
-                state.slides.splice(idx, 1); slotStatusMap = {};
-                renderSlidesEditor(); rebuildSlidesDom(true); showStep(0); pushShowConfig();
-                showToast("Đã xóa Tấm " + (idx + 1));
+                state.slides.splice(idx, 1);
+                renderSlidesEditor();
+                var info = rebuildSlidesDom(false);
+                syncPlaybackAfterSlidesChange(info, -1);
+                pushShowConfig();
+                showToast("Đã xóa Tấm " + (idx + 1) + " (giữ nguyên các ảnh đã tải)");
               } else { inp.value = ""; applySingleSlideInput(idx, "", false); }
             });
 
@@ -3938,7 +4071,7 @@
         if (newTickerRange !== oldTickerRange && currentData) renderTickerOnly();
 
         var slidesChanged = JSON.stringify(state.slides) !== oldSlidesStr;
-        rebuildSlidesDom(false);
+        var slideDomInfo = rebuildSlidesDom(false);
 
         if (!isCleanMode) syncFormFromState();
         if (state.sheet !== oldSheet) loadKpiData(false);
@@ -3946,8 +4079,10 @@
         if (cfg.jumpAt && cfg.jumpAt > lastRemoteJumpAt) {
           lastRemoteJumpAt = cfg.jumpAt;
           showStep(Number(cfg.jumpStep || 0));
-        } else if (slidesChanged || !isRemote) {
+        } else if (!isRemote) {
           showStep(0);
+        } else if (slidesChanged) {
+          syncPlaybackAfterSlidesChange(slideDomInfo, -1);
         }
 
         if (cfg.testFxAt && cfg.testFxAt > lastRemoteTestFxAt) {
@@ -4138,8 +4273,8 @@
         }
         renderSlidesEditor();
         renderSpecialPanelsAndLayers();
-        rebuildSlidesDom(true);
-        showStep(0);
+        var pushInfo = rebuildSlidesDom(false);
+        syncPlaybackAfterSlidesChange(pushInfo, -1);
         pushShowConfig();
         showToast("☁ Đã lưu toàn bộ cấu hình lên Firebase & bộ nhớ đệm (0ms)!");
       });
