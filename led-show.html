@@ -1792,12 +1792,12 @@
         </div>
 
         <div class="special-editor-box">
-          <div class="se-title"><span>★ Top 3 Công Hội</span><span style="font-size:10px;color:#94a3b8;font-weight:700;">Tên + ID/Link TikTok</span></div>
+          <div class="se-title"><span>★ Top 3 Công Hội</span><span style="font-size:10px;color:#fde68a;font-weight:700;">Layer Trên • Tên + TikTok</span></div>
           <div id="guildEditorRows"></div>
         </div>
 
         <div class="special-editor-box">
-          <div class="se-title kpi-col"><span>★ Top 3 KPI</span><span style="font-size:10px;color:#94a3b8;font-weight:700;">Tên + ID/Link TikTok</span></div>
+          <div class="se-title kpi-col"><span>★ Top 3 KPI</span><span style="font-size:10px;color:#7dd3fc;font-weight:700;">Layer Dưới • Tên + KPI + TikTok</span></div>
           <div id="kpiEditorRows"></div>
         </div>
       </div>
@@ -1865,8 +1865,8 @@
                 <div class="ticker-brand">
                   <div class="brand-icon">★</div>
                   <div class="brand-text">
-                    <span class="brand-title">TOP 3 VINH DANH</span>
-                    <span class="brand-sub">CÔNG HỘI • KPI</span>
+                    <span class="brand-title" id="brandSpecialBottomTitle">TOP 3 KPI</span>
+                    <span class="brand-sub" id="brandSpecialBottomSub">VINH DANH XUẤT SẮC</span>
                   </div>
                 </div>
                 <div class="ticker-viewport">
@@ -1900,8 +1900,8 @@
                 <div class="ticker-brand">
                   <div class="brand-icon">★</div>
                   <div class="brand-text">
-                    <span class="brand-title">TOP 3 VINH DANH</span>
-                    <span class="brand-sub">CÔNG HỘI • KPI</span>
+                    <span class="brand-title" id="brandSpecialTopTitle">TOP 3 CÔNG HỘI</span>
+                    <span class="brand-sub" id="brandSpecialTopSub">VINH DANH XUẤT SẮC</span>
                   </div>
                 </div>
                 <div class="ticker-viewport">
@@ -2024,10 +2024,23 @@
     (function () {
       var API_URL = "https://script.google.com/macros/s/AKfycbxWZMMP-Vjp88qYVm3cO5hdITBcS6HolulxY2wqYqhW89Sie23JDrwIWE0aAu0GkJQ2/exec";
       var FIRESTORE_DOC_URL = "https://firestore.googleapis.com/v1/projects/passionstar-2014d/databases/(default)/documents/system_config/led_show_live";
+      var LS_CFG_KEY = "ps_led_show_cfg_cache_v1";
+      var LS_KPI_KEY = "ps_led_show_kpi_cache_v1";
       var REFRESH_KPI_MS = 30000;
       var CLOUD_POLL_MS = 2500;
       var CLIENT_ID = "show_" + Math.random().toString(36).slice(2, 10);
       var CANVAS_SCALE = 0.45; // Giảm 5x số pixel vẽ Canvas => 60fps mượt tuyệt đối trên Z1!
+      var lastMonthsSig = "";
+
+      function saveLocalJson(key, obj) {
+        try { localStorage.setItem(key, JSON.stringify(obj)); } catch (e) {}
+      }
+      function loadLocalJson(key) {
+        try {
+          var s = localStorage.getItem(key);
+          return s ? JSON.parse(s) : null;
+        } catch (e) { return null; }
+      }
 
       var TEAM_COLORS = {
         "FASHION":   { bg: "rgba(245, 158, 11, 0.28)", text: "#fde68a", border: "rgba(245, 158, 11, 0.65)" },
@@ -2261,6 +2274,7 @@
           setCloudStatus(true, "Firebase Live");
           var cfg = parseFirestoreDoc(docJson);
           if (!cfg) return;
+          saveLocalJson(LS_CFG_KEY, cfg);
           var uAt = Number(cfg.updatedAt || 0);
           if (uAt && uAt === lastCloudUpdatedAt) return;
           lastCloudUpdatedAt = uAt || Date.now();
@@ -2315,6 +2329,7 @@
           for (var i = 0; i < ek.length; i++) payload[ek[i]] = extra[ek[i]];
         }
         lastCloudUpdatedAt = payload.updatedAt;
+        saveLocalJson(LS_CFG_KEY, payload);
 
         var fields = {};
         var pk = Object.keys(payload);
@@ -3078,6 +3093,7 @@
         updateToggleBtn("btnToggleTopLayer", state.tickerTopOn);
         updateToggleBtn("btnToggleDots", state.showDots);
         updateSlideDots(getValidSlides().length, activeStepIdx);
+        renderSpecialPanelsAndLayers();
       }
 
       function applyHofFrame(frame) {
@@ -3120,12 +3136,13 @@
         document.body.appendChild(sc);
       }
 
-      function handleKpiPayload(data, silent) {
+      function handleKpiPayload(data, silent, fromCache) {
         if (!data || data.status !== "success") return;
+        if (!fromCache) saveLocalJson(LS_KPI_KEY, { reqSheet: state.sheet || "", data: data });
         var sig = JSON.stringify({ s: data.sheetName, r: data.ranking });
         var changed = sig !== lastDataSig;
         var sameSheet = currentData && currentData.sheetName === data.sheetName;
-        if (changed && sameSheet && Object.keys(prevRankMap).length > 0) checkRankUpAndCelebrate(data.ranking || []);
+        if (!fromCache && changed && sameSheet && Object.keys(prevRankMap).length > 0) checkRankUpAndCelebrate(data.ranking || []);
         currentData = data;
         populateMonths(data.availableSheets || [], data.sheetName);
         if (changed || !silent) { lastDataSig = sig; renderAllKpiViews(); }
@@ -3152,13 +3169,18 @@
       function populateMonths(sheets, active) {
         var sel = document.getElementById("monthSelect");
         if (!sel) return;
-        if (sel.options.length > 1) { if (active) sel.value = active; return; }
-        for (var i = 0; i < sheets.length; i++) {
-          var o = document.createElement("option");
-          o.value = sheets[i].name; o.textContent = sheets[i].label + " (" + sheets[i].name + ")";
-          sel.appendChild(o);
+        var sig = (sheets || []).map(function (s) { return s.name; }).join("|");
+        if (sig && sig !== lastMonthsSig) {
+          lastMonthsSig = sig;
+          sel.innerHTML = '<option value="">Tự động (Tháng mới nhất)</option>';
+          for (var i = 0; i < sheets.length; i++) {
+            var o = document.createElement("option");
+            o.value = sheets[i].name;
+            o.textContent = sheets[i].label + " (" + sheets[i].name + ")";
+            sel.appendChild(o);
+          }
         }
-        if (active) sel.value = active;
+        sel.value = state.sheet ? state.sheet : "";
       }
 
       function crown3dVfxHtml(rank) {
@@ -3616,15 +3638,21 @@
         return html;
       }
 
-      function buildSpecialTickerHtml() {
-        var html = "";
-        var sections = [
-          { tagCls: "tag-guild", tagLabel: "★ TOP 3 CÔNG HỘI", list: state.guildTop3, isKpi: false },
-          { tagCls: "tag-kpi",   tagLabel: "★ TOP 3 KPI",      list: state.kpiTop3,   isKpi: true }
-        ];
+      function buildSpecialTickerHtml(mode) {
+        // mode: "guild" (Layer trên), "kpi" (Layer dưới), hoặc "both" (khi chỉ bật 1 layer)
+        var sections = [];
+        if (mode === "guild") {
+          sections.push({ tagCls: "tag-guild", tagLabel: "★ TOP 3 CÔNG HỘI", list: state.guildTop3, isKpi: false });
+        } else if (mode === "kpi") {
+          sections.push({ tagCls: "tag-kpi", tagLabel: "★ TOP 3 KPI", list: state.kpiTop3, isKpi: true });
+        } else {
+          sections.push({ tagCls: "tag-guild", tagLabel: "★ TOP 3 CÔNG HỘI", list: state.guildTop3, isKpi: false });
+          sections.push({ tagCls: "tag-kpi", tagLabel: "★ TOP 3 KPI", list: state.kpiTop3, isKpi: true });
+        }
+        var unit = "";
         for (var s = 0; s < sections.length; s++) {
           var sec = sections[s];
-          html += '<span class="sp-group-tag ' + sec.tagCls + '">' + sec.tagLabel + '</span>';
+          unit += '<span class="sp-group-tag ' + sec.tagCls + '">' + sec.tagLabel + '</span>';
           for (var i = 0; i < 3; i++) {
             var item = (sec.list && sec.list[i]) ? sec.list[i] : { name: "", tiktok: "", kpi: "" };
             var rank = i + 1;
@@ -3635,11 +3663,12 @@
             var avInner = info.urls.length > 0
               ? '<img data-av-urls="' + esc(info.urls.join("||")) + '" alt="' + esc(dispName) + '" style="display:none;" /><div class="sp-av-fallback">' + esc(ini) + '</div>'
               : '<div class="sp-av-fallback">' + esc(ini) + '</div>';
-            html += '<div class="special-pill sp-r' + rank + '"><div class="sp-av-ring">' + avInner + '<span class="sp-av-badge">#' + rank + '</span></div><div class="sp-meta"><span class="sp-name">' + esc(dispName) + '</span>' + (kpiText ? '<span class="sp-kpi-val">' + esc(kpiText) + '</span>' : '') + '</div></div>';
+            unit += '<div class="special-pill sp-r' + rank + '"><div class="sp-av-ring">' + avInner + '<span class="sp-av-badge">#' + rank + '</span></div><div class="sp-meta"><span class="sp-name">' + esc(dispName) + '</span>' + (kpiText ? '<span class="sp-kpi-val">' + esc(kpiText) + '</span>' : '') + '</div></div>';
           }
-          html += '<span class="idol-sep">✦</span>';
+          unit += '<span class="idol-sep">✦</span>';
         }
-        return html;
+        // Lặp lại 3 lần trong 1 nhóm để thanh 3 mục luôn phủ kín > 2400px, chạy nối đuôi mượt không hở trống
+        return mode === "both" ? (unit + unit) : (unit + unit + unit);
       }
 
       function renderSpecialPanelsAndLayers() {
@@ -3648,12 +3677,30 @@
         if (guildBox) { guildBox.innerHTML = buildBoardCardsHtml(state.guildTop3, false); attachAvatarImgFallbacks(guildBox); }
         if (kpiBox) { kpiBox.innerHTML = buildBoardCardsHtml(state.kpiTop3, true); attachAvatarImgFallbacks(kpiBox); }
 
-        var spHtml = buildSpecialTickerHtml();
-        var ids = ["specialGroupBottomA", "specialGroupBottomB", "specialGroupTopA", "specialGroupTopB"];
-        for (var i = 0; i < ids.length; i++) {
-          var el = document.getElementById(ids[i]);
-          if (el) { el.innerHTML = spHtml; attachAvatarImgFallbacks(el); }
-        }
+        var splitTopBottom = Boolean(state.tickerTopOn && state.tickerBottomOn);
+        var topMode = state.tickerBottomOn ? "guild" : "both";
+        var botMode = splitTopBottom ? "kpi" : "both";
+
+        var tTitle = document.getElementById("brandSpecialTopTitle");
+        var tSub = document.getElementById("brandSpecialTopSub");
+        if (tTitle) tTitle.textContent = topMode === "guild" ? "TOP 3 CÔNG HỘI" : "TOP 3 VINH DANH";
+        if (tSub) tSub.textContent = topMode === "guild" ? "VINH DANH XUẤT SẮC" : "CÔNG HỘI • KPI";
+
+        var bTitle = document.getElementById("brandSpecialBottomTitle");
+        var bSub = document.getElementById("brandSpecialBottomSub");
+        if (bTitle) bTitle.textContent = botMode === "kpi" ? "TOP 3 KPI" : "TOP 3 VINH DANH";
+        if (bSub) bSub.textContent = botMode === "kpi" ? "VINH DANH XUẤT SẮC" : "CÔNG HỘI • KPI";
+
+        var topHtml = buildSpecialTickerHtml(topMode);
+        var botHtml = buildSpecialTickerHtml(botMode);
+        ["specialGroupTopA", "specialGroupTopB"].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) { el.innerHTML = topHtml; attachAvatarImgFallbacks(el); }
+        });
+        ["specialGroupBottomA", "specialGroupBottomB"].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) { el.innerHTML = botHtml; attachAvatarImgFallbacks(el); }
+        });
       }
 
       function setLayerPhase(showSpecial) {
@@ -4040,11 +4087,22 @@
           nextSlides.push(getDriveCandidates(raw).primary || raw);
         }
         state.slides = nextSlides.length > 0 ? nextSlides : [""];
+        // Đọc đầy đủ Top 3 Công Hội & Top 3 KPI hiện có trong ô nhập (không bỏ sót dù chưa hết debounce)
+        for (var g = 0; g < 3; g++) {
+          var gn = document.querySelector('input[data-special-input="guildTop3_name_' + g + '"]');
+          var gt = document.querySelector('input[data-special-input="guildTop3_tt_' + g + '"]');
+          if (gn || gt) state.guildTop3[g] = { name: gn ? gn.value.trim() : "", tiktok: gt ? gt.value.trim() : "" };
+          var kn = document.querySelector('input[data-special-input="kpiTop3_name_' + g + '"]');
+          var kk = document.querySelector('input[data-special-input="kpiTop3_kpi_' + g + '"]');
+          var kt = document.querySelector('input[data-special-input="kpiTop3_tt_' + g + '"]');
+          if (kn || kk || kt) state.kpiTop3[g] = { name: kn ? kn.value.trim() : "", kpi: kk ? kk.value.trim() : "", tiktok: kt ? kt.value.trim() : "" };
+        }
         renderSlidesEditor();
+        renderSpecialPanelsAndLayers();
         rebuildSlidesDom(true);
         showStep(0);
         pushShowConfig();
-        showToast("☁ Đã lưu & phát toàn bộ Show lên Kommander Z1!");
+        showToast("☁ Đã lưu toàn bộ cấu hình lên Firebase & bộ nhớ đệm (0ms)!");
       });
 
       document.getElementById("btnJumpRanking").addEventListener("click", function () {
@@ -4089,10 +4147,22 @@
         }
       });
 
-      // Khởi động
-      applyFullState(state, false);
+      // Khởi động 0ms từ bộ nhớ đệm cục bộ (đồng bộ từ Firebase) — không còn chớp loading khi mở lại!
+      var cachedCfg = loadLocalJson(LS_CFG_KEY);
+      if (cachedCfg && typeof cachedCfg === "object") {
+        if (cachedCfg.updatedAt) lastCloudUpdatedAt = Number(cachedCfg.updatedAt) || 0;
+        applyFullState(cachedCfg, false);
+      } else {
+        applyFullState(state, false);
+      }
+
+      var cachedKpi = loadLocalJson(LS_KPI_KEY);
+      if (cachedKpi && cachedKpi.data && (cachedKpi.reqSheet || "") === (state.sheet || "")) {
+        handleKpiPayload(cachedKpi.data, true, true);
+      }
+
       requestAnimationFrame(mainAnimLoop);
-      loadKpiData(false);
+      loadKpiData(Boolean(cachedKpi && cachedKpi.data));
       pollCloudConfig();
 
       setInterval(function () { loadKpiData(true); }, REFRESH_KPI_MS);
