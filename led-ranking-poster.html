@@ -1324,6 +1324,43 @@
       text-align: center;
     }
 
+    .toolbar button.btn-cloud {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #022c22;
+      border-color: #6ee7b7;
+    }
+
+    .fb-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      white-space: nowrap;
+    }
+    .fb-pill.ok {
+      background: rgba(16, 185, 129, 0.18);
+      border-color: rgba(16, 185, 129, 0.55);
+      color: #6ee7b7;
+    }
+    .fb-pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    @media (max-width: 768px) {
+      .toolbar { top: 8px; padding: 8px 10px; gap: 6px; max-height: 46vh; overflow-y: auto; justify-content: center; }
+      .toolbar select, .toolbar button { font-size: 11.5px; padding: 7px 9px; }
+    }
+
     .toast {
       position: fixed;
       bottom: 20px;
@@ -1378,13 +1415,14 @@
       <option value="60">Cập nhật: 60s</option>
     </select>
     <button id="btnRefresh">Làm mới</button>
-    <button id="btnTestRank">Test đổi hạng</button>
-    <button id="btnUploadBg">Chèn ảnh nền</button>
+    <button id="btnTestRank">🎆 Test đổi hạng</button>
+    <button id="btnUploadBg" class="btn-cloud">☁ Đẩy ảnh nền lên LED</button>
     <input type="file" id="bgFileInput" accept="image/*" style="display:none" />
     <button id="btnClearBg" style="display:none">Bỏ ảnh nền</button>
     <button id="btnExportPng" class="btn-primary">Xuất ảnh PNG (1920×2560)</button>
     <button id="btnCopyZ1">Copy link chiếu Z1</button>
     <button id="btnHideToolbar">Ẩn thanh (H)</button>
+    <span id="fbPill" class="fb-pill"><span class="fb-pill-dot"></span><span id="fbPillText">Firebase...</span></span>
     <span id="tbMeta" class="tb-meta">1920×2560 • Đang tải...</span>
   </div>
 
@@ -1542,6 +1580,12 @@
     let selectedSheet = "";
     let currentTheme = "gold";
     let customBgImgObj = null;
+    let hasCloudBg = false;
+    let currentBgVersion = 0;
+    let lastRemoteTestFxAt = 0;
+    let fbPosterApi = null;
+    let posterSyncDebounce = null;
+    const POSTER_CLIENT_ID = "ps_" + Math.random().toString(36).slice(2, 10);
 
     const qs = new URLSearchParams(window.location.search);
 
@@ -2777,36 +2821,83 @@
       fab.classList.toggle("visible", shouldHide);
     }
 
-    document.getElementById("resSelect").addEventListener("change", (e) => {
-      const val = e.target.value;
-      if (val === "custom") {
-        document.getElementById("customResWrap").style.display = "inline-flex";
-        applyResolution(document.getElementById("customW").value, document.getElementById("customH").value, false);
+    function getPosterConfigPayload(extra = {}) {
+      return {
+        w: OUTPUT_W,
+        h: OUTPUT_H,
+        theme: currentTheme,
+        refresh: refreshIntervalSec,
+        sheet: selectedSheet || "",
+        hasCloudBg: !!hasCloudBg,
+        bgVersion: currentBgVersion,
+        sender: POSTER_CLIENT_ID,
+        updatedAt: Date.now(),
+        ...extra
+      };
+    }
+
+    function schedulePosterPush(immediate = false, extra = {}) {
+      if (!fbPosterApi || document.body.classList.contains("clean-mode")) return;
+      clearTimeout(posterSyncDebounce);
+      const run = () => fbPosterApi.pushConfig(getPosterConfigPayload(extra));
+      if (immediate) run();
+      else posterSyncDebounce = setTimeout(run, 350);
+    }
+
+    function applyPosterBgDataUrl(dataUrl) {
+      const bgEl = document.getElementById("posterBgImage");
+      if (dataUrl) {
+        bgEl.style.backgroundImage = `url("${dataUrl}")`;
+        bgEl.classList.add("active");
+        document.getElementById("btnClearBg").style.display = "inline-block";
+        const img = new Image();
+        img.onload = () => { customBgImgObj = img; };
+        img.src = dataUrl;
       } else {
-        document.getElementById("customResWrap").style.display = "none";
-        const [w, h] = val.split("x");
-        applyResolution(w, h, false);
+        bgEl.style.backgroundImage = "";
+        bgEl.classList.remove("active");
+        customBgImgObj = null;
+        document.getElementById("btnClearBg").style.display = "none";
       }
-      showToast(`Đã đổi độ phân giải sang ${OUTPUT_W} × ${OUTPUT_H}`);
-    });
+    }
 
-    ["customW", "customH"].forEach((id) => {
-      document.getElementById(id).addEventListener("change", () => {
-        applyResolution(document.getElementById("customW").value, document.getElementById("customH").value, false);
+    function compressPosterImage(file, maxEdge = 1920) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Không đọc được file ảnh"));
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("Ảnh không hợp lệ"));
+          img.onload = () => {
+            const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
+            const cw = Math.max(1, Math.round(img.width * scale));
+            const ch = Math.max(1, Math.round(img.height * scale));
+            const c = document.createElement("canvas");
+            c.width = cw; c.height = ch;
+            c.getContext("2d").drawImage(img, 0, 0, cw, ch);
+            const mimes = ["image/webp", "image/jpeg"];
+            const qualities = [0.86, 0.78, 0.70, 0.60, 0.50];
+            for (const mime of mimes) {
+              for (const q of qualities) {
+                const out = c.toDataURL(mime, q);
+                if (out.startsWith("data:" + mime) && out.length <= 740000) {
+                  return resolve({ dataUrl: out, sizeKB: Math.round(out.length / 1024), width: cw, height: ch });
+                }
+              }
+            }
+            const c2 = document.createElement("canvas");
+            c2.width = Math.round(cw * 0.72); c2.height = Math.round(ch * 0.72);
+            c2.getContext("2d").drawImage(c, 0, 0, c2.width, c2.height);
+            const fb = c2.toDataURL("image/jpeg", 0.65);
+            resolve({ dataUrl: fb, sizeKB: Math.round(fb.length / 1024), width: c2.width, height: c2.height });
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
       });
-    });
+    }
 
-    document.getElementById("themeSelect").addEventListener("change", (e) => applyTheme(e.target.value));
-    document.getElementById("refreshSelect").addEventListener("change", (e) => {
-      applyRefreshInterval(e.target.value);
-      showToast(`Tự cập nhật mỗi ${refreshIntervalSec} giây`);
-    });
-    document.getElementById("monthSelect").addEventListener("change", (e) => {
-      selectedSheet = e.target.value;
-      loadRankingData(false);
-    });
-    document.getElementById("btnRefresh").addEventListener("click", () => loadRankingData(false));
-    document.getElementById("btnTestRank").addEventListener("click", () => {
+    function triggerLocalPosterTestRank() {
       if (!currentData || !currentData.top15 || currentData.top15.length < 7) return;
       const t1 = currentData.top15[0];
       const t2 = currentData.top15[1];
@@ -2825,6 +2916,82 @@
       triggerEpicRankEffects(summary.climbers);
       clearTimeout(clearChangeTimer);
       clearChangeTimer = setTimeout(() => { rankChangesMap = {}; renderPoster(); }, 10000);
+    }
+
+    window.__ledPosterBridge = {
+      applyRemoteConfig: (cfg) => {
+        if (!cfg) return;
+        if (cfg.w && cfg.h && (cfg.w !== OUTPUT_W || cfg.h !== OUTPUT_H)) applyResolution(cfg.w, cfg.h, true);
+        if (cfg.theme) applyTheme(cfg.theme);
+        if (cfg.refresh) applyRefreshInterval(cfg.refresh);
+        if (typeof cfg.sheet === "string" && cfg.sheet !== selectedSheet) {
+          selectedSheet = cfg.sheet;
+          const ms = document.getElementById("monthSelect");
+          if (ms) ms.value = selectedSheet;
+          loadRankingData(false);
+        }
+        hasCloudBg = !!cfg.hasCloudBg;
+        if (cfg.bgVersion) currentBgVersion = cfg.bgVersion;
+        if (!hasCloudBg) applyPosterBgDataUrl("");
+
+        if (cfg.testFxAt && cfg.testFxAt > lastRemoteTestFxAt) {
+          lastRemoteTestFxAt = cfg.testFxAt;
+          if (cfg.sender !== POSTER_CLIENT_ID || document.body.classList.contains("clean-mode")) {
+            triggerLocalPosterTestRank();
+          }
+        }
+      },
+      applyCloudBg: (dataUrl) => {
+        if (dataUrl && hasCloudBg) applyPosterBgDataUrl(dataUrl);
+      },
+      registerApi: (api) => { fbPosterApi = api; },
+      setStatus: (ok, text) => {
+        const p = document.getElementById("fbPill");
+        const t = document.getElementById("fbPillText");
+        if (p) p.classList.toggle("ok", !!ok);
+        if (t) t.textContent = text;
+      }
+    };
+
+    document.getElementById("resSelect").addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (val === "custom") {
+        document.getElementById("customResWrap").style.display = "inline-flex";
+        applyResolution(document.getElementById("customW").value, document.getElementById("customH").value, false);
+      } else {
+        document.getElementById("customResWrap").style.display = "none";
+        const [w, h] = val.split("x");
+        applyResolution(w, h, false);
+      }
+      schedulePosterPush();
+      showToast(`Đã đổi độ phân giải sang ${OUTPUT_W} × ${OUTPUT_H} & đồng bộ LED`);
+    });
+
+    ["customW", "customH"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", () => {
+        applyResolution(document.getElementById("customW").value, document.getElementById("customH").value, false);
+        schedulePosterPush();
+      });
+    });
+
+    document.getElementById("themeSelect").addEventListener("change", (e) => { applyTheme(e.target.value); schedulePosterPush(true); });
+    document.getElementById("refreshSelect").addEventListener("change", (e) => {
+      applyRefreshInterval(e.target.value);
+      schedulePosterPush();
+      showToast(`Tự cập nhật mỗi ${refreshIntervalSec} giây`);
+    });
+    document.getElementById("monthSelect").addEventListener("change", (e) => {
+      selectedSheet = e.target.value;
+      loadRankingData(false);
+      schedulePosterPush(true);
+    });
+    document.getElementById("btnRefresh").addEventListener("click", () => loadRankingData(false));
+    document.getElementById("btnTestRank").addEventListener("click", () => {
+      triggerLocalPosterTestRank();
+      const now = Date.now();
+      lastRemoteTestFxAt = now;
+      schedulePosterPush(true, { testFxAt: now });
+      showToast("Đã bắn hiệu ứng đổi ngôi + pháo hoa lên màn LED!");
     });
     document.getElementById("btnExportPng").addEventListener("click", () => exportPng1920x2560());
     document.getElementById("btnHideToolbar").addEventListener("click", () => toggleToolbar(true));
@@ -2832,16 +2999,10 @@
 
     document.getElementById("btnCopyZ1").addEventListener("click", async () => {
       const u = new URL(window.location.href);
-      u.searchParams.set("clean", "1");
-      u.searchParams.set("w", String(OUTPUT_W));
-      u.searchParams.set("h", String(OUTPUT_H));
-      u.searchParams.set("theme", currentTheme);
-      u.searchParams.set("refresh", String(refreshIntervalSec));
-      if (selectedSheet) u.searchParams.set("sheet", selectedSheet);
-      else u.searchParams.delete("sheet");
+      u.search = "?clean=1";
       try {
         await navigator.clipboard.writeText(u.toString());
-        showToast("Đã copy link chiếu sạch (?clean=1&theme=...) cho Kommander Z1!");
+        showToast("Đã copy link chiếu sạch (?clean=1) — tự đồng bộ từ xa qua Firebase!");
       } catch (_) {
         showToast("Link Z1: " + u.toString());
       }
@@ -2851,33 +3012,37 @@
       document.getElementById("bgFileInput").click();
     });
 
-    document.getElementById("bgFileInput").addEventListener("change", (e) => {
+    document.getElementById("bgFileInput").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const dataUrl = ev.target.result;
-        const bgEl = document.getElementById("posterBgImage");
-        bgEl.style.backgroundImage = `url("${dataUrl}")`;
-        bgEl.classList.add("active");
-        document.getElementById("btnClearBg").style.display = "inline-block";
-
-        const img = new Image();
-        img.onload = () => { customBgImgObj = img; };
-        img.src = dataUrl;
-        showToast("Đã chèn ảnh nền thành công!");
-      };
-      reader.readAsDataURL(file);
+      showToast("Đang nén ảnh nét cao & đẩy lên Firebase LED...");
+      try {
+        const compressed = await compressPosterImage(file, 1920);
+        hasCloudBg = true;
+        currentBgVersion = Date.now();
+        applyPosterBgDataUrl(compressed.dataUrl);
+        if (fbPosterApi) {
+          await fbPosterApi.pushBackground(compressed.dataUrl, compressed.sizeKB);
+          await fbPosterApi.pushConfig(getPosterConfigPayload());
+          showToast(`☁ Đã phát ảnh nền mới (${compressed.sizeKB}KB) lên màn LED!`);
+        } else {
+          showToast("Đã chèn ảnh nền cục bộ!");
+        }
+      } catch (err) {
+        showToast("Lỗi tải ảnh: " + err.message);
+      }
     });
 
-    document.getElementById("btnClearBg").addEventListener("click", () => {
-      const bgEl = document.getElementById("posterBgImage");
-      bgEl.style.backgroundImage = "";
-      bgEl.classList.remove("active");
-      customBgImgObj = null;
+    document.getElementById("btnClearBg").addEventListener("click", async () => {
       document.getElementById("bgFileInput").value = "";
-      document.getElementById("btnClearBg").style.display = "none";
-      showToast("Đã gỡ ảnh nền");
+      hasCloudBg = false;
+      currentBgVersion = Date.now();
+      applyPosterBgDataUrl("");
+      if (fbPosterApi) {
+        await fbPosterApi.pushBackground("", 0);
+        await fbPosterApi.pushConfig(getPosterConfigPayload());
+      }
+      showToast("Đã gỡ ảnh nền trên cả màn LED!");
     });
 
     window.addEventListener("resize", fitStageToViewport);
@@ -2900,6 +3065,67 @@
 
     createEmbers();
     loadRankingData(false);
+  </script>
+
+  <!-- KẾT NỐI FIREBASE FIRESTORE REALTIME (ĐỒNG BỘ MÁY TRÊN / ĐIỆN THOẠI <-> KOMMANDER Z1) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
+      authDomain: "passionstar-2014d.firebaseapp.com",
+      projectId: "passionstar-2014d",
+      storageBucket: "passionstar-2014d.firebasestorage.app",
+      messagingSenderId: "1079694484883",
+      appId: "1:1079694484883:web:1d0d02f58723895cfef466"
+    };
+
+    const bridge = window.__ledPosterBridge;
+    const disableSync = new URLSearchParams(window.location.search).get("sync") === "0";
+
+    if (!disableSync && bridge) {
+      try {
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const cfgRef = doc(db, "system_config", "led_poster_live");
+        const bgRef = doc(db, "system_config", "led_poster_bg");
+
+        bridge.registerApi({
+          pushConfig: async (payload) => {
+            await setDoc(cfgRef, payload, { merge: true });
+          },
+          pushBackground: async (dataUrl, sizeKB) => {
+            await setDoc(bgRef, { dataUrl: dataUrl || "", sizeKB: sizeKB || 0, updatedAt: Date.now() });
+          }
+        });
+
+        let latestBgDataUrl = "";
+
+        onSnapshot(cfgRef, (snap) => {
+          bridge.setStatus(true, "Firebase Live");
+          if (snap.exists()) {
+            const data = snap.data();
+            bridge.applyRemoteConfig(data);
+            if (data.hasCloudBg && latestBgDataUrl) {
+              bridge.applyCloudBg(latestBgDataUrl);
+            }
+          }
+        }, () => {
+          bridge.setStatus(false, "Firebase Offline");
+        });
+
+        onSnapshot(bgRef, (snap) => {
+          if (snap.exists()) {
+            const d = snap.data();
+            latestBgDataUrl = d.dataUrl || "";
+            if (latestBgDataUrl) bridge.applyCloudBg(latestBgDataUrl);
+          }
+        });
+      } catch (err) {
+        bridge.setStatus(false, "Lỗi Firebase");
+      }
+    }
   </script>
 </body>
 </html>
