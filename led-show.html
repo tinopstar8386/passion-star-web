@@ -445,7 +445,7 @@
 
     /* ============== 5 KIỂU HIỆU ỨNG LAYER CHẠY CHỮ + TỰ ĐỒNG BỘ CHỦ ĐỀ + TUYẾT ĐỌNG MÉP HỘP ============== */
     .ticker-dock {
-      position: absolute; left: 0; right: 0; z-index: 20; height: var(--bar-height);
+      position: absolute; left: 0; right: 0; z-index: 26; height: var(--bar-height);
       display: flex; align-items: center; overflow: visible;
       background: linear-gradient(90deg, rgba(8, 10, 18, 0.88) 0%, rgba(18, 14, 10, 0.86) 50%, rgba(8, 10, 18, 0.88) 100%);
       border-top: 2.5px solid rgba(253, 224, 71, 0.82);
@@ -515,7 +515,12 @@
     .xmas-stage-decor {
       display: none;
       position: absolute; top: 0; left: 0; right: 0; height: 640px;
-      z-index: 24; pointer-events: none; overflow: visible;
+      z-index: 22; pointer-events: none; overflow: visible;
+      transition: top 0.45s ease;
+    }
+    /* Khi đang chiếu Slide ảnh VÀ Layer Phía Trên đang BẬT -> hạ cành thông rủ ngay dưới mép Layer trên để KHÔNG BAO GIỜ che chữ! */
+    body.has-top-ticker.scene-slide-active .xmas-stage-decor {
+      top: calc(var(--bar-height) - 4px);
     }
     .xmas-corner-cluster {
       position: absolute; top: -8px; width: 520px; height: 560px; pointer-events: none;
@@ -2099,6 +2104,8 @@
       var CLIENT_ID = "show_" + Math.random().toString(36).slice(2, 10);
       var CANVAS_SCALE = 0.45; // Giảm 5x số pixel vẽ Canvas => 60fps mượt tuyệt đối trên Z1!
       var lastMonthsSig = "";
+      var lastSpecialBoardSig = "";
+      var lastSpecialLayerSig = "";
 
       function saveLocalJson(key, obj) {
         try { localStorage.setItem(key, JSON.stringify(obj)); } catch (e) {}
@@ -3193,6 +3200,7 @@
           activeStepIdx = valid.length;
           slideScene.classList.remove("active");
           rankScene.classList.add("active");
+          document.body.classList.remove("scene-slide-active");
           if (!wasRankActive) animateRankingNumbers();
           if (statusBadge) statusBadge.textContent = valid.length === 0 ? "Chưa có ảnh — đang hiện BXH" : "Đang giữ: Bảng Xếp Hạng";
           highlightPlayingSlot(-1);
@@ -3207,6 +3215,7 @@
           var trClass = "tr-" + trName;
           rankScene.classList.remove("active");
           slideScene.classList.add("active");
+          document.body.classList.add("scene-slide-active");
           if (!wasSlideActive && wasRankActive) triggerSceneCapCutEnter(slideScene, trName);
           if (state.sparkle === "random") initParticlesForMode(resolveCurrentVfx());
 
@@ -3242,6 +3251,7 @@
           // Cố định hiệu ứng xuất hiện nhẹ nhàng, êm ái nhất cho Bảng Xếp Hạng (KHÔNG rung giật CapCut)
           slideScene.classList.remove("active");
           rankScene.classList.add("active");
+          document.body.classList.remove("scene-slide-active");
           animateRankingNumbers();
           highlightPlayingSlot(-1);
           if (statusBadge) statusBadge.textContent = "Bảng Xếp Hạng (" + state.rankSec + "s)";
@@ -3269,6 +3279,7 @@
         var spCls = isShowingSpecialLayer ? " show-special" : "";
         botDock.className = "ticker-dock pos-bottom " + stClass + spCls + (state.tickerBottomOn ? "" : " hidden");
         topDock.className = "ticker-dock pos-top " + stClass + spCls + (state.tickerTopOn ? "" : " hidden");
+        document.body.classList.toggle("has-top-ticker", Boolean(state.tickerTopOn));
 
         var isRtl = state.tickerDir === "rtl";
         document.getElementById("tickerTrackBottom").classList.toggle("dir-rtl", isRtl);
@@ -3916,15 +3927,22 @@
         return mode === "both" ? (unit + unit) : (unit + unit + unit);
       }
 
-      function renderSpecialPanelsAndLayers() {
-        var guildBox = document.getElementById("guildTop3List");
-        var kpiBox = document.getElementById("kpiTop3List");
-        if (guildBox) { guildBox.innerHTML = buildBoardCardsHtml(state.guildTop3, false); attachAvatarImgFallbacks(guildBox); }
-        if (kpiBox) { kpiBox.innerHTML = buildBoardCardsHtml(state.kpiTop3, true); attachAvatarImgFallbacks(kpiBox); }
+      function renderSpecialPanelsAndLayers(forceRender) {
+        var dataSig = JSON.stringify({ g: state.guildTop3 || [], k: state.kpiTop3 || [] });
+        if (forceRender || dataSig !== lastSpecialBoardSig) {
+          lastSpecialBoardSig = dataSig;
+          var guildBox = document.getElementById("guildTop3List");
+          var kpiBox = document.getElementById("kpiTop3List");
+          if (guildBox) { guildBox.innerHTML = buildBoardCardsHtml(state.guildTop3, false); attachAvatarImgFallbacks(guildBox); }
+          if (kpiBox) { kpiBox.innerHTML = buildBoardCardsHtml(state.kpiTop3, true); attachAvatarImgFallbacks(kpiBox); }
+        }
 
         var splitTopBottom = Boolean(state.tickerTopOn && state.tickerBottomOn);
         var topMode = state.tickerBottomOn ? "guild" : "both";
         var botMode = splitTopBottom ? "kpi" : "both";
+        var layerSig = dataSig + "|" + topMode + "|" + botMode;
+        if (!forceRender && layerSig === lastSpecialLayerSig) return;
+        lastSpecialLayerSig = layerSig;
 
         var tTitle = document.getElementById("brandSpecialTopTitle");
         var tSub = document.getElementById("brandSpecialTopSub");
@@ -4280,8 +4298,11 @@
       document.getElementById("tickerDirSelect").addEventListener("change", function (e) { state.tickerDir = e.target.value; applyTickerStyle(); pushShowConfig(); });
 
       document.getElementById("tickerSpeedRange").addEventListener("input", function (e) {
-        state.tickerSpeed = Math.max(12, Math.min(360, Number(e.target.value) || 38));
-        applyTickerStyle();
+        var spd = Math.max(12, Math.min(360, Number(e.target.value) || 38));
+        state.tickerSpeed = spd;
+        document.documentElement.style.setProperty("--ticker-duration", spd + "s");
+        var sv = document.getElementById("tickerSpeedVal");
+        if (sv) sv.textContent = spd + "s";
       });
       document.getElementById("tickerSpeedRange").addEventListener("change", function () { pushShowConfig(); });
 
@@ -4297,8 +4318,11 @@
         pushShowConfig();
       });
       document.getElementById("footerSpeedRange").addEventListener("input", function (e) {
-        state.footerSpeed = Math.max(12, Math.min(360, Number(e.target.value) || 120));
-        applyTickerStyle();
+        var fSpd = Math.max(12, Math.min(360, Number(e.target.value) || 120));
+        state.footerSpeed = fSpd;
+        document.documentElement.style.setProperty("--footer-ticker-duration", fSpd + "s");
+        var fsv = document.getElementById("footerSpeedVal");
+        if (fsv) fsv.textContent = fSpd + "s";
       });
       document.getElementById("footerSpeedRange").addEventListener("change", function () { pushShowConfig(); });
       ["footerFromInput", "footerToInput"].forEach(function (id) {
