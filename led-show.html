@@ -2645,10 +2645,13 @@
 
         <div class="special-editor-box">
           <div class="se-title">
-            <span>🏢 Quản Lý Nhóm (Đổi Tên • Avatar TikTok)</span>
-            <button type="button" class="slot-btn add" id="btnAddCustomTeam">+ Thêm nhóm</button>
+            <span>🏢 Quản Lý Nhóm (Đổi Tên • Xóa • TikTok)</span>
+            <div>
+              <button type="button" class="slot-btn" id="btnRestoreHiddenTeams" style="display:none;" title="Hiện lại các nhóm từ Google Sheet đã xóa">↺ Khôi phục</button>
+              <button type="button" class="slot-btn add" id="btnAddCustomTeam">+ Thêm nhóm</button>
+            </div>
           </div>
-          <div style="font-size:10px;color:#94a3b8;margin-bottom:7px;">Sửa trực tiếp tên hiển thị nhóm (VD: ANGELIK → ARUMI), thêm nhóm mới hoặc dán Link / @ID TikTok lấy avatar.</div>
+          <div style="font-size:10px;color:#94a3b8;margin-bottom:7px;">Sửa trực tiếp tên hiển thị, bấm <b>✕</b> để xóa nhóm bất kỳ, bấm <b>+ Thêm nhóm</b> hoặc dán Link / @ID TikTok lấy avatar.</div>
           <div id="teamTikTokEditorRows"></div>
         </div>
 
@@ -3001,6 +3004,7 @@
         teamTikTokMap: {},
         teamDisplayMap: {},
         customTeams: [],
+        hiddenTeams: [],
         guildTop3: [{ name: "", tiktok: "" }, { name: "", tiktok: "" }, { name: "", tiktok: "" }],
         kpiTop3: [{ name: "", tiktok: "", kpi: "" }, { name: "", tiktok: "", kpi: "" }, { name: "", tiktok: "", kpi: "" }]
       };
@@ -3246,6 +3250,7 @@
           teamTikTokMapJson: JSON.stringify(state.teamTikTokMap || {}),
           teamDisplayMapJson: JSON.stringify(state.teamDisplayMap || {}),
           customTeamsJson: JSON.stringify(state.customTeams || []),
+          hiddenTeamsJson: JSON.stringify(state.hiddenTeams || []),
           guildTop3Json: JSON.stringify(state.guildTop3 || []),
           kpiTop3Json: JSON.stringify(state.kpiTop3 || []),
           sender: CLIENT_ID,
@@ -4702,6 +4707,12 @@
         return mapped || orig;
       }
 
+      function isTeamHidden(teamKey) {
+        var uk = String(teamKey || "").trim().toUpperCase();
+        if (!uk || !Array.isArray(state.hiddenTeams)) return false;
+        return state.hiddenTeams.indexOf(uk) !== -1;
+      }
+
       function getSortedDailyTeams() {
         var teamsRaw = (currentData && Array.isArray(currentData.teams)) ? currentData.teams : [];
         var dailyArr = (currentData && Array.isArray(currentData.dailyRanking)) ? currentData.dailyRanking : [];
@@ -4717,6 +4728,7 @@
           var origName = String(tm.name || "").trim();
           if (!origName) continue;
           var uk = origName.toUpperCase();
+          if (isTeamHidden(uk)) continue;
           var dVal = (typeof tm.dailyTotal === "number" && !isNaN(tm.dailyTotal)) ? Math.round(tm.dailyTotal) : Math.round(sumByTeam[uk] || 0);
           out.push({
             name: resolveTeamDisplayName(origName),
@@ -4791,13 +4803,24 @@
         }
 
         var customs = Array.isArray(state.customTeams) ? state.customTeams : [];
-        var sig = names.join("|") + "::" + JSON.stringify(state.teamTikTokMap || {}) + "::" + JSON.stringify(state.teamDisplayMap || {}) + "::" + JSON.stringify(customs);
+        var hiddenArr = Array.isArray(state.hiddenTeams) ? state.hiddenTeams : [];
+        var restoreBtn = document.getElementById("btnRestoreHiddenTeams");
+        if (restoreBtn) {
+          restoreBtn.style.display = hiddenArr.length > 0 ? "inline-block" : "none";
+          restoreBtn.textContent = "↺ Khôi phục (" + hiddenArr.length + ")";
+        }
+        var visibleNames = [];
+        for (var vn = 0; vn < names.length; vn++) {
+          if (!isTeamHidden(names[vn])) visibleNames.push(names[vn]);
+        }
+
+        var sig = visibleNames.join("|") + "::" + hiddenArr.join(",") + "::" + JSON.stringify(state.teamTikTokMap || {}) + "::" + JSON.stringify(state.teamDisplayMap || {}) + "::" + JSON.stringify(customs);
         if (!forceRender && sig === lastTeamListSig && box.children.length > 0) return;
         lastTeamListSig = sig;
         box.innerHTML = "";
 
-        // 1. Các nhóm tự đồng bộ từ Google Sheet (cho phép đổi tên hiển thị + dán link TikTok avatar)
-        for (var n = 0; n < names.length; n++) {
+        // 1. Các nhóm tự đồng bộ từ Google Sheet (cho phép đổi tên hiển thị + dán link TikTok avatar + xóa khỏi bảng)
+        for (var n = 0; n < visibleNames.length; n++) {
           (function (teamKey) {
             var ttVal = (state.teamTikTokMap && state.teamTikTokMap[teamKey]) ? String(state.teamTikTokMap[teamKey]) : "";
             var dispVal = resolveTeamDisplayName(teamKey);
@@ -4867,14 +4890,29 @@
             ttInp.addEventListener("input", onSheetTeamChange);
             ttInp.addEventListener("paste", function () { setTimeout(onSheetTeamChange, 80); });
 
+            var delSheetBtn = document.createElement("button");
+            delSheetBtn.type = "button";
+            delSheetBtn.className = "slot-btn del";
+            delSheetBtn.textContent = "✕";
+            delSheetBtn.title = "Xóa nhóm " + dispVal + " khỏi BXH Tổng Nhóm";
+            delSheetBtn.addEventListener("click", function () {
+              if (!Array.isArray(state.hiddenTeams)) state.hiddenTeams = [];
+              if (state.hiddenTeams.indexOf(teamKey) === -1) state.hiddenTeams.push(teamKey);
+              renderTeamTikTokEditor(true);
+              renderTeamsLeaderboard();
+              pushShowConfig();
+              showToast("Đã xóa nhóm " + dispVal + " khỏi BXH (có thể bấm ↺ Khôi phục nếu cần)!");
+            });
+
             topRow.appendChild(nameInp);
             topRow.appendChild(origTag);
+            topRow.appendChild(delSheetBtn);
             fields.appendChild(topRow);
             fields.appendChild(ttInp);
             card.appendChild(av);
             card.appendChild(fields);
             box.appendChild(card);
-          })(names[n]);
+          })(visibleNames[n]);
         }
 
         // 2. Các nhóm thêm tay (customTeams: Tên + KPI ngày tùy chọn + Link TikTok + nút Xóa)
@@ -5824,7 +5862,7 @@
         var oldFooterRange = state.footerFrom + "-" + state.footerTo;
         var oldMonthlyMode = state.rankingMonthlyMode;
         var oldTickerMonthlyMode = state.tickerMonthlyMode;
-        var oldTeamTtSig = JSON.stringify(state.teamTikTokMap || {}) + "::" + JSON.stringify(state.teamDisplayMap || {}) + "::" + JSON.stringify(state.customTeams || []);
+        var oldTeamTtSig = JSON.stringify(state.teamTikTokMap || {}) + "::" + JSON.stringify(state.teamDisplayMap || {}) + "::" + JSON.stringify(state.customTeams || []) + "::" + JSON.stringify(state.hiddenTeams || []);
         var oldReveal = state.lbReveal;
 
         if (cfg.resMode === "auto" || cfg.resMode === "fixed") state.resMode = cfg.resMode;
@@ -5894,6 +5932,12 @@
             if (Array.isArray(parsedCt)) state.customTeams = parsedCt;
           } catch (e) {}
         }
+        if (typeof cfg.hiddenTeamsJson === "string" && cfg.hiddenTeamsJson) {
+          try {
+            var parsedHt = JSON.parse(cfg.hiddenTeamsJson);
+            if (Array.isArray(parsedHt)) state.hiddenTeams = parsedHt;
+          } catch (e) {}
+        }
         if (typeof cfg.guildTop3Json === "string" && cfg.guildTop3Json) {
           try { state.guildTop3 = normalizeTop3Arr(JSON.parse(cfg.guildTop3Json), false); } catch (e) {}
         }
@@ -5918,7 +5962,7 @@
 
         var newTickerRange = state.tickerFrom + "-" + state.tickerTo + "-" + state.tickerShowOthers;
         var newFooterRange = state.footerFrom + "-" + state.footerTo;
-        var newTeamSig = JSON.stringify(state.teamTikTokMap || {}) + "::" + JSON.stringify(state.teamDisplayMap || {}) + "::" + JSON.stringify(state.customTeams || []);
+        var newTeamSig = JSON.stringify(state.teamTikTokMap || {}) + "::" + JSON.stringify(state.teamDisplayMap || {}) + "::" + JSON.stringify(state.customTeams || []) + "::" + JSON.stringify(state.hiddenTeams || []);
         if (newTeamSig !== oldTeamTtSig && currentData) {
           renderAllKpiViews();
         }
@@ -6332,6 +6376,17 @@
       });
       document.getElementById("playModeSelect").addEventListener("change", function (e) { state.playMode = e.target.value; showStep(0); pushShowConfig(); });
       document.getElementById("monthSelect").addEventListener("change", function (e) { state.sheet = e.target.value; loadKpiData(false); pushShowConfig(); });
+
+      var btnRestoreHiddenTeams = document.getElementById("btnRestoreHiddenTeams");
+      if (btnRestoreHiddenTeams) {
+        btnRestoreHiddenTeams.addEventListener("click", function () {
+          state.hiddenTeams = [];
+          renderTeamTikTokEditor(true);
+          renderTeamsLeaderboard();
+          pushShowConfig();
+          showToast("↺ Đã khôi phục lại toàn bộ các nhóm từ Google Sheet!");
+        });
+      }
 
       var btnAddCustomTeam = document.getElementById("btnAddCustomTeam");
       if (btnAddCustomTeam) {
