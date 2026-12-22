@@ -144,14 +144,149 @@ function detectTeamName_(values, dateRow, dateCol, maxCols) {
   return "NHÓM " + (dateRow + 1) + "_" + (dateCol + 1);
 }
 
-function scanAllTablesFromSheet_(sheet) {
-  const values = sheet.getDataRange().getValues();
+function parseSheetMonthYear_(sheetName) {
+  const m = String(sheetName || "").trim().match(/^DATA\s*T?(\d{1,2})\.(\d{4})$/i);
+  if (m) {
+    return { month: parseInt(m[1], 10), year: parseInt(m[2], 10) };
+  }
+  const now = new Date();
+  return {
+    month: parseInt(Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "M"), 10),
+    year: parseInt(Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyy"), 10)
+  };
+}
+
+function resolveTargetDate_(params) {
+  const tz = "Asia/Ho_Chi_Minh";
+  const now = new Date();
+  let day = parseInt(Utilities.formatDate(now, tz, "d"), 10);
+  let month = parseInt(Utilities.formatDate(now, tz, "M"), 10);
+  let year = parseInt(Utilities.formatDate(now, tz, "yyyy"), 10);
+
+  if (params && params.date) {
+    const raw = String(params.date).trim();
+    let m = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    if (m) {
+      year = parseInt(m[1], 10);
+      month = parseInt(m[2], 10);
+      day = parseInt(m[3], 10);
+    } else {
+      m = raw.match(/^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2,4}))?$/);
+      if (m) {
+        day = parseInt(m[1], 10);
+        month = parseInt(m[2], 10);
+        if (m[3]) {
+          const yNum = parseInt(m[3], 10);
+          year = yNum < 100 ? (2000 + yNum) : yNum;
+        }
+      }
+    }
+  } else if (params && params.day) {
+    const dNum = parseInt(String(params.day).trim(), 10);
+    if (dNum >= 1 && dNum <= 31) day = dNum;
+  }
+
+  const dd = (day < 10 ? "0" : "") + day;
+  const mm = (month < 10 ? "0" : "") + month;
+  return {
+    day: day,
+    month: month,
+    year: year,
+    dateStr: dd + "/" + mm + "/" + year,
+    shortStr: dd + "/" + mm
+  };
+}
+
+function extractCellDateParts_(rawVal, dispVal, sheetMonth, sheetYear) {
+  const tz = "Asia/Ho_Chi_Minh";
+  if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+    return {
+      day: parseInt(Utilities.formatDate(rawVal, tz, "d"), 10),
+      month: parseInt(Utilities.formatDate(rawVal, tz, "M"), 10),
+      year: parseInt(Utilities.formatDate(rawVal, tz, "yyyy"), 10)
+    };
+  }
+  if (typeof rawVal === "number" && rawVal >= 1 && rawVal <= 31 && Math.floor(rawVal) === rawVal) {
+    return { day: rawVal, month: sheetMonth, year: sheetYear };
+  }
+
+  const str = String(dispVal || rawVal || "").trim();
+  if (!str) return null;
+
+  // YYYY-MM-DD hoặc YYYY/MM/DD
+  let m = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (m) {
+    return { year: parseInt(m[1], 10), month: parseInt(m[2], 10), day: parseInt(m[3], 10) };
+  }
+
+  // DD/MM/YYYY hoặc DD/MM (tự xử lý nếu sheet hiển thị MM/DD/YYYY)
+  m = str.match(/^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2,4}))?/);
+  if (m) {
+    let a = parseInt(m[1], 10);
+    let b = parseInt(m[2], 10);
+    let y = m[3] ? parseInt(m[3], 10) : sheetYear;
+    if (y < 100) y += 2000;
+    // Nếu số đầu là tháng của sheet và số thứ hai khác tháng của sheet (kiểu Mỹ M/d/yyyy)
+    if (sheetMonth && a === sheetMonth && b !== sheetMonth && b >= 1 && b <= 31 && a <= 12) {
+      // Chỉ đảo nếu b > 12 (chắc chắn b là ngày)
+      if (b > 12) return { day: b, month: a, year: y };
+    }
+    if (a > 12 && b <= 12) return { day: a, month: b, year: y };
+    if (b > 12 && a <= 12) return { day: b, month: a, year: y };
+    return { day: a, month: b, year: y };
+  }
+
+  // Số ngày thuần (ví dụ "22" hoặc "Ngày 22")
+  m = str.match(/^(?:NG[ÀA]Y\s*)?(\d{1,2})$/i);
+  if (m) {
+    const dOnly = parseInt(m[1], 10);
+    if (dOnly >= 1 && dOnly <= 31) {
+      return { day: dOnly, month: sheetMonth, year: sheetYear };
+    }
+  }
+  return null;
+}
+
+function findDateRowInTable_(values, displayValues, dateRow, dateCol, totalRow, targetDate, sheetMonth, sheetYear) {
+  let exactRow = -1;
+  let dayFallbackRow = -1;
+
+  for (let rr = dateRow + 1; rr < totalRow; rr++) {
+    let rawVal = values[rr][dateCol];
+    let dispVal = displayValues[rr] ? displayValues[rr][dateCol] : "";
+    if ((rawVal === "" || rawVal === null || rawVal === undefined) && !String(dispVal || "").trim() && dateCol !== 0) {
+      rawVal = values[rr][0];
+      dispVal = displayValues[rr] ? displayValues[rr][0] : "";
+    }
+
+    const parts = extractCellDateParts_(rawVal, dispVal, sheetMonth, sheetYear);
+    if (!parts) continue;
+
+    if (parts.day === targetDate.day && parts.month === targetDate.month && parts.year === targetDate.year) {
+      exactRow = rr;
+      break;
+    }
+    if (dayFallbackRow === -1 && parts.day === targetDate.day && (!parts.month || parts.month === sheetMonth)) {
+      dayFallbackRow = rr;
+    }
+  }
+
+  return exactRow !== -1 ? exactRow : dayFallbackRow;
+}
+
+function scanAllTablesFromSheet_(sheet, targetDate) {
+  const dataRange = sheet.getDataRange();
+  const values = dataRange.getValues();
+  const displayValues = dataRange.getDisplayValues();
   const numRows = values.length;
-  if (numRows === 0) return { teams: [], idols: [] };
+  if (numRows === 0) return { teams: [], idols: [], dailyIdols: [], todayFoundTables: 0 };
   const numCols = values[0].length;
+  const sheetMY = parseSheetMonthYear_(sheet.getName());
 
   const teams = [];
   const idols = [];
+  const dailyIdols = [];
+  let todayFoundTables = 0;
 
   for (let r = 0; r < numRows; r++) {
     for (let c = 0; c < numCols; c++) {
@@ -175,10 +310,17 @@ function scanAllTablesFromSheet_(sheet) {
       // Không có dòng TOTAL => không phải bảng KPI hợp lệ
       if (totalRow === -1) continue;
 
+      // Tìm dòng ngày hôm nay trong bảng này
+      const todayRow = targetDate
+        ? findDateRowInTable_(values, displayValues, r, c, totalRow, targetDate, sheetMY.month, sheetMY.year)
+        : -1;
+      if (todayRow !== -1) todayFoundTables++;
+
       const teamName = detectTeamName_(values, r, c, numCols);
       const teamIdols = [];
       let emptyStreak = 0;
       let teamTotal = 0;
+      let teamDailyTotal = 0;
       let foundTotalCol = false;
 
       // Quét các cột Idol sang phải từ c + 1 cho tới cột TOTAL
@@ -189,6 +331,7 @@ function scanAllTablesFromSheet_(sheet) {
         if (headerUpper === "DATE") break;
         if (headerUpper === "TOTAL") {
           teamTotal = parseNumberCell_(values[totalRow][cc]);
+          if (todayRow !== -1) teamDailyTotal = parseNumberCell_(values[todayRow][cc]);
           foundTotalCol = true;
           break;
         }
@@ -214,6 +357,7 @@ function scanAllTablesFromSheet_(sheet) {
         }
 
         const totalVal = parseNumberCell_(values[totalRow][cc]);
+        const dailyVal = (todayRow !== -1) ? parseNumberCell_(values[todayRow][cc]) : 0;
         const kpiVal = (kpiRow !== -1) ? parseNumberCell_(values[kpiRow][cc]) : 0;
         const pct = kpiVal > 0 ? Math.round((totalVal / kpiVal) * 1000) / 10 : 0;
 
@@ -221,17 +365,32 @@ function scanAllTablesFromSheet_(sheet) {
           name: headerRaw,
           team: teamName,
           total: Math.round(totalVal),
+          daily: Math.round(dailyVal),
+          kpi: Math.round(kpiVal),
+          percent: pct
+        };
+
+        const dailyObj = {
+          name: headerRaw,
+          team: teamName,
+          total: Math.round(dailyVal),
+          daily: Math.round(dailyVal),
+          monthTotal: Math.round(totalVal),
           kpi: Math.round(kpiVal),
           percent: pct
         };
 
         teamIdols.push(idolObj);
         idols.push(idolObj);
+        dailyIdols.push(dailyObj);
       }
 
       if (!foundTotalCol) {
         teamTotal = teamIdols.reduce(function (sum, item) {
           return sum + item.total;
+        }, 0);
+        teamDailyTotal = teamIdols.reduce(function (sum, item) {
+          return sum + item.daily;
         }, 0);
       }
 
@@ -240,6 +399,8 @@ function scanAllTablesFromSheet_(sheet) {
           name: teamName,
           idolCount: teamIdols.length,
           total: Math.round(teamTotal),
+          dailyTotal: Math.round(teamDailyTotal),
+          todayRow: todayRow !== -1 ? (todayRow + 1) : -1,
           anchorRow: r + 1,
           anchorCol: c + 1
         });
@@ -247,17 +408,31 @@ function scanAllTablesFromSheet_(sheet) {
     }
   }
 
-  // Sắp xếp toàn bộ Idol từ cao xuống thấp theo dòng TOTAL
+  // 1. Sắp xếp toàn bộ Idol từ cao xuống thấp theo dòng TOTAL (cả tháng)
   idols.sort(function (a, b) {
     if (b.total !== a.total) return b.total - a.total;
     return a.name.localeCompare(b.name);
   });
-
   for (let i = 0; i < idols.length; i++) {
     idols[i].rank = i + 1;
   }
 
-  return { teams: teams, idols: idols };
+  // 2. Sắp xếp toàn bộ Idol từ cao xuống thấp theo dòng NGÀY HÔM NAY
+  dailyIdols.sort(function (a, b) {
+    if (b.daily !== a.daily) return b.daily - a.daily;
+    if (b.monthTotal !== a.monthTotal) return b.monthTotal - a.monthTotal;
+    return a.name.localeCompare(b.name);
+  });
+  for (let j = 0; j < dailyIdols.length; j++) {
+    dailyIdols[j].rank = j + 1;
+  }
+
+  return {
+    teams: teams,
+    idols: idols,
+    dailyIdols: dailyIdols,
+    todayFoundTables: todayFoundTables
+  };
 }
 
 function buildLedRankingResponse(params) {
@@ -269,10 +444,15 @@ function buildLedRankingResponse(params) {
       return { status: "error", message: "Không tìm thấy sheet dữ liệu nào." };
     }
 
-    const scanned = scanAllTablesFromSheet_(sheet);
+    const targetDate = resolveTargetDate_(params);
+    const scanned = scanAllTablesFromSheet_(sheet, targetDate);
     const ranking = scanned.idols;
     const top15 = ranking.slice(0, 15);
     const others = ranking.slice(15);
+
+    const dailyRanking = scanned.dailyIdols;
+    const dailyTop15 = dailyRanking.slice(0, 15);
+    const dailyOthers = dailyRanking.slice(15);
 
     return {
       status: "success",
@@ -281,12 +461,18 @@ function buildLedRankingResponse(params) {
       sheetName: sheet.getName(),
       availableSheets: availableSheets,
       updatedAt: Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss"),
+      todayDate: targetDate.dateStr,
+      todayShort: targetDate.shortStr,
+      todayFoundTables: scanned.todayFoundTables,
       teamCount: scanned.teams.length,
       idolCount: ranking.length,
       teams: scanned.teams,
       top15: top15,
       others: others,
-      ranking: ranking
+      ranking: ranking,
+      dailyTop15: dailyTop15,
+      dailyOthers: dailyOthers,
+      dailyRanking: dailyRanking
     };
   } catch (err) {
     return {
@@ -299,7 +485,7 @@ function buildLedRankingResponse(params) {
 // Hàm chạy thử nhanh ngay trong trình soạn thảo Apps Script (Run -> testLedRanking)
 function testLedRanking() {
   const res = buildLedRankingResponse({});
-  Logger.log("Sheet: " + res.sheetName + " | Số nhóm: " + res.teamCount + " | Tổng Idol: " + res.idolCount);
-  Logger.log("Các nhóm tìm thấy: " + JSON.stringify(res.teams));
-  Logger.log("Top 15: " + JSON.stringify(res.top15));
+  Logger.log("Sheet: " + res.sheetName + " | Ngày: " + res.todayDate + " (khớp " + res.todayFoundTables + "/" + res.teamCount + " bảng) | Tổng Idol: " + res.idolCount);
+  Logger.log("Top 15 HÔM NAY: " + JSON.stringify(res.dailyTop15));
+  Logger.log("Top 15 THÁNG: " + JSON.stringify(res.top15));
 }
