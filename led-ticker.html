@@ -1204,16 +1204,32 @@
       }
     }
 
+    function getYesterdayVnInfo() {
+      const nowVn = new Date(Date.now() + 7 * 3600 * 1000);
+      const yestVn = new Date(nowVn.getTime() - 24 * 3600 * 1000);
+      const d = yestVn.getUTCDate();
+      const m = yestVn.getUTCMonth() + 1;
+      const y = yestVn.getUTCFullYear();
+      const dd = (d < 10 ? "0" : "") + d;
+      const mm = (m < 10 ? "0" : "") + m;
+      return {
+        dateStr: dd + "/" + mm + "/" + y,
+        monthParam: m + "." + y,
+        diffMonthFromToday: (m !== (nowVn.getUTCMonth() + 1) || y !== nowVn.getUTCFullYear())
+      };
+    }
+
     async function loadRankingData(silent = false) {
       if (isFetching) return;
       isFetching = true;
       const badge = document.getElementById("statusBadge");
       if (!silent) badge.textContent = "Đang đồng bộ...";
 
-      const bust = "_t=" + Date.now();
-      const url = selectedSheet
-        ? API_URL + "?sheet=" + encodeURIComponent(selectedSheet) + "&" + bust
-        : API_URL + "?" + bust;
+      const yInfo = getYesterdayVnInfo();
+      const qsParts = ["date=" + encodeURIComponent(yInfo.dateStr), "_t=" + Date.now()];
+      if (selectedSheet) qsParts.unshift("sheet=" + encodeURIComponent(selectedSheet));
+      else if (yInfo.diffMonthFromToday) qsParts.unshift("month=" + encodeURIComponent(yInfo.monthParam));
+      const url = API_URL + "?" + qsParts.join("&");
 
       try {
         let data = null;

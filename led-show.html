@@ -4020,9 +4020,24 @@
         };
       }
 
+      function getYesterdayVnInfo() {
+        var nowVn = new Date(Date.now() + 7 * 3600 * 1000);
+        var yestVn = new Date(nowVn.getTime() - 24 * 3600 * 1000);
+        var d = yestVn.getUTCDate();
+        var m = yestVn.getUTCMonth() + 1;
+        var y = yestVn.getUTCFullYear();
+        var dd = (d < 10 ? "0" : "") + d;
+        var mm = (m < 10 ? "0" : "") + m;
+        return {
+          dateStr: dd + "/" + mm + "/" + y,
+          monthParam: m + "." + y,
+          diffMonthFromToday: (m !== (nowVn.getUTCMonth() + 1) || y !== nowVn.getUTCFullYear())
+        };
+      }
+
       function handleKpiPayload(data, silent, fromCache) {
         if (!data || data.status !== "success") return;
-        if (!fromCache) saveLocalJson(LS_KPI_KEY, { reqSheet: state.sheet || "", data: data });
+        if (!fromCache) saveLocalJson(LS_KPI_KEY, { reqSheet: state.sheet || "", reqDate: getYesterdayVnInfo().dateStr, data: data });
         var bundle = getActiveRankingBundle(data, state.rankingMonthlyMode);
         var tickerBundle = getActiveRankingBundle(data, state.tickerMonthlyMode);
         var sig = JSON.stringify({
@@ -4063,8 +4078,11 @@
       function loadKpiData(silent) {
         if (isFetchingKpi) return;
         isFetchingKpi = true;
-        var bust = "_t=" + Date.now();
-        var url = state.sheet ? (API_URL + "?sheet=" + encodeURIComponent(state.sheet) + "&" + bust) : (API_URL + "?" + bust);
+        var yInfo = getYesterdayVnInfo();
+        var qsParts = ["date=" + encodeURIComponent(yInfo.dateStr), "_t=" + Date.now()];
+        if (state.sheet) qsParts.unshift("sheet=" + encodeURIComponent(state.sheet));
+        else if (yInfo.diffMonthFromToday) qsParts.unshift("month=" + encodeURIComponent(yInfo.monthParam));
+        var url = API_URL + "?" + qsParts.join("&");
         loadKpiJsonp(url, function (data) { isFetchingKpi = false; handleKpiPayload(data, silent); }, function () {
           xhrJson("GET", url, null, function (data) { isFetchingKpi = false; handleKpiPayload(data, silent); }, function (err) {
             isFetchingKpi = false; if (!silent) showToast("Lỗi tải KPI: " + err);
@@ -5474,7 +5492,7 @@
       }
 
       var cachedKpi = loadLocalJson(LS_KPI_KEY);
-      if (cachedKpi && cachedKpi.data && (cachedKpi.reqSheet || "") === (state.sheet || "")) {
+      if (cachedKpi && cachedKpi.data && (cachedKpi.reqSheet || "") === (state.sheet || "") && (cachedKpi.reqDate || "") === getYesterdayVnInfo().dateStr) {
         handleKpiPayload(cachedKpi.data, true, true);
       }
 
