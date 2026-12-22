@@ -92,9 +92,16 @@ function resolveDataSheet_(ss, params, availableSheets) {
     }
   }
 
-  // 3. Tự động lấy tháng hiện tại theo giờ Việt Nam
+  // 3. Tự động lấy tháng của NGÀY HÔM QUA theo giờ Việt Nam (tránh trống bảng vào ngày mùng 01 đầu tháng)
+  const yesterdayDt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const yestMonthStr = Utilities.formatDate(yesterdayDt, "Asia/Ho_Chi_Minh", "M.yyyy");
   const nowStr = Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "M.yyyy");
-  const curCandidates = ["DATA T" + nowStr, "DATA " + nowStr];
+  const curCandidates = [
+    "DATA T" + yestMonthStr,
+    "DATA " + yestMonthStr,
+    "DATA T" + nowStr,
+    "DATA " + nowStr
+  ];
   for (let i = 0; i < curCandidates.length; i++) {
     const s = ss.getSheetByName(curCandidates[i]);
     if (s) return s;
@@ -158,10 +165,11 @@ function parseSheetMonthYear_(sheetName) {
 
 function resolveTargetDate_(params) {
   const tz = "Asia/Ho_Chi_Minh";
-  const now = new Date();
-  let day = parseInt(Utilities.formatDate(now, tz, "d"), 10);
-  let month = parseInt(Utilities.formatDate(now, tz, "M"), 10);
-  let year = parseInt(Utilities.formatDate(now, tz, "yyyy"), 10);
+  // Mặc định lấy NGÀY HÔM QUA (trừ 1 ngày theo giờ Việt Nam)
+  const baseDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  let day = parseInt(Utilities.formatDate(baseDate, tz, "d"), 10);
+  let month = parseInt(Utilities.formatDate(baseDate, tz, "M"), 10);
+  let year = parseInt(Utilities.formatDate(baseDate, tz, "yyyy"), 10);
 
   if (params && params.date) {
     const raw = String(params.date).trim();
@@ -310,7 +318,7 @@ function scanAllTablesFromSheet_(sheet, targetDate) {
       // Không có dòng TOTAL => không phải bảng KPI hợp lệ
       if (totalRow === -1) continue;
 
-      // Tìm dòng ngày hôm nay trong bảng này
+      // Tìm dòng ngày hôm qua trong bảng này
       const todayRow = targetDate
         ? findDateRowInTable_(values, displayValues, r, c, totalRow, targetDate, sheetMY.month, sheetMY.year)
         : -1;
@@ -417,7 +425,7 @@ function scanAllTablesFromSheet_(sheet, targetDate) {
     idols[i].rank = i + 1;
   }
 
-  // 2. Sắp xếp toàn bộ Idol từ cao xuống thấp theo dòng NGÀY HÔM NAY
+  // 2. Sắp xếp toàn bộ Idol từ cao xuống thấp theo dòng NGÀY HÔM QUA
   dailyIdols.sort(function (a, b) {
     if (b.daily !== a.daily) return b.daily - a.daily;
     if (b.monthTotal !== a.monthTotal) return b.monthTotal - a.monthTotal;
@@ -485,7 +493,7 @@ function buildLedRankingResponse(params) {
 // Hàm chạy thử nhanh ngay trong trình soạn thảo Apps Script (Run -> testLedRanking)
 function testLedRanking() {
   const res = buildLedRankingResponse({});
-  Logger.log("Sheet: " + res.sheetName + " | Ngày: " + res.todayDate + " (khớp " + res.todayFoundTables + "/" + res.teamCount + " bảng) | Tổng Idol: " + res.idolCount);
-  Logger.log("Top 15 HÔM NAY: " + JSON.stringify(res.dailyTop15));
+  Logger.log("Sheet: " + res.sheetName + " | Ngày hôm qua: " + res.todayDate + " (khớp " + res.todayFoundTables + "/" + res.teamCount + " bảng) | Tổng Idol: " + res.idolCount);
+  Logger.log("Top 15 HÔM QUA: " + JSON.stringify(res.dailyTop15));
   Logger.log("Top 15 THÁNG: " + JSON.stringify(res.top15));
 }
