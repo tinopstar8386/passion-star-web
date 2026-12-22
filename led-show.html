@@ -2023,6 +2023,15 @@
 
         <div class="section-label"><span>3. Bật/Tắt &amp; Tùy Chỉnh Layer Chạy Chữ</span></div>
         <div class="cfg-grid">
+          <div class="cfg-box full">
+            <label>Nguồn dữ liệu Layer chạy chữ (Mặc định: Top Ngày hôm nay)</label>
+            <button type="button" id="btnToggleTickerMonthly" class="toggle-btn">
+              <span id="tickerMonthlyBtnText">📅 Layer đang chạy: Top KPI Ngày hôm nay (Bật để đổi sang Top Tháng)</span>
+              <span class="toggle-pill" id="tickerMonthlyBtnPill">TOP NGÀY</span>
+            </button>
+            <div id="tickerModeHint" class="ps-dd-hint">Layer trên &amp; dưới tự lấy dòng KPI ngày hôm nay từ các bảng nhóm, sắp xếp cao → thấp.</div>
+          </div>
+
           <div class="cfg-box">
             <label>Layer chạy chữ PHÍA DƯỚI</label>
             <button type="button" id="btnToggleBottomLayer" class="toggle-btn on">
@@ -2600,6 +2609,7 @@
         imgFit: "blur_fill",
         showDots: true,
         rankingMonthlyMode: false,
+        tickerMonthlyMode: false,
         sheet: "",
         layerSwapSec: 30,
         autoRolloverKpi: true,
@@ -2834,6 +2844,7 @@
           imgFit: state.imgFit,
           showDots: state.showDots,
           rankingMonthlyMode: state.rankingMonthlyMode,
+          tickerMonthlyMode: state.tickerMonthlyMode,
           sheet: state.sheet || "",
           layerSwapSec: state.layerSwapSec,
           autoRolloverKpi: state.autoRolloverKpi,
@@ -3954,13 +3965,47 @@
         }
       }
 
-      function getActiveRankingBundle(dataObj) {
+      function updateTickerMonthlyToggleUi() {
+        var btn = document.getElementById("btnToggleTickerMonthly");
+        var txt = document.getElementById("tickerMonthlyBtnText");
+        var pill = document.getElementById("tickerMonthlyBtnPill");
+        var hint = document.getElementById("tickerModeHint");
+        var isMonthly = Boolean(state.tickerMonthlyMode);
+        if (btn) btn.classList.toggle("on", isMonthly);
+        if (txt) {
+          txt.textContent = isMonthly
+            ? "🏆 Layer đang chạy: Top Tổng KPI Cả Tháng (Tắt để về Top Ngày)"
+            : "📅 Layer đang chạy: Top KPI Ngày hôm nay (Bật để đổi sang Top Tháng)";
+        }
+        if (pill) pill.textContent = isMonthly ? "TOP THÁNG" : "TOP NGÀY";
+        if (hint) {
+          if (isMonthly) {
+            var shLbl = currentData && currentData.sheetName
+              ? String(currentData.sheetName).replace(/^DATA\s*T?/i, "Tháng ").replace(".", "/")
+              : "tháng hiện tại";
+            hint.style.color = "#6ee7b7";
+            hint.textContent = "Layer trên & dưới đang chạy tổng KPI cả tháng (" + shLbl + ") từ cao xuống thấp.";
+          } else if (currentData && Array.isArray(currentData.dailyRanking)) {
+            hint.style.color = "#fde68a";
+            hint.textContent = "Layer trên & dưới đang chạy dòng ngày " + (currentData.todayDate || "hôm nay") + " (" + (currentData.todayFoundTables || 0) + "/" + (currentData.teamCount || 0) + " bảng nhóm), sắp xếp cao → thấp.";
+          } else if (currentData) {
+            hint.style.color = "#fda4af";
+            hint.textContent = "⚠ Apps Script chưa Deploy bản mới (chưa có dailyRanking). Hãy dán scripts/LedRankingAPI.gs và Deploy bản mới!";
+          } else {
+            hint.style.color = "#94a3b8";
+            hint.textContent = "Layer trên & dưới tự lấy dòng KPI ngày hôm nay từ các bảng nhóm, sắp xếp cao → thấp.";
+          }
+        }
+      }
+
+      function getActiveRankingBundle(dataObj, forceMonthly) {
         var d = dataObj || currentData;
+        var isMonthly = (typeof forceMonthly === "boolean") ? forceMonthly : Boolean(state.rankingMonthlyMode);
         if (!d) {
-          return { ranking: [], top15: [], others: [], isDaily: !state.rankingMonthlyMode, hasDaily: false, todayDate: "", todayShort: "" };
+          return { ranking: [], top15: [], others: [], isDaily: !isMonthly, hasDaily: false, todayDate: "", todayShort: "" };
         }
         var hasDaily = Array.isArray(d.dailyRanking);
-        var useDaily = !state.rankingMonthlyMode && hasDaily;
+        var useDaily = !isMonthly && hasDaily;
         var arr = useDaily ? d.dailyRanking : (d.ranking || []);
         var t15 = useDaily ? (d.dailyTop15 || arr.slice(0, 15)) : (d.top15 || arr.slice(0, 15));
         var oth = useDaily ? (d.dailyOthers || arr.slice(15)) : (d.others || arr.slice(15));
@@ -3978,15 +4023,24 @@
       function handleKpiPayload(data, silent, fromCache) {
         if (!data || data.status !== "success") return;
         if (!fromCache) saveLocalJson(LS_KPI_KEY, { reqSheet: state.sheet || "", data: data });
-        var bundle = getActiveRankingBundle(data);
-        var sig = JSON.stringify({ s: data.sheetName, m: state.rankingMonthlyMode ? "M" : "D", td: data.todayDate || "", r: bundle.ranking });
+        var bundle = getActiveRankingBundle(data, state.rankingMonthlyMode);
+        var tickerBundle = getActiveRankingBundle(data, state.tickerMonthlyMode);
+        var sig = JSON.stringify({
+          s: data.sheetName,
+          m: state.rankingMonthlyMode ? "M" : "D",
+          tm: state.tickerMonthlyMode ? "M" : "D",
+          td: data.todayDate || "",
+          r: bundle.ranking,
+          tr: tickerBundle.ranking
+        });
         var changed = sig !== lastDataSig;
         var sameSheet = currentData && currentData.sheetName === data.sheetName;
         if (!fromCache && changed && sameSheet && Object.keys(prevRankMap).length > 0) checkRankUpAndCelebrate(bundle.ranking || []);
         currentData = data;
         populateMonths(data.availableSheets || [], data.sheetName);
         updateMonthlyRankToggleUi();
-        if (!state.rankingMonthlyMode && !bundle.hasDaily && !fromCache && !isCleanMode && !warnedMissingDailyApi) {
+        updateTickerMonthlyToggleUi();
+        if ((!state.rankingMonthlyMode || !state.tickerMonthlyMode) && !bundle.hasDaily && !fromCache && !isCleanMode && !warnedMissingDailyApi) {
           warnedMissingDailyApi = true;
           showToast("⚠ Hãy cập nhật & Deploy lại LedRankingAPI.gs để lấy dòng KPI ngày hôm nay!");
         }
@@ -4058,7 +4112,7 @@
 
       function renderTickerOnly() {
         if (!currentData) return;
-        var active = getActiveRankingBundle();
+        var active = getActiveRankingBundle(currentData, state.tickerMonthlyMode);
         var all = active.ranking || [];
         var fromR = Math.max(1, Math.min(all.length || 1, Number(state.tickerFrom) || 1));
         var toR = Math.max(fromR, Math.min(all.length || 15, Number(state.tickerTo) || 15));
@@ -4066,7 +4120,9 @@
         var labelShort = active.isDaily
           ? ("NGÀY " + (active.todayShort || active.todayDate || "HÔM NAY"))
           : String(currentData.sheetName || "").replace(/^DATA\s*/i, "");
-        var titleStr = "TOP " + fromR + "–" + toR;
+        var titleStr = (active.isDaily && fromR === 1 && toR === 15)
+          ? "KPI NGÀY"
+          : ("TOP " + fromR + "–" + toR);
         document.getElementById("brandTitleBottom").textContent = titleStr;
         document.getElementById("brandTitleTop").textContent = titleStr;
         document.getElementById("brandMonthBottom").textContent = labelShort || "PASSION STAR";
@@ -4884,6 +4940,7 @@
         updateToggleBtn("btnToggleFooterLayer", state.footerTickerOn);
         updateToggleBtn("btnToggleDots", state.showDots);
         updateMonthlyRankToggleUi();
+        updateTickerMonthlyToggleUi();
         syncStageFitDropdownUi();
         updateRolloverHintUi();
 
@@ -4903,6 +4960,7 @@
         var oldTickerRange = state.tickerFrom + "-" + state.tickerTo + "-" + state.tickerShowOthers;
         var oldFooterRange = state.footerFrom + "-" + state.footerTo;
         var oldMonthlyMode = state.rankingMonthlyMode;
+        var oldTickerMonthlyMode = state.tickerMonthlyMode;
 
         if (cfg.resMode === "auto" || cfg.resMode === "fixed") state.resMode = cfg.resMode;
         if (!urlFitOverride && (cfg.stageFit === "fill_led" || cfg.stageFit === "keep_ratio")) state.stageFit = cfg.stageFit;
@@ -4945,6 +5003,7 @@
         if (cfg.imgFit) state.imgFit = cfg.imgFit;
         if (typeof cfg.showDots === "boolean") state.showDots = cfg.showDots;
         if (typeof cfg.rankingMonthlyMode === "boolean") state.rankingMonthlyMode = cfg.rankingMonthlyMode;
+        if (typeof cfg.tickerMonthlyMode === "boolean") state.tickerMonthlyMode = cfg.tickerMonthlyMode;
         if (typeof cfg.sheet === "string") state.sheet = cfg.sheet;
 
         var oldSwapSec = state.layerSwapSec;
@@ -4982,9 +5041,16 @@
           prevRankMap = {};
           lastDataSig = "";
           updateMonthlyRankToggleUi();
+          updateTickerMonthlyToggleUi();
           renderAllKpiViews();
         } else {
-          if (newTickerRange !== oldTickerRange && currentData) renderTickerOnly();
+          if (state.tickerMonthlyMode !== oldTickerMonthlyMode && currentData) {
+            lastDataSig = "";
+            updateTickerMonthlyToggleUi();
+            renderTickerOnly();
+          } else if (newTickerRange !== oldTickerRange && currentData) {
+            renderTickerOnly();
+          }
           if (newFooterRange !== oldFooterRange && currentData) renderFooterTickerOnly();
         }
 
@@ -5176,6 +5242,20 @@
         pushShowConfig();
         showToast(state.tickerTopOn ? "Đã BẬT Layer phía trên" : "Đã TẮT Layer phía trên");
       });
+
+      var btnToggleTickerMonthly = document.getElementById("btnToggleTickerMonthly");
+      if (btnToggleTickerMonthly) {
+        btnToggleTickerMonthly.addEventListener("click", function () {
+          state.tickerMonthlyMode = !state.tickerMonthlyMode;
+          lastDataSig = "";
+          updateTickerMonthlyToggleUi();
+          if (currentData) renderTickerOnly();
+          pushShowConfig();
+          showToast(state.tickerMonthlyMode
+            ? "🏆 Đã chuyển Layer chạy chữ sang Top Tổng KPI Cả Tháng"
+            : "📅 Đã chuyển Layer chạy chữ về Top KPI Ngày hôm nay");
+        });
+      }
 
       document.getElementById("btnToggleDots").addEventListener("click", function () {
         state.showDots = !state.showDots;

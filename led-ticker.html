@@ -618,6 +618,47 @@
 
     .inline-input-row input { flex: 1; }
 
+    .mode-toggle-btn {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border: 1.5px solid rgba(245, 185, 66, 0.45);
+      background: rgba(15, 23, 42, 0.92);
+      color: #fde68a;
+      transition: all 0.2s ease;
+    }
+    .mode-toggle-btn.on {
+      border-color: #34d399;
+      background: rgba(16, 185, 129, 0.2);
+      color: #6ee7b7;
+    }
+    .mode-toggle-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 900;
+      background: rgba(245, 185, 66, 0.22);
+      color: #fef08a;
+      flex-shrink: 0;
+    }
+    .mode-toggle-btn.on .mode-toggle-pill {
+      background: #10b981;
+      color: #022c22;
+    }
+    .mode-hint-sub {
+      font-size: 10.5px;
+      color: #94a3b8;
+      margin-top: 5px;
+      line-height: 1.35;
+    }
+
     @media (max-width: 768px) {
       .control-panel { padding: 14px; width: 96vw; max-height: 94vh; border-radius: 16px; }
       .panel-header { flex-direction: column; align-items: flex-start; }
@@ -689,7 +730,7 @@
         <div class="ticker-brand">
           <div class="brand-icon">★</div>
           <div class="brand-text">
-            <span class="brand-title">TOP 15</span>
+            <span class="brand-title" id="brandTitleMain">KPI NGÀY</span>
             <span class="brand-sub" id="brandMonthLabelMain">ĐANG TẢI...</span>
           </div>
         </div>
@@ -708,7 +749,7 @@
         <div class="ticker-brand">
           <div class="brand-icon">★</div>
           <div class="brand-text">
-            <span class="brand-title">TOP 15</span>
+            <span class="brand-title" id="brandTitleTop">KPI NGÀY</span>
             <span class="brand-sub" id="brandMonthLabelTop">ĐANG TẢI...</span>
           </div>
         </div>
@@ -738,6 +779,15 @@
     </div>
 
     <div class="ctrl-grid">
+      <div class="ctrl-box" style="grid-column: 1 / -1;">
+        <label>Nguồn Xếp Hạng Layer (Mặc định: Top 15 KPI Ngày hôm nay)</label>
+        <button type="button" id="btnToggleMonthlyTicker" class="mode-toggle-btn">
+          <span id="monthlyTickerBtnText">📅 Mặc định: Top 15 KPI Ngày hôm nay (Bật để đổi sang Top Tháng)</span>
+          <span class="mode-toggle-pill" id="monthlyTickerBtnPill">TOP NGÀY</span>
+        </button>
+        <div id="tickerModeHintSub" class="mode-hint-sub">Đang lấy dòng KPI ngày hôm nay trong các bảng nhóm, sắp xếp từ cao xuống thấp.</div>
+      </div>
+
       <div class="ctrl-box">
         <label>Độ phân giải (Resolution)</label>
         <select id="resSelect">
@@ -904,6 +954,7 @@
     let alertBannerTimer = null;
     let currentData = null;
     let isPaused = false;
+    let tickerMonthlyMode = false;
     let selectedSheet = "";
     let bgUrlValue = "";
     let hasCloudBg = false;
@@ -1104,6 +1155,55 @@
       });
     }
 
+    function getTickerActiveBundle(dataObj = currentData) {
+      if (!dataObj) {
+        return { ranking: [], top15: [], others: [], isDaily: !tickerMonthlyMode, hasDaily: false, todayDate: "", todayShort: "" };
+      }
+      const hasDaily = Array.isArray(dataObj.dailyRanking);
+      const useDaily = !tickerMonthlyMode && hasDaily;
+      const ranking = useDaily ? dataObj.dailyRanking : (dataObj.ranking || []);
+      const top15 = useDaily ? (dataObj.dailyTop15 || ranking.slice(0, 15)) : (dataObj.top15 || ranking.slice(0, 15));
+      const others = useDaily ? (dataObj.dailyOthers || ranking.slice(15)) : (dataObj.others || ranking.slice(15));
+      return {
+        ranking,
+        top15,
+        others,
+        isDaily: useDaily,
+        hasDaily,
+        todayDate: dataObj.todayDate || "",
+        todayShort: dataObj.todayShort || ""
+      };
+    }
+
+    function updateMonthlyTickerUi() {
+      const btn = document.getElementById("btnToggleMonthlyTicker");
+      const txt = document.getElementById("monthlyTickerBtnText");
+      const pill = document.getElementById("monthlyTickerBtnPill");
+      const hint = document.getElementById("tickerModeHintSub");
+      if (btn) btn.classList.toggle("on", !!tickerMonthlyMode);
+      if (txt) {
+        txt.textContent = tickerMonthlyMode
+          ? "🏆 Đang bật: Top 15 Tổng KPI Cả Tháng (Tắt để về Top Ngày)"
+          : "📅 Mặc định: Top 15 KPI Ngày hôm nay (Bật để đổi sang Top Tháng)";
+      }
+      if (pill) pill.textContent = tickerMonthlyMode ? "TOP THÁNG" : "TOP NGÀY";
+      if (hint) {
+        if (tickerMonthlyMode) {
+          hint.style.color = "#6ee7b7";
+          hint.textContent = "Đang chạy tổng KPI cả tháng (" + (currentData ? currentData.sheetName : "mới nhất") + ") từ cao xuống thấp.";
+        } else if (currentData && Array.isArray(currentData.dailyRanking)) {
+          hint.style.color = "#fde68a";
+          hint.textContent = "Đang chạy dòng ngày " + (currentData.todayDate || "hôm nay") + " (" + (currentData.todayFoundTables || 0) + "/" + (currentData.teamCount || 0) + " bảng nhóm), sắp xếp cao → thấp.";
+        } else if (currentData) {
+          hint.style.color = "#fda4af";
+          hint.textContent = "⚠ Apps Script chưa Deploy bản mới (chưa có dailyRanking). Hãy dán scripts/LedRankingAPI.gs và Deploy bản mới!";
+        } else {
+          hint.style.color = "#94a3b8";
+          hint.textContent = "Đang lấy dòng KPI ngày hôm nay trong các bảng nhóm, sắp xếp từ cao xuống thấp.";
+        }
+      }
+    }
+
     async function loadRankingData(silent = false) {
       if (isFetching) return;
       isFetching = true;
@@ -1126,23 +1226,26 @@
 
         if (!data || data.status !== "success") throw new Error((data && data.message) || "Dữ liệu không hợp lệ");
 
-        const sig = JSON.stringify({ s: data.sheetName, r: data.ranking });
+        const bundle = getTickerActiveBundle(data);
+        const sig = JSON.stringify({ s: data.sheetName, m: tickerMonthlyMode ? "M" : "D", td: data.todayDate || "", r: bundle.ranking });
         const changed = sig !== lastDataSignature;
         const isSameSheet = currentData && currentData.sheetName === data.sheetName;
         if (changed && isSameSheet && Object.keys(prevRankMap).length > 0) {
-          detectTickerRankChanges(data.ranking || []);
+          detectTickerRankChanges(bundle.ranking || []);
         }
 
         currentData = data;
-        snapshotTickerRanks(data.ranking || []);
+        snapshotTickerRanks(bundle.ranking || []);
         populateMonths(data.availableSheets || [], data.sheetName);
+        updateMonthlyTickerUi();
         if (changed || !silent) {
           lastDataSignature = sig;
           renderTicker();
         }
 
-        badge.textContent = `${stageW}×${stageH} • ${data.sheetName} (${data.idolCount} idol)`;
-        if (!silent) showToast(`Đã cập nhật ${data.sheetName} (${data.idolCount} Idol)`);
+        const modeLabel = bundle.isDaily ? ("Ngày " + (bundle.todayShort || bundle.todayDate || "hôm nay")) : data.sheetName;
+        badge.textContent = `${stageW}×${stageH} • ${modeLabel} (${data.idolCount} idol)`;
+        if (!silent) showToast(`Đã cập nhật ${modeLabel} (${data.idolCount} Idol)`);
       } catch (err) {
         if (!silent) {
           badge.textContent = "Lỗi kết nối API";
@@ -1209,9 +1312,10 @@
     }
 
     function buildTickerHtml() {
-      if (!currentData || !currentData.top15) return "";
-      const top15 = currentData.top15;
-      const others = currentData.others || [];
+      const bundle = getTickerActiveBundle();
+      if (!currentData || !bundle.top15) return "";
+      const top15 = bundle.top15;
+      const others = bundle.others || [];
       const othersMode = document.getElementById("othersModeSelect").value;
 
       let html = "";
@@ -1253,7 +1357,15 @@
 
     function renderTicker() {
       if (!currentData) return;
-      const label = (currentData.sheetName || "").replace(/^DATA\s*/i, "");
+      const bundle = getTickerActiveBundle();
+      const titleText = bundle.isDaily ? "KPI NGÀY" : "TOP 15";
+      const label = bundle.isDaily
+        ? ("NGÀY " + (bundle.todayShort || bundle.todayDate || "HÔM NAY"))
+        : (currentData.sheetName || "").replace(/^DATA\s*/i, "");
+      const tm = document.getElementById("brandTitleMain");
+      const tt = document.getElementById("brandTitleTop");
+      if (tm) tm.textContent = titleText;
+      if (tt) tt.textContent = titleText;
       document.getElementById("brandMonthLabelMain").textContent = label || "PASSION STAR";
       document.getElementById("brandMonthLabelTop").textContent = label || "PASSION STAR";
 
@@ -1390,6 +1502,7 @@
         speed: Number(document.getElementById("speedRange").value) || 38,
         height: Number(document.getElementById("heightRange").value) || 92,
         others: document.getElementById("othersModeSelect").value,
+        monthlyMode: !!tickerMonthlyMode,
         refresh: refreshIntervalSec,
         fit: document.getElementById("imgFitSelect").value,
         sheet: selectedSheet || "",
@@ -1426,6 +1539,13 @@
         const curO = document.getElementById("othersModeSelect").value;
         document.getElementById("othersModeSelect").value = cfg.others;
         if (curO !== cfg.others) renderTicker();
+      }
+      if (typeof cfg.monthlyMode === "boolean" && cfg.monthlyMode !== tickerMonthlyMode) {
+        tickerMonthlyMode = cfg.monthlyMode;
+        prevRankMap = {};
+        lastDataSignature = "";
+        updateMonthlyTickerUi();
+        if (currentData) renderTicker();
       }
       if (typeof cfg.sheet === "string" && cfg.sheet !== selectedSheet) {
         selectedSheet = cfg.sheet;
@@ -1493,9 +1613,10 @@
     }
 
     function triggerLocalTestRank() {
-      if (!currentData || !currentData.top15 || currentData.top15.length < 3) return;
-      const top1 = currentData.top15[0];
-      const top2 = currentData.top15[1];
+      const bundle = getTickerActiveBundle();
+      if (!bundle.top15 || bundle.top15.length < 3) return;
+      const top1 = bundle.top15[0];
+      const top2 = bundle.top15[1];
       activeRankDeltas = { [top1.name]: 1, [top2.name]: -1 };
       renderTicker();
       showTickerRankAlert(`👑 ĐỔI NGÔI TOP 1: ${top1.name} (${formatCoins(top1.total)}) 👑`);
@@ -1552,6 +1673,10 @@
       if (othersParam === "top15only" || othersParam === "summary") {
         document.getElementById("othersModeSelect").value = othersParam;
       }
+      const modeParam = qs.get("mode");
+      if (modeParam === "monthly") tickerMonthlyMode = true;
+      else if (modeParam === "daily") tickerMonthlyMode = false;
+      updateMonthlyTickerUi();
       if (qs.get("sheet")) selectedSheet = qs.get("sheet");
       if (qs.get("clean") === "1") document.body.classList.add("clean-mode");
     }
@@ -1585,6 +1710,17 @@
     document.getElementById("heightRange").addEventListener("input", (e) => { applyHeight(e.target.value); scheduleCloudPush(); });
     document.getElementById("imgFitSelect").addEventListener("change", (e) => { applyImgFit(e.target.value); scheduleCloudPush(); });
     document.getElementById("othersModeSelect").addEventListener("change", () => { renderTicker(); scheduleCloudPush(); });
+    document.getElementById("btnToggleMonthlyTicker").addEventListener("click", () => {
+      tickerMonthlyMode = !tickerMonthlyMode;
+      prevRankMap = {};
+      lastDataSignature = "";
+      updateMonthlyTickerUi();
+      if (currentData) renderTicker();
+      scheduleCloudPush(true);
+      showToast(tickerMonthlyMode
+        ? "🏆 Đã chuyển Layer sang Top 15 Tổng KPI Cả Tháng"
+        : "📅 Đã chuyển Layer về Top 15 KPI Ngày hôm nay");
+    });
     document.getElementById("refreshSelect").addEventListener("change", (e) => {
       applyRefreshInterval(e.target.value);
       scheduleCloudPush();
