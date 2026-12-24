@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Passion 2FA Vault">
+    <meta name="format-detection" content="telephone=no">
+    <meta name="theme-color" content="#090d12">
+    <meta name="description" content="Hệ thống quản lý tài khoản, mã 2FA Live OTP và bảo mật xác thực server-side thế hệ mới của Passion Star.">
+    <title>Passion 2FA Vault Pro — Hệ Thống Bảo Mật & Live OTP</title>
+
+    <link rel="icon" href="./icon/2fa.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/2fa.png">
+    <link rel="manifest" href="manifest.json">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./assets/2fa-pro.css">
+
+    <script>
+        // Đồng bộ Dark/Light Mode ngay lập tức tránh nhấp nháy
+        (function () {
+            const saved = localStorage.getItem('ps_theme') || localStorage.getItem('theme') || 'dark';
+            if (saved === 'light') {
+                document.documentElement.classList.remove('dark');
+                document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#f3f5f8');
+            } else {
+                document.documentElement.classList.add('dark');
+            }
+        })();
+    </script>
+
+    <script src="./animate-kit/firebase-meter.js"></script>
+    <script src="./shared/roster-config.js"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+        import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
+            authDomain: "passionstar-2014d.firebaseapp.com",
+            projectId: "passionstar-2014d",
+            storageBucket: "passionstar-2014d.firebasestorage.app",
+            messagingSenderId: "1079694484883",
+            appId: "1:1079694484883:web:1d0d02f58723895cfef466"
+        };
+
+        try {
+            const app = initializeApp(firebaseConfig);
+            window.db = getFirestore(app);
+            window.fs = { doc, setDoc, getDoc, onSnapshot };
+            if (window.PSRoster) {
+                window.PSRoster.bindFirestore(window.db, window.fs, {
+                    onSync: () => {
+                        if (window.VaultApp && typeof window.VaultApp.onRosterSynced === 'function') {
+                            window.VaultApp.onRosterSynced();
+                        }
+                    }
+                });
+            }
+        } catch (err) {
+            console.warn('Không thể khởi tạo Firestore:', err);
+        }
+    </script>
+</head>
+<body>
+
+    <!-- ======================================================================
+         1. MÀN HÌNH XÁC THỰC ZERO-TRUST (SERVER-SIDE AUTH)
+         ====================================================================== -->
+    <section id="authOverlay" class="auth-overlay" aria-label="Xác thực mở khóa 2FA Vault">
+        <div id="authCard" class="auth-card">
+            <div class="auth-brand-row">
+                <div class="auth-brand">
+                    <div class="auth-logo-mark">
+                        <i class="fa-solid fa-shield-halved"></i>
+                    </div>
+                    <div>
+                        <div class="auth-brand-name">Passion 2FA Vault</div>
+                        <div class="auth-brand-sub">Phiên bản bảo mật Pro v2</div>
+                    </div>
+                </div>
+                <button type="button" id="authThemeBtn" class="btn btn-icon" title="Đổi giao diện Sáng/Tối" aria-label="Đổi giao diện Sáng/Tối">
+                    <i class="fa-solid fa-moon"></i>
+                </button>
+            </div>
+
+            <h1 class="auth-heading">Mở khóa kho xác thực</h1>
+            <p class="auth-desc">
+                Mật mã được kiểm tra trực tiếp trên máy chủ và cấp phiên bảo mật tạm thời trong RAM. Không lưu mật khẩu trên trình duyệt.
+            </p>
+
+            <form id="authForm" autocomplete="off" novalidate>
+                <div class="auth-field-label">
+                    <label for="authPassInput">Mật mã quản trị viên</label>
+                    <span id="authProxyBadge" class="mono" style="font-size:11px;color:var(--accent);">Server Auth</span>
+                </div>
+
+                <div class="auth-input-wrap">
+                    <i class="fa-solid fa-key auth-input-icon"></i>
+                    <input
+                        type="password"
+                        id="authPassInput"
+                        class="auth-input"
+                        placeholder="Nhập mật mã để mở khóa..."
+                        autocomplete="current-password"
+                        autocapitalize="off"
+                        spellcheck="false"
+                        required
+                    >
+                    <button type="button" id="authEyeBtn" class="auth-eye-btn" title="Hiện hoặc ẩn mật mã" aria-label="Hiện hoặc ẩn mật mã">
+                        <i class="fa-regular fa-eye"></i>
+                    </button>
+                </div>
+
+                <div id="authErrorBox" class="auth-error-box hidden" role="alert">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                    <span id="authErrorText">Mật mã không chính xác.</span>
+                </div>
+
+                <button type="submit" id="authSubmitBtn" class="auth-submit-btn">
+                    <i class="fa-solid fa-unlock-keyhole"></i>
+                    <span>Xác thực &amp; Mở khóa</span>
+                </button>
+            </form>
+
+            <div class="auth-security-facts">
+                <div class="auth-fact-item">
+                    <i class="fa-solid fa-server"></i>
+                    <span>Xác thực phía server</span>
+                </div>
+                <div class="auth-fact-item">
+                    <i class="fa-solid fa-shield-virus"></i>
+                    <span>Chống dò mật khẩu</span>
+                </div>
+                <div class="auth-fact-item">
+                    <i class="fa-solid fa-clipboard-check"></i>
+                    <span>Tự xóa clipboard 30s</span>
+                </div>
+                <div class="auth-fact-item">
+                    <i class="fa-solid fa-eye-slash"></i>
+                    <span>Tự làm mờ khi rời tab</span>
+                </div>
+            </div>
+
+            <div class="auth-legacy-link">
+                Cần quay lại giao diện cũ? <a href="./2fa.html">Mở trang 2FA bản dự phòng</a>
+            </div>
+        </div>
+    </section>
+
+    <!-- ======================================================================
+         2. KHÔNG GIAN LÀM VIỆC CHÍNH (APP SHELL)
+         ====================================================================== -->
+    <div id="appShell" class="app-shell">
+        <!-- Mobile Sidebar Backdrop -->
+        <div id="sidebarBackdrop" class="drawer-backdrop"></div>
+
+        <!-- Left Navigation Rail -->
+        <aside id="vaultSidebar" class="vault-sidebar" aria-label="Điều hướng bảng dữ liệu và công cụ">
+            <div class="sidebar-header">
+                <div class="sidebar-brand">
+                    <div class="sidebar-logo">
+                        <i class="fa-solid fa-shield-halved"></i>
+                    </div>
+                    <div style="min-width:0;">
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <span class="sidebar-title">2FA Vault</span>
+                            <span class="sidebar-version">PRO</span>
+                        </div>
+                    </div>
+                </div>
+                <button type="button" id="closeSidebarMobileBtn" class="btn btn-icon mobile-menu-btn" aria-label="Đóng thanh điều hướng">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="sidebar-scroll">
+                <div>
+                    <div class="nav-section-label">Kho Tài Khoản (6 Bảng)</div>
+                    <nav id="sheetNavList" class="nav-list" aria-label="Danh sách bảng tài khoản"></nav>
+                </div>
+
+                <div>
+                    <div class="nav-section-label">Công Cụ Vận Hành</div>
+                    <div class="nav-list">
+                        <button type="button" id="navForwardAuditBtn" class="nav-item">
+                            <span class="nav-item-left">
+                                <i class="fa-solid fa-envelope-circle-check"></i>
+                                <span class="nav-item-label">Kiểm tra Forward Mail</span>
+                            </span>
+                            <span id="navForwardBadge" class="nav-count">—</span>
+                        </button>
+                        <button type="button" id="navDuplicateScanBtn" class="nav-item">
+                            <span class="nav-item-left">
+                                <i class="fa-solid fa-clone"></i>
+                                <span class="nav-item-label">Quét trùng lặp dữ liệu</span>
+                            </span>
+                            <span id="navDuplicateBadge" class="nav-count">Quét</span>
+                        </button>
+                        <button type="button" id="navTempAlarmsBtn" class="nav-item">
+                            <span class="nav-item-left">
+                                <i class="fa-solid fa-clock-rotate-left"></i>
+                                <span class="nav-item-label">Thiết bị [TẠM] quá hạn</span>
+                            </span>
+                            <span id="navTempAlarmBadge" class="nav-count">0</span>
+                        </button>
+                        <button type="button" id="navSecurityAuditBtn" class="nav-item">
+                            <span class="nav-item-left">
+                                <i class="fa-solid fa-list-check"></i>
+                                <span class="nav-item-label">Nhật ký &amp; Bảo mật</span>
+                            </span>
+                            <span id="navAuditCount" class="nav-count">0</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="nav-section-label">Chuyển Nhanh</div>
+                    <div class="nav-list">
+                        <a href="./2fa.html" class="nav-item" style="text-decoration:none;">
+                            <span class="nav-item-left">
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                <span class="nav-item-label">Mở 2FA bản cũ</span>
+                            </span>
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Security Telemetry Footer -->
+            <div class="sidebar-footer">
+                <div id="clipboardPill" class="clipboard-pill hidden">
+                    <span><i class="fa-solid fa-broom" style="margin-right:5px;"></i>Xóa clipboard sau <span id="clipboardSec" class="mono">30s</span></span>
+                    <button type="button" id="clearClipboardNowBtn" class="clipboard-clear-btn">Xóa ngay</button>
+                </div>
+
+                <div class="security-status-box">
+                    <div class="sec-row">
+                        <span><span class="sec-dot"></span>Phiên bảo mật</span>
+                        <strong id="sessionCountdownText">05:00</strong>
+                    </div>
+                    <div class="sec-row">
+                        <span>Hộp thư OTP</span>
+                        <strong title="tino.hohr@gmail.com">tino.hohr</strong>
+                    </div>
+                    <div class="sec-row">
+                        <span>Tự mờ khi rời tab</span>
+                        <strong id="privacyBlurStateText" style="color:var(--accent);">Bật</strong>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Workspace Column -->
+        <div class="vault-workspace">
+            <header class="vault-topbar">
+                <div class="topbar-left">
+                    <button type="button" id="openSidebarMobileBtn" class="btn btn-icon mobile-menu-btn" aria-label="Mở danh mục bảng">
+                        <i class="fa-solid fa-bars"></i>
+                    </button>
+
+                    <div class="search-shell">
+                        <i class="fa-solid fa-magnifying-glass search-shell-icon"></i>
+                        <input
+                            type="text"
+                            id="globalSearchInput"
+                            class="search-input"
+                            placeholder="Tìm Idol, Email, TikTok ID, Thiết bị xuyên 6 bảng..."
+                            autocomplete="off"
+                            spellcheck="false"
+                        >
+                        <div class="search-right-tools">
+                            <button type="button" id="clearGlobalSearchBtn" class="search-clear-btn hidden" title="Xóa từ khóa" aria-label="Xóa từ khóa">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                            <button type="button" id="openCmdPaletteBtn" class="kbd-hint hide-mobile" title="Mở tìm kiếm nhanh Command Palette">⌘K</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="topbar-actions">
+                    <!-- Desktop App Controls (ẩn trên trình duyệt thường) -->
+                    <div id="desktopAppControls" class="hidden" style="display:flex;align-items:center;gap:6px;">
+                        <button type="button" id="btnAlwaysOnTop" class="btn btn-icon" title="Ghim cửa sổ nổi trên cùng (Alt + Shift + T)">
+                            <i class="fa-solid fa-thumbtack"></i>
+                        </button>
+                        <button type="button" id="btnHideToTray" class="btn btn-icon" title="Ẩn xuống khay hệ thống (Alt + Shift + A)">
+                            <i class="fa-solid fa-window-minimize"></i>
+                        </button>
+                    </div>
+
+                    <!-- View Switcher: Table / Cards -->
+                    <div class="segmented" role="group" aria-label="Chế độ hiển thị">
+                        <button type="button" id="viewTableBtn" class="segmented-btn active" title="Chế độ bảng gọn">
+                            <i class="fa-solid fa-table-list"></i>
+                            <span class="hide-mobile">Bảng</span>
+                        </button>
+                        <button type="button" id="viewCardsBtn" class="segmented-btn" title="Chế độ thẻ bảo mật">
+                            <i class="fa-solid fa-grip"></i>
+                            <span class="hide-mobile">Thẻ</span>
+                        </button>
+                    </div>
+
+                    <button type="button" id="refreshAllBtn" class="btn" title="Đồng bộ lại dữ liệu từ Google Sheets">
+                        <i class="fa-solid fa-rotate" id="refreshAllIcon"></i>
+                        <span class="hide-mobile">Đồng bộ</span>
+                    </button>
+
+                    <button type="button" id="bossKeyBtn" class="btn btn-icon hide-mobile" title="Ngụy trang Boss Key (Ctrl + F1)">
+                        <i class="fa-solid fa-user-secret"></i>
+                    </button>
+
+                    <button type="button" id="themeToggleBtn" class="btn btn-icon" title="Đổi giao diện Sáng/Tối">
+                        <i class="fa-solid fa-moon" id="themeToggleIcon"></i>
+                    </button>
+
+                    <button type="button" id="lockNowBtn" class="btn btn-danger-soft" title="Khóa kho xác thực ngay (Alt + L)">
+                        <i class="fa-solid fa-lock"></i>
+                        <span class="hide-mobile">Khóa</span>
+                    </button>
+                </div>
+            </header>
+
+            <main class="workspace-body">
+                <!-- Urgent Overdue Temp Device Banner -->
+                <div id="urgentBanner" class="urgent-banner hidden">
+                    <div class="urgent-banner-left">
+                        <div class="urgent-icon"><i class="fa-solid fa-bell"></i></div>
+                        <div style="min-width:0;">
+                            <div id="urgentBannerTitle" class="urgent-title">Có thiết bị [TẠM] đã quá hạn 24 giờ</div>
+                            <div id="urgentBannerSub" class="urgent-sub">Cần đăng xuất khỏi thiết bị mượn tạm để bảo đảm an toàn tài khoản.</div>
+                        </div>
+                    </div>
+                    <button type="button" id="urgentBannerActionBtn" class="btn btn-sm btn-danger-soft">
+                        <span>Xem &amp; Xử lý</span>
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+
+                <!-- Mobile Sheet Selector Strip -->
+                <div id="mobileSheetStrip" class="mobile-sheet-strip no-scrollbar"></div>
+
+                <!-- Compact Operational Summary Strip -->
+                <section class="summary-strip" aria-label="Tổng quan nhanh">
+                    <div class="metric-tile">
+                        <div>
+                            <div class="metric-label">Tài khoản</div>
+                            <div class="metric-value-row">
+                                <span id="metricTotal" class="metric-value">0</span>
+                                <span id="metricScopeLabel" class="pill-tag sheet-pill">Tất cả 6 bảng</span>
+                            </div>
+                            <div id="metricSyncSub" class="metric-sub">Đang chờ đồng bộ...</div>
+                        </div>
+                        <div class="metric-icon info"><i class="fa-solid fa-users"></i></div>
+                    </div>
+
+                    <div id="metric2FATile" class="metric-tile is-clickable" title="Bấm để lọc tài khoản thiếu Key 2FA">
+                        <div>
+                            <div class="metric-label">Bảo mật 2FA</div>
+                            <div class="metric-value-row">
+                                <span id="metric2FACount" class="metric-value">0</span>
+                                <span id="metric2FAMissing" class="pill-tag">0 thiếu</span>
+                            </div>
+                            <div class="metric-sub">Bấm để lọc tài khoản thiếu 2FA</div>
+                        </div>
+                        <div class="metric-icon accent"><i class="fa-solid fa-shield-halved"></i></div>
+                    </div>
+
+                    <div id="metricForwardTile" class="metric-tile is-clickable" title="Bấm để mở công cụ kiểm tra Forward Mail">
+                        <div>
+                            <div class="metric-label">Forward Mail</div>
+                            <div class="metric-value-row">
+                                <span id="metricFwdCount" class="metric-value">0</span>
+                                <span id="metricFwdMissing" class="pill-tag">0 chưa rõ</span>
+                            </div>
+                            <div class="metric-sub">Về tino.hohr@gmail.com</div>
+                        </div>
+                        <div class="metric-icon accent"><i class="fa-solid fa-envelope-circle-check"></i></div>
+                    </div>
+
+                    <div id="metricTempTile" class="metric-tile is-clickable" title="Bấm để kiểm tra thiết bị gắn cờ [TẠM]">
+                        <div>
+                            <div class="metric-label">Thiết bị [TẠM]</div>
+                            <div class="metric-value-row">
+                                <span id="metricTempCount" class="metric-value">0</span>
+                                <span id="metricTempOverdue" class="pill-tag">0 quá hạn</span>
+                            </div>
+                            <div class="metric-sub">Theo dõi đăng nhập tạm 24h</div>
+                        </div>
+                        <div class="metric-icon warning"><i class="fa-solid fa-mobile-screen-button"></i></div>
+                    </div>
+                </section>
+
+                <!-- Filter Bar (100% Custom Dropdown Popovers — 0 native <select>) -->
+                <section class="filter-bar" aria-label="Bộ lọc dữ liệu">
+                    <div class="filter-group">
+                        <button type="button" id="filterTeamBtn" class="cd-trigger" data-dropdown="team">
+                            <i class="fa-solid fa-users" style="font-size:11px;opacity:0.75;"></i>
+                            <span class="cd-trigger-label">Tất cả Team</span>
+                            <i class="fa-solid fa-chevron-down cd-trigger-chevron"></i>
+                        </button>
+
+                        <button type="button" id="filter2FABtn" class="cd-trigger" data-dropdown="twofa">
+                            <i class="fa-solid fa-key" style="font-size:11px;opacity:0.75;"></i>
+                            <span class="cd-trigger-label">Tất cả 2FA</span>
+                            <i class="fa-solid fa-chevron-down cd-trigger-chevron"></i>
+                        </button>
+
+                        <button type="button" id="filterForwardBtn" class="cd-trigger" data-dropdown="forward">
+                            <i class="fa-solid fa-envelope" style="font-size:11px;opacity:0.75;"></i>
+                            <span class="cd-trigger-label">Tất cả Forward</span>
+                            <i class="fa-solid fa-chevron-down cd-trigger-chevron"></i>
+                        </button>
+
+                        <button type="button" id="filterHolderBtn" class="cd-trigger" data-dropdown="holder">
+                            <i class="fa-solid fa-mobile-screen" style="font-size:11px;opacity:0.75;"></i>
+                            <span class="cd-trigger-label">Người giữ máy</span>
+                            <i class="fa-solid fa-chevron-down cd-trigger-chevron"></i>
+                        </button>
+
+                        <button type="button" id="filterSortBtn" class="cd-trigger" data-dropdown="sort">
+                            <i class="fa-solid fa-arrow-down-wide-short" style="font-size:11px;opacity:0.75;"></i>
+                            <span class="cd-trigger-label">Sắp xếp: Mặc định</span>
+                            <i class="fa-solid fa-chevron-down cd-trigger-chevron"></i>
+                        </button>
+
+                        <button type="button" id="resetFiltersBtn" class="btn btn-sm hidden">
+                            <i class="fa-solid fa-rotate-left"></i>
+                            <span>Đặt lại</span>
+                        </button>
+                    </div>
+
+                    <div class="filter-meta">
+                        <span>Hiển thị <strong id="filteredCountText" class="mono" style="color:var(--text-primary);">0</strong> mục</span>
+                    </div>
+                </section>
+
+                <!-- Data Display Region (Table or Cards) -->
+                <section id="vaultDataRegion" aria-label="Danh sách tài khoản bảo mật"></section>
+            </main>
+        </div>
+    </div>
+
+    <!-- ======================================================================
+         3. INSPECTOR DRAWER (CHI TIẾT TÀI KHOẢN + LIVE OTP + QUẢN LÝ THIẾT BỊ)
+         ====================================================================== -->
+    <div id="drawerBackdrop" class="drawer-backdrop"></div>
+
+    <aside id="inspectorDrawer" class="drawer-panel" aria-label="Chi tiết tài khoản">
+        <div class="drawer-handle"></div>
+        <div class="drawer-header">
+            <div style="min-width:0;">
+                <h2 id="inspTitle" class="drawer-title">Chi tiết tài khoản</h2>
+                <p id="inspSubtitle" class="drawer-subtitle">—</p>
+            </div>
+            <button type="button" id="closeInspectorBtn" class="btn btn-icon" aria-label="Đóng ngăn chi tiết">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <div id="inspectorBody" class="drawer-body"></div>
+        <div class="drawer-footer">
+            <button type="button" id="inspCopyBundleBtn" class="btn btn-sm">
+                <i class="fa-solid fa-copy"></i>
+                <span>Copy gói đăng nhập</span>
+            </button>
+            <button type="button" id="inspCloseFooterBtn" class="btn btn-sm btn-primary">Xong</button>
+        </div>
+    </aside>
+
+    <!-- ======================================================================
+         4. FORWARD MAIL AUDIT DRAWER
+         ====================================================================== -->
+    <aside id="forwardDrawer" class="drawer-panel wide" aria-label="Kiểm tra Forward Mail">
+        <div class="drawer-handle"></div>
+        <div class="drawer-header">
+            <div style="min-width:0;">
+                <h2 class="drawer-title">Kiểm Tra Forward Mail</h2>
+                <p class="drawer-subtitle">Xác nhận hộp thư chuyển tiếp về <strong class="mono">tino.hohr@gmail.com</strong></p>
+            </div>
+            <button type="button" id="closeForwardBtn" class="btn btn-icon" aria-label="Đóng kiểm tra Forward">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <div id="forwardBody" class="drawer-body"></div>
+        <div class="drawer-footer">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="fwdCopyMissingBtn" class="btn btn-sm">
+                    <i class="fa-solid fa-copy"></i>
+                    <span>Copy email chưa có</span>
+                </button>
+                <button type="button" id="fwdExportTxtBtn" class="btn btn-sm">
+                    <i class="fa-solid fa-download"></i>
+                    <span>Xuất .txt</span>
+                </button>
+            </div>
+            <button type="button" id="fwdCloseFooterBtn" class="btn btn-sm btn-primary">Đóng</button>
+        </div>
+    </aside>
+
+    <!-- ======================================================================
+         5. DUPLICATE SCAN & SECURITY AUDIT / SETTINGS DRAWER
+         ====================================================================== -->
+    <aside id="utilityDrawer" class="drawer-panel wide" aria-label="Công cụ kiểm tra và bảo mật">
+        <div class="drawer-handle"></div>
+        <div class="drawer-header">
+            <div style="min-width:0;">
+                <h2 id="utilityTitle" class="drawer-title">Bảo mật &amp; Nhật ký</h2>
+                <p id="utilitySubtitle" class="drawer-subtitle">—</p>
+            </div>
+            <button type="button" id="closeUtilityBtn" class="btn btn-icon" aria-label="Đóng ngăn công cụ">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <div id="utilityBody" class="drawer-body"></div>
+        <div class="drawer-footer">
+            <div id="utilityFooterLeft"></div>
+            <button type="button" id="utilityCloseFooterBtn" class="btn btn-sm btn-primary">Đóng</button>
+        </div>
+    </aside>
+
+    <!-- ======================================================================
+         6. COMMAND PALETTE (CTRL/CMD + K)
+         ====================================================================== -->
+    <div id="cmdBackdrop" class="cmd-backdrop hidden" role="dialog" aria-modal="true" aria-label="Tìm kiếm nhanh Command Palette">
+        <div class="cmd-modal" id="cmdModal">
+            <div class="cmd-input-row">
+                <i class="fa-solid fa-magnifying-glass" style="color:var(--accent);font-size:15px;"></i>
+                <input
+                    type="text"
+                    id="cmdInput"
+                    class="cmd-input"
+                    placeholder="Gõ tên Idol, Email, TikTok ID hoặc Thiết bị xuyên 6 bảng..."
+                    autocomplete="off"
+                    spellcheck="false"
+                >
+                <span class="kbd-hint">ESC</span>
+            </div>
+            <div id="cmdResults" class="cmd-results"></div>
+            <div class="cmd-footer">
+                <span><strong class="mono">↑↓</strong> Di chuyển • <strong class="mono">Enter</strong> Mở chi tiết</span>
+                <span id="cmdStats" class="mono">0 kết quả</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================================
+         7. CUSTOM DROPDOWN PORTAL, BATCH BAR, PRIVACY CURTAIN, BOSS KEY, TOASTS
+         ====================================================================== -->
+    <div id="cdBackdrop" class="cd-backdrop hidden"></div>
+    <div id="cdMenu" class="cd-menu hidden" role="listbox" aria-label="Tùy chọn bộ lọc"></div>
+
+    <div id="batchBar" class="batch-bar" role="region" aria-label="Thao tác hàng loạt">
+        <span style="font-size:12.5px;font-weight:700;"><strong id="batchCountText" class="mono" style="color:var(--accent);">0</strong> đã chọn</span>
+        <button type="button" id="batchCopyFullBtn" class="btn btn-sm btn-primary">
+            <i class="fa-solid fa-copy"></i>
+            <span>Copy tài khoản</span>
+        </button>
+        <button type="button" id="batchCopyEmailsBtn" class="btn btn-sm">
+            <i class="fa-solid fa-envelope"></i>
+            <span>Chỉ Email</span>
+        </button>
+        <button type="button" id="batchClearBtn" class="btn btn-icon btn-sm" title="Bỏ chọn tất cả">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+    </div>
+
+    <!-- Privacy Curtain (Auto Blur on Tab Switch) -->
+    <div id="privacyCurtain" class="privacy-curtain hidden">
+        <div class="privacy-curtain-badge">
+            <i class="fa-solid fa-eye-slash"></i>
+        </div>
+        <div style="font-size:16px;font-weight:800;">Dữ liệu nhạy cảm đã tạm che</div>
+        <div style="font-size:13px;color:var(--text-secondary);max-width:340px;">
+            Hệ thống tự động làm mờ khi bạn chuyển sang cửa sổ khác. Nhấn vào bất kỳ đâu để tiếp tục làm việc.
+        </div>
+        <button type="button" id="resumePrivacyBtn" class="btn btn-primary" style="margin-top:6px;">
+            <i class="fa-solid fa-eye"></i>
+            <span>Hiển thị lại ngay</span>
+        </button>
+    </div>
+
+    <!-- Boss Key Camouflage Overlay (Ctrl + F1) -->
+    <div id="bossOverlay" class="boss-overlay hidden">
+        <div class="boss-toolbar">
+            <div><i class="fa-solid fa-table" style="margin-right:8px;"></i>Báo cáo Tiến độ Vận hành Tháng 12 — Tổng hợp KPI.xlsx</div>
+            <button type="button" id="exitBossKeyBtn" style="background:rgba(255,255,255,0.16);border:none;color:#fff;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;">
+                Quay lại (Ctrl + F1)
+            </button>
+        </div>
+        <div class="boss-sheet">
+            <table class="boss-table">
+                <thead>
+                    <tr>
+                        <th>STT</th>
+                        <th>Hạng mục công việc</th>
+                        <th>Bộ phận</th>
+                        <th>Tiến độ</th>
+                        <th>Trạng thái</th>
+                        <th>Ghi chú</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td>1</td><td>Rà soát lịch phát sóng tuần 52</td><td>Vận hành</td><td>100%</td><td>Hoàn thành</td><td>Đã chốt lịch phân ca</td></tr>
+                    <tr><td>2</td><td>Tổng hợp chỉ số tương tác định kỳ</td><td>Nội dung</td><td>85%</td><td>Đang thực hiện</td><td>Cập nhật dữ liệu cuối tuần</td></tr>
+                    <tr><td>3</td><td>Kiểm tra thiết bị phòng thu &amp; âm thanh</td><td>Kỹ thuật</td><td>100%</td><td>Ổn định</td><td>Không phát sinh sự cố</td></tr>
+                    <tr><td>4</td><td>Đối soát kế hoạch nhân sự tháng 01</td><td>Hành chính</td><td>60%</td><td>Đang rà soát</td><td>Chờ xác nhận lịch nghỉ</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+    <script src="./assets/2fa-pro.js"></script>
+</body>
+</html>

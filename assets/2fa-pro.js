@@ -1,0 +1,3821 @@
+/* ============================================================================
+   PASSION STAR — 2FA VAULT PRO v2 ENGINE
+   Kiến trúc Zero-Trust Client:
+   - Không chứa mật mã cứng hay hash ở frontend
+   - Phiên HMAC Token giữ hoàn toàn trong RAM (closure)
+   - Tìm kiếm tức thì xuyên suốt 6 bảng Google Sheet
+   - Live TOTP thuần JS + Polling OTP Email + Quản lý Thiết bị [TẠM]
+   - 100% Custom Dropdown Popover / Bottom Sheet (0 thẻ <select>)
+   ============================================================================ */
+
+(function () {
+    'use strict';
+
+    // =========================================================================
+    // 1. HẰNG SỐ & CẤU HÌNH HỆ THỐNG
+    // =========================================================================
+    const API_ENDPOINT = '/api/proxy';
+
+    const VAULT_SHEETS = [
+        { id: 'ALL', label: 'Tất cả 6 bảng', short: 'Tất cả', icon: 'fa-layer-group', active: true },
+        { id: 'Passion Star', label: 'Passion Star', short: 'Passion Star', icon: 'fa-star', active: true },
+        { id: 'Prime Radiant', label: 'Prime Radiant', short: 'Prime Radiant', icon: 'fa-gem', active: true },
+        { id: 'Idol Team', label: 'Idol Team', short: 'Idol Team', icon: 'fa-users', active: true },
+        { id: 'Acc Idol mới', label: 'Acc Idol mới', short: 'Acc mới', icon: 'fa-user-plus', active: true },
+        { id: 'Velion', label: 'Velion', short: 'Velion', icon: 'fa-microchip', active: true },
+        { id: 'Acc Idol Retire', label: 'Acc Idol Retire', short: 'Retire', icon: 'fa-box-archive', active: false }
+    ];
+
+    const SHEET_NAMES_ONLY = VAULT_SHEETS.filter((s) => s.id !== 'ALL').map((s) => s.id);
+    const ACTIVE_SHEET_NAMES = VAULT_SHEETS.filter((s) => s.id !== 'ALL' && s.active).map((s) => s.id);
+
+    const DEFAULT_DEVICES = [
+        'iPhone 17 Pro Max', 'iPhone 17 Pro', 'iPhone 16 Pro Max', 'iPhone 16',
+        'iPhone 15 Pro Max', 'iPhone 15 Plus', 'iPhone 15',
+        'iPhone 14 Pro Max', 'iPhone 14 Plus',
+        'iPhone 13 Pro Max', 'iPhone 13 Pro', 'iPhone 13',
+        'iPhone 12 Pro Max', 'iPhone 12 Pro', 'iPhone 12',
+        'iPhone 11 Pro Max', 'iPhone 11 Pro', 'iPhone 11',
+        'iPhone XS Max', 'iPhone XS',
+        'Galaxy S24 Ultra', 'Galaxy S23 Ultra', 'Galaxy S22 Ultra',
+        'Samsung Galaxy Note 10+', 'Samsung Galaxy A05s',
+        'Xiaomi 11T', 'Redmi Note 15 Pro 5G', 'Redmi Note 14', 'Redmi Note 11 Pro',
+        'Oppo Find X6 Pro', 'Oppo A6 Pro', 'Vivo V2111',
+        'Chrome', 'PC / Máy tính MC', 'MacBook'
+    ];
+
+    const QUICK_DEVICE_PAIRS = [
+        { role: 'Minter', device: 'iPhone XS' },
+        { role: 'Yumi', device: 'iPhone 15 Plus' },
+        { role: 'Gavin', device: 'iPhone 17 Pro' },
+        { role: 'Gavin', device: 'iPhone XS' },
+        { role: 'Mandy', device: 'iPhone 16 Pro Max' },
+        { role: 'Tino', device: 'iPhone 12 Pro Max' },
+        { role: 'Súp', device: 'iPhone 16' },
+        { role: 'Randy', device: 'iPhone 14 Pro Max' },
+        { role: 'Toby', device: 'Xiaomi 11T' },
+        { role: 'Kun', device: 'Galaxy S22 Ultra' },
+        { role: 'Idol', device: 'iPhone 15 Pro Max' },
+        { role: 'Trly', device: 'iPhone 15 Pro Max' }
+    ];
+
+    const HOLDER_OPTIONS = [
+        { value: 'all', label: 'Tất cả người giữ máy', dot: '#64748b' },
+        { value: '__temp__', label: 'Có thiết bị [TẠM]', dot: '#f59e0b' },
+        { value: 'gavin', label: 'Gavin', dot: '#10b981' },
+        { value: 'tino', label: 'Tino', dot: '#0ea5e9' },
+        { value: 'minter', label: 'Minter', dot: '#14b8a6' },
+        { value: 'yumi', label: 'Yumi', dot: '#ec4899' },
+        { value: 'mandy', label: 'Mandy', dot: '#f97316' },
+        { value: 'súp', label: 'Súp', dot: '#06b6d4' },
+        { value: 'randy', label: 'Randy', dot: '#3b82f6' },
+        { value: 'toby', label: 'Toby', dot: '#84cc16' },
+        { value: 'kun', label: 'Kun', dot: '#eab308' },
+        { value: 'ken', label: 'Ken', dot: '#f43f5e' },
+        { value: 'idol', label: 'Idol giữ trực tiếp', dot: '#22c55e' },
+        { value: 'trly', label: 'Trợ lí giữ máy', dot: '#38bdf8' }
+    ];
+
+    const STAFF_ROLE_SUGGESTIONS = [
+        'Idol', 'Trly', 'Gavin', 'Tino', 'Minter', 'Yumi', 'Mandy', 'Súp',
+        'Randy', 'Toby', 'Kun', 'Ken', 'MC', 'Máy tính MC', 'Trly Vận Hành'
+    ];
+
+    const PRE_VERIFIED_FORWARD_EMAILS = {
+        'pstp0004@gmail.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0035@gmail.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0032@gmail.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0037@gmail.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0030@gmail.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0059@gmail.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstnn0034@outlook.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0036@gmail.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0064@outlook.com': { hasMail: true, code: 'Đã kết nối' },
+        'stou38089@outlook.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0073@gmail.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0083@outlook.com': { hasMail: true, code: 'Đã kết nối' },
+        'pstn0067@gmail.com': { hasMail: true, code: 'Đã kết nối' },
+        'stou38091@outlook.com': { hasMail: true, code: 'Đã kết nối' },
+        'stou38085@outlook.com': { hasMail: true, code: 'Đã kết nối' }
+    };
+
+    const STORAGE_KEYS = {
+        FORWARD_CACHE: 'forward_mail_status_cache',
+        TEMP_ALARMS: 'passion_temp_device_alarms',
+        TEMP_ALARMS_DELETED: 'passion_temp_device_alarms_deleted',
+        OTP_HISTORY: 'passion_mail_otp_history_v2',
+        DEVICE_LOGS: 'device_audit_logs_local',
+        SETTINGS: 'passion_2fa_pro_settings_v2',
+        CLIENT_ID: 'passion_vault_client_id'
+    };
+
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    const CLIPBOARD_CLEAR_SEC = 30;
+    const SECRET_AUTO_HIDE_MS = 15000;
+
+    // =========================================================================
+    // 2. TRẠNG THÁI BẢO MẬT TRONG RAM (KHÔNG LỘ RA WINDOW)
+    // =========================================================================
+    let vaultSessionToken = '';
+    let vaultTokenExpiresAt = 0;
+    let lastActivityAt = Date.now();
+    let lockoutUntilMs = 0;
+    let lockoutTimerId = null;
+
+    let clipboardCountdownSec = 0;
+    let clipboardTimerId = null;
+    let lastCopiedSensitiveText = '';
+
+    let totpTickId = null;
+    let sessionTickId = null;
+    let activeMailPolls = new Map(); // email -> { timerId, cancelled, startedAt }
+    let revealTimers = new Map();
+
+    // Cài đặt cá nhân hóa (không chứa thông tin nhạy cảm)
+    function loadSettings() {
+        const defaults = {
+            autoLockMin: 5,
+            blurOnTabSwitch: true,
+            autoClearClipboard: true,
+            viewMode: window.innerWidth <= 767 ? 'cards' : 'table'
+        };
+        try {
+            const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS) || '{}');
+            return { ...defaults, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+        } catch (_) {
+            return defaults;
+        }
+    }
+
+    function saveSettings() {
+        try {
+            localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+        } catch (_) {}
+    }
+
+    function getOrCreateClientId() {
+        try {
+            let cid = localStorage.getItem(STORAGE_KEYS.CLIENT_ID);
+            if (!cid) {
+                cid = 'vc_' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+                localStorage.setItem(STORAGE_KEYS.CLIENT_ID, cid);
+            }
+            return cid;
+        } catch (_) {
+            return 'vc_ephemeral';
+        }
+    }
+
+    const CLIENT_ID = getOrCreateClientId();
+
+    // =========================================================================
+    // 3. TRẠNG THÁI ỨNG DỤNG TRUNG TÂM
+    // =========================================================================
+    const state = {
+        settings: loadSettings(),
+        accounts: [], // Toàn bộ tài khoản từ 6 bảng
+        sheetCounts: {},
+        configDevices: [...DEFAULT_DEVICES],
+        lastSyncedAt: 0,
+        isLoading: false,
+        syncErrors: {},
+
+        activeSheet: 'ALL',
+        searchQuery: '',
+        filters: {
+            team: 'all',
+            twofa: 'all',
+            forward: 'all',
+            holder: 'all',
+            sort: 'default'
+        },
+
+        selectedIds: new Set(),
+        revealedMap: new Map(), // `${accountId}:${field}` -> true
+        inspectedId: null,
+        inspectedDraftDevices: [],
+        isSavingDevices: false,
+
+        emailOtpState: {}, // email -> { loading, code, updatedAt, message }
+        forwardCache: {},
+        forwardScan: {
+            scope: 'active',
+            filterTab: 'nomail',
+            search: '',
+            running: false,
+            stopFlag: false,
+            total: 0,
+            completed: 0,
+            results: []
+        },
+
+        tempAlarms: [],
+        auditLogs: [],
+        cmdPaletteOpen: false,
+        cmdActiveIndex: 0,
+        activeDrawer: null, // 'inspector' | 'forward' | 'utility'
+        utilityMode: 'security', // 'security' | 'duplicates' | 'alarms'
+        bossKeyActive: false
+    };
+
+    // =========================================================================
+    // 4. HÀM TIỆN ÍCH CHUẨN HÓA & AN TOÀN XSS
+    // =========================================================================
+    function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function removeVietnameseTones(str) {
+        return String(str || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/đ/g, 'd')
+            .replace(/Đ/g, 'D')
+            .toLowerCase()
+            .trim();
+    }
+
+    function getTodayVN() {
+        try {
+            return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+        } catch (_) {
+            return new Date().toISOString().slice(0, 10);
+        }
+    }
+
+    function formatClockTime(ts) {
+        const d = new Date(ts);
+        return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function formatDurationMMSS(ms) {
+        const totalSec = Math.max(0, Math.ceil(ms / 1000));
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function normalizeDeviceText(raw) {
+        return String(raw || '')
+            .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function isTempDeviceText(text) {
+        return /\[TẠM\]|\[TEMP\]|\(tạm\)/i.test(String(text || ''));
+    }
+
+    function stripTempPrefix(text) {
+        return normalizeDeviceText(String(text || '').replace(/\[TẠM\]|\[TEMP\]|\(tạm\)/gi, ''));
+    }
+
+    function parseDevicesList(thietBiIdol, thietBiTroLi) {
+        const combined = [thietBiIdol, thietBiTroLi].filter(Boolean).join(', ');
+        if (!combined.trim()) return [];
+        const parts = combined
+            .split(/[,;\n]+/)
+            .map((p) => normalizeDeviceText(p))
+            .filter(Boolean);
+        const seen = new Set();
+        const out = [];
+        for (const p of parts) {
+            const k = p.toLowerCase();
+            if (!seen.has(k)) {
+                seen.add(k);
+                out.push(p);
+            }
+        }
+        return out;
+    }
+
+    function splitDeviceRoleAndName(rawDevice) {
+        const isTemp = isTempDeviceText(rawDevice);
+        const clean = stripTempPrefix(rawDevice);
+        let role = '';
+        let device = clean;
+        const colonIdx = clean.indexOf(':');
+        if (colonIdx > 0 && colonIdx <= 20) {
+            role = clean.slice(0, colonIdx).trim();
+            device = clean.slice(colonIdx + 1).trim();
+        } else {
+            const dashIdx = clean.indexOf(' - ');
+            if (dashIdx > 0 && dashIdx <= 20) {
+                role = clean.slice(0, dashIdx).trim();
+                device = clean.slice(dashIdx + 3).trim();
+            }
+        }
+        return { role, device, isTemp };
+    }
+
+    function formatDeviceEntry(entry) {
+        const role = normalizeDeviceText(entry.role);
+        const device = normalizeDeviceText(entry.device);
+        if (!role && !device) return '';
+        const core = role && device ? `${role}: ${device}` : role || device;
+        return entry.isTemp ? `[TẠM] ${core}` : core;
+    }
+
+    // =========================================================================
+    // 5. BỘ SINH MÃ TOTP THUẦN JS (RFC 6238 — KHÔNG PHỤ THUỘC CDN)
+    // =========================================================================
+    const TotpEngine = (function () {
+        const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+        function extractSecret(raw) {
+            let s = String(raw || '').trim();
+            if (!s) return '';
+            if (s.toLowerCase().startsWith('otpauth://')) {
+                try {
+                    const u = new URL(s);
+                    s = u.searchParams.get('secret') || '';
+                } catch (_) {
+                    const m = s.match(/secret=([A-Za-z2-7=]+)/i);
+                    s = m ? m[1] : '';
+                }
+            }
+            return s.replace(/[\s\-=]+/g, '').toUpperCase();
+        }
+
+        function base32ToBytes(secret) {
+            const cleaned = extractSecret(secret);
+            if (!cleaned) return null;
+            let bits = '';
+            for (let i = 0; i < cleaned.length; i++) {
+                const val = BASE32_ALPHABET.indexOf(cleaned.charAt(i));
+                if (val === -1) return null;
+                bits += val.toString(2).padStart(5, '0');
+            }
+            const bytes = new Uint8Array(Math.floor(bits.length / 8));
+            for (let i = 0; i < bytes.length; i++) {
+                bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+            }
+            return bytes.length ? bytes : null;
+        }
+
+        function rotl32(n, s) {
+            return ((n << s) | (n >>> (32 - s))) >>> 0;
+        }
+
+        function sha1Bytes(messageBytes) {
+            const ml = messageBytes.length;
+            const bitLenHi = Math.floor((ml * 8) / 0x100000000);
+            const bitLenLo = (ml * 8) >>> 0;
+            const paddedLen = Math.ceil((ml + 9) / 64) * 64;
+            const padded = new Uint8Array(paddedLen);
+            padded.set(messageBytes);
+            padded[ml] = 0x80;
+            const view = new DataView(padded.buffer);
+            view.setUint32(paddedLen - 8, bitLenHi, false);
+            view.setUint32(paddedLen - 4, bitLenLo, false);
+
+            let h0 = 0x67452301;
+            let h1 = 0xefcdab89;
+            let h2 = 0x98badcfe;
+            let h3 = 0x10325476;
+            let h4 = 0xc3d2e1f0;
+            const w = new Uint32Array(80);
+
+            for (let offset = 0; offset < paddedLen; offset += 64) {
+                for (let i = 0; i < 16; i++) {
+                    w[i] = view.getUint32(offset + i * 4, false);
+                }
+                for (let i = 16; i < 80; i++) {
+                    w[i] = rotl32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+                }
+                let a = h0;
+                let b = h1;
+                let c = h2;
+                let d = h3;
+                let e = h4;
+
+                for (let i = 0; i < 80; i++) {
+                    let f, k;
+                    if (i < 20) {
+                        f = (b & c) | (~b & d);
+                        k = 0x5a827999;
+                    } else if (i < 40) {
+                        f = b ^ c ^ d;
+                        k = 0x6ed9eba1;
+                    } else if (i < 60) {
+                        f = (b & c) | (b & d) | (c & d);
+                        k = 0x8f1bbcdc;
+                    } else {
+                        f = b ^ c ^ d;
+                        k = 0xca62c1d6;
+                    }
+                    const temp = (rotl32(a, 5) + f + e + k + w[i]) >>> 0;
+                    e = d;
+                    d = c;
+                    c = rotl32(b, 30);
+                    b = a;
+                    a = temp;
+                }
+                h0 = (h0 + a) >>> 0;
+                h1 = (h1 + b) >>> 0;
+                h2 = (h2 + c) >>> 0;
+                h3 = (h3 + d) >>> 0;
+                h4 = (h4 + e) >>> 0;
+            }
+
+            const out = new Uint8Array(20);
+            const outView = new DataView(out.buffer);
+            outView.setUint32(0, h0, false);
+            outView.setUint32(4, h1, false);
+            outView.setUint32(8, h2, false);
+            outView.setUint32(12, h3, false);
+            outView.setUint32(16, h4, false);
+            return out;
+        }
+
+        function hmacSha1(keyBytes, msgBytes) {
+            const blockSize = 64;
+            let key = keyBytes.length > blockSize ? sha1Bytes(keyBytes) : keyBytes;
+            const iPad = new Uint8Array(blockSize + msgBytes.length);
+            const oPad = new Uint8Array(blockSize + 20);
+            for (let i = 0; i < blockSize; i++) {
+                const kb = i < key.length ? key[i] : 0;
+                iPad[i] = kb ^ 0x36;
+                oPad[i] = kb ^ 0x5c;
+            }
+            iPad.set(msgBytes, blockSize);
+            oPad.set(sha1Bytes(iPad), blockSize);
+            return sha1Bytes(oPad);
+        }
+
+        function generate(secret, stepOffset = 0) {
+            const keyBytes = base32ToBytes(secret);
+            if (!keyBytes) return null;
+            const counter = Math.floor(Date.now() / 1000 / 30) + stepOffset;
+            const counterBytes = new Uint8Array(8);
+            const hi = Math.floor(counter / 0x100000000);
+            const lo = counter >>> 0;
+            const view = new DataView(counterBytes.buffer);
+            view.setUint32(0, hi, false);
+            view.setUint32(4, lo, false);
+
+            const digest = hmacSha1(keyBytes, counterBytes);
+            const offset = digest[19] & 0x0f;
+            const binary =
+                ((digest[offset] & 0x7f) << 24) |
+                ((digest[offset + 1] & 0xff) << 16) |
+                ((digest[offset + 2] & 0xff) << 8) |
+                (digest[offset + 3] & 0xff);
+            return String(binary % 1000000).padStart(6, '0');
+        }
+
+        function formatDigits(code) {
+            if (!code || code.length !== 6) return '------';
+            return `${code.slice(0, 3)} ${code.slice(3)}`;
+        }
+
+        function getRemainingSeconds() {
+            const sec = Math.floor(Date.now() / 1000) % 30;
+            return 30 - sec;
+        }
+
+        return { generate, formatDigits, getRemainingSeconds, extractSecret };
+    })();
+
+    // =========================================================================
+    // 6. THÔNG BÁO TOAST & NHẬT KÝ BẢO MẬT
+    // =========================================================================
+    function showToast(message, type = 'success', durationMs = 2800) {
+        const stack = document.getElementById('toastStack');
+        if (!stack) return;
+        const iconMap = {
+            success: 'fa-circle-check',
+            error: 'fa-circle-exclamation',
+            warning: 'fa-triangle-exclamation',
+            info: 'fa-circle-info'
+        };
+        const colorMap = {
+            success: 'var(--accent)',
+            error: 'var(--danger)',
+            warning: 'var(--warning)',
+            info: 'var(--info)'
+        };
+        const toast = document.createElement('div');
+        toast.className = `vault-toast ${type}`;
+        toast.innerHTML = `
+            <i class="fa-solid ${iconMap[type] || iconMap.info}" style="color:${colorMap[type] || colorMap.info};font-size:15px;flex-shrink:0;"></i>
+            <span style="flex:1;line-height:1.4;">${escapeHtml(message)}</span>
+        `;
+        stack.appendChild(toast);
+        requestAnimationFrame(() => toast.classList.add('show'));
+        setTimeout(() => {
+            toast.classList.remove('show');
+            setTimeout(() => toast.remove(), 260);
+        }, durationMs);
+    }
+
+    function addAuditLog(type, title, detail = '') {
+        const entry = {
+            id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            time: Date.now(),
+            type,
+            title,
+            detail
+        };
+        state.auditLogs.unshift(entry);
+        if (state.auditLogs.length > 120) state.auditLogs.length = 120;
+        const badge = document.getElementById('navAuditCount');
+        if (badge) badge.textContent = String(state.auditLogs.length);
+        if (state.activeDrawer === 'utility' && state.utilityMode === 'security') {
+            renderUtilityDrawer();
+        }
+    }
+
+    // =========================================================================
+    // 7. CLIPBOARD BẢO MẬT (TỰ ĐỘNG XÓA SAU 30 GIÂY)
+    // =========================================================================
+    async function writeClipboardText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (_) {}
+        }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            ta.style.pointerEvents = 'none';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            ta.remove();
+            return ok;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function stopClipboardCountdown() {
+        if (clipboardTimerId) {
+            clearInterval(clipboardTimerId);
+            clipboardTimerId = null;
+        }
+        clipboardCountdownSec = 0;
+        lastCopiedSensitiveText = '';
+        const pill = document.getElementById('clipboardPill');
+        if (pill) pill.classList.add('hidden');
+    }
+
+    async function clearClipboardNow(silent = false) {
+        const hadSensitive = Boolean(lastCopiedSensitiveText);
+        stopClipboardCountdown();
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText('');
+            }
+        } catch (_) {}
+        if (!silent && hadSensitive) {
+            showToast('Đã xóa dữ liệu nhạy cảm khỏi bộ nhớ tạm (Clipboard).', 'info', 2200);
+            addAuditLog('CLIPBOARD_CLEAR', 'Đã xóa Clipboard tự động', 'Bảo vệ dữ liệu sao chép');
+        }
+    }
+
+    async function copySensitive(text, label, isSensitive = true) {
+        if (!text) {
+            showToast(`Không có dữ liệu ${label} để sao chép.`, 'warning');
+            return false;
+        }
+        touchActivity();
+        const ok = await writeClipboardText(String(text));
+        if (!ok) {
+            showToast('Trình duyệt không cho phép sao chép tự động.', 'error');
+            return false;
+        }
+
+        if (isSensitive && state.settings.autoClearClipboard) {
+            lastCopiedSensitiveText = String(text);
+            clipboardCountdownSec = CLIPBOARD_CLEAR_SEC;
+            const pill = document.getElementById('clipboardPill');
+            const secEl = document.getElementById('clipboardSec');
+            if (pill) pill.classList.remove('hidden');
+            if (secEl) secEl.textContent = `${clipboardCountdownSec}s`;
+
+            if (clipboardTimerId) clearInterval(clipboardTimerId);
+            clipboardTimerId = setInterval(() => {
+                clipboardCountdownSec -= 1;
+                const el = document.getElementById('clipboardSec');
+                if (el) el.textContent = `${Math.max(0, clipboardCountdownSec)}s`;
+                if (clipboardCountdownSec <= 0) {
+                    clearClipboardNow(false);
+                }
+            }, 1000);
+
+            showToast(`Đã sao chép ${label} (tự xóa sau ${CLIPBOARD_CLEAR_SEC}s)`, 'success', 2400);
+        } else {
+            showToast(`Đã sao chép ${label}`, 'success', 2000);
+        }
+        addAuditLog(isSensitive ? 'COPY_SECRET' : 'COPY_INFO', `Sao chép ${label}`, '');
+        return true;
+    }
+
+    // =========================================================================
+    // 8. GIAO TIẾP API SERVER-SIDE (/api/proxy VỚI BEARER TOKEN)
+    // =========================================================================
+    async function callProxy(action, payload = {}, options = {}) {
+        const headers = {
+            'Content-Type': 'application/json',
+            'X-Vault-Client': CLIENT_ID
+        };
+        if (vaultSessionToken && !options.noAuth) {
+            headers['Authorization'] = `Bearer ${vaultSessionToken}`;
+        }
+
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutMs = options.timeoutMs || 25000;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+        try {
+            const resp = await fetch(API_ENDPOINT, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ action, payload }),
+                signal: controller ? controller.signal : undefined
+            });
+            if (timer) clearTimeout(timer);
+
+            const rawText = await resp.text();
+            let data = null;
+            try {
+                data = JSON.parse(rawText);
+            } catch (_) {
+                const err = new Error('Máy chủ proxy không khả dụng ở môi trường hiện tại.');
+                err.code = 'PROXY_UNAVAILABLE';
+                throw err;
+            }
+
+            if (resp.status === 401 && !options.noAuth) {
+                lockVault('Phiên bảo mật đã hết hạn, vui lòng đăng nhập lại.', true);
+                const err = new Error(data.message || 'Phiên đã hết hạn');
+                err.code = data.code || 'TOKEN_EXPIRED';
+                throw err;
+            }
+
+            if (!resp.ok || data.status === 'error') {
+                const err = new Error(data.message || 'Lỗi xử lý từ máy chủ.');
+                err.code = data.code || 'SERVER_ERROR';
+                err.retryAfterSec = data.retryAfterSec || 0;
+                err.remainingAttempts = data.remainingAttempts;
+                throw err;
+            }
+
+            return data.data;
+        } catch (err) {
+            if (timer) clearTimeout(timer);
+            if (err && err.name === 'AbortError') {
+                throw new Error('Quá thời gian chờ máy chủ. Vui lòng thử lại.');
+            }
+            throw err;
+        }
+    }
+
+    // =========================================================================
+    // 9. XÁC THỰC & QUẢN LÝ PHIÊN BẢO MẬT
+    // =========================================================================
+    function showAuthError(message) {
+        const box = document.getElementById('authErrorBox');
+        const txt = document.getElementById('authErrorText');
+        const input = document.getElementById('authPassInput');
+        if (txt) txt.textContent = message;
+        if (box) box.classList.remove('hidden');
+        if (input) {
+            input.classList.add('is-error');
+            const card = document.getElementById('authCard');
+            if (card) {
+                card.classList.remove('shake-anim');
+                void card.offsetWidth;
+                card.classList.add('shake-anim');
+            }
+        }
+    }
+
+    function hideAuthError() {
+        document.getElementById('authErrorBox')?.classList.add('hidden');
+        document.getElementById('authPassInput')?.classList.remove('is-error');
+    }
+
+    function startLockoutCountdown(seconds) {
+        lockoutUntilMs = Date.now() + Math.max(1, seconds) * 1000;
+        const submitBtn = document.getElementById('authSubmitBtn');
+        const input = document.getElementById('authPassInput');
+        if (lockoutTimerId) clearInterval(lockoutTimerId);
+
+        const update = () => {
+            const left = Math.ceil((lockoutUntilMs - Date.now()) / 1000);
+            if (left <= 0) {
+                clearInterval(lockoutTimerId);
+                lockoutTimerId = null;
+                lockoutUntilMs = 0;
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="fa-solid fa-unlock-keyhole"></i><span>Xác thực &amp; Mở khóa</span>';
+                }
+                if (input) {
+                    input.disabled = false;
+                    input.focus();
+                }
+                hideAuthError();
+                return;
+            }
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = `<i class="fa-solid fa-hourglass-half"></i><span>Đang tạm khóa (${left}s)</span>`;
+            }
+            if (input) input.disabled = true;
+            showAuthError(`Quá nhiều lần nhập sai. Vui lòng chờ ${left} giây trước khi thử lại.`);
+        };
+
+        update();
+        lockoutTimerId = setInterval(update, 1000);
+    }
+
+    async function sha256HexClient(message) {
+        const str = String(message || '');
+        if (window.crypto && window.crypto.subtle) {
+            try {
+                const buf = new TextEncoder().encode(str);
+                const digest = await window.crypto.subtle.digest('SHA-256', buf);
+                return Array.from(new Uint8Array(digest))
+                    .map((b) => b.toString(16).padStart(2, '0'))
+                    .join('');
+            } catch (_) {}
+        }
+        // Pure-JS SHA-256 fallback cho HTTP local / trình duyệt không có crypto.subtle
+        const bytes = new TextEncoder().encode(str);
+        const K = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+        ];
+        const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+        const l = bytes.length;
+        const paddedLen = Math.ceil((l + 9) / 64) * 64;
+        const padded = new Uint8Array(paddedLen);
+        padded.set(bytes);
+        padded[l] = 0x80;
+        const view = new DataView(padded.buffer);
+        view.setUint32(paddedLen - 8, Math.floor((l * 8) / 0x100000000), false);
+        view.setUint32(paddedLen - 4, (l * 8) >>> 0, false);
+        const w = new Uint32Array(64);
+        const rotr = (n, x) => (x >>> n) | (x << (32 - n));
+        for (let off = 0; off < paddedLen; off += 64) {
+            for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+            for (let i = 16; i < 64; i++) {
+                const s0 = rotr(7, w[i - 15]) ^ rotr(18, w[i - 15]) ^ (w[i - 15] >>> 3);
+                const s1 = rotr(17, w[i - 2]) ^ rotr(19, w[i - 2]) ^ (w[i - 2] >>> 10);
+                w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+            }
+            let [a, b, c, d, e, f, g, h] = H;
+            for (let i = 0; i < 64; i++) {
+                const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+                const ch = (e & f) ^ (~e & g);
+                const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+                const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+                const maj = (a & b) ^ (a & c) ^ (b & c);
+                const t2 = (S0 + maj) >>> 0;
+                h = g; g = f; f = e; e = (d + t1) >>> 0;
+                d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+            }
+            H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+            H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+        }
+        return H.map((x) => x.toString(16).padStart(8, '0')).join('');
+    }
+
+    async function handleAuthSubmit(evt) {
+        evt.preventDefault();
+        if (lockoutUntilMs > Date.now()) return;
+
+        const input = document.getElementById('authPassInput');
+        const btn = document.getElementById('authSubmitBtn');
+        const passcode = input ? input.value.trim() : '';
+        if (!passcode) {
+            showAuthError('Vui lòng nhập mật mã quản trị viên.');
+            input?.focus();
+            return;
+        }
+
+        hideAuthError();
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Đang xác thực trên máy chủ...</span>';
+        }
+        if (input) input.disabled = true;
+
+        try {
+            const hash = await sha256HexClient(passcode);
+            const authRes = await callProxy('vaultAuth', { hash }, { noAuth: true, timeoutMs: 15000 });
+            vaultSessionToken = authRes.token;
+            vaultTokenExpiresAt = authRes.expiresAt || Date.now() + 30 * 60 * 1000;
+            lastActivityAt = Date.now();
+
+            if (input) {
+                input.value = '';
+                input.disabled = false;
+            }
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-unlock-keyhole"></i><span>Xác thực &amp; Mở khóa</span>';
+            }
+
+            addAuditLog('LOGIN_OK', 'Mở khóa kho xác thực thành công', 'Phiên HMAC-SHA256 đã khởi tạo');
+            openAuthenticatedWorkspace();
+        } catch (err) {
+            if (input) {
+                input.disabled = false;
+                input.select();
+            }
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-unlock-keyhole"></i><span>Xác thực &amp; Mở khóa</span>';
+            }
+            addAuditLog('LOGIN_FAIL', 'Xác thực thất bại', err.message || '');
+            if (err && err.code === 'RATE_LIMITED' && err.retryAfterSec > 0) {
+                startLockoutCountdown(err.retryAfterSec);
+            } else {
+                showAuthError(err.message || 'Từ chối truy cập: Mật mã không đúng.');
+            }
+        }
+    }
+
+    function openAuthenticatedWorkspace() {
+        const overlay = document.getElementById('authOverlay');
+        if (overlay) {
+            overlay.classList.add('closing');
+            setTimeout(() => {
+                overlay.classList.add('hidden');
+                overlay.classList.remove('closing');
+            }, 240);
+        }
+
+        startBackgroundTimers();
+        loadForwardCacheFromStorage();
+        loadTempAlarmsFromStorage();
+        syncTempAlarmsFromFirestore(true).then(() => {
+            renderUrgentBanner();
+            renderMetrics();
+            renderSidebarNav();
+        });
+        bootstrapVaultData(true);
+    }
+
+    function lockVault(reason = 'Đã khóa kho xác thực.', showWarning = false) {
+        const oldToken = vaultSessionToken;
+        vaultSessionToken = '';
+        vaultTokenExpiresAt = 0;
+
+        if (oldToken) {
+            // Thu hồi token phía server (fire & forget)
+            fetch(API_ENDPOINT, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${oldToken}`,
+                    'X-Vault-Client': CLIENT_ID
+                },
+                body: JSON.stringify({ action: 'vaultRevoke', payload: {} })
+            }).catch(() => {});
+        }
+
+        // Hủy mọi polling, dọn dữ liệu nhạy cảm khỏi RAM & DOM
+        cancelAllMailPolls();
+        state.forwardScan.stopFlag = true;
+        state.forwardScan.running = false;
+        stopClipboardCountdown();
+        revealTimers.forEach((t) => clearTimeout(t));
+        revealTimers.clear();
+
+        if (totpTickId) clearInterval(totpTickId);
+        if (sessionTickId) clearInterval(sessionTickId);
+        totpTickId = null;
+        sessionTickId = null;
+
+        state.accounts = [];
+        state.selectedIds.clear();
+        state.revealedMap.clear();
+        state.inspectedId = null;
+        state.emailOtpState = {};
+
+        closeAllDrawers();
+        closeCommandPalette();
+        closeDropdown();
+        document.getElementById('privacyCurtain')?.classList.add('hidden');
+        document.getElementById('bossOverlay')?.classList.add('hidden');
+        state.bossKeyActive = false;
+
+        const dataRegion = document.getElementById('vaultDataRegion');
+        if (dataRegion) dataRegion.innerHTML = '';
+
+        const overlay = document.getElementById('authOverlay');
+        if (overlay) {
+            overlay.classList.remove('hidden', 'closing');
+        }
+        const passInput = document.getElementById('authPassInput');
+        if (passInput) {
+            passInput.value = '';
+            setTimeout(() => passInput.focus(), 100);
+        }
+
+        addAuditLog('LOCK', 'Đã khóa phiên làm việc', reason);
+        if (showWarning) {
+            showToast(reason, 'warning', 3200);
+        } else {
+            showToast(reason, 'info', 2200);
+        }
+    }
+
+    function touchActivity() {
+        if (!vaultSessionToken) return;
+        lastActivityAt = Date.now();
+    }
+
+    function startBackgroundTimers() {
+        if (totpTickId) clearInterval(totpTickId);
+        if (sessionTickId) clearInterval(sessionTickId);
+
+        totpTickId = setInterval(() => {
+            if (!vaultSessionToken) return;
+            updateLiveTotpElements();
+        }, 1000);
+
+        sessionTickId = setInterval(() => {
+            if (!vaultSessionToken) return;
+            const lockLimitMs = (state.settings.autoLockMin || 5) * 60 * 1000;
+            const elapsed = Date.now() - lastActivityAt;
+            const left = lockLimitMs - elapsed;
+            const txt = document.getElementById('sessionCountdownText');
+            if (txt) txt.textContent = formatDurationMMSS(left);
+
+            if (left <= 0) {
+                lockVault(`Tự động khóa sau ${state.settings.autoLockMin} phút không thao tác.`, true);
+                return;
+            }
+
+            // Gia hạn HMAC Token tự động nếu người dùng đang hoạt động và token còn dưới 8 phút
+            if (vaultTokenExpiresAt && vaultTokenExpiresAt - Date.now() < 8 * 60 * 1000 && elapsed < 60000) {
+                callProxy('vaultRefresh', {})
+                    .then((res) => {
+                        if (res && res.token) {
+                            vaultSessionToken = res.token;
+                            vaultTokenExpiresAt = res.expiresAt;
+                        }
+                    })
+                    .catch(() => {});
+            }
+        }, 1000);
+    }
+
+    // =========================================================================
+    // 10. ĐỒNG BỘ DỮ LIỆU 6 BẢNG TỪ GOOGLE SHEET QUA /api/proxy
+    // =========================================================================
+    function sanitizeRawAccount(item, sheetName, idx) {
+        if (!item) return null;
+        const email = String(item.email || '').trim();
+        const team = String(item.team || '').trim();
+        const tenIdol = String(item.tenIdol || '').trim();
+        const emLow = email.toLowerCase();
+        const tmUp = team.toUpperCase();
+        const idUp = tenIdol.toUpperCase();
+
+        if (emLow === 'email đăng nhập' || emLow === 'outlook' || emLow.includes('end  data') || emLow === 'end data') {
+            return null;
+        }
+        if (tmUp === 'TEAM' && (emLow.includes('email') || emLow.includes('outlook') || !email)) return null;
+        if (idUp === 'TÊN IDOL' || idUp === 'USERSNAME') return null;
+        if (!email && !tenIdol) return null;
+
+        const devices = parseDevicesList(item.thietBiIdol, item.thietBiTroLi);
+        const key2fa = String(item.key2fa || '').trim();
+        const has2fa = Boolean(TotpEngine.extractSecret(key2fa));
+        const hasTempDevice = devices.some((d) => isTempDeviceText(d));
+
+        const id = `${sheetName}::${idx}::${emLow || removeVietnameseTones(tenIdol)}`;
+        const searchBlob = removeVietnameseTones(
+            [sheetName, team, tenIdol, item.tiktokId, email, item.daiLi, devices.join(' ')].join(' ')
+        );
+
+        return {
+            _id: id,
+            _sheet: sheetName,
+            _order: idx,
+            _search: searchBlob,
+            _devices: devices,
+            _has2fa: has2fa,
+            _hasTemp: hasTempDevice,
+            team: team || sheetName,
+            email,
+            passEmail: String(item.passEmail || '').trim(),
+            passTiktok: String(item.passTiktok || '').trim(),
+            tenIdol: tenIdol || 'Chưa đặt tên',
+            tiktokId: String(item.tiktokId || '').trim(),
+            thietBiIdol: String(item.thietBiIdol || '').trim(),
+            thietBiTroLi: String(item.thietBiTroLi || '').trim(),
+            daiLi: String(item.daiLi || '').trim() || 'Passion',
+            key2fa
+        };
+    }
+
+    async function bootstrapVaultData(showLoadingSkeleton = true) {
+        if (!vaultSessionToken) return;
+        state.isLoading = true;
+        const refreshIcon = document.getElementById('refreshAllIcon');
+        if (refreshIcon) refreshIcon.classList.add('ico-spin');
+        if (showLoadingSkeleton) renderSkeletonView();
+
+        try {
+            const res = await callProxy(
+                'vaultBootstrap',
+                { sheets: SHEET_NAMES_ONLY, includeDevices: true },
+                { timeoutMs: 32000 }
+            );
+
+            if (res && res.refreshedToken && res.refreshedToken.token) {
+                vaultSessionToken = res.refreshedToken.token;
+                vaultTokenExpiresAt = res.refreshedToken.expiresAt;
+            }
+
+            const sheetsMap = (res && res.sheets) || {};
+            state.syncErrors = (res && res.errors) || {};
+
+            const merged = [];
+            const counts = { ALL: 0 };
+
+            SHEET_NAMES_ONLY.forEach((sheetName) => {
+                const rawList = Array.isArray(sheetsMap[sheetName]) ? sheetsMap[sheetName] : [];
+                let sheetValid = 0;
+                rawList.forEach((raw, idx) => {
+                    const clean = sanitizeRawAccount(raw, sheetName, idx);
+                    if (clean) {
+                        merged.push(clean);
+                        sheetValid += 1;
+                    }
+                });
+                counts[sheetName] = sheetValid;
+                counts.ALL += sheetValid;
+            });
+
+            state.accounts = merged;
+            state.sheetCounts = counts;
+            state.lastSyncedAt = Date.now();
+
+            if (res && Array.isArray(res.devices) && res.devices.length > 0) {
+                const devSet = new Set([...res.devices, ...DEFAULT_DEVICES]);
+                state.configDevices = Array.from(devSet);
+            }
+
+            // Quét ghi nhận các thiết bị [TẠM] hiện có để theo dõi quá hạn
+            reconcileTempAlarmsWithAccounts();
+            renderAll();
+
+            const errCount = Object.keys(state.syncErrors).length;
+            if (errCount > 0) {
+                showToast(`Đã tải ${merged.length} tài khoản (${errCount} bảng gặp lỗi kết nối).`, 'warning', 3200);
+            } else {
+                showToast(`Đồng bộ thành công ${merged.length} tài khoản trên 6 bảng.`, 'success', 2200);
+            }
+        } catch (err) {
+            state.isLoading = false;
+            renderErrorState(err.message || 'Không thể đồng bộ dữ liệu từ máy chủ.');
+            showToast(err.message || 'Lỗi đồng bộ dữ liệu.', 'error', 3600);
+        } finally {
+            state.isLoading = false;
+            if (refreshIcon) refreshIcon.classList.remove('ico-spin');
+        }
+    }
+
+    // =========================================================================
+    // 11. FORWARD MAIL CACHE & QUÉT HÀNG LOẠT
+    // =========================================================================
+    function loadForwardCacheFromStorage() {
+        let saved = {};
+        try {
+            saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.FORWARD_CACHE) || '{}') || {};
+        } catch (_) {}
+        state.forwardCache = { ...PRE_VERIFIED_FORWARD_EMAILS, ...saved };
+    }
+
+    function persistForwardCache() {
+        try {
+            localStorage.setItem(STORAGE_KEYS.FORWARD_CACHE, JSON.stringify(state.forwardCache));
+        } catch (_) {}
+    }
+
+    function getForwardStatus(email) {
+        const key = String(email || '').trim().toLowerCase();
+        if (!key) return null;
+        return state.forwardCache[key] || null;
+    }
+
+    // =========================================================================
+    // 12. CẢNH BÁO THIẾT BỊ [TẠM] QUÁ HẠN (TƯƠNG THÍCH 100% FIRESTORE BẢN CŨ)
+    // =========================================================================
+    function buildTempAlarmId(sheetName, email, device) {
+        const normEmail = String(email || '').trim().toLowerCase();
+        const normDev = stripTempPrefix(device).toLowerCase();
+        return `${sheetName}::${normEmail}::${normDev}`;
+    }
+
+    function loadTempAlarmsFromStorage() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.TEMP_ALARMS) || '[]');
+            state.tempAlarms = Array.isArray(raw) ? raw : [];
+        } catch (_) {
+            state.tempAlarms = [];
+        }
+    }
+
+    function loadDeletedTempAlarmIds() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.TEMP_ALARMS_DELETED) || '{}');
+            return raw && typeof raw === 'object' ? raw : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function saveTempAlarms(alarms, { syncFirestore = false, deletedIds = null } = {}) {
+        state.tempAlarms = Array.isArray(alarms) ? alarms : [];
+        const mergedDeleted = deletedIds || loadDeletedTempAlarmIds();
+        try {
+            localStorage.setItem(STORAGE_KEYS.TEMP_ALARMS, JSON.stringify(state.tempAlarms));
+            localStorage.setItem(STORAGE_KEYS.TEMP_ALARMS_DELETED, JSON.stringify(mergedDeleted));
+        } catch (_) {}
+
+        if (syncFirestore && window.db && window.fs) {
+            return window.fs
+                .setDoc(window.fs.doc(window.db, '2fa_cache', 'temp_device_alarms'), {
+                    alarms: state.tempAlarms,
+                    deletedIds: mergedDeleted,
+                    updatedAt: Date.now()
+                })
+                .catch(() => {});
+        }
+        return Promise.resolve();
+    }
+
+    async function syncTempAlarmsFromFirestore(force = false) {
+        if (!window.db || !window.fs) return;
+        try {
+            const snap = await window.fs.getDoc(window.fs.doc(window.db, '2fa_cache', 'temp_device_alarms'));
+            if (!snap.exists()) return;
+            const docData = snap.data() || {};
+            if (!Array.isArray(docData.alarms)) return;
+
+            const mergedDeleted = { ...loadDeletedTempAlarmIds(), ...(docData.deletedIds || {}) };
+            const map = new Map();
+            state.tempAlarms.forEach((a) => {
+                if (a && a.id && !(mergedDeleted[a.id] >= (a.addedAt || 0))) map.set(a.id, a);
+            });
+            docData.alarms.forEach((remote) => {
+                if (!remote || !remote.id) return;
+                if (mergedDeleted[remote.id] >= (remote.addedAt || 0)) return;
+                const local = map.get(remote.id);
+                if (!local || (remote.addedAt || 0) > (local.addedAt || 0)) {
+                    map.set(remote.id, remote);
+                }
+            });
+            saveTempAlarms(Array.from(map.values()), { syncFirestore: false, deletedIds: mergedDeleted });
+        } catch (_) {}
+    }
+
+    function isAlarmOverdue(alarm, nowMs = Date.now(), todayVN = getTodayVN()) {
+        if (!alarm) return false;
+        if (alarm.preExisting === true) return true;
+        if (alarm.dateAdded && alarm.dateAdded !== todayVN) return true;
+        if (typeof alarm.addedAt === 'number' && nowMs - alarm.addedAt >= ONE_DAY_MS) return true;
+        return false;
+    }
+
+    function reconcileTempAlarmsWithAccounts() {
+        if (!state.accounts.length) return;
+        const existingMap = new Map();
+        state.tempAlarms.forEach((a) => {
+            if (a && a.id) existingMap.set(a.id, a);
+        });
+
+        const activeAlarms = [];
+        const seenIds = new Set();
+
+        state.accounts.forEach((acc) => {
+            acc._devices.forEach((dev) => {
+                if (!isTempDeviceText(dev)) return;
+                const id = buildTempAlarmId(acc._sheet, acc.email, dev);
+                if (seenIds.has(id)) return;
+                seenIds.add(id);
+
+                const existing = existingMap.get(id);
+                if (existing) {
+                    activeAlarms.push({
+                        ...existing,
+                        account: acc.tenIdol,
+                        email: acc.email,
+                        tiktokId: acc.tiktokId,
+                        sheetName: acc._sheet,
+                        device: dev
+                    });
+                } else {
+                    activeAlarms.push({
+                        id,
+                        sheetName: acc._sheet,
+                        account: acc.tenIdol,
+                        email: acc.email,
+                        tiktokId: acc.tiktokId,
+                        device: dev,
+                        addedAt: Date.now(),
+                        dateAdded: getTodayVN(),
+                        preExisting: false
+                    });
+                }
+            });
+        });
+
+        saveTempAlarms(activeAlarms, { syncFirestore: false });
+    }
+
+    function getOverdueAlarms() {
+        const nowMs = Date.now();
+        const todayVN = getTodayVN();
+        return state.tempAlarms.filter((a) => isAlarmOverdue(a, nowMs, todayVN));
+    }
+
+    function isAccountDeviceOverdue(acc, devText) {
+        if (!isTempDeviceText(devText)) return false;
+        const id = buildTempAlarmId(acc._sheet, acc.email, devText);
+        const found = state.tempAlarms.find((a) => a.id === id);
+        return found ? isAlarmOverdue(found) : false;
+    }
+
+    // =========================================================================
+    // 13. LỌC & SẮP XẾP DỮ LIỆU XUYÊN SUỐT 6 BẢNG
+    // =========================================================================
+    function getFilteredAccounts() {
+        const q = removeVietnameseTones(state.searchQuery);
+        const f = state.filters;
+
+        const list = state.accounts.filter((acc) => {
+            if (state.activeSheet !== 'ALL' && acc._sheet !== state.activeSheet) return false;
+
+            if (q && !acc._search.includes(q)) return false;
+
+            if (f.team !== 'all') {
+                const normTeam = removeVietnameseTones(acc.team);
+                const rosterOpt = window.PSRoster
+                    ? window.PSRoster.getFilterOptions().find((o) => o.value === f.team)
+                    : null;
+                if (rosterOpt && Array.isArray(rosterOpt.matchTerms)) {
+                    const matched = rosterOpt.matchTerms.some((term) => normTeam.includes(removeVietnameseTones(term)));
+                    if (!matched) return false;
+                } else if (!normTeam.includes(removeVietnameseTones(f.team))) {
+                    return false;
+                }
+            }
+
+            if (f.twofa === 'has_2fa' && !acc._has2fa) return false;
+            if (f.twofa === 'no_2fa' && acc._has2fa) return false;
+
+            if (f.forward !== 'all') {
+                const fwd = getForwardStatus(acc.email);
+                const isFwd = Boolean(fwd && fwd.hasMail);
+                if (f.forward === 'forwarded' && !isFwd) return false;
+                if (f.forward === 'unforwarded' && isFwd) return false;
+            }
+
+            if (f.holder !== 'all') {
+                if (f.holder === '__temp__') {
+                    if (!acc._hasTemp) return false;
+                } else {
+                    const devBlob = removeVietnameseTones(acc._devices.join(' '));
+                    if (!devBlob.includes(removeVietnameseTones(f.holder))) return false;
+                }
+            }
+
+            return true;
+        });
+
+        if (f.sort === 'idol_asc') {
+            list.sort((a, b) => a.tenIdol.localeCompare(b.tenIdol, 'vi'));
+        } else if (f.sort === 'team_asc') {
+            list.sort((a, b) => a.team.localeCompare(b.team, 'vi'));
+        } else if (f.sort === 'twofa_first') {
+            list.sort((a, b) => Number(b._has2fa) - Number(a._has2fa));
+        } else if (f.sort === 'missing_twofa') {
+            list.sort((a, b) => Number(a._has2fa) - Number(b._has2fa));
+        } else if (f.sort === 'temp_first') {
+            list.sort((a, b) => Number(b._hasTemp) - Number(a._hasTemp));
+        }
+
+        return list;
+    }
+
+    function hasActiveFilters() {
+        return (
+            state.filters.team !== 'all' ||
+            state.filters.twofa !== 'all' ||
+            state.filters.forward !== 'all' ||
+            state.filters.holder !== 'all' ||
+            state.filters.sort !== 'default' ||
+            Boolean(state.searchQuery.trim())
+        );
+    }
+
+    // =========================================================================
+    // 14. CUSTOM DROPDOWN POPOVER & MOBILE BOTTOM SHEET (0 THẺ <SELECT>)
+    // =========================================================================
+    let activeDropdownCleanup = null;
+
+    function closeDropdown() {
+        const backdrop = document.getElementById('cdBackdrop');
+        const menu = document.getElementById('cdMenu');
+        if (backdrop) backdrop.classList.add('hidden');
+        if (menu) {
+            menu.classList.remove('open');
+            setTimeout(() => {
+                if (!menu.classList.contains('open')) menu.classList.add('hidden');
+            }, 150);
+        }
+        document.querySelectorAll('.cd-trigger.open').forEach((el) => el.classList.remove('open'));
+        if (activeDropdownCleanup) {
+            activeDropdownCleanup();
+            activeDropdownCleanup = null;
+        }
+    }
+
+    function openCustomDropdown({ triggerEl, title, options, selectedValue, searchable = false, onSelect }) {
+        closeDropdown();
+        const backdrop = document.getElementById('cdBackdrop');
+        const menu = document.getElementById('cdMenu');
+        if (!backdrop || !menu) return;
+
+        if (triggerEl) triggerEl.classList.add('open');
+
+        let searchTerm = '';
+
+        const renderOptions = () => {
+            const norm = removeVietnameseTones(searchTerm);
+            const filtered = norm
+                ? options.filter((o) => removeVietnameseTones(o.label + ' ' + (o.meta || '')).includes(norm))
+                : options;
+
+            const listEl = menu.querySelector('.cd-list');
+            if (!listEl) return;
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<div style="padding:14px;text-align:center;font-size:12px;color:var(--text-muted);">Không tìm thấy lựa chọn phù hợp</div>`;
+                return;
+            }
+            listEl.innerHTML = filtered
+                .map((opt) => {
+                    const isSel = String(opt.value) === String(selectedValue);
+                    const dotHtml = opt.dot
+                        ? `<span class="cd-dot" style="background:${escapeHtml(opt.dot)};"></span>`
+                        : opt.icon
+                          ? `<i class="fa-solid ${escapeHtml(opt.icon)}" style="width:14px;text-align:center;font-size:11.5px;opacity:0.8;"></i>`
+                          : '';
+                    const metaHtml = opt.meta ? `<span class="cd-option-meta">${escapeHtml(opt.meta)}</span>` : '';
+                    const checkHtml = isSel ? `<i class="fa-solid fa-check cd-check"></i>` : '';
+                    return `
+                        <button type="button" class="cd-option ${isSel ? 'selected' : ''}" data-val="${escapeHtml(opt.value)}" role="option" aria-selected="${isSel}">
+                            <span class="cd-option-left">${dotHtml}<span>${escapeHtml(opt.label)}</span></span>
+                            <span style="display:flex;align-items:center;gap:8px;">${metaHtml}${checkHtml}</span>
+                        </button>
+                    `;
+                })
+                .join('');
+
+            listEl.querySelectorAll('.cd-option').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const val = btn.getAttribute('data-val');
+                    closeDropdown();
+                    if (typeof onSelect === 'function') onSelect(val);
+                });
+            });
+        };
+
+        menu.innerHTML = `
+            <div class="cd-sheet-header">
+                <div class="cd-sheet-handle"></div>
+                <div class="cd-sheet-title">${escapeHtml(title || 'Chọn tùy chọn')}</div>
+            </div>
+            ${
+                searchable
+                    ? `<div class="cd-search-wrap"><input type="text" class="cd-search-input" placeholder="Tìm nhanh..." autocomplete="off"></div>`
+                    : ''
+            }
+            <div class="cd-list"></div>
+        `;
+
+        renderOptions();
+
+        if (searchable) {
+            const sInput = menu.querySelector('.cd-search-input');
+            sInput?.addEventListener('input', (e) => {
+                searchTerm = e.target.value;
+                renderOptions();
+            });
+            if (window.innerWidth > 767) {
+                setTimeout(() => sInput?.focus(), 40);
+            }
+        }
+
+        backdrop.classList.remove('hidden');
+        menu.classList.remove('hidden');
+
+        // Định vị popover trên desktop (mobile dùng CSS Bottom Sheet)
+        if (window.innerWidth > 767 && triggerEl) {
+            const rect = triggerEl.getBoundingClientRect();
+            const menuW = Math.max(230, rect.width);
+            const left = Math.min(rect.left, window.innerWidth - menuW - 14);
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const top = spaceBelow > 240 ? rect.bottom + 6 : Math.max(14, rect.top - 320);
+            menu.style.left = `${Math.max(12, left)}px`;
+            menu.style.top = `${top}px`;
+            menu.style.width = `${menuW}px`;
+        } else {
+            menu.style.left = '';
+            menu.style.top = '';
+            menu.style.width = '';
+        }
+
+        requestAnimationFrame(() => menu.classList.add('open'));
+
+        const onResize = () => closeDropdown();
+        window.addEventListener('resize', onResize, { once: true });
+        activeDropdownCleanup = () => window.removeEventListener('resize', onResize);
+    }
+
+    function getTeamDropdownOptions() {
+        const opts = [{ value: 'all', label: 'Tất cả Team', dot: '#64748b' }];
+        if (window.PSRoster && typeof window.PSRoster.getFilterOptions === 'function') {
+            window.PSRoster.getFilterOptions().forEach((o) => {
+                opts.push({ value: o.value, label: o.label, dot: '#10b981' });
+            });
+            return opts;
+        }
+        const teams = new Map();
+        state.accounts.forEach((a) => {
+            if (a.team) teams.set(a.team, (teams.get(a.team) || 0) + 1);
+        });
+        Array.from(teams.entries())
+            .sort((a, b) => a[0].localeCompare(b[0], 'vi'))
+            .forEach(([team, count]) => {
+                opts.push({ value: team, label: team, meta: String(count), dot: '#10b981' });
+            });
+        return opts;
+    }
+
+    function openFilterDropdown(kind, triggerEl) {
+        if (kind === 'team') {
+            const opts = getTeamDropdownOptions();
+            openCustomDropdown({
+                triggerEl,
+                title: 'Lọc theo Team',
+                options: opts,
+                selectedValue: state.filters.team,
+                searchable: true,
+                onSelect: (val) => {
+                    state.filters.team = val;
+                    renderFilterButtons();
+                    renderDataRegion();
+                }
+            });
+        } else if (kind === 'twofa') {
+            openCustomDropdown({
+                triggerEl,
+                title: 'Trạng thái Key 2FA',
+                options: [
+                    { value: 'all', label: 'Tất cả 2FA', dot: '#64748b' },
+                    { value: 'has_2fa', label: 'Đã có Key 2FA', dot: '#10b981' },
+                    { value: 'no_2fa', label: 'Thiếu Key 2FA', dot: '#f43f5e' }
+                ],
+                selectedValue: state.filters.twofa,
+                onSelect: (val) => {
+                    state.filters.twofa = val;
+                    renderFilterButtons();
+                    renderDataRegion();
+                }
+            });
+        } else if (kind === 'forward') {
+            openCustomDropdown({
+                triggerEl,
+                title: 'Trạng thái Forward Mail',
+                options: [
+                    { value: 'all', label: 'Tất cả Forward', dot: '#64748b' },
+                    { value: 'forwarded', label: 'Đã xác nhận Forward', dot: '#10b981' },
+                    { value: 'unforwarded', label: 'Chưa có / Chưa kiểm tra', dot: '#f43f5e' }
+                ],
+                selectedValue: state.filters.forward,
+                onSelect: (val) => {
+                    state.filters.forward = val;
+                    renderFilterButtons();
+                    renderDataRegion();
+                }
+            });
+        } else if (kind === 'holder') {
+            openCustomDropdown({
+                triggerEl,
+                title: 'Lọc theo người giữ máy',
+                options: HOLDER_OPTIONS,
+                selectedValue: state.filters.holder,
+                searchable: true,
+                onSelect: (val) => {
+                    state.filters.holder = val;
+                    renderFilterButtons();
+                    renderDataRegion();
+                }
+            });
+        } else if (kind === 'sort') {
+            openCustomDropdown({
+                triggerEl,
+                title: 'Sắp xếp danh sách',
+                options: [
+                    { value: 'default', label: 'Mặc định theo bảng', icon: 'fa-bars' },
+                    { value: 'idol_asc', label: 'Tên Idol (A → Z)', icon: 'fa-arrow-down-a-z' },
+                    { value: 'team_asc', label: 'Theo Team (A → Z)', icon: 'fa-users' },
+                    { value: 'twofa_first', label: 'Ưu tiên có Live 2FA', icon: 'fa-shield-halved' },
+                    { value: 'missing_twofa', label: 'Ưu tiên thiếu 2FA', icon: 'fa-triangle-exclamation' },
+                    { value: 'temp_first', label: 'Ưu tiên thiết bị [TẠM]', icon: 'fa-clock' }
+                ],
+                selectedValue: state.filters.sort,
+                onSelect: (val) => {
+                    state.filters.sort = val;
+                    renderFilterButtons();
+                    renderDataRegion();
+                }
+            });
+        }
+    }
+
+    function renderFilterButtons() {
+        const setBtn = (id, label, isActive) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const span = el.querySelector('.cd-trigger-label');
+            if (span) span.textContent = label;
+            el.classList.toggle('has-value', Boolean(isActive));
+        };
+
+        const teamOpts = getTeamDropdownOptions();
+        const teamFound = teamOpts.find((o) => o.value === state.filters.team);
+        setBtn('filterTeamBtn', teamFound ? teamFound.label : 'Tất cả Team', state.filters.team !== 'all');
+
+        const twofaLabels = { all: 'Tất cả 2FA', has_2fa: 'Có Key 2FA', no_2fa: 'Thiếu 2FA' };
+        setBtn('filter2FABtn', twofaLabels[state.filters.twofa] || 'Tất cả 2FA', state.filters.twofa !== 'all');
+
+        const fwdLabels = { all: 'Tất cả Forward', forwarded: 'Đã Forward', unforwarded: 'Chưa Forward' };
+        setBtn('filterForwardBtn', fwdLabels[state.filters.forward] || 'Tất cả Forward', state.filters.forward !== 'all');
+
+        const holderFound = HOLDER_OPTIONS.find((o) => o.value === state.filters.holder);
+        setBtn('filterHolderBtn', holderFound && state.filters.holder !== 'all' ? holderFound.label : 'Người giữ máy', state.filters.holder !== 'all');
+
+        const sortLabels = {
+            default: 'Sắp xếp: Mặc định',
+            idol_asc: 'Sắp xếp: Tên A→Z',
+            team_asc: 'Sắp xếp: Team A→Z',
+            twofa_first: 'Sắp xếp: Có 2FA',
+            missing_twofa: 'Sắp xếp: Thiếu 2FA',
+            temp_first: 'Sắp xếp: Có [TẠM]'
+        };
+        setBtn('filterSortBtn', sortLabels[state.filters.sort] || 'Sắp xếp', state.filters.sort !== 'default');
+
+        const resetBtn = document.getElementById('resetFiltersBtn');
+        if (resetBtn) resetBtn.classList.toggle('hidden', !hasActiveFilters());
+    }
+
+    // =========================================================================
+    // 15. RENDER SIDEBAR, METRICS, TABLE VIEW & CARD VIEW
+    // =========================================================================
+    function renderAll() {
+        renderSidebarNav();
+        renderMobileSheetStrip();
+        renderUrgentBanner();
+        renderMetrics();
+        renderFilterButtons();
+        renderDataRegion();
+        updateBatchBar();
+        if (state.activeDrawer === 'inspector' && state.inspectedId) {
+            renderInspectorContent();
+        }
+    }
+
+    function renderSidebarNav() {
+        const nav = document.getElementById('sheetNavList');
+        if (!nav) return;
+        nav.innerHTML = VAULT_SHEETS.map((s) => {
+            const count = state.sheetCounts[s.id] ?? 0;
+            const activeCls = state.activeSheet === s.id ? 'active' : '';
+            return `
+                <button type="button" class="nav-item ${activeCls}" data-sheet="${escapeHtml(s.id)}">
+                    <span class="nav-item-left">
+                        <i class="fa-solid ${s.icon}"></i>
+                        <span class="nav-item-label">${escapeHtml(s.label)}</span>
+                    </span>
+                    <span class="nav-count">${count}</span>
+                </button>
+            `;
+        }).join('');
+
+        nav.querySelectorAll('.nav-item').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.activeSheet = btn.getAttribute('data-sheet') || 'ALL';
+                closeMobileSidebar();
+                renderAll();
+            });
+        });
+
+        // Cập nhật badge công cụ
+        const overdueCount = getOverdueAlarms().length;
+        const tempBadge = document.getElementById('navTempAlarmBadge');
+        if (tempBadge) {
+            tempBadge.textContent = String(overdueCount);
+            tempBadge.classList.toggle('is-alert', overdueCount > 0);
+        }
+
+        const fwdConfirmed = state.accounts.filter((a) => getForwardStatus(a.email)?.hasMail).length;
+        const fwdBadge = document.getElementById('navForwardBadge');
+        if (fwdBadge) {
+            fwdBadge.textContent = state.accounts.length ? `${fwdConfirmed}/${state.accounts.length}` : '—';
+        }
+    }
+
+    function renderMobileSheetStrip() {
+        const strip = document.getElementById('mobileSheetStrip');
+        if (!strip) return;
+        strip.innerHTML = VAULT_SHEETS.map((s) => {
+            const count = state.sheetCounts[s.id] ?? 0;
+            const activeCls = state.activeSheet === s.id ? 'active' : '';
+            return `
+                <button type="button" class="sheet-chip ${activeCls}" data-sheet="${escapeHtml(s.id)}">
+                    <span>${escapeHtml(s.short)}</span>
+                    <span class="mono" style="opacity:0.85;">${count}</span>
+                </button>
+            `;
+        }).join('');
+
+        strip.querySelectorAll('.sheet-chip').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.activeSheet = btn.getAttribute('data-sheet') || 'ALL';
+                renderAll();
+            });
+        });
+    }
+
+    function renderUrgentBanner() {
+        const banner = document.getElementById('urgentBanner');
+        if (!banner) return;
+        const overdue = getOverdueAlarms();
+        if (overdue.length === 0) {
+            banner.classList.add('hidden');
+            return;
+        }
+        banner.classList.remove('hidden');
+        const titleEl = document.getElementById('urgentBannerTitle');
+        const subEl = document.getElementById('urgentBannerSub');
+        if (titleEl) titleEl.textContent = `Cảnh báo: ${overdue.length} thiết bị [TẠM] đã quá hạn 24 giờ`;
+        if (subEl) {
+            const names = overdue
+                .slice(0, 3)
+                .map((a) => `${a.account || a.email} (${stripTempPrefix(a.device)})`)
+                .join(' • ');
+            subEl.textContent = names + (overdue.length > 3 ? ` và ${overdue.length - 3} thiết bị khác` : '');
+        }
+    }
+
+    function renderMetrics() {
+        const scoped = state.activeSheet === 'ALL' ? state.accounts : state.accounts.filter((a) => a._sheet === state.activeSheet);
+        const total = scoped.length;
+        const with2fa = scoped.filter((a) => a._has2fa).length;
+        const missing2fa = total - with2fa;
+        const withFwd = scoped.filter((a) => getForwardStatus(a.email)?.hasMail).length;
+        const missingFwd = total - withFwd;
+        const withTemp = scoped.filter((a) => a._hasTemp).length;
+        const overdueTemp = getOverdueAlarms().length;
+
+        const sheetMeta = VAULT_SHEETS.find((s) => s.id === state.activeSheet);
+
+        const setTxt = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text;
+        };
+
+        setTxt('metricTotal', String(total));
+        setTxt('metricScopeLabel', sheetMeta ? sheetMeta.short : state.activeSheet);
+        setTxt('metricSyncSub', state.lastSyncedAt ? `Đồng bộ lúc ${formatClockTime(state.lastSyncedAt)}` : 'Đang đồng bộ...');
+
+        setTxt('metric2FACount', String(with2fa));
+        const m2Miss = document.getElementById('metric2FAMissing');
+        if (m2Miss) {
+            m2Miss.textContent = missing2fa > 0 ? `${missing2fa} thiếu` : 'Đầy đủ';
+            m2Miss.className = `pill-tag ${missing2fa > 0 ? 'fwd-missing' : 'fwd-ok'}`;
+        }
+
+        setTxt('metricFwdCount', String(withFwd));
+        const mFwdMiss = document.getElementById('metricFwdMissing');
+        if (mFwdMiss) {
+            mFwdMiss.textContent = missingFwd > 0 ? `${missingFwd} chưa rõ` : 'Đầy đủ';
+            mFwdMiss.className = `pill-tag ${missingFwd > 0 ? 'temp-tag' : 'fwd-ok'}`;
+        }
+
+        setTxt('metricTempCount', String(withTemp));
+        const mTempOv = document.getElementById('metricTempOverdue');
+        if (mTempOv) {
+            mTempOv.textContent = overdueTemp > 0 ? `${overdueTemp} quá hạn` : 'Ổn định';
+            mTempOv.className = `pill-tag ${overdueTemp > 0 ? 'overdue-tag' : 'fwd-ok'}`;
+        }
+    }
+
+    function renderSkeletonView() {
+        const region = document.getElementById('vaultDataRegion');
+        if (!region) return;
+        const rows = Array.from({ length: 7 })
+            .map(
+                () => `
+            <div style="display:grid;grid-template-columns:2fr 2fr 1.6fr 1.6fr 1.2fr;gap:14px;padding:15px 16px;border-bottom:1px solid var(--border-subtle);align-items:center;">
+                <div><div class="skeleton-line" style="width:72%;margin-bottom:7px;"></div><div class="skeleton-line" style="width:45%;height:10px;"></div></div>
+                <div><div class="skeleton-line" style="width:86%;margin-bottom:7px;"></div><div class="skeleton-line" style="width:42%;height:10px;"></div></div>
+                <div><div class="skeleton-line" style="width:80%;height:26px;"></div></div>
+                <div><div class="skeleton-line" style="width:70%;height:24px;"></div></div>
+                <div><div class="skeleton-line" style="width:85%;height:30px;"></div></div>
+            </div>`
+            )
+            .join('');
+
+        region.innerHTML = `<div class="vault-table-wrap">${rows}</div>`;
+    }
+
+    function renderErrorState(message) {
+        const region = document.getElementById('vaultDataRegion');
+        if (!region) return;
+        region.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-state-icon" style="color:var(--danger);border-color:var(--danger-border);background:var(--danger-soft);">
+                    <i class="fa-solid fa-cloud-exclamation"></i>
+                </div>
+                <div style="font-size:15px;font-weight:800;margin-bottom:6px;">Không thể tải dữ liệu kho xác thực</div>
+                <div style="font-size:13px;color:var(--text-secondary);max-width:420px;margin:0 auto 16px;">${escapeHtml(message)}</div>
+                <button type="button" id="retryLoadBtn" class="btn btn-primary">
+                    <i class="fa-solid fa-rotate"></i><span>Thử đồng bộ lại</span>
+                </button>
+            </div>
+        `;
+        document.getElementById('retryLoadBtn')?.addEventListener('click', () => bootstrapVaultData(true));
+    }
+
+    function buildTotpWidgetHtml(acc, size = 'normal') {
+        if (!acc._has2fa) {
+            return `<span class="no-totp-badge"><i class="fa-solid fa-minus"></i>Chưa có 2FA</span>`;
+        }
+        const rem = TotpEngine.getRemainingSeconds();
+        const code = TotpEngine.generate(acc.key2fa, 0);
+        const urgency = rem <= 4 ? 'urgent' : rem <= 8 ? 'warn' : '';
+        const circ = 62.83; // 2 * PI * 10
+        const offset = circ * (1 - rem / 30);
+
+        return `
+            <div class="totp-widget ${urgency}" data-action="copy-totp" data-id="${escapeHtml(acc._id)}" data-totp-key="${escapeHtml(acc.key2fa)}" title="Bấm để sao chép mã 2FA (tự xóa sau 30s)">
+                <span class="totp-code" data-totp-digits>${TotpEngine.formatDigits(code)}</span>
+                <span class="totp-ring">
+                    <svg viewBox="0 0 24 24">
+                        <circle class="totp-ring-bg" cx="12" cy="12" r="10"></circle>
+                        <circle class="totp-ring-fg" data-totp-circle cx="12" cy="12" r="10" stroke-dasharray="${circ}" stroke-dashoffset="${offset.toFixed(2)}"></circle>
+                    </svg>
+                    <span class="totp-ring-sec" data-totp-sec>${rem}</span>
+                </span>
+            </div>
+        `;
+    }
+
+    function buildMailOtpButtonHtml(acc) {
+        const key = acc.email.toLowerCase();
+        const st = state.emailOtpState[key];
+        if (!acc.email) return '';
+        if (st && st.loading) {
+            return `<button type="button" class="mail-otp-btn" data-action="fetch-mail-otp" data-id="${escapeHtml(acc._id)}"><i class="fa-solid fa-spinner fa-spin"></i><span>Đang đợi mã...</span></button>`;
+        }
+        if (st && st.code) {
+            return `<button type="button" class="mail-otp-btn has-code" data-action="copy-mail-otp" data-id="${escapeHtml(acc._id)}" title="Bấm để sao chép mã Email OTP">${escapeHtml(st.code)} <i class="fa-regular fa-copy"></i></button>`;
+        }
+        return `<button type="button" class="mail-otp-btn" data-action="fetch-mail-otp" data-id="${escapeHtml(acc._id)}"><i class="fa-solid fa-envelope-open-text"></i><span>Lấy mã Email</span></button>`;
+    }
+
+    function buildDeviceChipsHtml(acc, maxShow = 3) {
+        if (!acc._devices.length) {
+            return `<span style="font-size:11.5px;color:var(--text-muted);">Chưa gắn thiết bị</span>`;
+        }
+        const shown = acc._devices.slice(0, maxShow);
+        const extra = acc._devices.length - shown.length;
+        const chips = shown
+            .map((dev) => {
+                const overdue = isAccountDeviceOverdue(acc, dev);
+                const temp = isTempDeviceText(dev);
+                const cls = overdue ? 'is-overdue' : temp ? 'is-temp' : '';
+                const icon = overdue ? 'fa-bell' : temp ? 'fa-clock' : 'fa-mobile-screen';
+                return `<span class="device-pill ${cls}" title="${escapeHtml(dev)}"><i class="fa-solid ${icon}" style="font-size:10px;"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(dev)}</span></span>`;
+            })
+            .join('');
+        const more = extra > 0 ? `<span class="device-pill">+${extra} máy</span>` : '';
+        return `<div class="device-list-inline">${chips}${more}</div>`;
+    }
+
+    function renderDataRegion() {
+        const region = document.getElementById('vaultDataRegion');
+        if (!region) return;
+
+        const filtered = getFilteredAccounts();
+        const countEl = document.getElementById('filteredCountText');
+        if (countEl) countEl.textContent = String(filtered.length);
+
+        if (filtered.length === 0) {
+            region.innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon"><i class="fa-solid fa-magnifying-glass"></i></div>
+                    <div style="font-size:15px;font-weight:800;margin-bottom:5px;">Không tìm thấy tài khoản phù hợp</div>
+                    <div style="font-size:13px;color:var(--text-secondary);margin-bottom:14px;">Thử đổi từ khóa tìm kiếm hoặc chọn phạm vi "Tất cả 6 bảng".</div>
+                    ${
+                        hasActiveFilters() || state.activeSheet !== 'ALL'
+                            ? `<button type="button" id="emptyResetBtn" class="btn btn-sm btn-primary"><i class="fa-solid fa-rotate-left"></i><span>Hiển thị tất cả tài khoản</span></button>`
+                            : ''
+                    }
+                </div>
+            `;
+            document.getElementById('emptyResetBtn')?.addEventListener('click', () => {
+                state.activeSheet = 'ALL';
+                resetAllFilters();
+            });
+            return;
+        }
+
+        if (state.settings.viewMode === 'cards') {
+            renderCardsView(region, filtered);
+        } else {
+            renderTableView(region, filtered);
+        }
+    }
+
+    function renderTableView(region, items) {
+        const allSelected = items.length > 0 && items.every((a) => state.selectedIds.has(a._id));
+
+        const rowsHtml = items
+            .map((acc) => {
+                const isSelected = state.selectedIds.has(acc._id) || state.inspectedId === acc._id;
+                const isChecked = state.selectedIds.has(acc._id);
+                const fwd = getForwardStatus(acc.email);
+                const fwdPill =
+                    fwd && fwd.hasMail
+                        ? `<span class="pill-tag fwd-ok" title="Email đã xác nhận chuyển tiếp về tino.hohr@gmail.com"><i class="fa-solid fa-check"></i>Fwd</span>`
+                        : `<span class="pill-tag" title="Chưa xác nhận Forward Mail">Chưa Fwd</span>`;
+
+                const revEmail = state.revealedMap.get(`${acc._id}:passEmail`);
+                const revTt = state.revealedMap.get(`${acc._id}:passTiktok`);
+
+                return `
+                    <tr class="${isSelected ? 'is-selected' : ''}" data-row-id="${escapeHtml(acc._id)}">
+                        <td style="width:42px;text-align:center;" data-stop-row>
+                            <input type="checkbox" class="vault-check" data-action="toggle-select" data-id="${escapeHtml(acc._id)}" ${isChecked ? 'checked' : ''} aria-label="Chọn ${escapeHtml(acc.tenIdol)}">
+                        </td>
+                        <td style="width:22%;">
+                            <div class="idol-primary">
+                                <span class="idol-name-text" title="${escapeHtml(acc.tenIdol)}">${escapeHtml(acc.tenIdol)}</span>
+                            </div>
+                            <div class="idol-meta-row">
+                                <span class="pill-tag">${escapeHtml(acc.team)}</span>
+                                ${state.activeSheet === 'ALL' ? `<span class="pill-tag sheet-pill">${escapeHtml(acc._sheet)}</span>` : ''}
+                                ${acc.tiktokId ? `<span class="mono" style="font-size:11px;color:var(--text-muted);">@${escapeHtml(acc.tiktokId.replace(/^@/, ''))}</span>` : ''}
+                            </div>
+                        </td>
+                        <td style="width:24%;" data-stop-row>
+                            <div class="email-cell-wrap">
+                                ${
+                                    acc.email
+                                        ? `<button type="button" class="copy-chip" data-action="copy-field" data-field="email" data-id="${escapeHtml(acc._id)}" title="Bấm để sao chép Email">
+                                                <span class="copy-chip-text mono">${escapeHtml(acc.email)}</span>
+                                                <i class="fa-regular fa-copy copy-chip-icon"></i>
+                                           </button>`
+                                        : `<span style="font-size:12px;color:var(--text-muted);">—</span>`
+                                }
+                                <div class="email-actions-row">
+                                    ${buildMailOtpButtonHtml(acc)}
+                                    ${fwdPill}
+                                </div>
+                            </div>
+                        </td>
+                        <td style="width:20%;" data-stop-row>
+                            <div class="secret-inline-group">
+                                ${buildMiniSecretRow(acc, 'passTiktok', 'TikTok', revTt)}
+                                ${buildMiniSecretRow(acc, 'passEmail', 'Email', revEmail)}
+                            </div>
+                        </td>
+                        <td style="width:18%;">
+                            ${buildDeviceChipsHtml(acc, 2)}
+                        </td>
+                        <td style="width:16%;" data-stop-row>
+                            ${buildTotpWidgetHtml(acc)}
+                        </td>
+                    </tr>
+                `;
+            })
+            .join('');
+
+        region.innerHTML = `
+            <div class="vault-table-wrap">
+                <table class="vault-table">
+                    <thead>
+                        <tr>
+                            <th style="width:42px;text-align:center;">
+                                <input type="checkbox" id="tableSelectAll" class="vault-check" ${allSelected ? 'checked' : ''} aria-label="Chọn tất cả dòng đang hiển thị">
+                            </th>
+                            <th style="width:22%;">Idol / Team</th>
+                            <th style="width:24%;">Email &amp; OTP Mail</th>
+                            <th style="width:20%;">Mật khẩu (Ẩn/Copy)</th>
+                            <th style="width:18%;">Thiết bị đăng nhập</th>
+                            <th style="width:16%;">Live 2FA OTP</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            </div>
+        `;
+
+        document.getElementById('tableSelectAll')?.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                items.forEach((a) => state.selectedIds.add(a._id));
+            } else {
+                items.forEach((a) => state.selectedIds.delete(a._id));
+            }
+            renderDataRegion();
+            updateBatchBar();
+        });
+
+        bindDataRegionEvents(region);
+    }
+
+    function buildMiniSecretRow(acc, field, label, isRevealed) {
+        const val = acc[field];
+        if (!val) {
+            return `
+                <div class="secret-mini-row" style="opacity:0.55;">
+                    <span class="secret-mini-tag">${label}</span>
+                    <span class="secret-mini-val">—</span>
+                </div>
+            `;
+        }
+        return `
+            <div class="secret-mini-row">
+                <span class="secret-mini-tag">${label}</span>
+                <span class="secret-mini-val ${isRevealed ? '' : 'masked'}">${isRevealed ? escapeHtml(val) : '••••••••'}</span>
+                <button type="button" class="mini-icon-btn" data-action="toggle-reveal" data-field="${field}" data-id="${escapeHtml(acc._id)}" title="${isRevealed ? 'Ẩn mật khẩu' : 'Hiện mật khẩu (tự ẩn sau 15s)'}">
+                    <i class="fa-regular ${isRevealed ? 'fa-eye-slash' : 'fa-eye'}"></i>
+                </button>
+                <button type="button" class="mini-icon-btn" data-action="copy-field" data-field="${field}" data-id="${escapeHtml(acc._id)}" title="Sao chép ${label}">
+                    <i class="fa-regular fa-copy"></i>
+                </button>
+            </div>
+        `;
+    }
+
+    function renderCardsView(region, items) {
+        const cardsHtml = items
+            .map((acc) => {
+                const isSelected = state.selectedIds.has(acc._id) || state.inspectedId === acc._id;
+                const isChecked = state.selectedIds.has(acc._id);
+                const fwd = getForwardStatus(acc.email);
+                const revTt = state.revealedMap.get(`${acc._id}:passTiktok`);
+
+                return `
+                    <article class="vault-card ${isSelected ? 'is-selected' : ''}" data-row-id="${escapeHtml(acc._id)}">
+                        <div class="vault-card-head">
+                            <div style="min-width:0;flex:1;">
+                                <div class="idol-primary">
+                                    <span class="idol-name-text">${escapeHtml(acc.tenIdol)}</span>
+                                </div>
+                                <div class="idol-meta-row">
+                                    <span class="pill-tag">${escapeHtml(acc.team)}</span>
+                                    <span class="pill-tag sheet-pill">${escapeHtml(acc._sheet)}</span>
+                                    ${fwd && fwd.hasMail ? `<span class="pill-tag fwd-ok"><i class="fa-solid fa-check"></i>Fwd</span>` : ''}
+                                </div>
+                            </div>
+                            <div data-stop-row>
+                                <input type="checkbox" class="vault-check" data-action="toggle-select" data-id="${escapeHtml(acc._id)}" ${isChecked ? 'checked' : ''} aria-label="Chọn ${escapeHtml(acc.tenIdol)}">
+                            </div>
+                        </div>
+
+                        <div class="vault-card-otp-box" data-stop-row>
+                            <div>
+                                <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);margin-bottom:5px;">Mã Live 2FA</div>
+                                ${buildTotpWidgetHtml(acc)}
+                            </div>
+                            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+                                ${buildMailOtpButtonHtml(acc)}
+                            </div>
+                        </div>
+
+                        <div style="display:flex;flex-direction:column;gap:6px;" data-stop-row>
+                            ${
+                                acc.email
+                                    ? `<button type="button" class="copy-chip" style="width:100%;" data-action="copy-field" data-field="email" data-id="${escapeHtml(acc._id)}">
+                                            <span class="copy-chip-text mono">${escapeHtml(acc.email)}</span>
+                                            <i class="fa-regular fa-copy copy-chip-icon"></i>
+                                       </button>`
+                                    : ''
+                            }
+                            ${buildMiniSecretRow(acc, 'passTiktok', 'TikTok', revTt)}
+                        </div>
+
+                        <div class="vault-card-footer">
+                            <div style="flex:1;min-width:0;">${buildDeviceChipsHtml(acc, 2)}</div>
+                            <button type="button" class="btn btn-sm" data-action="open-inspector" data-id="${escapeHtml(acc._id)}" data-stop-row>
+                                <span>Chi tiết</span>
+                                <i class="fa-solid fa-chevron-right" style="font-size:10px;"></i>
+                            </button>
+                        </div>
+                    </article>
+                `;
+            })
+            .join('');
+
+        region.innerHTML = `<div class="vault-cards-grid">${cardsHtml}</div>`;
+        bindDataRegionEvents(region);
+    }
+
+    function bindDataRegionEvents(region) {
+        region.querySelectorAll('[data-row-id]').forEach((row) => {
+            row.addEventListener('click', (e) => {
+                if (e.target.closest('[data-stop-row]')) return;
+                const id = row.getAttribute('data-row-id');
+                if (id) openInspector(id);
+            });
+        });
+
+        region.querySelectorAll('[data-action]').forEach((el) => {
+            el.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const action = el.getAttribute('data-action');
+                const id = el.getAttribute('data-id');
+                const acc = state.accounts.find((a) => a._id === id);
+                if (!acc) return;
+
+                if (action === 'toggle-select') {
+                    if (state.selectedIds.has(id)) state.selectedIds.delete(id);
+                    else state.selectedIds.add(id);
+                    updateBatchBar();
+                    el.closest('[data-row-id]')?.classList.toggle('is-selected', state.selectedIds.has(id));
+                } else if (action === 'open-inspector') {
+                    openInspector(id);
+                } else if (action === 'copy-field') {
+                    const field = el.getAttribute('data-field');
+                    const labelMap = {
+                        email: `Email (${acc.tenIdol})`,
+                        passEmail: `Mật khẩu Email (${acc.tenIdol})`,
+                        passTiktok: `Mật khẩu TikTok (${acc.tenIdol})`,
+                        tiktokId: `TikTok ID (${acc.tenIdol})`
+                    };
+                    copySensitive(acc[field], labelMap[field] || field, field !== 'email' && field !== 'tiktokId');
+                } else if (action === 'toggle-reveal') {
+                    const field = el.getAttribute('data-field');
+                    toggleSecretReveal(id, field);
+                } else if (action === 'copy-totp') {
+                    const code = TotpEngine.generate(acc.key2fa, 0);
+                    if (code) copySensitive(code, `Mã 2FA (${acc.tenIdol})`, true);
+                } else if (action === 'fetch-mail-otp') {
+                    fetchEmailOtpForAccount(acc);
+                } else if (action === 'copy-mail-otp') {
+                    const st = state.emailOtpState[acc.email.toLowerCase()];
+                    if (st && st.code) copySensitive(st.code, `Mã OTP Email (${acc.tenIdol})`, true);
+                }
+            });
+        });
+    }
+
+    function toggleSecretReveal(accountId, field) {
+        touchActivity();
+        const key = `${accountId}:${field}`;
+        if (state.revealedMap.get(key)) {
+            state.revealedMap.delete(key);
+            if (revealTimers.has(key)) {
+                clearTimeout(revealTimers.get(key));
+                revealTimers.delete(key);
+            }
+        } else {
+            state.revealedMap.set(key, true);
+            const acc = state.accounts.find((a) => a._id === accountId);
+            addAuditLog('REVEAL_SECRET', `Hiển thị ${field}`, acc ? `${acc.tenIdol} (${acc.email})` : '');
+            if (revealTimers.has(key)) clearTimeout(revealTimers.get(key));
+            revealTimers.set(
+                key,
+                setTimeout(() => {
+                    state.revealedMap.delete(key);
+                    revealTimers.delete(key);
+                    renderDataRegion();
+                    if (state.activeDrawer === 'inspector' && state.inspectedId === accountId) {
+                        renderInspectorContent();
+                    }
+                }, SECRET_AUTO_HIDE_MS)
+            );
+        }
+        renderDataRegion();
+        if (state.activeDrawer === 'inspector' && state.inspectedId === accountId) {
+            renderInspectorContent();
+        }
+    }
+
+    function updateLiveTotpElements() {
+        const rem = TotpEngine.getRemainingSeconds();
+        const urgency = rem <= 4 ? 'urgent' : rem <= 8 ? 'warn' : '';
+        const circ = 62.83;
+        const offset = (circ * (1 - rem / 30)).toFixed(2);
+
+        document.querySelectorAll('[data-totp-key]').forEach((widget) => {
+            const key = widget.getAttribute('data-totp-key');
+            const code = TotpEngine.generate(key, 0);
+            const digitsEl = widget.querySelector('[data-totp-digits]');
+            const secEl = widget.querySelector('[data-totp-sec]');
+            const circleEl = widget.querySelector('[data-totp-circle]');
+            if (digitsEl) digitsEl.textContent = TotpEngine.formatDigits(code);
+            if (secEl) secEl.textContent = String(rem);
+            if (circleEl) circleEl.setAttribute('stroke-dashoffset', offset);
+            widget.classList.remove('warn', 'urgent');
+            if (urgency) widget.classList.add(urgency);
+        });
+
+        const nextEl = document.getElementById('inspNextTotpDigits');
+        if (nextEl && state.inspectedId) {
+            const acc = state.accounts.find((a) => a._id === state.inspectedId);
+            if (acc && acc._has2fa) {
+                const nextCode = TotpEngine.generate(acc.key2fa, 1);
+                nextEl.textContent = TotpEngine.formatDigits(nextCode);
+            }
+        }
+    }
+
+    // =========================================================================
+    // 16. LẤY MÃ OTP EMAIL TỰ ĐỘNG (POLLING THÔNG MINH)
+    // =========================================================================
+    function loadOtpHistory() {
+        try {
+            return JSON.parse(localStorage.getItem(STORAGE_KEYS.OTP_HISTORY) || '{}') || {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function saveOtpHistoryEntry(email, code) {
+        const key = String(email || '').trim().toLowerCase();
+        if (!key || !code) return;
+        const hist = loadOtpHistory();
+        const arr = Array.isArray(hist[key]) ? hist[key] : [];
+        if (arr[0] && arr[0].code === code) return;
+        arr.unshift({ code, time: Date.now() });
+        hist[key] = arr.slice(0, 8);
+        try {
+            localStorage.setItem(STORAGE_KEYS.OTP_HISTORY, JSON.stringify(hist));
+        } catch (_) {}
+    }
+
+    function cancelAllMailPolls() {
+        activeMailPolls.forEach((poll) => {
+            poll.cancelled = true;
+            if (poll.timerId) clearTimeout(poll.timerId);
+        });
+        activeMailPolls.clear();
+    }
+
+    async function fetchEmailOtpForAccount(acc, { pollForNew = true } = {}) {
+        if (!acc || !acc.email) {
+            showToast('Tài khoản này chưa có địa chỉ Email.', 'warning');
+            return;
+        }
+        touchActivity();
+        const key = acc.email.toLowerCase();
+
+        // Hủy poll cũ của email này nếu đang chạy
+        const prevPoll = activeMailPolls.get(key);
+        if (prevPoll) {
+            prevPoll.cancelled = true;
+            if (prevPoll.timerId) clearTimeout(prevPoll.timerId);
+            activeMailPolls.delete(key);
+        }
+
+        const previousCode = state.emailOtpState[key]?.code || '';
+        state.emailOtpState[key] = { loading: true, code: previousCode, message: 'Đang kiểm tra hộp thư...' };
+        renderDataRegion();
+        if (state.activeDrawer === 'inspector' && state.inspectedId === acc._id) {
+            renderInspectorContent();
+        }
+
+        const pollState = { cancelled: false, timerId: null, attempts: 0 };
+        activeMailPolls.set(key, pollState);
+        addAuditLog('FETCH_MAIL_OTP', `Yêu cầu lấy mã Email`, `${acc.tenIdol} (${acc.email})`);
+
+        const runAttempt = async () => {
+            if (pollState.cancelled || !vaultSessionToken) return;
+            pollState.attempts += 1;
+
+            try {
+                const code = await callProxy('getEmailVerificationCode', { targetEmail: acc.email });
+                if (pollState.cancelled) return;
+
+                if (code && String(code).trim()) {
+                    const cleanCode = String(code).trim();
+                    state.emailOtpState[key] = {
+                        loading: false,
+                        code: cleanCode,
+                        updatedAt: Date.now(),
+                        message: 'Đã tìm thấy mã xác thực mới nhất'
+                    };
+                    // Cập nhật luôn trạng thái Forward là đã có mail
+                    state.forwardCache[key] = { hasMail: true, code: cleanCode, checkedAt: Date.now() };
+                    persistForwardCache();
+                    saveOtpHistoryEntry(acc.email, cleanCode);
+                    activeMailPolls.delete(key);
+
+                    copySensitive(cleanCode, `Mã OTP Email (${acc.tenIdol})`, true);
+                    renderAll();
+                    return;
+                }
+
+                // Nếu chưa thấy mã và còn lượt polling (tối đa 8 lần ~ 28 giây)
+                if (pollForNew && pollState.attempts < 8) {
+                    state.emailOtpState[key] = {
+                        loading: true,
+                        code: previousCode,
+                        message: `Đang đợi mã về hộp thư... (lần ${pollState.attempts}/8)`
+                    };
+                    if (state.activeDrawer === 'inspector' && state.inspectedId === acc._id) {
+                        renderInspectorContent();
+                    }
+                    pollState.timerId = setTimeout(runAttempt, 3500);
+                } else {
+                    state.emailOtpState[key] = {
+                        loading: false,
+                        code: previousCode,
+                        message: 'Chưa thấy mã OTP mới trong 24 giờ qua.'
+                    };
+                    activeMailPolls.delete(key);
+                    showToast(`Chưa thấy mã OTP gửi tới ${acc.email}.`, 'warning', 3200);
+                    renderDataRegion();
+                    if (state.activeDrawer === 'inspector' && state.inspectedId === acc._id) {
+                        renderInspectorContent();
+                    }
+                }
+            } catch (err) {
+                state.emailOtpState[key] = {
+                    loading: false,
+                    code: previousCode,
+                    message: err.message || 'Lỗi khi đọc hộp thư.'
+                };
+                activeMailPolls.delete(key);
+                showToast(err.message || 'Không thể lấy mã Email.', 'error');
+                renderDataRegion();
+                if (state.activeDrawer === 'inspector' && state.inspectedId === acc._id) {
+                    renderInspectorContent();
+                }
+            }
+        };
+
+        runAttempt();
+    }
+
+    // =========================================================================
+    // 17. INSPECTOR DRAWER (CHI TIẾT TÀI KHOẢN & QUẢN LÝ THIẾT BỊ INLINE)
+    // =========================================================================
+    function openDrawer(kind) {
+        closeAllDrawers(true);
+        state.activeDrawer = kind;
+        document.getElementById('drawerBackdrop')?.classList.add('open');
+        const map = {
+            inspector: 'inspectorDrawer',
+            forward: 'forwardDrawer',
+            utility: 'utilityDrawer'
+        };
+        const panel = document.getElementById(map[kind]);
+        if (panel) panel.classList.add('open');
+    }
+
+    function closeAllDrawers(silent = false) {
+        state.activeDrawer = null;
+        if (!silent) state.inspectedId = null;
+        document.getElementById('drawerBackdrop')?.classList.remove('open');
+        ['inspectorDrawer', 'forwardDrawer', 'utilityDrawer'].forEach((id) => {
+            document.getElementById(id)?.classList.remove('open');
+        });
+        if (!silent) renderDataRegion();
+    }
+
+    function openInspector(accountId) {
+        const acc = state.accounts.find((a) => a._id === accountId);
+        if (!acc) return;
+        touchActivity();
+        state.inspectedId = accountId;
+        state.inspectedDraftDevices = acc._devices.map((d) => splitDeviceRoleAndName(d));
+        openDrawer('inspector');
+        renderInspectorContent();
+        renderDataRegion();
+    }
+
+    function renderInspectorContent() {
+        const acc = state.accounts.find((a) => a._id === state.inspectedId);
+        if (!acc) return;
+
+        const titleEl = document.getElementById('inspTitle');
+        const subEl = document.getElementById('inspSubtitle');
+        const body = document.getElementById('inspectorBody');
+        if (titleEl) titleEl.textContent = acc.tenIdol;
+        if (subEl) subEl.textContent = `${acc._sheet} • ${acc.team}${acc.tiktokId ? ' • @' + acc.tiktokId.replace(/^@/, '') : ''}`;
+        if (!body) return;
+
+        const rem = TotpEngine.getRemainingSeconds();
+        const codeNow = acc._has2fa ? TotpEngine.generate(acc.key2fa, 0) : null;
+        const codeNext = acc._has2fa ? TotpEngine.generate(acc.key2fa, 1) : null;
+        const urgency = rem <= 4 ? 'urgent' : rem <= 8 ? 'warn' : '';
+        const circ = 62.83;
+        const offset = (circ * (1 - rem / 30)).toFixed(2);
+
+        const revKey = state.revealedMap.get(`${acc._id}:key2fa`);
+        const revEmailPass = state.revealedMap.get(`${acc._id}:passEmail`);
+        const revTtPass = state.revealedMap.get(`${acc._id}:passTiktok`);
+
+        const emailKey = acc.email.toLowerCase();
+        const mailSt = state.emailOtpState[emailKey];
+        const fwdSt = getForwardStatus(acc.email);
+        const otpHist = (loadOtpHistory()[emailKey] || []).slice(0, 4);
+
+        const draftRowsHtml = state.inspectedDraftDevices.length
+            ? state.inspectedDraftDevices
+                  .map(
+                      (entry, idx) => `
+                <div class="dev-edit-row" data-dev-idx="${idx}">
+                    <div class="dev-edit-top">
+                        <button type="button" class="cd-trigger" style="height:34px;max-width:128px;flex-shrink:0;" data-dev-pick-role="${idx}" title="Chọn người giữ máy">
+                            <span class="cd-trigger-label">${escapeHtml(entry.role || 'Vai trò...')}</span>
+                            <i class="fa-solid fa-chevron-down cd-trigger-chevron"></i>
+                        </button>
+                        <input type="text" class="dev-text-input" data-dev-name-input="${idx}" value="${escapeHtml(entry.device)}" placeholder="Tên thiết bị (VD: iPhone 15 Pro Max)">
+                        <button type="button" class="btn btn-icon btn-sm" data-dev-pick-model="${idx}" title="Chọn từ danh sách thiết bị">
+                            <i class="fa-solid fa-list"></i>
+                        </button>
+                    </div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <button type="button" class="btn btn-sm ${entry.isTemp ? 'btn-warning-soft' : ''}" data-dev-toggle-temp="${idx}">
+                            <i class="fa-solid fa-clock"></i>
+                            <span>${entry.isTemp ? 'Đang gắn [TẠM] (24h)' : 'Đánh dấu [TẠM]'}</span>
+                        </button>
+                        <button type="button" class="btn btn-sm btn-danger-soft" data-dev-remove="${idx}" title="Xóa thiết bị này">
+                            <i class="fa-solid fa-trash-can"></i>
+                            <span>Xóa</span>
+                        </button>
+                    </div>
+                </div>
+            `
+                  )
+                  .join('')
+            : `<div style="font-size:12.5px;color:var(--text-muted);text-align:center;padding:12px 8px;border:1px dashed var(--border-strong);border-radius:10px;">Chưa có thiết bị nào. Chọn nhanh bên dưới hoặc bấm Thêm máy.</div>`;
+
+        body.innerHTML = `
+            <!-- 1. LIVE 2FA AUTHENTICATOR -->
+            <div class="insp-section">
+                <div class="insp-section-head">
+                    <span class="insp-section-title"><i class="fa-solid fa-shield-halved" style="color:var(--accent);"></i>Mã xác thực 2FA (TOTP)</span>
+                    ${acc._has2fa ? `<span class="pill-tag fwd-ok">Đang hoạt động</span>` : `<span class="pill-tag fwd-missing">Thiếu Key 2FA</span>`}
+                </div>
+                ${
+                    acc._has2fa
+                        ? `
+                    <div class="insp-totp-hero ${urgency}" data-totp-key="${escapeHtml(acc.key2fa)}" id="inspTotpCopyBox" title="Bấm để sao chép mã 2FA">
+                        <div>
+                            <div class="insp-totp-digits" data-totp-digits>${TotpEngine.formatDigits(codeNow)}</div>
+                            <div class="insp-totp-next">Kế tiếp: <strong id="inspNextTotpDigits" class="mono">${TotpEngine.formatDigits(codeNext)}</strong></div>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:12px;">
+                            <span class="totp-ring" style="width:36px;height:36px;">
+                                <svg viewBox="0 0 24 24" style="width:36px;height:36px;">
+                                    <circle class="totp-ring-bg" cx="12" cy="12" r="10"></circle>
+                                    <circle class="totp-ring-fg" data-totp-circle cx="12" cy="12" r="10" stroke-dasharray="${circ}" stroke-dashoffset="${offset}"></circle>
+                                </svg>
+                                <span class="totp-ring-sec" data-totp-sec style="font-size:10.5px;">${rem}</span>
+                            </span>
+                        </div>
+                    </div>
+                    <div class="insp-field">
+                        <div class="insp-field-label">
+                            <span>Secret Key 2FA</span>
+                            <span style="font-size:10.5px;">Tự ẩn sau 15s</span>
+                        </div>
+                        <div class="insp-field-box">
+                            <span class="insp-field-val ${revKey ? '' : 'is-masked'}">${revKey ? escapeHtml(acc.key2fa) : '••••••••••••••••••••'}</span>
+                            <button type="button" class="mini-icon-btn" id="inspRevealKeyBtn" title="Hiện/Ẩn Secret Key"><i class="fa-regular ${revKey ? 'fa-eye-slash' : 'fa-eye'}"></i></button>
+                            <button type="button" class="mini-icon-btn" id="inspCopyKeyBtn" title="Copy Secret Key"><i class="fa-regular fa-copy"></i></button>
+                        </div>
+                    </div>
+                `
+                        : `<div style="font-size:12.5px;color:var(--text-secondary);">Tài khoản này chưa được cập nhật mã khóa 2FA trên Google Sheet <strong>Tkhoan</strong>.</div>`
+                }
+            </div>
+
+            <!-- 2. HỘP NHẬN OTP EMAIL -->
+            <div class="insp-section">
+                <div class="insp-section-head">
+                    <span class="insp-section-title"><i class="fa-solid fa-envelope-open-text" style="color:var(--info);"></i>OTP Email &amp; Forward</span>
+                    ${
+                        fwdSt && fwdSt.hasMail
+                            ? `<span class="pill-tag fwd-ok"><i class="fa-solid fa-check"></i>Đã Forward</span>`
+                            : `<span class="pill-tag">Chưa xác nhận</span>`
+                    }
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm btn-primary" id="inspFetchMailBtn" ${!acc.email ? 'disabled' : ''}>
+                        <i class="fa-solid ${mailSt && mailSt.loading ? 'fa-spinner fa-spin' : 'fa-bolt'}"></i>
+                        <span>${mailSt && mailSt.loading ? 'Đang quét hộp thư...' : 'Lấy mã Email ngay'}</span>
+                    </button>
+                    <button type="button" class="btn btn-sm" id="inspCheckFwdBtn" ${!acc.email ? 'disabled' : ''}>
+                        <i class="fa-solid fa-envelope-circle-check"></i>
+                        <span>Kiểm tra Forward</span>
+                    </button>
+                </div>
+                ${
+                    mailSt && (mailSt.code || mailSt.message)
+                        ? `
+                    <div class="insp-field-box" style="border-color:${mailSt.code ? 'var(--accent-border)' : 'var(--border-subtle)'};">
+                        <div style="min-width:0;flex:1;">
+                            ${mailSt.code ? `<div class="mono" style="font-size:18px;font-weight:800;color:var(--accent);letter-spacing:0.1em;">${escapeHtml(mailSt.code)}</div>` : ''}
+                            <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${escapeHtml(mailSt.message || '')}</div>
+                        </div>
+                        ${mailSt.code ? `<button type="button" class="btn btn-sm" id="inspCopyMailCodeBtn"><i class="fa-regular fa-copy"></i><span>Copy</span></button>` : ''}
+                    </div>
+                `
+                        : ''
+                }
+                ${
+                    otpHist.length
+                        ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--text-muted);">
+                                <span>Gần đây:</span>
+                                ${otpHist.map((h) => `<button type="button" class="quick-pair-chip mono" data-copy-hist="${escapeHtml(h.code)}">${escapeHtml(h.code)}</button>`).join('')}
+                           </div>`
+                        : ''
+                }
+            </div>
+
+            <!-- 3. THÔNG TIN ĐĂNG NHẬP -->
+            <div class="insp-section">
+                <div class="insp-section-head">
+                    <span class="insp-section-title"><i class="fa-solid fa-id-card" style="color:var(--text-secondary);"></i>Thông tin đăng nhập</span>
+                    <span class="pill-tag">${escapeHtml(acc.daiLi)}</span>
+                </div>
+
+                ${buildInspCredentialField('Email đăng nhập', acc.email, 'email', true)}
+                ${buildInspCredentialField('Mật khẩu TikTok', acc.passTiktok, 'passTiktok', revTtPass, true)}
+                ${buildInspCredentialField('Mật khẩu Email', acc.passEmail, 'passEmail', revEmailPass, true)}
+                ${acc.tiktokId ? buildInspCredentialField('TikTok ID', acc.tiktokId, 'tiktokId', true) : ''}
+            </div>
+
+            <!-- 4. QUẢN LÝ THIẾT BỊ ĐĂNG NHẬP -->
+            <div class="insp-section">
+                <div class="insp-section-head">
+                    <span class="insp-section-title"><i class="fa-solid fa-mobile-screen-button" style="color:var(--warning);"></i>Thiết bị đăng nhập (${state.inspectedDraftDevices.length})</span>
+                    <button type="button" class="btn btn-sm" id="inspAddDeviceBtn">
+                        <i class="fa-solid fa-plus"></i><span>Thêm máy</span>
+                    </button>
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                    ${draftRowsHtml}
+                </div>
+
+                <div>
+                    <div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">Thêm nhanh nhân sự thường dùng:</div>
+                    <div class="quick-pair-chips">
+                        ${QUICK_DEVICE_PAIRS.map(
+                            (p, idx) =>
+                                `<button type="button" class="quick-pair-chip" data-quick-pair="${idx}">+ ${escapeHtml(p.role)}: ${escapeHtml(p.device)}</button>`
+                        ).join('')}
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-primary" id="inspSaveDevicesBtn" ${state.isSavingDevices ? 'disabled' : ''}>
+                    <i class="fa-solid ${state.isSavingDevices ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}"></i>
+                    <span>${state.isSavingDevices ? 'Đang lưu lên Google Sheet...' : 'Lưu thiết bị vào Google Sheet'}</span>
+                </button>
+            </div>
+        `;
+
+        // Bind Inspector events
+        document.getElementById('inspTotpCopyBox')?.addEventListener('click', () => {
+            const c = TotpEngine.generate(acc.key2fa, 0);
+            if (c) copySensitive(c, `Mã 2FA (${acc.tenIdol})`, true);
+        });
+        document.getElementById('inspRevealKeyBtn')?.addEventListener('click', () => toggleSecretReveal(acc._id, 'key2fa'));
+        document.getElementById('inspCopyKeyBtn')?.addEventListener('click', () => copySensitive(acc.key2fa, `Secret Key 2FA (${acc.tenIdol})`, true));
+
+        document.getElementById('inspFetchMailBtn')?.addEventListener('click', () => fetchEmailOtpForAccount(acc));
+        document.getElementById('inspCopyMailCodeBtn')?.addEventListener('click', () => {
+            if (mailSt && mailSt.code) copySensitive(mailSt.code, `Mã OTP Email (${acc.tenIdol})`, true);
+        });
+        document.getElementById('inspCheckFwdBtn')?.addEventListener('click', () => checkSingleAccountForward(acc));
+
+        body.querySelectorAll('[data-copy-hist]').forEach((b) => {
+            b.addEventListener('click', () => copySensitive(b.getAttribute('data-copy-hist'), 'Mã OTP lịch sử', true));
+        });
+
+        body.querySelectorAll('[data-insp-reveal]').forEach((b) => {
+            b.addEventListener('click', () => toggleSecretReveal(acc._id, b.getAttribute('data-insp-reveal')));
+        });
+        body.querySelectorAll('[data-insp-copy]').forEach((b) => {
+            b.addEventListener('click', () => {
+                const field = b.getAttribute('data-insp-copy');
+                copySensitive(acc[field], `${field} (${acc.tenIdol})`, field !== 'email' && field !== 'tiktokId');
+            });
+        });
+
+        // Device Editor events
+        document.getElementById('inspAddDeviceBtn')?.addEventListener('click', () => {
+            state.inspectedDraftDevices.push({ role: '', device: '', isTemp: false });
+            renderInspectorContent();
+        });
+
+        body.querySelectorAll('[data-dev-name-input]').forEach((inp) => {
+            inp.addEventListener('input', (e) => {
+                const idx = Number(inp.getAttribute('data-dev-name-input'));
+                if (state.inspectedDraftDevices[idx]) {
+                    state.inspectedDraftDevices[idx].device = e.target.value;
+                }
+            });
+        });
+
+        body.querySelectorAll('[data-dev-pick-role]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const idx = Number(btn.getAttribute('data-dev-pick-role'));
+                const opts = [
+                    { value: '', label: 'Không ghi tên người giữ' },
+                    ...STAFF_ROLE_SUGGESTIONS.map((r) => ({ value: r, label: r, dot: '#0ea5e9' }))
+                ];
+                openCustomDropdown({
+                    triggerEl: btn,
+                    title: 'Chọn người giữ máy',
+                    options: opts,
+                    selectedValue: state.inspectedDraftDevices[idx]?.role || '',
+                    searchable: true,
+                    onSelect: (val) => {
+                        if (state.inspectedDraftDevices[idx]) {
+                            state.inspectedDraftDevices[idx].role = val;
+                            renderInspectorContent();
+                        }
+                    }
+                });
+            });
+        });
+
+        body.querySelectorAll('[data-dev-pick-model]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const idx = Number(btn.getAttribute('data-dev-pick-model'));
+                const opts = state.configDevices.map((d) => ({ value: d, label: d, icon: 'fa-mobile-screen' }));
+                openCustomDropdown({
+                    triggerEl: btn,
+                    title: 'Chọn mẫu thiết bị',
+                    options: opts,
+                    selectedValue: state.inspectedDraftDevices[idx]?.device || '',
+                    searchable: true,
+                    onSelect: (val) => {
+                        if (state.inspectedDraftDevices[idx]) {
+                            state.inspectedDraftDevices[idx].device = val;
+                            renderInspectorContent();
+                        }
+                    }
+                });
+            });
+        });
+
+        body.querySelectorAll('[data-dev-toggle-temp]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const idx = Number(btn.getAttribute('data-dev-toggle-temp'));
+                if (state.inspectedDraftDevices[idx]) {
+                    state.inspectedDraftDevices[idx].isTemp = !state.inspectedDraftDevices[idx].isTemp;
+                    renderInspectorContent();
+                }
+            });
+        });
+
+        body.querySelectorAll('[data-dev-remove]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const idx = Number(btn.getAttribute('data-dev-remove'));
+                state.inspectedDraftDevices.splice(idx, 1);
+                renderInspectorContent();
+            });
+        });
+
+        body.querySelectorAll('[data-quick-pair]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const p = QUICK_DEVICE_PAIRS[Number(btn.getAttribute('data-quick-pair'))];
+                if (!p) return;
+                state.inspectedDraftDevices.push({ role: p.role, device: p.device, isTemp: false });
+                renderInspectorContent();
+            });
+        });
+
+        document.getElementById('inspSaveDevicesBtn')?.addEventListener('click', () => saveInspectedDevices(acc));
+    }
+
+    function buildInspCredentialField(label, value, field, isVisible, isSecret = false) {
+        const displayVal = !value ? '—' : isVisible ? escapeHtml(value) : '••••••••••••';
+        return `
+            <div class="insp-field">
+                <div class="insp-field-label"><span>${escapeHtml(label)}</span></div>
+                <div class="insp-field-box">
+                    <span class="insp-field-val ${!isVisible && value ? 'is-masked' : ''}">${displayVal}</span>
+                    ${
+                        isSecret && value
+                            ? `<button type="button" class="mini-icon-btn" data-insp-reveal="${field}" title="Hiện/Ẩn"><i class="fa-regular ${isVisible ? 'fa-eye-slash' : 'fa-eye'}"></i></button>`
+                            : ''
+                    }
+                    ${
+                        value
+                            ? `<button type="button" class="mini-icon-btn" data-insp-copy="${field}" title="Sao chép"><i class="fa-regular fa-copy"></i></button>`
+                            : ''
+                    }
+                </div>
+            </div>
+        `;
+    }
+
+    async function saveInspectedDevices(acc) {
+        if (state.isSavingDevices) return;
+        touchActivity();
+        const formattedList = state.inspectedDraftDevices.map(formatDeviceEntry).filter(Boolean);
+        const newDeviceString = formattedList.join(', ');
+        const oldDevices = [...acc._devices];
+
+        state.isSavingDevices = true;
+        renderInspectorContent();
+
+        try {
+            await callProxy('updateDeviceToMasterSheet', {
+                targetEmail: acc.email,
+                targetTiktok: acc.tiktokId,
+                targetName: acc.tenIdol,
+                newDeviceString,
+                sheetName: acc._sheet
+            });
+
+            // Cập nhật dữ liệu cục bộ ngay lập tức
+            acc.thietBiIdol = newDeviceString;
+            acc.thietBiTroLi = '';
+            acc._devices = formattedList;
+            acc._hasTemp = formattedList.some((d) => isTempDeviceText(d));
+            acc._search = removeVietnameseTones(
+                [acc._sheet, acc.team, acc.tenIdol, acc.tiktokId, acc.email, acc.daiLi, formattedList.join(' ')].join(' ')
+            );
+
+            // Ghi log lên Google Sheet + cập nhật cảnh báo [TẠM] trên Firestore
+            callProxy('logDeviceAction', {
+                account: `${acc.tenIdol} (${acc.email || acc.tiktokId})`,
+                actionType: 'Cập nhật thiết bị (2FA Pro)',
+                device: newDeviceString || '(Đã xóa hết thiết bị)'
+            }).catch(() => {});
+
+            updateTempAlarmsAfterDeviceChange(acc, oldDevices, formattedList);
+
+            addAuditLog('UPDATE_DEVICE', `Cập nhật thiết bị cho ${acc.tenIdol}`, newDeviceString || 'Không có thiết bị');
+            showToast('Đã lưu danh sách thiết bị lên Google Sheet!', 'success');
+            renderAll();
+        } catch (err) {
+            showToast(err.message || 'Không thể lưu thiết bị lên Google Sheet.', 'error', 3600);
+        } finally {
+            state.isSavingDevices = false;
+            renderInspectorContent();
+        }
+    }
+
+    function updateTempAlarmsAfterDeviceChange(acc, oldDevices, newDevices) {
+        const deletedIds = loadDeletedTempAlarmIds();
+        const now = Date.now();
+        const todayVN = getTodayVN();
+
+        const newTempIds = new Set(
+            newDevices.filter(isTempDeviceText).map((d) => buildTempAlarmId(acc._sheet, acc.email, d))
+        );
+
+        // Xóa alarm cũ không còn tồn tại
+        const nextAlarms = state.tempAlarms.filter((a) => {
+            if (!a || !a.id) return false;
+            const sameAccount = a.sheetName === acc._sheet && String(a.email || '').toLowerCase() === acc.email.toLowerCase();
+            if (sameAccount && !newTempIds.has(a.id)) {
+                deletedIds[a.id] = now;
+                return false;
+            }
+            return true;
+        });
+
+        // Thêm alarm cho thiết bị [TẠM] mới
+        newDevices.filter(isTempDeviceText).forEach((dev) => {
+            const id = buildTempAlarmId(acc._sheet, acc.email, dev);
+            delete deletedIds[id];
+            if (!nextAlarms.some((a) => a.id === id)) {
+                nextAlarms.push({
+                    id,
+                    sheetName: acc._sheet,
+                    account: acc.tenIdol,
+                    email: acc.email,
+                    tiktokId: acc.tiktokId,
+                    device: dev,
+                    addedAt: now,
+                    dateAdded: todayVN,
+                    preExisting: false
+                });
+            }
+        });
+
+        saveTempAlarms(nextAlarms, { syncFirestore: true, deletedIds });
+    }
+
+    async function checkSingleAccountForward(acc) {
+        if (!acc || !acc.email) return;
+        touchActivity();
+        showToast(`Đang kiểm tra Forward cho ${acc.email}...`, 'info', 1800);
+        try {
+            const res = await callProxy('checkEmailForwardStatus', { targetEmail: acc.email });
+            const key = acc.email.toLowerCase();
+            state.forwardCache[key] = {
+                hasMail: Boolean(res && res.hasMail),
+                code: (res && res.code) || '',
+                subject: (res && res.subject) || '',
+                checkedAt: Date.now()
+            };
+            persistForwardCache();
+            if (res && res.hasMail) {
+                showToast(`${acc.email}: ĐÃ kết nối Forward (${res.code || 'OK'})`, 'success');
+            } else {
+                showToast(`${acc.email}: Chưa thấy mail chuyển tiếp về tino.hohr@gmail.com`, 'warning', 3200);
+            }
+            renderAll();
+        } catch (err) {
+            showToast(err.message || 'Lỗi kiểm tra Forward Mail.', 'error');
+        }
+    }
+
+    // =========================================================================
+    // 18. FORWARD MAIL AUDIT DRAWER (QUÉT HÀNG LOẠT)
+    // =========================================================================
+    function openForwardDrawer() {
+        touchActivity();
+        openDrawer('forward');
+        prepareForwardListFromScope();
+        renderForwardDrawer();
+    }
+
+    function getForwardScopeAccounts() {
+        const sc = state.forwardScan.scope;
+        let list = [];
+        if (sc === 'current') {
+            list = state.activeSheet === 'ALL' ? state.accounts : state.accounts.filter((a) => a._sheet === state.activeSheet);
+        } else if (sc === 'active') {
+            list = state.accounts.filter((a) => ACTIVE_SHEET_NAMES.includes(a._sheet));
+        } else {
+            list = state.accounts;
+        }
+        return list.filter((a) => a.email && a.email.includes('@'));
+    }
+
+    function prepareForwardListFromScope() {
+        const list = getForwardScopeAccounts();
+        state.forwardScan.results = list.map((acc) => {
+            const cached = getForwardStatus(acc.email);
+            return {
+                id: acc._id,
+                email: acc.email,
+                tenIdol: acc.tenIdol,
+                team: acc.team,
+                sheet: acc._sheet,
+                checked: Boolean(cached),
+                hasMail: Boolean(cached && cached.hasMail),
+                code: (cached && cached.code) || ''
+            };
+        });
+        state.forwardScan.total = state.forwardScan.results.length;
+        state.forwardScan.completed = state.forwardScan.results.filter((r) => r.checked).length;
+    }
+
+    async function startForwardBatchScan() {
+        if (state.forwardScan.running) return;
+        touchActivity();
+        prepareForwardListFromScope();
+        const items = state.forwardScan.results;
+        if (!items.length) {
+            showToast('Không có tài khoản email nào trong phạm vi đã chọn.', 'warning');
+            return;
+        }
+
+        state.forwardScan.running = true;
+        state.forwardScan.stopFlag = false;
+        state.forwardScan.completed = 0;
+        addAuditLog('FORWARD_SCAN', `Quét Forward Mail (${items.length} email)`, `Phạm vi: ${state.forwardScan.scope}`);
+        renderForwardDrawer();
+
+        const queue = [...items];
+        const concurrency = 4;
+
+        async function worker() {
+            while (queue.length > 0 && !state.forwardScan.stopFlag && vaultSessionToken) {
+                const item = queue.shift();
+                if (!item) break;
+                try {
+                    const res = await callProxy('checkEmailForwardStatus', { targetEmail: item.email });
+                    item.checked = true;
+                    item.hasMail = Boolean(res && res.hasMail);
+                    item.code = (res && res.code) || '';
+                    state.forwardCache[item.email.toLowerCase()] = {
+                        hasMail: item.hasMail,
+                        code: item.code,
+                        checkedAt: Date.now()
+                    };
+                } catch (_) {
+                    item.checked = true;
+                    item.hasMail = false;
+                }
+                state.forwardScan.completed += 1;
+                renderForwardDrawer();
+            }
+        }
+
+        await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+        persistForwardCache();
+        state.forwardScan.running = false;
+        renderAll();
+        renderForwardDrawer();
+        showToast(
+            state.forwardScan.stopFlag ? 'Đã dừng quét Forward Mail.' : `Hoàn tất kiểm tra ${state.forwardScan.completed} email.`,
+            state.forwardScan.stopFlag ? 'warning' : 'success'
+        );
+    }
+
+    function renderForwardDrawer() {
+        const body = document.getElementById('forwardBody');
+        if (!body) return;
+
+        const fs = state.forwardScan;
+        const total = fs.results.length;
+        const hasMailCount = fs.results.filter((r) => r.hasMail).length;
+        const noMailCount = total - hasMailCount;
+        const pct = total > 0 ? Math.round((fs.completed / total) * 100) : 0;
+
+        const q = removeVietnameseTones(fs.search);
+        const visible = fs.results.filter((r) => {
+            if (fs.filterTab === 'nomail' && r.hasMail) return false;
+            if (fs.filterTab === 'hasmail' && !r.hasMail) return false;
+            if (q && !removeVietnameseTones(`${r.tenIdol} ${r.email} ${r.team} ${r.sheet}`).includes(q)) return false;
+            return true;
+        });
+
+        body.innerHTML = `
+            <div class="insp-section">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                    <div class="segmented">
+                        <button type="button" class="segmented-btn ${fs.scope === 'current' ? 'active' : ''}" data-fwd-scope="current">Bảng này</button>
+                        <button type="button" class="segmented-btn ${fs.scope === 'active' ? 'active' : ''}" data-fwd-scope="active">5 bảng hoạt động</button>
+                        <button type="button" class="segmented-btn ${fs.scope === 'all' ? 'active' : ''}" data-fwd-scope="all">Tất cả (gồm Retire)</button>
+                    </div>
+                    <div style="display:flex;gap:8px;">
+                        ${
+                            fs.running
+                                ? `<button type="button" class="btn btn-sm btn-danger-soft" id="fwdStopBtn"><i class="fa-solid fa-stop"></i><span>Dừng quét</span></button>`
+                                : `<button type="button" class="btn btn-sm btn-primary" id="fwdStartBtn"><i class="fa-solid fa-play"></i><span>Bắt đầu quét (${total})</span></button>`
+                        }
+                    </div>
+                </div>
+                ${
+                    fs.running || fs.completed > 0
+                        ? `
+                    <div>
+                        <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:6px;color:var(--text-secondary);">
+                            <span>${fs.running ? 'Đang kiểm tra hộp thư...' : 'Tiến độ kiểm tra'} (${fs.completed}/${total})</span>
+                            <strong class="mono" style="color:var(--accent);">${pct}%</strong>
+                        </div>
+                        <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
+                    </div>
+                `
+                        : ''
+                }
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+                <div class="metric-tile" style="padding:11px 12px;">
+                    <div><div class="metric-label">Tổng</div><div class="metric-value" style="font-size:18px;">${total}</div></div>
+                </div>
+                <div class="metric-tile" style="padding:11px 12px;">
+                    <div><div class="metric-label" style="color:var(--accent);">Đã Forward</div><div class="metric-value" style="font-size:18px;color:var(--accent);">${hasMailCount}</div></div>
+                </div>
+                <div class="metric-tile" style="padding:11px 12px;">
+                    <div><div class="metric-label" style="color:var(--danger);">Chưa có</div><div class="metric-value" style="font-size:18px;color:var(--danger);">${noMailCount}</div></div>
+                </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <div class="segmented">
+                    <button type="button" class="segmented-btn ${fs.filterTab === 'nomail' ? 'active' : ''}" data-fwd-tab="nomail">Chưa có (${noMailCount})</button>
+                    <button type="button" class="segmented-btn ${fs.filterTab === 'hasmail' ? 'active' : ''}" data-fwd-tab="hasmail">Đã có (${hasMailCount})</button>
+                    <button type="button" class="segmented-btn ${fs.filterTab === 'all' ? 'active' : ''}" data-fwd-tab="all">Tất cả (${total})</button>
+                </div>
+                <input type="text" id="fwdSearchInput" class="dev-text-input" style="max-width:210px;" value="${escapeHtml(fs.search)}" placeholder="Lọc Idol / Email...">
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                ${
+                    visible.length
+                        ? visible
+                              .map(
+                                  (r) => `
+                        <div class="audit-item">
+                            <div style="min-width:0;flex:1;">
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                    <strong>${escapeHtml(r.tenIdol)}</strong>
+                                    <span class="pill-tag sheet-pill">${escapeHtml(r.sheet)}</span>
+                                    <span class="pill-tag ${r.hasMail ? 'fwd-ok' : 'fwd-missing'}">${r.hasMail ? 'Đã Forward' : 'Chưa có mail'}</span>
+                                </div>
+                                <div class="mono" style="font-size:12px;color:var(--text-secondary);margin-top:4px;word-break:break-all;">${escapeHtml(r.email)}</div>
+                            </div>
+                            <button type="button" class="btn btn-icon btn-sm" data-fwd-recheck="${escapeHtml(r.email)}" title="Kiểm tra lại email này">
+                                <i class="fa-solid fa-rotate"></i>
+                            </button>
+                        </div>
+                    `
+                              )
+                              .join('')
+                        : `<div style="text-align:center;padding:28px 12px;color:var(--text-muted);font-size:13px;">Không có mục nào trong danh sách lọc.</div>`
+                }
+            </div>
+        `;
+
+        body.querySelectorAll('[data-fwd-scope]').forEach((b) => {
+            b.addEventListener('click', () => {
+                if (state.forwardScan.running) return;
+                state.forwardScan.scope = b.getAttribute('data-fwd-scope');
+                prepareForwardListFromScope();
+                renderForwardDrawer();
+            });
+        });
+        body.querySelectorAll('[data-fwd-tab]').forEach((b) => {
+            b.addEventListener('click', () => {
+                state.forwardScan.filterTab = b.getAttribute('data-fwd-tab');
+                renderForwardDrawer();
+            });
+        });
+        document.getElementById('fwdStartBtn')?.addEventListener('click', startForwardBatchScan);
+        document.getElementById('fwdStopBtn')?.addEventListener('click', () => {
+            state.forwardScan.stopFlag = true;
+        });
+        const sInp = document.getElementById('fwdSearchInput');
+        sInp?.addEventListener('input', (e) => {
+            state.forwardScan.search = e.target.value;
+            renderForwardDrawer();
+            const again = document.getElementById('fwdSearchInput');
+            if (again) {
+                again.focus();
+                again.setSelectionRange(again.value.length, again.value.length);
+            }
+        });
+        body.querySelectorAll('[data-fwd-recheck]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const email = btn.getAttribute('data-fwd-recheck');
+                const acc = state.accounts.find((a) => a.email.toLowerCase() === email.toLowerCase());
+                if (acc) {
+                    await checkSingleAccountForward(acc);
+                    prepareForwardListFromScope();
+                    renderForwardDrawer();
+                }
+            });
+        });
+    }
+
+    // =========================================================================
+    // 19. UTILITY DRAWER: QUÉT TRÙNG LẶP / THIẾT BỊ [TẠM] / NHẬT KÝ BẢO MẬT
+    // =========================================================================
+    function openUtilityDrawer(mode) {
+        touchActivity();
+        state.utilityMode = mode;
+        openDrawer('utility');
+        renderUtilityDrawer();
+    }
+
+    function renderUtilityDrawer() {
+        const titleEl = document.getElementById('utilityTitle');
+        const subEl = document.getElementById('utilitySubtitle');
+        const body = document.getElementById('utilityBody');
+        const footerLeft = document.getElementById('utilityFooterLeft');
+        if (!body) return;
+        if (footerLeft) footerLeft.innerHTML = '';
+
+        if (state.utilityMode === 'duplicates') {
+            if (titleEl) titleEl.textContent = 'Quét Trùng Lặp Dữ Liệu';
+            if (subEl) subEl.textContent = 'Kiểm tra trùng Email & TikTok ID xuyên suốt 6 bảng';
+
+            const emailMap = new Map();
+            const tiktokMap = new Map();
+            state.accounts.forEach((acc) => {
+                if (acc.email) {
+                    const k = acc.email.toLowerCase();
+                    if (!emailMap.has(k)) emailMap.set(k, []);
+                    emailMap.get(k).push(acc);
+                }
+                if (acc.tiktokId) {
+                    const k = acc.tiktokId.replace(/^@/, '').toLowerCase();
+                    if (k) {
+                        if (!tiktokMap.has(k)) tiktokMap.set(k, []);
+                        tiktokMap.get(k).push(acc);
+                    }
+                }
+            });
+
+            const dupEmails = Array.from(emailMap.entries()).filter(([, arr]) => arr.length > 1);
+            const dupTiktoks = Array.from(tiktokMap.entries()).filter(([, arr]) => arr.length > 1);
+
+            if (!dupEmails.length && !dupTiktoks.length) {
+                body.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon" style="color:var(--accent);background:var(--accent-soft);border-color:var(--accent-border);">
+                            <i class="fa-solid fa-circle-check"></i>
+                        </div>
+                        <div style="font-size:15px;font-weight:800;margin-bottom:5px;">Dữ liệu sạch 100%</div>
+                        <div style="font-size:13px;color:var(--text-secondary);">Không phát hiện Email hoặc TikTok ID nào bị trùng lặp trên toàn bộ ${state.accounts.length} tài khoản.</div>
+                    </div>
+                `;
+                return;
+            }
+
+            const renderDupGroup = (label, groups) =>
+                groups
+                    .map(
+                        ([key, arr]) => `
+                <div class="insp-section" style="gap:8px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;">
+                        <strong class="mono" style="font-size:13px;color:var(--warning);">${escapeHtml(key)}</strong>
+                        <span class="pill-tag temp-tag">${label} • ${arr.length} lần</span>
+                    </div>
+                    ${arr
+                        .map(
+                            (a) => `
+                        <div class="audit-item" style="cursor:pointer;" data-open-acc="${escapeHtml(a._id)}">
+                            <div>
+                                <strong>${escapeHtml(a.tenIdol)}</strong>
+                                <span class="pill-tag sheet-pill" style="margin-left:6px;">${escapeHtml(a._sheet)}</span>
+                                <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Team: ${escapeHtml(a.team)}</div>
+                            </div>
+                            <span style="font-size:11.5px;color:var(--accent);font-weight:700;">Mở →</span>
+                        </div>
+                    `
+                        )
+                        .join('')}
+                </div>
+            `
+                    )
+                    .join('');
+
+            body.innerHTML = renderDupGroup('Trùng Email', dupEmails) + renderDupGroup('Trùng TikTok ID', dupTiktoks);
+            body.querySelectorAll('[data-open-acc]').forEach((el) => {
+                el.addEventListener('click', () => openInspector(el.getAttribute('data-open-acc')));
+            });
+            return;
+        }
+
+        if (state.utilityMode === 'alarms') {
+            if (titleEl) titleEl.textContent = 'Thiết Bị [TẠM] Đang Theo Dõi';
+            if (subEl) subEl.textContent = 'Tự động cảnh báo khi thiết bị mượn tạm quá 24 giờ (đồng bộ Firestore)';
+
+            const alarms = [...state.tempAlarms].sort((a, b) => Number(isAlarmOverdue(b)) - Number(isAlarmOverdue(a)));
+            if (!alarms.length) {
+                body.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon" style="color:var(--accent);background:var(--accent-soft);border-color:var(--accent-border);">
+                            <i class="fa-solid fa-shield-check"></i>
+                        </div>
+                        <div style="font-size:15px;font-weight:800;margin-bottom:5px;">Không có thiết bị [TẠM] nào</div>
+                        <div style="font-size:13px;color:var(--text-secondary);">Mọi tài khoản hiện đều đăng nhập trên thiết bị cố định.</div>
+                    </div>
+                `;
+                return;
+            }
+
+            body.innerHTML = alarms
+                .map((alarm) => {
+                    const overdue = isAlarmOverdue(alarm);
+                    const acc = state.accounts.find(
+                        (a) => a._sheet === alarm.sheetName && a.email.toLowerCase() === String(alarm.email || '').toLowerCase()
+                    );
+                    const hours = typeof alarm.addedAt === 'number' ? Math.max(0, Math.floor((Date.now() - alarm.addedAt) / 3600000)) : 24;
+                    return `
+                        <div class="audit-item" style="border-color:${overdue ? 'var(--danger-border)' : 'var(--warning-border)'};">
+                            <div style="min-width:0;flex:1;">
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                    <strong>${escapeHtml(alarm.account || alarm.email)}</strong>
+                                    <span class="pill-tag sheet-pill">${escapeHtml(alarm.sheetName)}</span>
+                                    <span class="pill-tag ${overdue ? 'overdue-tag' : 'temp-tag'}">${overdue ? `Quá hạn (${hours}h)` : `Đang theo dõi (${hours}h)`}</span>
+                                </div>
+                                <div class="mono" style="font-size:12px;color:var(--text-secondary);margin-top:4px;">${escapeHtml(alarm.device)}</div>
+                            </div>
+                            ${
+                                acc
+                                    ? `<button type="button" class="btn btn-sm" data-open-acc="${escapeHtml(acc._id)}">Xử lý</button>`
+                                    : ''
+                            }
+                        </div>
+                    `;
+                })
+                .join('');
+
+            body.querySelectorAll('[data-open-acc]').forEach((b) => {
+                b.addEventListener('click', () => openInspector(b.getAttribute('data-open-acc')));
+            });
+            return;
+        }
+
+        // Security & Audit Log Mode
+        if (titleEl) titleEl.textContent = 'Cài Đặt Bảo Mật & Nhật Ký';
+        if (subEl) subEl.textContent = 'Kiểm soát phiên làm việc, quyền riêng tư và lịch sử thao tác';
+
+        body.innerHTML = `
+            <div class="insp-section">
+                <div class="insp-section-title"><i class="fa-solid fa-sliders" style="color:var(--accent);"></i>Chính sách bảo mật phiên</div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                    <div>
+                        <div style="font-size:13px;font-weight:700;">Tự động khóa khi không thao tác</div>
+                        <div style="font-size:11.5px;color:var(--text-muted);">Thu hồi token HMAC và xóa dữ liệu khỏi màn hình</div>
+                    </div>
+                    <button type="button" class="cd-trigger" id="secAutoLockBtn">
+                        <span class="cd-trigger-label">${state.settings.autoLockMin} phút</span>
+                        <i class="fa-solid fa-chevron-down cd-trigger-chevron"></i>
+                    </button>
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+                    <div>
+                        <div style="font-size:13px;font-weight:700;">Tự động làm mờ khi chuyển tab</div>
+                        <div style="font-size:11.5px;color:var(--text-muted);">Che mật khẩu &amp; OTP nếu có người nhìn màn hình</div>
+                    </div>
+                    <button type="button" class="btn btn-sm ${state.settings.blurOnTabSwitch ? 'btn-primary' : ''}" id="secToggleBlurBtn">
+                        ${state.settings.blurOnTabSwitch ? 'Đang bật' : 'Đang tắt'}
+                    </button>
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+                    <div>
+                        <div style="font-size:13px;font-weight:700;">Tự động xóa Clipboard sau 30 giây</div>
+                        <div style="font-size:11.5px;color:var(--text-muted);">Áp dụng khi sao chép mật khẩu, Key 2FA và mã OTP</div>
+                    </div>
+                    <button type="button" class="btn btn-sm ${state.settings.autoClearClipboard ? 'btn-primary' : ''}" id="secToggleClipBtn">
+                        ${state.settings.autoClearClipboard ? 'Đang bật' : 'Đang tắt'}
+                    </button>
+                </div>
+            </div>
+
+            <div class="insp-section">
+                <div class="insp-section-head">
+                    <span class="insp-section-title"><i class="fa-solid fa-clock-rotate-left" style="color:var(--info);"></i>Nhật ký truy cập phiên này (${state.auditLogs.length})</span>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:7px;">
+                    ${
+                        state.auditLogs.length
+                            ? state.auditLogs
+                                  .slice(0, 40)
+                                  .map(
+                                      (l) => `
+                            <div class="audit-item">
+                                <div style="min-width:0;flex:1;">
+                                    <div style="font-weight:700;">${escapeHtml(l.title)}</div>
+                                    ${l.detail ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">${escapeHtml(l.detail)}</div>` : ''}
+                                </div>
+                                <span class="mono" style="font-size:11px;color:var(--text-muted);flex-shrink:0;">${formatClockTime(l.time)}</span>
+                            </div>
+                        `
+                                  )
+                                  .join('')
+                            : `<div style="font-size:12.5px;color:var(--text-muted);text-align:center;padding:14px;">Chưa có thao tác nào được ghi nhận.</div>`
+                    }
+                </div>
+            </div>
+        `;
+
+        document.getElementById('secAutoLockBtn')?.addEventListener('click', (e) => {
+            openCustomDropdown({
+                triggerEl: e.currentTarget,
+                title: 'Thời gian tự khóa phiên',
+                options: [
+                    { value: '3', label: '3 phút (Bảo mật cao)', dot: '#10b981' },
+                    { value: '5', label: '5 phút (Khuyến nghị)', dot: '#0ea5e9' },
+                    { value: '10', label: '10 phút', dot: '#f59e0b' },
+                    { value: '15', label: '15 phút', dot: '#64748b' }
+                ],
+                selectedValue: String(state.settings.autoLockMin),
+                onSelect: (val) => {
+                    state.settings.autoLockMin = Number(val) || 5;
+                    saveSettings();
+                    touchActivity();
+                    renderUtilityDrawer();
+                    showToast(`Đã đặt tự khóa sau ${state.settings.autoLockMin} phút.`, 'success', 2000);
+                }
+            });
+        });
+
+        document.getElementById('secToggleBlurBtn')?.addEventListener('click', () => {
+            state.settings.blurOnTabSwitch = !state.settings.blurOnTabSwitch;
+            saveSettings();
+            updatePrivacyBadge();
+            renderUtilityDrawer();
+        });
+
+        document.getElementById('secToggleClipBtn')?.addEventListener('click', () => {
+            state.settings.autoClearClipboard = !state.settings.autoClearClipboard;
+            saveSettings();
+            renderUtilityDrawer();
+        });
+    }
+
+    // =========================================================================
+    // 20. COMMAND PALETTE (CTRL/CMD + K) — TÌM NHANH XUYÊN 6 BẢNG & COPY OTP
+    // =========================================================================
+    function openCommandPalette() {
+        if (!vaultSessionToken) return;
+        touchActivity();
+        state.cmdPaletteOpen = true;
+        state.cmdActiveIndex = 0;
+        const backdrop = document.getElementById('cmdBackdrop');
+        const input = document.getElementById('cmdInput');
+        if (backdrop) backdrop.classList.remove('hidden');
+        if (input) {
+            input.value = state.searchQuery || '';
+            setTimeout(() => {
+                input.focus();
+                input.select();
+            }, 30);
+        }
+        renderCommandResults();
+    }
+
+    function closeCommandPalette() {
+        state.cmdPaletteOpen = false;
+        document.getElementById('cmdBackdrop')?.classList.add('hidden');
+    }
+
+    function getCommandMatches() {
+        const input = document.getElementById('cmdInput');
+        const q = removeVietnameseTones(input ? input.value : '');
+        const list = q ? state.accounts.filter((a) => a._search.includes(q)) : state.accounts;
+        return list.slice(0, 18);
+    }
+
+    function renderCommandResults() {
+        const container = document.getElementById('cmdResults');
+        const stats = document.getElementById('cmdStats');
+        if (!container) return;
+
+        const matches = getCommandMatches();
+        if (stats) stats.textContent = `${matches.length} kết quả`;
+        if (state.cmdActiveIndex >= matches.length) state.cmdActiveIndex = 0;
+
+        if (!matches.length) {
+            container.innerHTML = `<div style="padding:26px;text-align:center;color:var(--text-muted);font-size:13px;">Không tìm thấy tài khoản nào trên cả 6 bảng.</div>`;
+            return;
+        }
+
+        container.innerHTML = matches
+            .map((acc, idx) => {
+                const code = acc._has2fa ? TotpEngine.generate(acc.key2fa, 0) : null;
+                return `
+                    <div class="cmd-item ${idx === state.cmdActiveIndex ? 'active' : ''}" data-cmd-id="${escapeHtml(acc._id)}">
+                        <div style="min-width:0;flex:1;">
+                            <div style="display:flex;align-items:center;gap:7px;">
+                                <strong style="font-size:13.5px;">${escapeHtml(acc.tenIdol)}</strong>
+                                <span class="pill-tag sheet-pill">${escapeHtml(acc._sheet)}</span>
+                                <span class="pill-tag">${escapeHtml(acc.team)}</span>
+                            </div>
+                            <div class="mono" style="font-size:11.5px;color:var(--text-muted);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                ${escapeHtml(acc.email || acc.tiktokId || '—')}
+                            </div>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                            ${
+                                code
+                                    ? `<button type="button" class="btn btn-sm" data-cmd-copy-otp="${escapeHtml(acc._id)}" title="Copy ngay mã 2FA">
+                                            <span class="mono" style="color:var(--accent);font-weight:800;">${TotpEngine.formatDigits(code)}</span>
+                                            <i class="fa-regular fa-copy" style="font-size:11px;"></i>
+                                       </button>`
+                                    : ''
+                            }
+                        </div>
+                    </div>
+                `;
+            })
+            .join('');
+
+        container.querySelectorAll('.cmd-item').forEach((item) => {
+            item.addEventListener('click', (e) => {
+                const otpBtn = e.target.closest('[data-cmd-copy-otp]');
+                if (otpBtn) {
+                    e.stopPropagation();
+                    const acc = state.accounts.find((a) => a._id === otpBtn.getAttribute('data-cmd-copy-otp'));
+                    if (acc && acc._has2fa) {
+                        const c = TotpEngine.generate(acc.key2fa, 0);
+                        if (c) copySensitive(c, `Mã 2FA (${acc.tenIdol})`, true);
+                    }
+                    return;
+                }
+                const id = item.getAttribute('data-cmd-id');
+                closeCommandPalette();
+                if (id) openInspector(id);
+            });
+        });
+    }
+
+    // =========================================================================
+    // 21. BATCH BAR, THEME, PRIVACY CURTAIN, BOSS KEY & MOBILE SIDEBAR
+    // =========================================================================
+    function updateBatchBar() {
+        const bar = document.getElementById('batchBar');
+        const countEl = document.getElementById('batchCountText');
+        const count = state.selectedIds.size;
+        if (countEl) countEl.textContent = String(count);
+        if (bar) bar.classList.toggle('visible', count > 0);
+    }
+
+    function applyTheme(theme) {
+        const isDark = theme !== 'light';
+        document.documentElement.classList.toggle('dark', isDark);
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#090d12' : '#f3f5f8');
+        try {
+            localStorage.setItem('ps_theme', isDark ? 'dark' : 'light');
+            localStorage.setItem('theme', isDark ? 'dark' : 'light');
+        } catch (_) {}
+
+        const faName = isDark ? 'fa-sun' : 'fa-moon';
+        updateSvgIconById('themeToggleIcon', faName);
+        const authThemeBtn = document.getElementById('authThemeBtn');
+        if (authThemeBtn) {
+            authThemeBtn.innerHTML = `<i class="fa-solid ${faName}"></i>`;
+            hydrateSvgIcons(authThemeBtn);
+        }
+    }
+
+    function toggleTheme() {
+        const isDark = document.documentElement.classList.contains('dark');
+        applyTheme(isDark ? 'light' : 'dark');
+    }
+
+    function updatePrivacyBadge() {
+        const el = document.getElementById('privacyBlurStateText');
+        if (!el) return;
+        el.textContent = state.settings.blurOnTabSwitch ? 'Bật' : 'Tắt';
+        el.style.color = state.settings.blurOnTabSwitch ? 'var(--accent)' : 'var(--text-muted)';
+    }
+
+    function toggleBossKey(force) {
+        if (!vaultSessionToken) return;
+        const next = typeof force === 'boolean' ? force : !state.bossKeyActive;
+        state.bossKeyActive = next;
+        document.getElementById('bossOverlay')?.classList.toggle('hidden', !next);
+    }
+
+    function openMobileSidebar() {
+        document.getElementById('vaultSidebar')?.classList.add('mobile-open');
+        document.getElementById('sidebarBackdrop')?.classList.add('open');
+    }
+
+    function closeMobileSidebar() {
+        document.getElementById('vaultSidebar')?.classList.remove('mobile-open');
+        document.getElementById('sidebarBackdrop')?.classList.remove('open');
+    }
+
+    function resetAllFilters() {
+        state.searchQuery = '';
+        state.filters = { team: 'all', twofa: 'all', forward: 'all', holder: 'all', sort: 'default' };
+        const sInp = document.getElementById('globalSearchInput');
+        if (sInp) sInp.value = '';
+        document.getElementById('clearGlobalSearchBtn')?.classList.add('hidden');
+        renderAll();
+    }
+
+    function setViewMode(mode) {
+        state.settings.viewMode = mode === 'cards' ? 'cards' : 'table';
+        saveSettings();
+        document.getElementById('viewTableBtn')?.classList.toggle('active', state.settings.viewMode === 'table');
+        document.getElementById('viewCardsBtn')?.classList.toggle('active', state.settings.viewMode === 'cards');
+        renderDataRegion();
+    }
+
+    // =========================================================================
+    // 22. KHỞI TẠO SỰ KIỆN & PHÍM TẮT TOÀN CỤC
+    // =========================================================================
+    function bindGlobalEvents() {
+        // Auth form
+        document.getElementById('authForm')?.addEventListener('submit', handleAuthSubmit);
+        document.getElementById('authThemeBtn')?.addEventListener('click', toggleTheme);
+        document.getElementById('authEyeBtn')?.addEventListener('click', () => {
+            const inp = document.getElementById('authPassInput');
+            const eyeBtn = document.getElementById('authEyeBtn');
+            if (!inp) return;
+            const show = inp.type === 'password';
+            inp.type = show ? 'text' : 'password';
+            if (eyeBtn) {
+                eyeBtn.innerHTML = `<i class="fa-regular ${show ? 'fa-eye-slash' : 'fa-eye'}"></i>`;
+                hydrateSvgIcons(eyeBtn);
+            }
+        });
+
+        // Topbar & Sidebar
+        document.getElementById('openSidebarMobileBtn')?.addEventListener('click', openMobileSidebar);
+        document.getElementById('closeSidebarMobileBtn')?.addEventListener('click', closeMobileSidebar);
+        document.getElementById('sidebarBackdrop')?.addEventListener('click', closeMobileSidebar);
+
+        const globalSearch = document.getElementById('globalSearchInput');
+        const clearSearchBtn = document.getElementById('clearGlobalSearchBtn');
+        globalSearch?.addEventListener('input', (e) => {
+            touchActivity();
+            state.searchQuery = e.target.value;
+            clearSearchBtn?.classList.toggle('hidden', !state.searchQuery);
+            renderFilterButtons();
+            renderDataRegion();
+        });
+        clearSearchBtn?.addEventListener('click', () => {
+            state.searchQuery = '';
+            if (globalSearch) globalSearch.value = '';
+            clearSearchBtn.classList.add('hidden');
+            renderFilterButtons();
+            renderDataRegion();
+        });
+
+        document.getElementById('openCmdPaletteBtn')?.addEventListener('click', openCommandPalette);
+        document.getElementById('viewTableBtn')?.addEventListener('click', () => setViewMode('table'));
+        document.getElementById('viewCardsBtn')?.addEventListener('click', () => setViewMode('cards'));
+        document.getElementById('refreshAllBtn')?.addEventListener('click', () => bootstrapVaultData(false));
+        document.getElementById('bossKeyBtn')?.addEventListener('click', () => toggleBossKey());
+        document.getElementById('exitBossKeyBtn')?.addEventListener('click', () => toggleBossKey(false));
+        document.getElementById('themeToggleBtn')?.addEventListener('click', toggleTheme);
+        document.getElementById('lockNowBtn')?.addEventListener('click', () => lockVault('Đã khóa thủ công.'));
+        document.getElementById('clearClipboardNowBtn')?.addEventListener('click', () => clearClipboardNow(false));
+
+        // Sidebar tools & Metric tiles
+        document.getElementById('navForwardAuditBtn')?.addEventListener('click', () => {
+            closeMobileSidebar();
+            openForwardDrawer();
+        });
+        document.getElementById('metricForwardTile')?.addEventListener('click', openForwardDrawer);
+
+        document.getElementById('navDuplicateScanBtn')?.addEventListener('click', () => {
+            closeMobileSidebar();
+            openUtilityDrawer('duplicates');
+        });
+        document.getElementById('navTempAlarmsBtn')?.addEventListener('click', () => {
+            closeMobileSidebar();
+            openUtilityDrawer('alarms');
+        });
+        document.getElementById('metricTempTile')?.addEventListener('click', () => openUtilityDrawer('alarms'));
+        document.getElementById('urgentBannerActionBtn')?.addEventListener('click', () => openUtilityDrawer('alarms'));
+        document.getElementById('navSecurityAuditBtn')?.addEventListener('click', () => {
+            closeMobileSidebar();
+            openUtilityDrawer('security');
+        });
+
+        document.getElementById('metric2FATile')?.addEventListener('click', () => {
+            state.filters.twofa = state.filters.twofa === 'no_2fa' ? 'all' : 'no_2fa';
+            renderFilterButtons();
+            renderDataRegion();
+        });
+
+        // Filter Custom Dropdown Triggers
+        document.querySelectorAll('[data-dropdown]').forEach((btn) => {
+            btn.addEventListener('click', () => openFilterDropdown(btn.getAttribute('data-dropdown'), btn));
+        });
+        document.getElementById('resetFiltersBtn')?.addEventListener('click', resetAllFilters);
+        document.getElementById('cdBackdrop')?.addEventListener('click', closeDropdown);
+
+        // Drawers Close
+        document.getElementById('drawerBackdrop')?.addEventListener('click', () => closeAllDrawers());
+        document.getElementById('closeInspectorBtn')?.addEventListener('click', () => closeAllDrawers());
+        document.getElementById('inspCloseFooterBtn')?.addEventListener('click', () => closeAllDrawers());
+        document.getElementById('closeForwardBtn')?.addEventListener('click', () => closeAllDrawers());
+        document.getElementById('fwdCloseFooterBtn')?.addEventListener('click', () => closeAllDrawers());
+        document.getElementById('closeUtilityBtn')?.addEventListener('click', () => closeAllDrawers());
+        document.getElementById('utilityCloseFooterBtn')?.addEventListener('click', () => closeAllDrawers());
+
+        // Inspector Copy Login Bundle
+        document.getElementById('inspCopyBundleBtn')?.addEventListener('click', () => {
+            const acc = state.accounts.find((a) => a._id === state.inspectedId);
+            if (!acc) return;
+            const code = acc._has2fa ? TotpEngine.generate(acc.key2fa, 0) : '';
+            const lines = [
+                `Idol: ${acc.tenIdol} (${acc.team} - ${acc._sheet})`,
+                acc.email ? `Email: ${acc.email}` : '',
+                acc.passEmail ? `Pass Email: ${acc.passEmail}` : '',
+                acc.passTiktok ? `Pass TikTok: ${acc.passTiktok}` : '',
+                acc.tiktokId ? `TikTok ID: ${acc.tiktokId}` : '',
+                code ? `2FA OTP: ${code}` : ''
+            ].filter(Boolean);
+            copySensitive(lines.join('\n'), `Gói đăng nhập (${acc.tenIdol})`, true);
+        });
+
+        // Forward Export & Copy Missing
+        document.getElementById('fwdCopyMissingBtn')?.addEventListener('click', () => {
+            const missing = state.forwardScan.results.filter((r) => !r.hasMail).map((r) => r.email);
+            if (!missing.length) {
+                showToast('Tất cả email trong phạm vi đều đã có Forward!', 'success');
+                return;
+            }
+            copySensitive(missing.join('\n'), `${missing.length} email chưa Forward`, false);
+        });
+        document.getElementById('fwdExportTxtBtn')?.addEventListener('click', () => {
+            const rows = state.forwardScan.results.map(
+                (r) => `[${r.hasMail ? 'DA_FWD' : 'CHUA_FWD'}] ${r.sheet} | ${r.tenIdol} | ${r.email}`
+            );
+            const blob = new Blob([rows.join('\n')], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `forward-mail-report-${getTodayVN()}.txt`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Đã xuất file báo cáo Forward Mail.', 'success');
+        });
+
+        // Batch Actions
+        document.getElementById('batchCopyFullBtn')?.addEventListener('click', () => {
+            const selected = state.accounts.filter((a) => state.selectedIds.has(a._id));
+            const text = selected
+                .map((a) => `${a.tenIdol} | ${a.email} | PassTT: ${a.passTiktok} | PassMail: ${a.passEmail}`)
+                .join('\n');
+            copySensitive(text, `${selected.length} tài khoản đã chọn`, true);
+        });
+        document.getElementById('batchCopyEmailsBtn')?.addEventListener('click', () => {
+            const emails = state.accounts
+                .filter((a) => state.selectedIds.has(a._id) && a.email)
+                .map((a) => a.email);
+            copySensitive(emails.join('\n'), `${emails.length} địa chỉ Email`, false);
+        });
+        document.getElementById('batchClearBtn')?.addEventListener('click', () => {
+            state.selectedIds.clear();
+            renderDataRegion();
+            updateBatchBar();
+        });
+
+        // Command Palette
+        document.getElementById('cmdBackdrop')?.addEventListener('click', (e) => {
+            if (e.target.id === 'cmdBackdrop') closeCommandPalette();
+        });
+        document.getElementById('cmdInput')?.addEventListener('input', () => {
+            state.cmdActiveIndex = 0;
+            renderCommandResults();
+        });
+
+        // Privacy Curtain (Auto-blur on tab switch)
+        document.addEventListener('visibilitychange', () => {
+            if (!vaultSessionToken || !state.settings.blurOnTabSwitch || state.bossKeyActive) return;
+            if (document.hidden) {
+                document.getElementById('privacyCurtain')?.classList.remove('hidden');
+            }
+        });
+        document.getElementById('privacyCurtain')?.addEventListener('click', () => {
+            document.getElementById('privacyCurtain')?.classList.add('hidden');
+            touchActivity();
+        });
+
+        // Theo dõi tương tác để reset đồng hồ tự khóa
+        ['pointerdown', 'keydown', 'scroll'].forEach((ev) => {
+            window.addEventListener(ev, touchActivity, { passive: true });
+        });
+
+        // Phím tắt chuyên nghiệp
+        document.addEventListener('keydown', (e) => {
+            if (!vaultSessionToken) return;
+
+            // Boss Key: Ctrl + F1
+            if (e.ctrlKey && e.key === 'F1') {
+                e.preventDefault();
+                toggleBossKey();
+                return;
+            }
+            if (state.bossKeyActive) return;
+
+            // Khóa nhanh: Alt + L
+            if (e.altKey && e.key.toLowerCase() === 'l') {
+                e.preventDefault();
+                lockVault('Đã khóa nhanh bằng phím tắt Alt + L.');
+                return;
+            }
+
+            // Command Palette: Ctrl/Cmd + K
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                if (state.cmdPaletteOpen) closeCommandPalette();
+                else openCommandPalette();
+                return;
+            }
+
+            // Phím / để nhảy vào thanh tìm kiếm
+            if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                const tag = document.activeElement?.tagName;
+                if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+                    e.preventDefault();
+                    globalSearch?.focus();
+                }
+                return;
+            }
+
+            // Điều hướng trong Command Palette
+            if (state.cmdPaletteOpen) {
+                const matches = getCommandMatches();
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closeCommandPalette();
+                } else if (e.key === 'ArrowDown' && matches.length) {
+                    e.preventDefault();
+                    state.cmdActiveIndex = (state.cmdActiveIndex + 1) % matches.length;
+                    renderCommandResults();
+                } else if (e.key === 'ArrowUp' && matches.length) {
+                    e.preventDefault();
+                    state.cmdActiveIndex = (state.cmdActiveIndex - 1 + matches.length) % matches.length;
+                    renderCommandResults();
+                } else if (e.key === 'Enter' && matches[state.cmdActiveIndex]) {
+                    e.preventDefault();
+                    const picked = matches[state.cmdActiveIndex];
+                    closeCommandPalette();
+                    openInspector(picked._id);
+                }
+                return;
+            }
+
+            if (e.key === 'Escape') {
+                closeDropdown();
+                closeAllDrawers();
+                closeMobileSidebar();
+            }
+        });
+    }
+
+    // Kiểm tra kết nối proxy ngay khi tải trang đăng nhập
+    async function checkProxyHealth() {
+        const badge = document.getElementById('authProxyBadge');
+        if (!badge) return;
+        try {
+            const res = await callProxy('vaultHealth', {}, { noAuth: true, timeoutMs: 6000 });
+            if (res && res.mode) {
+                badge.textContent = 'Server Auth Sẵn Sàng';
+                badge.style.color = 'var(--accent)';
+            }
+        } catch (_) {
+            badge.textContent = 'Chưa thấy /api/proxy';
+            badge.style.color = 'var(--warning)';
+        }
+    }
+
+    // Bộ Inline SVG Icons sắc nét chuẩn Lucide (không phụ thuộc CDN bên ngoài)
+    const SVG_ICON_PATHS = {
+        'fa-shield-halved': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 2v20"/>',
+        'fa-shield-check': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+        'fa-shield-virus': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="11" r="2.5"/>',
+        'fa-key': '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+        'fa-lock': '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+        'fa-unlock-keyhole': '<circle cx="12" cy="16" r="1"/><rect width="18" height="12" x="3" y="10" rx="2"/><path d="M7 10V7a5 5 0 0 1 9.33-2.5"/>',
+        'fa-eye': '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+        'fa-eye-slash': '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.52 13.52 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>',
+        'fa-copy': '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+        'fa-check': '<path d="M20 6 9 17l-5-5"/>',
+        'fa-circle-check': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+        'fa-circle-exclamation': '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+        'fa-circle-info': '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+        'fa-triangle-exclamation': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+        'fa-magnifying-glass': '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+        'fa-rotate': '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+        'fa-rotate-left': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+        'fa-spinner': '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+        'fa-sun': '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+        'fa-moon': '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+        'fa-table-list': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/>',
+        'fa-table': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 3v18"/>',
+        'fa-grip': '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/>',
+        'fa-envelope': '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+        'fa-envelope-open-text': '<path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z"/><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"/>',
+        'fa-envelope-circle-check': '<path d="M22 10.5V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h10"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/><path d="m16 19 2 2 4-4"/>',
+        'fa-clock': '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+        'fa-clock-rotate-left': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+        'fa-hourglass-half': '<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>',
+        'fa-bell': '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+        'fa-clone': '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+        'fa-list-check': '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+        'fa-list': '<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>',
+        'fa-users': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+        'fa-user-plus': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>',
+        'fa-star': '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+        'fa-gem': '<path d="M6 3h12l4 6-10 13L2 9Z"/><path d="M11 3 8 9l4 13 4-13-3-6"/><path d="M2 9h20"/>',
+        'fa-layer-group': '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+        'fa-microchip': '<rect width="14" height="14" x="5" y="5" rx="2"/><path d="M9 1v4"/><path d="M15 1v4"/><path d="M9 19v4"/><path d="M15 19v4"/><path d="M1 9h4"/><path d="M1 15h4"/><path d="M19 9h4"/><path d="M19 15h4"/>',
+        'fa-box-archive': '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+        'fa-mobile-screen-button': '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
+        'fa-mobile-screen': '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
+        'fa-server': '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
+        'fa-clipboard-check': '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+        'fa-broom': '<path d="m19 5-7 7"/><path d="m11 11-7.5 7.5a2.12 2.12 0 0 0 3 3L14 14"/>',
+        'fa-bars': '<line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/>',
+        'fa-xmark': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+        'fa-plus': '<path d="M5 12h14"/><path d="M12 5v14"/>',
+        'fa-minus': '<path d="M5 12h14"/>',
+        'fa-chevron-down': '<path d="m6 9 6 6 6-6"/>',
+        'fa-chevron-right': '<path d="m9 18 6-6-6-6"/>',
+        'fa-arrow-right': '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+        'fa-arrow-up-right-from-square': '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" x2="21" y1="14" y2="3"/>',
+        'fa-arrow-down-wide-short': '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/>',
+        'fa-arrow-down-a-z': '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M15 4h5l-5 6h5"/>',
+        'fa-user-secret': '<path d="M2 12h20"/><path d="M6 12V7a6 6 0 0 1 12 0v5"/><circle cx="9" cy="17" r="2"/><circle cx="15" cy="17" r="2"/>',
+        'fa-sliders': '<line x1="4" x2="20" y1="21" y2="21"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="3" y2="3"/><circle cx="14" cy="12" r="2"/><circle cx="8" cy="21" r="2"/><circle cx="10" cy="3" r="2"/>',
+        'fa-floppy-disk': '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+        'fa-trash-can': '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+        'fa-play': '<polygon points="6 3 20 12 6 21 6 3"/>',
+        'fa-stop': '<rect width="14" height="14" x="5" y="5" rx="2"/>',
+        'fa-download': '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+        'fa-bolt': '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+        'fa-id-card': '<rect width="20" height="14" x="2" y="5" rx="2"/><circle cx="8" cy="12" r="2"/><path d="M14 10h4"/><path d="M14 14h4"/>',
+        'fa-thumbtack': '<path d="m12 17 5 5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+        'fa-window-minimize': '<line x1="5" x2="19" y1="18" y2="18"/>',
+        'fa-cloud-exclamation': '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="M12 12v3"/><path d="M12 17h.01"/>'
+    };
+
+    function convertIconElementToSvg(el) {
+        if (!el || el.tagName !== 'I') return;
+        const classes = Array.from(el.classList || []);
+        const nameClass = classes.find((c) => SVG_ICON_PATHS[c]);
+        if (!nameClass) return;
+
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        const extraClasses = classes.filter((c) => !c.startsWith('fa-'));
+        const isSpin = classes.includes('fa-spin');
+        svg.setAttribute('class', ['ico', isSpin ? 'ico-spin' : '', ...extraClasses].filter(Boolean).join(' '));
+        if (el.id) svg.id = el.id;
+        if (el.getAttribute('style')) svg.setAttribute('style', el.getAttribute('style'));
+        svg.setAttribute('data-fa-icon', nameClass);
+        svg.innerHTML = SVG_ICON_PATHS[nameClass];
+        el.replaceWith(svg);
+    }
+
+    function hydrateSvgIcons(root = document.body) {
+        if (!root || !root.querySelectorAll) return;
+        root.querySelectorAll('i[class*="fa-"]').forEach(convertIconElementToSvg);
+    }
+
+    function updateSvgIconById(id, faName, spinning = false) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (el.tagName.toLowerCase() === 'svg' && SVG_ICON_PATHS[faName]) {
+            el.innerHTML = SVG_ICON_PATHS[faName];
+            el.classList.toggle('ico-spin', spinning);
+        } else {
+            el.className = `fa-solid ${faName}${spinning ? ' fa-spin' : ''}`;
+            convertIconElementToSvg(el);
+        }
+    }
+
+    function initIconObserver() {
+        hydrateSvgIcons(document.body);
+        const obs = new MutationObserver((mutations) => {
+            for (const m of mutations) {
+                for (const node of m.addedNodes) {
+                    if (node.nodeType === 1) {
+                        if (node.tagName === 'I') convertIconElementToSvg(node);
+                        else hydrateSvgIcons(node);
+                    }
+                }
+            }
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+    }
+
+    // API công khai tối giản (chỉ callback đồng bộ roster, không lộ token hay dữ liệu nhạy cảm)
+    window.VaultApp = {
+        onRosterSynced() {
+            if (vaultSessionToken) {
+                renderFilterButtons();
+                renderDataRegion();
+            }
+        }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+        initIconObserver();
+        const savedTheme = localStorage.getItem('ps_theme') || localStorage.getItem('theme') || 'dark';
+        applyTheme(savedTheme);
+        setViewMode(state.settings.viewMode);
+        updatePrivacyBadge();
+        bindGlobalEvents();
+        checkProxyHealth();
+        document.getElementById('authPassInput')?.focus();
+    });
+})();

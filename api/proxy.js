@@ -1,73 +1,481 @@
-export default async function handler(req, res) {
-    const targetUrl = 'https://script.google.com/macros/s/AKfycbyTs0IMHFSOi9NH-UPPCq85oieHpM7w_dKE1WdJxj01vDB4ycdwPvo9udh8Df-Ashg_Fg/exec';
+import crypto from 'node:crypto';
 
-    const fetchWithTimeout = async (url, options = {}, timeoutMs = 18000) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
-        try {
-            return await fetch(url, { ...options, signal: controller.signal });
-        } finally {
-            clearTimeout(timer);
-        }
+const TARGET_GAS_URL =
+    process.env.PASSION_2FA_GAS_URL ||
+    'https://script.google.com/macros/s/AKfycbyTs0IMHFSOi9NH-UPPCq85oieHpM7w_dKE1WdJxj01vDB4ycdwPvo9udh8Df-Ashg_Fg/exec';
+
+// Mật mã xác thực lưu phía server (ưu tiên biến môi trường Vercel PASSION_2FA_AUTH_HASH)
+const SERVER_AUTH_HASH = (
+    process.env.PASSION_2FA_AUTH_HASH ||
+    '11fbfb0a6a696da38da248f9568be2c32c43bd89812696fccc1d068ba41b8bf5'
+)
+    .trim()
+    .toLowerCase();
+
+const TOKEN_SECRET =
+    process.env.PASSION_2FA_TOKEN_SECRET ||
+    crypto.createHash('sha256').update(`passion-vault-v2:${SERVER_AUTH_HASH}`).digest('hex');
+
+const TOKEN_TTL_MS = 30 * 60 * 1000; // Phiên làm việc 30 phút (tự gia hạn khi thao tác)
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILED_ATTEMPTS = 5;
+
+const ALL_VAULT_SHEETS = [
+    'Passion Star',
+    'Prime Radiant',
+    'Idol Team',
+    'Acc Idol mới',
+    'Velion',
+    'Acc Idol Retire'
+];
+
+// Bộ nhớ rate-limit & danh sách token thu hồi trong phạm vi instance
+const failedAttemptsStore = new Map();
+const revokedTokenIds = new Map();
+
+function setSecurityHeaders(res) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+}
+
+function sha256Hex(value) {
+    return crypto.createHash('sha256').update(String(value)).digest('hex');
+}
+
+function timingSafeHexEqual(a, b) {
+    const strA = String(a || '').trim().toLowerCase();
+    const strB = String(b || '').trim().toLowerCase();
+    if (!strA || !strB || strA.length !== strB.length) return false;
+    try {
+        return crypto.timingSafeEqual(Buffer.from(strA, 'utf8'), Buffer.from(strB, 'utf8'));
+    } catch (_) {
+        return false;
+    }
+}
+
+function getClientKey(req) {
+    const fwd = req.headers && (req.headers['x-forwarded-for'] || req.headers['x-real-ip']);
+    const ip = Array.isArray(fwd)
+        ? fwd[0]
+        : String(fwd || (req.socket && req.socket.remoteAddress) || 'unknown')
+              .split(',')[0]
+              .trim();
+    const clientTag = String((req.headers && req.headers['x-vault-client']) || '').slice(0, 48);
+    return `${ip}|${clientTag}`;
+}
+
+function pruneRevokedTokens(now) {
+    if (revokedTokenIds.size < 200) return;
+    for (const [jti, exp] of revokedTokenIds.entries()) {
+        if (exp <= now) revokedTokenIds.delete(jti);
+    }
+}
+
+function checkRateLimit(clientKey, now = Date.now()) {
+    const entry = failedAttemptsStore.get(clientKey);
+    if (!entry) return { blocked: false, remainingAttempts: MAX_FAILED_ATTEMPTS };
+
+    if (entry.lockUntil && entry.lockUntil > now) {
+        return {
+            blocked: true,
+            retryAfterSec: Math.max(1, Math.ceil((entry.lockUntil - now) / 1000)),
+            remainingAttempts: 0
+        };
+    }
+
+    if (now - entry.windowStart > RATE_WINDOW_MS) {
+        failedAttemptsStore.delete(clientKey);
+        return { blocked: false, remainingAttempts: MAX_FAILED_ATTEMPTS };
+    }
+
+    return {
+        blocked: false,
+        remainingAttempts: Math.max(0, MAX_FAILED_ATTEMPTS - entry.count)
     };
+}
+
+function recordFailedAttempt(clientKey, now = Date.now()) {
+    let entry = failedAttemptsStore.get(clientKey);
+    if (!entry || now - entry.windowStart > RATE_WINDOW_MS) {
+        entry = { count: 0, lockCount: 0, windowStart: now, lockUntil: 0 };
+    }
+    entry.count += 1;
+
+    let retryAfterSec = 0;
+    if (entry.count >= MAX_FAILED_ATTEMPTS) {
+        entry.lockCount += 1;
+        // Khóa lũy tiến: 30s -> 120s -> 300s
+        const lockDurations = [30, 120, 300];
+        retryAfterSec = lockDurations[Math.min(entry.lockCount - 1, lockDurations.length - 1)];
+        entry.lockUntil = now + retryAfterSec * 1000;
+        entry.count = 0;
+    }
+
+    failedAttemptsStore.set(clientKey, entry);
+    return {
+        locked: retryAfterSec > 0,
+        retryAfterSec,
+        remainingAttempts: retryAfterSec > 0 ? 0 : Math.max(0, MAX_FAILED_ATTEMPTS - entry.count)
+    };
+}
+
+function clearFailedAttempts(clientKey) {
+    failedAttemptsStore.delete(clientKey);
+}
+
+function signVaultToken(ttlMs = TOKEN_TTL_MS) {
+    const now = Date.now();
+    const payload = {
+        v: 2,
+        iat: now,
+        exp: now + ttlMs,
+        jti: crypto.randomBytes(12).toString('hex')
+    };
+    const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const signature = crypto
+        .createHmac('sha256', TOKEN_SECRET)
+        .update(encodedPayload)
+        .digest('base64url');
+    return {
+        token: `${encodedPayload}.${signature}`,
+        expiresAt: payload.exp,
+        ttlMs,
+        jti: payload.jti
+    };
+}
+
+function verifyVaultToken(token) {
+    if (!token || typeof token !== 'string') {
+        return { valid: false, reason: 'TOKEN_MISSING' };
+    }
+    const parts = token.trim().split('.');
+    if (parts.length !== 2) {
+        return { valid: false, reason: 'TOKEN_MALFORMED' };
+    }
+    const [encodedPayload, receivedSig] = parts;
+    const expectedSig = crypto
+        .createHmac('sha256', TOKEN_SECRET)
+        .update(encodedPayload)
+        .digest('base64url');
+
+    if (!timingSafeHexEqual(receivedSig, expectedSig)) {
+        return { valid: false, reason: 'TOKEN_INVALID_SIGNATURE' };
+    }
 
     try {
-        let requestBody = req.body;
-        if (typeof requestBody === 'object' && requestBody !== null) {
-            requestBody = JSON.stringify(requestBody);
-        } else if (typeof requestBody !== 'string' || !requestBody.trim()) {
-            requestBody = '{}';
+        const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
+        const now = Date.now();
+        if (!parsed || parsed.v !== 2 || typeof parsed.exp !== 'number') {
+            return { valid: false, reason: 'TOKEN_INVALID_PAYLOAD' };
         }
+        if (parsed.exp <= now) {
+            return { valid: false, reason: 'TOKEN_EXPIRED' };
+        }
+        if (parsed.jti && revokedTokenIds.has(parsed.jti)) {
+            return { valid: false, reason: 'TOKEN_REVOKED' };
+        }
+        return { valid: true, payload: parsed };
+    } catch (_) {
+        return { valid: false, reason: 'TOKEN_PARSE_ERROR' };
+    }
+}
+
+function extractBearerToken(req, parsedBody) {
+    const authHeader = (req.headers && (req.headers.authorization || req.headers.Authorization)) || '';
+    if (typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')) {
+        return authHeader.slice(7).trim();
+    }
+    if (parsedBody && typeof parsedBody.vaultToken === 'string' && parsedBody.vaultToken.trim()) {
+        return parsedBody.vaultToken.trim();
+    }
+    return '';
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 18000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function parseGasResponse(text) {
+    try {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') return parsed;
+    } catch (_) {}
+    return {
+        status: 'error',
+        proxyNetworkError: true,
+        message: 'Lỗi từ Google: ' + String(text || '').replace(/<[^>]+>/g, ' ').trim().substring(0, 120)
+    };
+}
+
+async function callGas(action, payload) {
+    const requestBody = JSON.stringify({ action, payload });
+    const encodedReq = encodeURIComponent(requestBody);
+
+    // Ưu tiên GET ?req=... vì doGet của GAS Web App xử lý đầy đủ toàn bộ action
+    if (encodedReq.length <= 3500) {
         try {
-            const doubleParsed = JSON.parse(requestBody);
-            if (typeof doubleParsed === 'string') requestBody = doubleParsed;
-        } catch (_) {}
-
-        const parseGasResponse = (text) => {
-            try {
-                const parsed = JSON.parse(text);
-                if (parsed && typeof parsed === 'object') return parsed;
-            } catch (_) {}
-            return {
-                status: 'error',
-                proxyNetworkError: true,
-                message: 'Lỗi từ Google: ' + String(text || '').replace(/<[^>]+>/g, ' ').trim().substring(0, 120)
-            };
-        };
-
-        // Ưu tiên GET ?req=... vì doGet của GAS Web App xử lý đầy đủ toàn bộ action (lấy OTP mail, forward, thiết bị)
-        const encodedReq = encodeURIComponent(requestBody);
-        if (encodedReq.length <= 3500) {
-            try {
-                const getResp = await fetchWithTimeout(`${targetUrl}?req=${encodedReq}`, {
-                    method: 'GET',
-                    redirect: 'follow'
-                }, 18000);
-                const getData = parseGasResponse(await getResp.text());
-                if (getData && !getData.proxyNetworkError && (getData.status === 'success' || getData.status === 'error')) {
-                    return res.status(200).json(getData);
-                }
-            } catch (_) {
-                // Thử dự phòng bằng POST bên dưới
+            const getResp = await fetchWithTimeout(
+                `${TARGET_GAS_URL}?req=${encodedReq}`,
+                { method: 'GET', redirect: 'follow' },
+                18000
+            );
+            const getData = parseGasResponse(await getResp.text());
+            if (getData && !getData.proxyNetworkError && (getData.status === 'success' || getData.status === 'error')) {
+                return getData;
             }
+        } catch (_) {
+            // Dự phòng bằng POST bên dưới
         }
+    }
 
-        // Dự phòng POST nếu payload quá lớn hoặc GET không trả về status/data hợp lệ
-        const postResp = await fetchWithTimeout(targetUrl, {
+    const postResp = await fetchWithTimeout(
+        TARGET_GAS_URL,
+        {
             method: 'POST',
             body: requestBody,
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             redirect: 'follow'
-        }, 18000);
-        const postData = parseGasResponse(await postResp.text());
-        if (postData && postData.proxyNetworkError) {
-            return res.status(502).json(postData);
+        },
+        18000
+    );
+    return parseGasResponse(await postResp.text());
+}
+
+function parseIncomingBody(req) {
+    let raw = req.body;
+    if (typeof raw === 'object' && raw !== null) {
+        return raw;
+    }
+    if (typeof raw !== 'string' || !raw.trim()) {
+        return {};
+    }
+    try {
+        let parsed = JSON.parse(raw);
+        if (typeof parsed === 'string') {
+            parsed = JSON.parse(parsed);
         }
-        return res.status(200).json(postData);
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+export default async function handler(req, res) {
+    setSecurityHeaders(res);
+
+    if (req.method === 'OPTIONS') {
+        res.setHeader('Allow', 'POST, OPTIONS');
+        return res.status(204).end();
+    }
+
+    try {
+        const parsedBody = parseIncomingBody(req);
+        const action = String(parsedBody.action || '').trim();
+        const payload = parsedBody.payload && typeof parsedBody.payload === 'object' ? { ...parsedBody.payload } : {};
+        const clientKey = getClientKey(req);
+
+        // =========================================================================
+        // 1. GIAO THỨC XÁC THỰC BẢO MẬT MỚI CHO 2FA PRO (SERVER-SIDE AUTH + HMAC)
+        // =========================================================================
+        if (action === 'vaultHealth') {
+            return res.status(200).json({
+                status: 'success',
+                data: {
+                    mode: 'server-proxy-v2',
+                    rateLimitWindowSec: Math.floor(RATE_WINDOW_MS / 1000),
+                    maxAttempts: MAX_FAILED_ATTEMPTS,
+                    serverTime: Date.now()
+                }
+            });
+        }
+
+        if (action === 'vaultAuth') {
+            const rl = checkRateLimit(clientKey);
+            if (rl.blocked) {
+                return res.status(429).json({
+                    status: 'error',
+                    code: 'RATE_LIMITED',
+                    retryAfterSec: rl.retryAfterSec,
+                    remainingAttempts: 0,
+                    message: `Quá nhiều lần nhập sai. Vui lòng thử lại sau ${rl.retryAfterSec} giây.`
+                });
+            }
+
+            const rawPasscode = typeof payload.passcode === 'string' ? payload.passcode.trim() : '';
+            const submittedHash =
+                typeof payload.hash === 'string' && /^[a-f0-9]{64}$/i.test(payload.hash.trim())
+                    ? payload.hash.trim().toLowerCase()
+                    : rawPasscode
+                      ? sha256Hex(rawPasscode)
+                      : '';
+
+            if (!submittedHash || !timingSafeHexEqual(submittedHash, SERVER_AUTH_HASH)) {
+                const failInfo = recordFailedAttempt(clientKey);
+                return res.status(failInfo.locked ? 429 : 401).json({
+                    status: 'error',
+                    code: failInfo.locked ? 'RATE_LIMITED' : 'AUTH_FAILED',
+                    retryAfterSec: failInfo.retryAfterSec,
+                    remainingAttempts: failInfo.remainingAttempts,
+                    message: failInfo.locked
+                        ? `Nhập sai quá ${MAX_FAILED_ATTEMPTS} lần. Đã tạm khóa ${failInfo.retryAfterSec} giây.`
+                        : `Mật mã không chính xác (còn ${failInfo.remainingAttempts} lần thử).`
+                });
+            }
+
+            clearFailedAttempts(clientKey);
+            const issued = signVaultToken(TOKEN_TTL_MS);
+            return res.status(200).json({
+                status: 'success',
+                data: {
+                    token: issued.token,
+                    expiresAt: issued.expiresAt,
+                    ttlMs: issued.ttlMs,
+                    serverTime: Date.now()
+                }
+            });
+        }
+
+        if (action === 'vaultRevoke') {
+            const token = extractBearerToken(req, parsedBody);
+            const verified = verifyVaultToken(token);
+            if (verified.valid && verified.payload && verified.payload.jti) {
+                pruneRevokedTokens(Date.now());
+                revokedTokenIds.set(verified.payload.jti, verified.payload.exp);
+            }
+            return res.status(200).json({ status: 'success', data: { revoked: true } });
+        }
+
+        if (action === 'vaultRefresh') {
+            const token = extractBearerToken(req, parsedBody);
+            const verified = verifyVaultToken(token);
+            if (!verified.valid) {
+                return res.status(401).json({
+                    status: 'error',
+                    code: verified.reason,
+                    message: 'Phiên xác thực đã hết hạn hoặc không hợp lệ.'
+                });
+            }
+            const issued = signVaultToken(TOKEN_TTL_MS);
+            return res.status(200).json({
+                status: 'success',
+                data: {
+                    token: issued.token,
+                    expiresAt: issued.expiresAt,
+                    ttlMs: issued.ttlMs
+                }
+            });
+        }
+
+        // Kiểm tra xem request có dùng Bearer Token (2fa-pro.html) hay legacy payload.pass (2fa.html)
+        const bearerToken = extractBearerToken(req, parsedBody);
+        const isVaultV2Request = Boolean(bearerToken) || action === 'vaultBootstrap';
+
+        if (isVaultV2Request) {
+            const verified = verifyVaultToken(bearerToken);
+            if (!verified.valid) {
+                return res.status(401).json({
+                    status: 'error',
+                    code: verified.reason,
+                    message: 'AUTH_FAILED: Phiên bảo mật đã hết hạn hoặc bị khóa. Vui lòng đăng nhập lại.'
+                });
+            }
+
+            // Nạp song song nhiều sheet trong 1 lần gọi (phục vụ tìm kiếm xuyên suốt cả 6 bảng)
+            if (action === 'vaultBootstrap') {
+                const requestedSheets =
+                    Array.isArray(payload.sheets) && payload.sheets.length > 0
+                        ? payload.sheets.filter((s) => ALL_VAULT_SHEETS.includes(s))
+                        : ALL_VAULT_SHEETS;
+                const includeDevices = payload.includeDevices !== false;
+
+                const sheetPromises = requestedSheets.map(async (sheetName) => {
+                    try {
+                        const resp = await callGas('getSheetData', {
+                            sheetName,
+                            pass: SERVER_AUTH_HASH
+                        });
+                        if (resp && resp.status === 'success' && Array.isArray(resp.data)) {
+                            return { sheetName, ok: true, items: resp.data };
+                        }
+                        return {
+                            sheetName,
+                            ok: false,
+                            items: [],
+                            error: (resp && resp.message) || 'Không thể tải bảng'
+                        };
+                    } catch (err) {
+                        return {
+                            sheetName,
+                            ok: false,
+                            items: [],
+                            error: (err && err.message) || 'Lỗi kết nối bảng'
+                        };
+                    }
+                });
+
+                const devicesPromise = includeDevices
+                    ? callGas('getConfigDevices', { pass: SERVER_AUTH_HASH })
+                          .then((r) => (r && r.status === 'success' && Array.isArray(r.data) ? r.data : []))
+                          .catch(() => [])
+                    : Promise.resolve(null);
+
+                const [sheetResults, devices] = await Promise.all([Promise.all(sheetPromises), devicesPromise]);
+                const sheetsMap = {};
+                const errors = {};
+                for (const sr of sheetResults) {
+                    sheetsMap[sr.sheetName] = sr.items;
+                    if (!sr.ok) errors[sr.sheetName] = sr.error;
+                }
+
+                // Tự động gia hạn token nếu còn dưới 10 phút
+                let refreshedToken = null;
+                if (verified.payload.exp - Date.now() < 10 * 60 * 1000) {
+                    refreshedToken = signVaultToken(TOKEN_TTL_MS);
+                }
+
+                return res.status(200).json({
+                    status: 'success',
+                    data: {
+                        sheets: sheetsMap,
+                        errors,
+                        devices,
+                        fetchedAt: Date.now(),
+                        refreshedToken
+                    }
+                });
+            }
+
+            // Chuyển tiếp action tiêu chuẩn tới GAS với SERVER_AUTH_HASH gắn phía server
+            payload.pass = SERVER_AUTH_HASH;
+            const gasData = await callGas(action, payload);
+            if (gasData && gasData.proxyNetworkError) {
+                return res.status(502).json(gasData);
+            }
+            return res.status(200).json(gasData);
+        }
+
+        // =========================================================================
+        // 2. TƯƠNG THÍCH NGƯỢC 100% CHO 2FA.HTML CŨ (LEGACY REQUESTS)
+        // =========================================================================
+        const gasData = await callGas(action, payload);
+        if (gasData && gasData.proxyNetworkError) {
+            return res.status(502).json(gasData);
+        }
+        return res.status(200).json(gasData);
     } catch (error) {
-        const msg = error && error.name === 'AbortError'
-            ? 'Hết thời gian kết nối tới Google Apps Script (timeout)'
-            : (error && error.message) || 'Lỗi proxy không xác định';
+        const msg =
+            error && error.name === 'AbortError'
+                ? 'Hết thời gian kết nối tới Google Apps Script (timeout)'
+                : (error && error.message) || 'Lỗi proxy không xác định';
         return res.status(502).json({ status: 'error', proxyNetworkError: true, message: msg });
     }
 }
