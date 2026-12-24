@@ -874,7 +874,7 @@
     // =========================================================================
     // 9B. MỞ KHÓA NHANH THIẾT BỊ TIN CẬY: FACE ID (WEBAUTHN) & 1 CHẠM BÍ MẬT PC
     // =========================================================================
-    const STEALTH_POOL = '23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz';
+    const STEALTH_POOL = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
     const STEALTH_CORNERS = [
         { top: 'max(14px, env(safe-area-inset-top, 14px))', left: '16px', right: 'auto', bottom: 'auto' },
         { top: 'max(14px, env(safe-area-inset-top, 14px))', right: '16px', left: 'auto', bottom: 'auto' },
@@ -882,9 +882,23 @@
         { bottom: 'max(14px, env(safe-area-inset-bottom, 14px))', right: '16px', left: 'auto', top: 'auto' }
     ];
     let currentStealthChar = '';
+    let stealthUnlocking = false;
     let stealthRapidCount = 0;
     let stealthLastKeyAt = 0;
     let stealthCooldownUntil = 0;
+
+    function extractStealthKeyChar(e) {
+        if (!e) return '';
+        if (e.key && e.key.length === 1 && /^[a-zA-Z0-9]$/.test(e.key)) {
+            return e.key.toUpperCase();
+        }
+        // Fallback theo phím vật lý e.code khi người dùng đang bật bộ gõ tiếng Việt (UniKey / EVKey)
+        const code = String(e.code || '');
+        if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+        if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+        if (/^Numpad[0-9]$/.test(code)) return code.slice(6);
+        return '';
+    }
 
     function base64UrlEncode(buf) {
         const bytes = new Uint8Array(buf);
@@ -934,9 +948,10 @@
         while (!next || next === currentStealthChar) {
             next = STEALTH_POOL[Math.floor(Math.random() * STEALTH_POOL.length)];
         }
-        currentStealthChar = next;
+        currentStealthChar = next.toUpperCase();
         const corner = STEALTH_CORNERS[Math.floor(Math.random() * STEALTH_CORNERS.length)];
         el.textContent = currentStealthChar;
+        el.classList.remove('is-unlocking');
         el.style.top = corner.top;
         el.style.bottom = corner.bottom;
         el.style.left = corner.left;
@@ -1108,10 +1123,21 @@
     }
 
     async function unlockWithStealthOneTap() {
-        if (vaultSessionToken || Date.now() < stealthCooldownUntil || lockoutUntilMs > Date.now()) return;
+        if (stealthUnlocking || vaultSessionToken || Date.now() < stealthCooldownUntil || lockoutUntilMs > Date.now()) return;
         const stored = loadStoredStealthDevice();
         if (!stored) return;
+
+        stealthUnlocking = true;
         hideAuthError();
+        const cornerEl = document.getElementById('stealthCornerKey');
+        const submitBtn = document.getElementById('authSubmitBtn');
+        if (cornerEl) cornerEl.classList.add('is-unlocking');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Đang mở khóa 1 chạm...</span>';
+            hydrateSvgIcons(submitBtn);
+        }
+
         try {
             const authRes = await callProxy(
                 'vaultDeviceUnlock',
@@ -1129,10 +1155,19 @@
                 refreshTrustedUnlockControls();
             }
             showAuthError(err?.message || 'Khóa mở nhanh đã hết hạn, vui lòng nhập mật mã.');
+        } finally {
+            stealthUnlocking = false;
+            if (cornerEl) cornerEl.classList.remove('is-unlocking');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<span>Mở Kho Xác Thực</span><i class="fa-solid fa-arrow-right"></i>';
+                hydrateSvgIcons(submitBtn);
+            }
         }
     }
 
     function handleStealthKeyMismatch() {
+        if (stealthUnlocking) return;
         randomizeStealthCorner();
         const now = Date.now();
         if (now - stealthLastKeyAt < 500) stealthRapidCount += 1;
@@ -3006,6 +3041,7 @@
     function openDrawer(kind) {
         closeAllDrawers(true);
         state.activeDrawer = kind;
+        document.body.classList.add('drawer-open-lock');
         document.getElementById('drawerBackdrop')?.classList.add('open');
         const map = {
             inspector: 'inspectorDrawer',
@@ -3018,12 +3054,29 @@
 
     function closeAllDrawers(silent = false) {
         state.activeDrawer = null;
-        if (!silent) state.inspectedId = null;
+        if (!silent) {
+            state.inspectedId = null;
+            document.body.classList.remove('drawer-open-lock');
+        }
         document.getElementById('drawerBackdrop')?.classList.remove('open');
         ['inspectorDrawer', 'forwardDrawer', 'utilityDrawer'].forEach((id) => {
             document.getElementById(id)?.classList.remove('open');
         });
         if (!silent) renderDataRegion();
+    }
+
+    function addDraftDeviceInInspector() {
+        if (!state.inspectedId) return;
+        touchActivity();
+        state.inspectedDraftDevices.push({ role: '', device: '', isTemp: false });
+        renderInspectorContent();
+        const body = document.getElementById('inspectorBody');
+        const lastIdx = state.inspectedDraftDevices.length - 1;
+        if (body) {
+            body.scrollTo({ top: body.scrollHeight, behavior: 'smooth' });
+            const roleInp = body.querySelector(`[data-dev-role-input="${lastIdx}"]`);
+            setTimeout(() => roleInp?.focus(), 60);
+        }
     }
 
     function openInspector(accountId) {
@@ -3282,13 +3335,10 @@
                 </div>
             </div>
 
-            <!-- 4. QUẢN LÝ THIẾT BỊ ĐĂNG NHẬP (GỘP LƯU VÀO NÚT "LƯU & XONG" Ở FOOTER) -->
+            <!-- 4. QUẢN LÝ THIẾT BỊ ĐĂNG NHẬP (NÚT THÊM MÁY & LƯU NẰM GỌN Ở FOOTER) -->
             <div class="insp-section">
                 <div class="insp-section-head">
                     <span class="insp-section-title"><i class="fa-solid fa-mobile-screen-button" style="color:var(--warning);"></i>Thiết bị đăng nhập (${state.inspectedDraftDevices.length})</span>
-                    <button type="button" class="btn btn-sm" id="inspAddDeviceBtn">
-                        <i class="fa-solid fa-plus"></i><span>Thêm máy</span>
-                    </button>
                 </div>
 
                 <div style="display:flex;flex-direction:column;gap:8px;">
@@ -3297,7 +3347,7 @@
 
                 <div style="font-size:11px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
                     <i class="fa-solid fa-circle-info" style="font-size:11px;color:var(--info);"></i>
-                    <span>Gõ tên nhân sự để tự gợi ý máy. Mọi thay đổi sẽ tự lưu khi bấm nút <strong>Lưu &amp; Xong</strong> bên dưới.</span>
+                    <span>Bấm <strong>+ Thêm máy</strong> bên dưới rồi gõ tên nhân sự để tự gợi ý máy. Mọi thay đổi tự lưu khi bấm <strong>Lưu &amp; Xong</strong>.</span>
                 </div>
             </div>
         `;
@@ -3365,13 +3415,6 @@
         state.inspectedDraftDevices.forEach((_, idx) => bindSuggestChipsForRow(idx));
 
         // Device Editor events
-        document.getElementById('inspAddDeviceBtn')?.addEventListener('click', () => {
-            state.inspectedDraftDevices.push({ role: '', device: '', isTemp: false });
-            renderInspectorContent();
-            const lastIdx = state.inspectedDraftDevices.length - 1;
-            const roleInp = body.querySelector(`[data-dev-role-input="${lastIdx}"]`);
-            roleInp?.focus();
-        });
 
         body.querySelectorAll('[data-dev-role-input]').forEach((inp) => {
             inp.addEventListener('input', (e) => {
@@ -4475,7 +4518,8 @@
         document.getElementById('closeUtilityBtn')?.addEventListener('click', () => closeAllDrawers());
         document.getElementById('utilityCloseFooterBtn')?.addEventListener('click', () => closeAllDrawers());
 
-        // Inspector Copy Login Bundle
+        // Inspector Footer: Thêm máy & Copy gói đăng nhập
+        document.getElementById('inspAddDeviceFooterBtn')?.addEventListener('click', addDraftDeviceInInspector);
         document.getElementById('inspCopyBundleBtn')?.addEventListener('click', () => {
             const acc = state.accounts.find((a) => a._id === state.inspectedId);
             if (!acc) return;
@@ -4559,18 +4603,43 @@
         });
         window.addEventListener('focus', checkInactivityLockNow);
 
-        // Thao tác vuốt xuống để đóng Bottom Sheet chuẩn iOS trên iPhone cho toàn bộ Drawer và Custom Dropdown
+        // Thao tác vuốt xuống để đóng Bottom Sheet chuẩn iOS mượt 60-120fps trên iPhone (GPU translate3d + rAF)
         function attachBottomSheetSwipe(panelEl, scrollSelector, backdropEl, onDismiss) {
             if (!panelEl) return;
             let startY = 0;
             let startX = 0;
-            let startTime = 0;
+            let lastY = 0;
+            let lastTime = 0;
+            let instantVelocity = 0;
             let currentY = 0;
+            let pendingY = 0;
+            let rafId = 0;
             let tracking = false;
             let dragging = false;
+            let cachedScrollEl = null;
+            let startedOnHandle = false;
+
+            const flushFrame = () => {
+                rafId = 0;
+                if (!dragging) return;
+                panelEl.style.transform = `translate3d(0, ${pendingY}px, 0)`;
+                if (backdropEl) {
+                    const fade = Math.max(0.18, 1 - pendingY / 420);
+                    backdropEl.style.opacity = fade.toFixed(3);
+                }
+            };
+
+            const cancelPendingFrame = () => {
+                if (rafId) {
+                    cancelAnimationFrame(rafId);
+                    rafId = 0;
+                }
+            };
 
             const resetInlineStyles = () => {
+                cancelPendingFrame();
                 panelEl.classList.remove('is-dragging');
+                if (backdropEl) backdropEl.classList.remove('is-dragging');
                 panelEl.style.transform = '';
                 if (backdropEl) backdropEl.style.opacity = '';
             };
@@ -4586,18 +4655,21 @@
                     // Không cướp thao tác khi đang gõ input/textarea
                     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
-                    const isHandleOrHeader = Boolean(
+                    startedOnHandle = Boolean(
                         target && target.closest('.drawer-handle, .drawer-header, .cd-sheet-header')
                     );
-                    const scrollEl = scrollSelector ? panelEl.querySelector(scrollSelector) : null;
-                    const atScrollTop = !scrollEl || scrollEl.scrollTop <= 2;
+                    cachedScrollEl = scrollSelector ? panelEl.querySelector(scrollSelector) : null;
+                    const atScrollTop = !cachedScrollEl || cachedScrollEl.scrollTop <= 1;
 
-                    if (!isHandleOrHeader && !atScrollTop) return;
+                    if (!startedOnHandle && !atScrollTop) return;
 
                     startY = touch.clientY;
                     startX = touch.clientX;
-                    startTime = Date.now();
+                    lastY = touch.clientY;
+                    lastTime = performance.now();
+                    instantVelocity = 0;
                     currentY = 0;
+                    pendingY = 0;
                     tracking = true;
                     dragging = false;
                 },
@@ -4614,19 +4686,15 @@
 
                     if (!dragging) {
                         // Chỉ bắt đầu kéo đóng khi vuốt xuống rõ rệt hơn vuốt ngang
-                        if (dy > 8 && dy > dx * 1.2) {
-                            const target = e.target;
-                            const isHandleOrHeader = Boolean(
-                                target && target.closest('.drawer-handle, .drawer-header, .cd-sheet-header')
-                            );
-                            const scrollEl = scrollSelector ? panelEl.querySelector(scrollSelector) : null;
-                            if (!isHandleOrHeader && scrollEl && scrollEl.scrollTop > 2) {
+                        if (dy > 6 && dy > dx * 1.15) {
+                            if (!startedOnHandle && cachedScrollEl && cachedScrollEl.scrollTop > 1) {
                                 tracking = false;
                                 return;
                             }
                             dragging = true;
                             panelEl.classList.add('is-dragging');
-                        } else if (dy < -8 || dx > 16) {
+                            if (backdropEl) backdropEl.classList.add('is-dragging');
+                        } else if (dy < -6 || dx > 14) {
                             tracking = false;
                             return;
                         } else {
@@ -4635,11 +4703,18 @@
                     }
 
                     if (dragging) {
+                        const now = performance.now();
+                        const dt = now - lastTime;
+                        if (dt > 0) {
+                            instantVelocity = (touch.clientY - lastY) / dt; // px/ms
+                        }
+                        lastY = touch.clientY;
+                        lastTime = now;
+
                         currentY = Math.max(0, dy);
-                        panelEl.style.transform = `translateY(${currentY}px)`;
-                        if (backdropEl) {
-                            const fade = Math.max(0.15, 1 - currentY / 380);
-                            backdropEl.style.opacity = String(fade);
+                        pendingY = currentY;
+                        if (!rafId) {
+                            rafId = requestAnimationFrame(flushFrame);
                         }
                         if (e.cancelable) e.preventDefault();
                     }
@@ -4652,25 +4727,26 @@
                 tracking = false;
                 if (!dragging) return;
                 dragging = false;
+                cancelPendingFrame();
 
-                const elapsed = Math.max(1, Date.now() - startTime);
-                const velocity = currentY / elapsed; // px/ms
-                const shouldClose = currentY > 85 || (velocity > 0.42 && currentY > 32);
+                const shouldClose = currentY > 95 || (instantVelocity > 0.35 && currentY > 28);
 
                 panelEl.classList.remove('is-dragging');
+                if (backdropEl) backdropEl.classList.remove('is-dragging');
+
                 if (shouldClose) {
-                    panelEl.style.transform = 'translateY(105%)';
+                    panelEl.style.transform = 'translate3d(0, 105%, 0)';
                     if (backdropEl) backdropEl.style.opacity = '0';
                     setTimeout(() => {
                         resetInlineStyles();
                         if (typeof onDismiss === 'function') onDismiss();
-                    }, 180);
+                    }, 220);
                 } else {
-                    panelEl.style.transform = 'translateY(0)';
+                    panelEl.style.transform = 'translate3d(0, 0, 0)';
                     if (backdropEl) backdropEl.style.opacity = '';
                     setTimeout(() => {
-                        panelEl.style.transform = '';
-                    }, 220);
+                        if (!dragging) panelEl.style.transform = '';
+                    }, 240);
                 }
             };
 
@@ -4689,15 +4765,18 @@
             window.addEventListener(ev, touchActivity, { passive: true });
         });
 
-        // Phím tắt chuyên nghiệp & Mở nhanh 1 phím bí mật trên máy tin cậy
+        // Phím tắt chuyên nghiệp & Mở nhanh 1 phím bí mật trên máy tin cậy (ăn ngay phím đầu tiên, không phân biệt hoa/thường & UniKey)
         document.addEventListener('keydown', (e) => {
             if (!vaultSessionToken) {
+                if (stealthUnlocking) return;
                 const storedStealth = loadStoredStealthDevice();
-                if (storedStealth && currentStealthChar && !e.ctrlKey && !e.metaKey && !e.altKey && e.key && e.key.length === 1) {
+                if (storedStealth && currentStealthChar && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                    const pressedChar = extractStealthKeyChar(e);
+                    if (!pressedChar) return;
                     const authInput = document.getElementById('authPassInput');
                     const isTypingPass = document.activeElement === authInput && authInput.value.length > 0;
                     if (!isTypingPass) {
-                        if (e.key.toUpperCase() === currentStealthChar) {
+                        if (pressedChar === currentStealthChar.toUpperCase()) {
                             e.preventDefault();
                             unlockWithStealthOneTap();
                             return;
