@@ -454,6 +454,156 @@ export default async function handler(req, res) {
                 });
             }
 
+            // Lấy mã OTP Email MỚI NHẤT nghiêm ngặt trong vòng 15 phút (triệt tiêu mã cũ)
+            if (action === 'getFreshEmailOtp') {
+                const targetEmail = String(payload.targetEmail || '').trim();
+                if (!targetEmail) {
+                    return res.status(400).json({ status: 'error', message: 'Thiếu địa chỉ Email cần lấy mã.' });
+                }
+                const maxAgeMinutes = Math.min(15, Math.max(1, Number(payload.maxAgeMinutes) || 15));
+                const maxAgeMs = maxAgeMinutes * 60 * 1000;
+                const afterTimestamp = Number(payload.afterTimestamp) || 0;
+                const excludeCodes = new Set(
+                    (Array.isArray(payload.excludeCodes) ? payload.excludeCodes : []).map((c) => String(c || '').trim())
+                );
+
+                const [statusRes, verifyRes] = await Promise.all([
+                    callGas('checkEmailForwardStatus', { targetEmail, pass: SERVER_AUTH_HASH }).catch(() => null),
+                    callGas('getEmailVerificationCode', { targetEmail, pass: SERVER_AUTH_HASH }).catch(() => null)
+                ]);
+
+                if (statusRes && statusRes.proxyNetworkError && verifyRes && verifyRes.proxyNetworkError) {
+                    return res.status(502).json(statusRes);
+                }
+
+                const statusData = statusRes && statusRes.status === 'success' ? statusRes.data : null;
+                const verifyCode =
+                    verifyRes && verifyRes.status === 'success' && typeof verifyRes.data === 'string'
+                        ? verifyRes.data.trim()
+                        : '';
+
+                if (!statusData || statusData.hasMail === false) {
+                    return res.status(200).json({
+                        status: 'success',
+                        data: {
+                            code: '',
+                            fresh: false,
+                            stale: false,
+                            hasMail: false,
+                            serverTime: Date.now(),
+                            message: 'Chưa tìm thấy email nào được chuyển tiếp cho tài khoản này.'
+                        }
+                    });
+                }
+
+                const latestDate = statusData.date || '';
+                const latestTs = latestDate ? Date.parse(latestDate) : NaN;
+                const nowMs = Date.now();
+                const ageMs = Number.isFinite(latestTs) ? Math.max(0, nowMs - latestTs) : Infinity;
+                const ageSec = Number.isFinite(ageMs) ? Math.floor(ageMs / 1000) : null;
+                const ageMin = Number.isFinite(ageMs) ? Math.floor(ageMs / 60000) : null;
+
+                // Chặn tuyệt đối mọi email cũ hơn 15 phút (hoặc không xác minh được thời gian)
+                if (!Number.isFinite(latestTs) || ageMs > maxAgeMs) {
+                    return res.status(200).json({
+                        status: 'success',
+                        data: {
+                            code: '',
+                            fresh: false,
+                            stale: true,
+                            hasMail: true,
+                            latestDate,
+                            latestTs: Number.isFinite(latestTs) ? latestTs : 0,
+                            ageSec,
+                            ageMin,
+                            serverTime: nowMs,
+                            message:
+                                ageMin !== null
+                                    ? `Email gần nhất đã cũ (${ageMin >= 60 ? Math.floor(ageMin / 60) + ' giờ' : ageMin + ' phút'} trước) — đã bỏ qua mã cũ.`
+                                    : 'Không xác minh được thời gian email mới nhất — đã bỏ qua.'
+                        }
+                    });
+                }
+
+                // Nếu người dùng yêu cầu chờ email mới hơn mốc đã lấy trước đó
+                if (afterTimestamp > 0 && latestTs <= afterTimestamp) {
+                    return res.status(200).json({
+                        status: 'success',
+                        data: {
+                            code: '',
+                            fresh: false,
+                            stale: true,
+                            waitingForNewer: true,
+                            hasMail: true,
+                            latestDate,
+                            latestTs,
+                            ageSec,
+                            ageMin,
+                            serverTime: nowMs,
+                            message: 'Chưa có email mới hơn lần lấy trước — đang tiếp tục chờ...'
+                        }
+                    });
+                }
+
+                const rawStatusCode = String(statusData.code || '').trim();
+                const isValidOtpCode = (c) => {
+                    if (!c || c === '184973') return false;
+                    if (!/^\d{4,8}$/.test(c)) return false;
+                    if (c.length === 4) {
+                        const n = parseInt(c, 10);
+                        if (n >= 2020 && n <= 2035) return false;
+                    }
+                    return true;
+                };
+
+                // Ưu tiên mã 6 số trực tiếp từ email mới nhất (latestMsg), sau đó mới tới verifyCode
+                let chosenCode = '';
+                if (/^\d{6}$/.test(rawStatusCode) && rawStatusCode !== '184973') {
+                    chosenCode = rawStatusCode;
+                } else if (isValidOtpCode(verifyCode)) {
+                    chosenCode = verifyCode;
+                } else if (isValidOtpCode(rawStatusCode)) {
+                    chosenCode = rawStatusCode;
+                }
+
+                if (!chosenCode || excludeCodes.has(chosenCode)) {
+                    return res.status(200).json({
+                        status: 'success',
+                        data: {
+                            code: '',
+                            fresh: false,
+                            stale: true,
+                            waitingForNewer: excludeCodes.has(chosenCode),
+                            hasMail: true,
+                            latestDate,
+                            latestTs,
+                            ageSec,
+                            ageMin,
+                            serverTime: nowMs,
+                            message: excludeCodes.has(chosenCode)
+                                ? 'Email mới nhất vẫn là mã cũ vừa lấy — đang chờ mã mới...'
+                                : 'Email mới nhất trong 15 phút qua không chứa mã OTP hợp lệ.'
+                        }
+                    });
+                }
+
+                return res.status(200).json({
+                    status: 'success',
+                    data: {
+                        code: chosenCode,
+                        fresh: true,
+                        stale: false,
+                        hasMail: true,
+                        latestDate,
+                        latestTs,
+                        ageSec,
+                        ageMin,
+                        subject: statusData.subject || '',
+                        serverTime: nowMs
+                    }
+                });
+            }
+
             // Chuyển tiếp action tiêu chuẩn tới GAS với SERVER_AUTH_HASH gắn phía server
             payload.pass = SERVER_AUTH_HASH;
             const gasData = await callGas(action, payload);

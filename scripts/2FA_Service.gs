@@ -900,7 +900,8 @@ function getConfigDevices() {
 }
 
 /**
- * Quét Gmail tìm mã OTP xác thực email được forward về tino.hohr@gmail.com
+ * Quét Gmail tìm mã OTP xác thực email MỚI NHẤT trong vòng 15 phút được forward về tino.hohr@gmail.com
+ * Triệt tiêu hoàn toàn việc lấy mã cũ quá 15 phút hoặc mã từ ngày hôm trước.
  */
 function getEmailVerificationCode(targetEmail) {
   if (!targetEmail) return "";
@@ -916,8 +917,7 @@ function getEmailVerificationCode(targetEmail) {
   ].filter(Boolean);
 
   const nowMs = Date.now();
-  const THIRTY_MIN_MS = 30 * 60 * 1000;
-  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+  const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 
   function extractOtpFromText(body, allowFourDigitFallback) {
     if (!body) return "";
@@ -945,8 +945,10 @@ function getEmailVerificationCode(targetEmail) {
     return "";
   }
 
-  let fallbackCode24h = "";
-  let fallback4Digit = "";
+  let bestCode = "";
+  let bestTimeMs = 0;
+  let bestFallback4Code = "";
+  let bestFallback4TimeMs = 0;
 
   for (let q of searchQueries) {
     try {
@@ -955,23 +957,32 @@ function getEmailVerificationCode(targetEmail) {
         const msgs = thread.getMessages();
         for (let j = msgs.length - 1; j >= 0; j--) {
           const msgDate = msgs[j].getDate();
-          const ageMs = msgDate ? (nowMs - msgDate.getTime()) : 0;
-          if (ageMs > ONE_DAY_MS) continue;
+          if (!msgDate) continue;
+          const msgTimeMs = msgDate.getTime();
+          const ageMs = nowMs - msgTimeMs;
+          // Chỉ chấp nhận email trong đúng cửa sổ 15 phút gần nhất
+          if (ageMs < -60000 || ageMs > FIFTEEN_MIN_MS) continue;
 
           const body = msgs[j].getPlainBody() + " " + msgs[j].getSubject();
           const strongCode = extractOtpFromText(body, false);
           if (strongCode) {
-            if (ageMs <= THIRTY_MIN_MS) return strongCode;
-            if (!fallbackCode24h) fallbackCode24h = strongCode;
-          } else if (!fallback4Digit && ageMs <= THIRTY_MIN_MS) {
-            fallback4Digit = extractOtpFromText(body, true);
+            if (msgTimeMs > bestTimeMs) {
+              bestTimeMs = msgTimeMs;
+              bestCode = strongCode;
+            }
+          } else {
+            const code4 = extractOtpFromText(body, true);
+            if (code4 && msgTimeMs > bestFallback4TimeMs) {
+              bestFallback4TimeMs = msgTimeMs;
+              bestFallback4Code = code4;
+            }
           }
         }
       }
     } catch (e) {}
   }
 
-  return fallbackCode24h || fallback4Digit || "";
+  return bestCode || bestFallback4Code || "";
 }
 
 /**
@@ -998,16 +1009,22 @@ function checkEmailForwardStatus(targetEmail) {
         const msgs = threads[0].getMessages();
         const latestMsg = msgs[msgs.length - 1];
         const body = latestMsg.getPlainBody() + " " + latestMsg.getSubject();
-        
+
         let foundCode = "";
-        const m6 = body.match(/\b\d{6}\b/);
+        const m6All = body.match(/\b\d{6}\b/g);
+        if (m6All) {
+          for (let k = 0; k < m6All.length; k++) {
+            if (m6All[k] !== "184973") { foundCode = m6All[k]; break; }
+          }
+        }
         const mPrefix = body.match(/(?:mã|code|otp|verification|xác thực|confirmation)[\s\:\-]*([0-9]{4,8})/i);
         const mGoogleForward = body.match(/confirmation code[\s\:\-]+([0-9]{8,10})/i);
         const m4 = body.match(/\b\d{4}\b/);
 
-        if (m6) foundCode = m6[0];
-        else if (mGoogleForward) foundCode = mGoogleForward[1];
-        else if (mPrefix) foundCode = mPrefix[1];
+        if (foundCode) {
+          // Đã chọn mã 6 chữ số hợp lệ
+        } else if (mGoogleForward) foundCode = mGoogleForward[1];
+        else if (mPrefix && mPrefix[1] !== "184973") foundCode = mPrefix[1];
         else if (m4) foundCode = m4[0];
         else foundCode = "Đã kết nối";
 

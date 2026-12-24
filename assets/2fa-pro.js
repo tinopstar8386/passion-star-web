@@ -135,7 +135,6 @@
     function loadSettings() {
         const defaults = {
             autoLockMin: 5,
-            blurOnTabSwitch: true,
             autoClearClipboard: true,
             viewMode: window.innerWidth <= 767 ? 'cards' : 'table'
         };
@@ -916,7 +915,6 @@
         closeAllDrawers();
         closeCommandPalette();
         closeDropdown();
-        document.getElementById('privacyCurtain')?.classList.add('hidden');
         document.getElementById('bossOverlay')?.classList.add('hidden');
         state.bossKeyActive = false;
 
@@ -2163,27 +2161,70 @@
     }
 
     // =========================================================================
-    // 16. LẤY MÃ OTP EMAIL TỰ ĐỘNG (POLLING THÔNG MINH)
+    // 16. LẤY MÃ OTP EMAIL MỚI NHẤT TRONG VÒNG 15 PHÚT (TRIỆT TIÊU MÃ CŨ)
     // =========================================================================
+    const EMAIL_OTP_MAX_AGE_MS = 15 * 60 * 1000;
+
+    function formatRelativeAge(ageSec) {
+        if (typeof ageSec !== 'number' || !Number.isFinite(ageSec) || ageSec < 0) return 'vừa nhận';
+        if (ageSec < 60) return `${ageSec} giây trước`;
+        const mins = Math.floor(ageSec / 60);
+        if (mins < 60) return `${mins} phút trước`;
+        const hrs = Math.floor(mins / 60);
+        return `${hrs} giờ trước`;
+    }
+
     function loadOtpHistory() {
         try {
-            return JSON.parse(localStorage.getItem(STORAGE_KEYS.OTP_HISTORY) || '{}') || {};
+            const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.OTP_HISTORY) || '{}') || {};
+            const now = Date.now();
+            const cleaned = {};
+            Object.entries(raw).forEach(([k, arr]) => {
+                if (!Array.isArray(arr)) return;
+                // Chỉ giữ lại các mã lịch sử còn nằm trong cửa sổ 15 phút
+                const freshArr = arr.filter((item) => item && item.code && typeof item.time === 'number' && now - item.time <= EMAIL_OTP_MAX_AGE_MS);
+                if (freshArr.length) cleaned[k] = freshArr;
+            });
+            return cleaned;
         } catch (_) {
             return {};
         }
     }
 
-    function saveOtpHistoryEntry(email, code) {
+    function saveOtpHistoryEntry(email, code, mailTimestampMs = Date.now()) {
         const key = String(email || '').trim().toLowerCase();
         if (!key || !code) return;
         const hist = loadOtpHistory();
         const arr = Array.isArray(hist[key]) ? hist[key] : [];
-        if (arr[0] && arr[0].code === code) return;
-        arr.unshift({ code, time: Date.now() });
-        hist[key] = arr.slice(0, 8);
+        const ts = typeof mailTimestampMs === 'number' && mailTimestampMs > 0 ? mailTimestampMs : Date.now();
+        if (arr[0] && arr[0].code === code) {
+            arr[0].time = ts;
+        } else {
+            arr.unshift({ code, time: ts });
+        }
+        hist[key] = arr.slice(0, 6);
         try {
             localStorage.setItem(STORAGE_KEYS.OTP_HISTORY, JSON.stringify(hist));
         } catch (_) {}
+    }
+
+    function cancelMailPollForEmail(email) {
+        const key = String(email || '').trim().toLowerCase();
+        const prevPoll = activeMailPolls.get(key);
+        if (prevPoll) {
+            prevPoll.cancelled = true;
+            if (prevPoll.timerId) clearTimeout(prevPoll.timerId);
+            activeMailPolls.delete(key);
+        }
+        if (state.emailOtpState[key] && state.emailOtpState[key].loading) {
+            state.emailOtpState[key] = {
+                ...state.emailOtpState[key],
+                loading: false,
+                message: 'Đã dừng chờ mã Email mới.'
+            };
+            renderDataRegion();
+            if (state.activeDrawer === 'inspector') renderInspectorContent();
+        }
     }
 
     function cancelAllMailPolls() {
@@ -2194,7 +2235,7 @@
         activeMailPolls.clear();
     }
 
-    async function fetchEmailOtpForAccount(acc, { pollForNew = true } = {}) {
+    async function fetchEmailOtpForAccount(acc, { pollForNew = true, waitForNewer = false } = {}) {
         if (!acc || !acc.email) {
             showToast('Tài khoản này chưa có địa chỉ Email.', 'warning');
             return;
@@ -2210,63 +2251,93 @@
             activeMailPolls.delete(key);
         }
 
-        const previousCode = state.emailOtpState[key]?.code || '';
-        state.emailOtpState[key] = { loading: true, code: previousCode, message: 'Đang kiểm tra hộp thư...' };
+        const prevState = state.emailOtpState[key] || {};
+        const afterTimestamp = waitForNewer && prevState.latestTs ? prevState.latestTs : 0;
+        const excludeCodes = waitForNewer && prevState.code ? [prevState.code] : [];
+
+        state.emailOtpState[key] = {
+            loading: true,
+            code: '', // Xóa mã hiển thị cũ để tuyệt đối không lấy nhầm mã cũ
+            latestTs: prevState.latestTs || 0,
+            message: waitForNewer
+                ? 'Đang chờ email OTP mới hơn gửi về hộp thư (tối đa 15 phút)...'
+                : 'Đang kiểm tra email mới nhất trong 15 phút gần đây...'
+        };
         renderDataRegion();
         if (state.activeDrawer === 'inspector' && state.inspectedId === acc._id) {
             renderInspectorContent();
         }
 
+        const maxAttempts = 14; // ~45 giây chờ tự động
         const pollState = { cancelled: false, timerId: null, attempts: 0 };
         activeMailPolls.set(key, pollState);
-        addAuditLog('FETCH_MAIL_OTP', `Yêu cầu lấy mã Email`, `${acc.tenIdol} (${acc.email})`);
+        addAuditLog(
+            'FETCH_MAIL_OTP',
+            waitForNewer ? 'Chờ mã Email mới hơn' : 'Lấy mã Email mới nhất (≤15p)',
+            `${acc.tenIdol} (${acc.email})`
+        );
 
         const runAttempt = async () => {
             if (pollState.cancelled || !vaultSessionToken) return;
             pollState.attempts += 1;
 
             try {
-                const code = await callProxy('getEmailVerificationCode', { targetEmail: acc.email });
+                const res = await callProxy('getFreshEmailOtp', {
+                    targetEmail: acc.email,
+                    maxAgeMinutes: 15,
+                    afterTimestamp,
+                    excludeCodes
+                });
                 if (pollState.cancelled) return;
 
-                if (code && String(code).trim()) {
-                    const cleanCode = String(code).trim();
+                if (res && res.fresh && res.code) {
+                    const cleanCode = String(res.code).trim();
+                    const ageLabel = formatRelativeAge(res.ageSec);
                     state.emailOtpState[key] = {
                         loading: false,
                         code: cleanCode,
+                        latestTs: res.latestTs || Date.now(),
+                        ageSec: res.ageSec,
                         updatedAt: Date.now(),
-                        message: 'Đã tìm thấy mã xác thực mới nhất'
+                        message: `Mã mới nhất • nhận ${ageLabel} (chỉ lấy trong 15 phút)`
                     };
-                    // Cập nhật luôn trạng thái Forward là đã có mail
                     state.forwardCache[key] = { hasMail: true, code: cleanCode, checkedAt: Date.now() };
                     persistForwardCache();
-                    saveOtpHistoryEntry(acc.email, cleanCode);
+                    saveOtpHistoryEntry(acc.email, cleanCode, res.latestTs || Date.now());
                     activeMailPolls.delete(key);
 
-                    copySensitive(cleanCode, `Mã OTP Email (${acc.tenIdol})`, true);
+                    copySensitive(cleanCode, `Mã OTP Email mới (${acc.tenIdol})`, true);
                     renderAll();
                     return;
                 }
 
-                // Nếu chưa thấy mã và còn lượt polling (tối đa 8 lần ~ 28 giây)
-                if (pollForNew && pollState.attempts < 8) {
+                // Chưa có email mới trong vòng 15 phút (hoặc email gần nhất quá cũ) -> tiếp tục polling
+                if (pollForNew && pollState.attempts < maxAttempts) {
+                    const reason =
+                        (res && res.message) ||
+                        'Chưa thấy email mới trong vòng 15 phút qua.';
                     state.emailOtpState[key] = {
                         loading: true,
-                        code: previousCode,
-                        message: `Đang đợi mã về hộp thư... (lần ${pollState.attempts}/8)`
+                        code: '',
+                        latestTs: (res && res.latestTs) || prevState.latestTs || 0,
+                        message: `${reason} Đang chờ mã mới (${pollState.attempts}/${maxAttempts})...`
                     };
                     if (state.activeDrawer === 'inspector' && state.inspectedId === acc._id) {
                         renderInspectorContent();
                     }
-                    pollState.timerId = setTimeout(runAttempt, 3500);
+                    pollState.timerId = setTimeout(runAttempt, 3200);
                 } else {
+                    const finalMsg =
+                        (res && res.message) ||
+                        'Không có mã OTP mới nào trong vòng 15 phút qua.';
                     state.emailOtpState[key] = {
                         loading: false,
-                        code: previousCode,
-                        message: 'Chưa thấy mã OTP mới trong 24 giờ qua.'
+                        code: '',
+                        latestTs: (res && res.latestTs) || 0,
+                        message: finalMsg
                     };
                     activeMailPolls.delete(key);
-                    showToast(`Chưa thấy mã OTP gửi tới ${acc.email}.`, 'warning', 3200);
+                    showToast(finalMsg, 'warning', 3400);
                     renderDataRegion();
                     if (state.activeDrawer === 'inspector' && state.inspectedId === acc._id) {
                         renderInspectorContent();
@@ -2275,7 +2346,8 @@
             } catch (err) {
                 state.emailOtpState[key] = {
                     loading: false,
-                    code: previousCode,
+                    code: '',
+                    latestTs: prevState.latestTs || 0,
                     message: err.message || 'Lỗi khi đọc hộp thư.'
                 };
                 activeMailPolls.delete(key);
@@ -2426,10 +2498,10 @@
                 }
             </div>
 
-            <!-- 2. HỘP NHẬN OTP EMAIL -->
+            <!-- 2. HỘP NHẬN OTP EMAIL (CHỈ LẤY MÃ MỚI NHẤT TRONG 15 PHÚT) -->
             <div class="insp-section">
                 <div class="insp-section-head">
-                    <span class="insp-section-title"><i class="fa-solid fa-envelope-open-text" style="color:var(--info);"></i>OTP Email &amp; Forward</span>
+                    <span class="insp-section-title"><i class="fa-solid fa-envelope-open-text" style="color:var(--info);"></i>OTP Email (≤ 15 phút)</span>
                     ${
                         fwdSt && fwdSt.hasMail
                             ? `<span class="pill-tag fwd-ok"><i class="fa-solid fa-check"></i>Đã Forward</span>`
@@ -2439,12 +2511,24 @@
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <button type="button" class="btn btn-sm btn-primary" id="inspFetchMailBtn" ${!acc.email ? 'disabled' : ''}>
                         <i class="fa-solid ${mailSt && mailSt.loading ? 'fa-spinner fa-spin' : 'fa-bolt'}"></i>
-                        <span>${mailSt && mailSt.loading ? 'Đang quét hộp thư...' : 'Lấy mã Email ngay'}</span>
+                        <span>${mailSt && mailSt.loading ? 'Đang chờ mã mới...' : 'Lấy mã mới nhất'}</span>
                     </button>
-                    <button type="button" class="btn btn-sm" id="inspCheckFwdBtn" ${!acc.email ? 'disabled' : ''}>
-                        <i class="fa-solid fa-envelope-circle-check"></i>
-                        <span>Kiểm tra Forward</span>
-                    </button>
+                    ${
+                        mailSt && mailSt.loading
+                            ? `<button type="button" class="btn btn-sm btn-danger-soft" id="inspCancelMailBtn">
+                                   <i class="fa-solid fa-stop"></i>
+                                   <span>Hủy chờ</span>
+                               </button>`
+                            : mailSt && mailSt.code
+                              ? `<button type="button" class="btn btn-sm" id="inspWaitNewerMailBtn" title="Bỏ qua mã vừa lấy và chờ email mới hơn gửi về">
+                                     <i class="fa-solid fa-rotate"></i>
+                                     <span>Đợi mã mới hơn</span>
+                                 </button>`
+                              : `<button type="button" class="btn btn-sm" id="inspCheckFwdBtn" ${!acc.email ? 'disabled' : ''}>
+                                     <i class="fa-solid fa-envelope-circle-check"></i>
+                                     <span>Kiểm tra Forward</span>
+                                 </button>`
+                    }
                 </div>
                 ${
                     mailSt && (mailSt.code || mailSt.message)
@@ -2462,7 +2546,7 @@
                 ${
                     otpHist.length
                         ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--text-muted);">
-                                <span>Gần đây:</span>
+                                <span>Trong 15p qua:</span>
                                 ${otpHist.map((h) => `<button type="button" class="quick-pair-chip mono" data-copy-hist="${escapeHtml(h.code)}">${escapeHtml(h.code)}</button>`).join('')}
                            </div>`
                         : ''
@@ -2521,6 +2605,10 @@
         document.getElementById('inspCopyKeyBtn')?.addEventListener('click', () => copySensitive(acc.key2fa, `Secret Key 2FA (${acc.tenIdol})`, true));
 
         document.getElementById('inspFetchMailBtn')?.addEventListener('click', () => fetchEmailOtpForAccount(acc));
+        document.getElementById('inspCancelMailBtn')?.addEventListener('click', () => cancelMailPollForEmail(acc.email));
+        document.getElementById('inspWaitNewerMailBtn')?.addEventListener('click', () =>
+            fetchEmailOtpForAccount(acc, { pollForNew: true, waitForNewer: true })
+        );
         document.getElementById('inspCopyMailCodeBtn')?.addEventListener('click', () => {
             if (mailSt && mailSt.code) copySensitive(mailSt.code, `Mã OTP Email (${acc.tenIdol})`, true);
         });
@@ -3150,21 +3238,11 @@
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
                     <div>
                         <div style="font-size:13px;font-weight:700;">Tự động khóa khi không thao tác</div>
-                        <div style="font-size:11.5px;color:var(--text-muted);">Thu hồi token HMAC và xóa dữ liệu khỏi màn hình</div>
+                        <div style="font-size:11.5px;color:var(--text-muted);">Mặc định 5 phút — tự khóa kể cả khi chuyển app/tab quá hạn</div>
                     </div>
                     <button type="button" class="cd-trigger" id="secAutoLockBtn">
                         <span class="cd-trigger-label">${state.settings.autoLockMin} phút</span>
                         <i class="fa-solid fa-chevron-down cd-trigger-chevron"></i>
-                    </button>
-                </div>
-
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
-                    <div>
-                        <div style="font-size:13px;font-weight:700;">Tự động làm mờ khi chuyển tab</div>
-                        <div style="font-size:11.5px;color:var(--text-muted);">Che mật khẩu &amp; OTP nếu có người nhìn màn hình</div>
-                    </div>
-                    <button type="button" class="btn btn-sm ${state.settings.blurOnTabSwitch ? 'btn-primary' : ''}" id="secToggleBlurBtn">
-                        ${state.settings.blurOnTabSwitch ? 'Đang bật' : 'Đang tắt'}
                     </button>
                 </div>
 
@@ -3225,13 +3303,6 @@
                     showToast(`Đã đặt tự khóa sau ${state.settings.autoLockMin} phút.`, 'success', 2000);
                 }
             });
-        });
-
-        document.getElementById('secToggleBlurBtn')?.addEventListener('click', () => {
-            state.settings.blurOnTabSwitch = !state.settings.blurOnTabSwitch;
-            saveSettings();
-            updatePrivacyBadge();
-            renderUtilityDrawer();
         });
 
         document.getElementById('secToggleClipBtn')?.addEventListener('click', () => {
@@ -3369,13 +3440,6 @@
     function toggleTheme() {
         const isDark = document.documentElement.classList.contains('dark');
         applyTheme(isDark ? 'light' : 'dark');
-    }
-
-    function updatePrivacyBadge() {
-        const el = document.getElementById('privacyBlurStateText');
-        if (!el) return;
-        el.textContent = state.settings.blurOnTabSwitch ? 'Bật' : 'Tắt';
-        el.style.color = state.settings.blurOnTabSwitch ? 'var(--accent)' : 'var(--text-muted)';
     }
 
     function toggleBossKey(force) {
@@ -3575,17 +3639,146 @@
             renderCommandResults();
         });
 
-        // Privacy Curtain (Auto-blur on tab switch)
+        // Không che màn hình khi chuyển tab; chỉ kiểm tra nếu đã không dùng quá thời gian tự khóa (mặc định 5 phút) thì khóa ngay
+        function checkInactivityLockNow() {
+            if (!vaultSessionToken) return;
+            const lockLimitMs = (state.settings.autoLockMin || 5) * 60 * 1000;
+            if (Date.now() - lastActivityAt >= lockLimitMs) {
+                lockVault(`Tự động khóa sau ${state.settings.autoLockMin || 5} phút không sử dụng.`, true);
+            }
+        }
+
         document.addEventListener('visibilitychange', () => {
-            if (!vaultSessionToken || !state.settings.blurOnTabSwitch || state.bossKeyActive) return;
-            if (document.hidden) {
-                document.getElementById('privacyCurtain')?.classList.remove('hidden');
+            if (!document.hidden) {
+                checkInactivityLockNow();
             }
         });
-        document.getElementById('privacyCurtain')?.addEventListener('click', () => {
-            document.getElementById('privacyCurtain')?.classList.add('hidden');
-            touchActivity();
-        });
+        window.addEventListener('focus', checkInactivityLockNow);
+
+        // Thao tác vuốt xuống để đóng Bottom Sheet chuẩn iOS trên iPhone cho toàn bộ Drawer và Custom Dropdown
+        function attachBottomSheetSwipe(panelEl, scrollSelector, backdropEl, onDismiss) {
+            if (!panelEl) return;
+            let startY = 0;
+            let startX = 0;
+            let startTime = 0;
+            let currentY = 0;
+            let tracking = false;
+            let dragging = false;
+
+            const resetInlineStyles = () => {
+                panelEl.classList.remove('is-dragging');
+                panelEl.style.transform = '';
+                if (backdropEl) backdropEl.style.opacity = '';
+            };
+
+            panelEl.addEventListener(
+                'touchstart',
+                (e) => {
+                    if (window.innerWidth > 767 || !panelEl.classList.contains('open')) return;
+                    if (!e.touches || e.touches.length !== 1) return;
+                    const touch = e.touches[0];
+                    const target = e.target;
+
+                    // Không cướp thao tác khi đang gõ input/textarea
+                    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+                    const isHandleOrHeader = Boolean(
+                        target && target.closest('.drawer-handle, .drawer-header, .cd-sheet-header')
+                    );
+                    const scrollEl = scrollSelector ? panelEl.querySelector(scrollSelector) : null;
+                    const atScrollTop = !scrollEl || scrollEl.scrollTop <= 2;
+
+                    if (!isHandleOrHeader && !atScrollTop) return;
+
+                    startY = touch.clientY;
+                    startX = touch.clientX;
+                    startTime = Date.now();
+                    currentY = 0;
+                    tracking = true;
+                    dragging = false;
+                },
+                { passive: true }
+            );
+
+            panelEl.addEventListener(
+                'touchmove',
+                (e) => {
+                    if (!tracking || !e.touches || e.touches.length !== 1) return;
+                    const touch = e.touches[0];
+                    const dy = touch.clientY - startY;
+                    const dx = Math.abs(touch.clientX - startX);
+
+                    if (!dragging) {
+                        // Chỉ bắt đầu kéo đóng khi vuốt xuống rõ rệt hơn vuốt ngang
+                        if (dy > 8 && dy > dx * 1.2) {
+                            const target = e.target;
+                            const isHandleOrHeader = Boolean(
+                                target && target.closest('.drawer-handle, .drawer-header, .cd-sheet-header')
+                            );
+                            const scrollEl = scrollSelector ? panelEl.querySelector(scrollSelector) : null;
+                            if (!isHandleOrHeader && scrollEl && scrollEl.scrollTop > 2) {
+                                tracking = false;
+                                return;
+                            }
+                            dragging = true;
+                            panelEl.classList.add('is-dragging');
+                        } else if (dy < -8 || dx > 16) {
+                            tracking = false;
+                            return;
+                        } else {
+                            return;
+                        }
+                    }
+
+                    if (dragging) {
+                        currentY = Math.max(0, dy);
+                        panelEl.style.transform = `translateY(${currentY}px)`;
+                        if (backdropEl) {
+                            const fade = Math.max(0.15, 1 - currentY / 380);
+                            backdropEl.style.opacity = String(fade);
+                        }
+                        if (e.cancelable) e.preventDefault();
+                    }
+                },
+                { passive: false }
+            );
+
+            const finishGesture = () => {
+                if (!tracking) return;
+                tracking = false;
+                if (!dragging) return;
+                dragging = false;
+
+                const elapsed = Math.max(1, Date.now() - startTime);
+                const velocity = currentY / elapsed; // px/ms
+                const shouldClose = currentY > 85 || (velocity > 0.42 && currentY > 32);
+
+                panelEl.classList.remove('is-dragging');
+                if (shouldClose) {
+                    panelEl.style.transform = 'translateY(105%)';
+                    if (backdropEl) backdropEl.style.opacity = '0';
+                    setTimeout(() => {
+                        resetInlineStyles();
+                        if (typeof onDismiss === 'function') onDismiss();
+                    }, 180);
+                } else {
+                    panelEl.style.transform = 'translateY(0)';
+                    if (backdropEl) backdropEl.style.opacity = '';
+                    setTimeout(() => {
+                        panelEl.style.transform = '';
+                    }, 220);
+                }
+            };
+
+            panelEl.addEventListener('touchend', finishGesture, { passive: true });
+            panelEl.addEventListener('touchcancel', finishGesture, { passive: true });
+        }
+
+        const drawerBackdrop = document.getElementById('drawerBackdrop');
+        attachBottomSheetSwipe(document.getElementById('inspectorDrawer'), '.drawer-body', drawerBackdrop, () => closeAllDrawers());
+        attachBottomSheetSwipe(document.getElementById('forwardDrawer'), '.drawer-body', drawerBackdrop, () => closeAllDrawers());
+        attachBottomSheetSwipe(document.getElementById('utilityDrawer'), '.drawer-body', drawerBackdrop, () => closeAllDrawers());
+        attachBottomSheetSwipe(document.getElementById('cdMenu'), '.cd-list', document.getElementById('cdBackdrop'), () => closeDropdown());
 
         // Theo dõi tương tác để reset đồng hồ tự khóa
         ['pointerdown', 'keydown', 'scroll'].forEach((ev) => {
@@ -3813,7 +4006,6 @@
         const savedTheme = localStorage.getItem('ps_theme') || localStorage.getItem('theme') || 'dark';
         applyTheme(savedTheme);
         setViewMode(state.settings.viewMode);
-        updatePrivacyBadge();
         bindGlobalEvents();
         checkProxyHealth();
         document.getElementById('authPassInput')?.focus();
