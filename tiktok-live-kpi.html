@@ -862,6 +862,25 @@
     .field-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
     .mode-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    html.operator-mode .mode-pills { grid-template-columns: repeat(2, 1fr); }
+    .op-live-lock-box {
+      padding: 12px 13px; border-radius: 12px;
+      background: rgba(16, 185, 129, 0.09); border: 1px solid rgba(16, 185, 129, 0.35);
+      display: flex; flex-direction: column; gap: 7px; font-size: 0.81rem; line-height: 1.5;
+    }
+    .op-live-lock-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      font-weight: 800; color: #047857;
+    }
+    html[data-theme="dark"] .op-live-lock-head { color: #34d399; }
+    .op-live-lock-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px;
+      padding: 8px 10px; border-radius: 9px; background: var(--bg-panel); border: 1px solid var(--border-hairline);
+      font-size: 0.77rem;
+    }
+    .op-live-lock-note {
+      font-size: 0.73rem; color: var(--text-muted); display: flex; align-items: center; gap: 6px;
+    }
     .mode-pill {
       padding: 8px 6px; border-radius: 9px; border: 1px solid var(--border-strong);
       background: var(--bg-input); color: var(--text-muted); font-size: 0.76rem; font-weight: 700;
@@ -1127,6 +1146,10 @@
           <i class="fa-solid fa-download"></i>
           <span>Tải JSON</span>
         </button>
+        <a href="./extensions/tiktok-backstage-sync.zip" download="tiktok-backstage-sync.zip" class="btn btn-sm btn-ghost" id="btnDownloadExtension" title="Tải Extension Quét Backstage (.zip) để cài đặt trên bất kỳ máy nào">
+          <i class="fa-solid fa-puzzle-piece" style="color:var(--accent-sky);"></i>
+          <span>Tải Extension</span>
+        </a>
         <label class="btn btn-sm btn-ghost" style="cursor:pointer;">
           <i class="fa-solid fa-upload"></i>
           <span>Nạp JSON</span>
@@ -1143,22 +1166,24 @@
   <div class="modal-backdrop" id="sessionModal" onclick="if(event.target===this)handleModalBackdropClick('sessionModal')">
     <div class="modal-box">
       <div class="modal-head">
-        <div class="modal-title">Ghi Nhận / Lên Lịch Live</div>
+        <div class="modal-title" id="sessionModalTitle">Ghi Nhận / Lên Lịch Live</div>
         <button type="button" class="icon-mini-btn" onclick="closeModal('sessionModal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
         <div id="sessionMetaInfo" style="padding:9px 12px;border-radius:10px;background:var(--bg-subtle);font-size:0.82rem;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"></div>
 
-        <div class="field-group">
+        <div id="sesOperatorLiveLockBox" class="op-live-lock-box" style="display:none;"></div>
+
+        <div class="field-group" id="sesModeGroup">
           <label class="field-label">Loại ghi nhận</label>
           <div class="mode-pills">
-            <button type="button" class="mode-pill active" data-mode="live" onclick="setSessionMode('live')">✅ Đã Live</button>
+            <button type="button" class="mode-pill active admin-only" data-mode="live" onclick="setSessionMode('live')">✅ Đã Live</button>
             <button type="button" class="mode-pill" data-mode="scheduled" onclick="setSessionMode('scheduled')">📅 Lên Lịch</button>
             <button type="button" class="mode-pill" data-mode="missed" onclick="setSessionMode('missed')">❌ Vắng / Nghỉ</button>
           </div>
         </div>
 
-        <div class="field-group">
+        <div class="field-group" id="sesHostGroup">
           <label class="field-label" for="sesHostInput">Người lên live (buổi này, tuỳ chọn)</label>
           <input type="text" class="input-box" id="sesHostInput" oninput="updateSchedHostPreview()" placeholder="Ai lên live buổi này? (điền tên idol để nhắc nhận tài khoản)">
         </div>
@@ -1230,11 +1255,11 @@
               <input type="number" min="1" max="1440" class="input-box" id="sesPlannedMinInput" value="45" onfocus="selectOnFocus(this)" onmouseup="keepFocusSelection(event, this)" oninput="sesSchedTouched=true">
             </div>
           </div>
-          <div class="time-hint"><i class="fa-regular fa-keyboard"></i> Gõ thẳng giờ (VD: <code>2030</code> → <code>20:30</code>) • Chuyển sang <strong>Đã Live</strong> vẫn giữ nguyên giờ đã nhập</div>
+          <div class="time-hint"><i class="fa-regular fa-keyboard"></i> Gõ thẳng giờ (VD: <code>2030</code> → <code>20:30</code>)<span class="admin-only"> • Chuyển sang <strong>Đã Live</strong> vẫn giữ nguyên giờ đã nhập</span></div>
           <div id="sesSchedNotice" style="margin-top:10px;padding:9px 11px;border-radius:9px;font-size:0.77rem;font-weight:600;line-height:1.45;"></div>
         </div>
 
-        <div class="field-group">
+        <div class="field-group" id="sesNoteGroup">
           <label class="field-label" for="sesNoteInput">Ghi chú</label>
           <input type="text" class="input-box" id="sesNoteInput" placeholder="Ví dụ: Live ca tối...">
         </div>
@@ -1242,8 +1267,8 @@
       <div class="modal-foot">
         <button type="button" class="btn btn-danger btn-sm" onclick="clearCurrentSession()" id="btnClearSession"><i class="fa-solid fa-trash"></i> Xoá ô này</button>
         <div style="display:flex;gap:8px;">
-          <button type="button" class="btn btn-ghost" onclick="closeModal('sessionModal')">Hủy</button>
-          <button type="button" class="btn btn-primary" onclick="saveCurrentSession()">Lưu lại</button>
+          <button type="button" class="btn btn-ghost" id="btnCancelSession" onclick="closeModal('sessionModal')">Hủy</button>
+          <button type="button" class="btn btn-primary" id="btnSaveSession" onclick="saveCurrentSession()">Lưu lại</button>
         </div>
       </div>
     </div>
@@ -1341,7 +1366,7 @@
       </div>
       <div class="modal-body">
         <div style="padding:10px 12px;border-radius:10px;background:#eef2ff;border:1px solid #c7d2fe;font-size:0.78rem;color:#312e81;line-height:1.5;">
-          Mỗi nhóm có 1 đường link riêng kèm dãy số bảo mật (<code>k=...</code>). Vận hành chỉ thấy và điền được lịch của đúng nhóm mình. Khi nhân sự cũ nghỉ, bạn chỉ cần bấm <strong>Đổi số mới</strong> — link cũ sẽ bị vô hiệu hoá ngay lập tức!
+          Mỗi nhóm có 1 đường link riêng kèm dãy số bảo mật (<code>k=...</code>). Vận hành / MC chỉ thấy đúng nhóm mình và chỉ có nút <strong>Lên Lịch</strong> / <strong>Vắng</strong> (không có nút Đã Live — Admin kiểm tra tại trang quản lý). Khi nhân sự cũ nghỉ, bạn chỉ cần bấm <strong>Đổi số mới</strong> — link cũ sẽ bị vô hiệu hoá ngay lập tức!
         </div>
 
         <div id="groupLinksList" style="display:flex;flex-direction:column;gap:10px;"></div>
@@ -1425,8 +1450,11 @@
         <!-- TAB 1: AUTO SCAN VIA LOCAL BRIDGE -->
         <div id="bsAutoPane" style="display:flex;flex-direction:column;gap:10px;">
           <div class="bs-bridge-bar" id="bsBridgeBar">
-            <div id="bsBridgeInfo">Đang kiểm tra kết nối Local Bridge...</div>
+            <div id="bsBridgeInfo">Đang kiểm tra kết nối Extension...</div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <a href="./extensions/tiktok-backstage-sync.zip" download="tiktok-backstage-sync.zip" class="btn btn-xs btn-sky" title="Tải file cài đặt Extension (.zip) về máy này">
+                <i class="fa-solid fa-download"></i> Tải Extension (.zip)
+              </a>
               <button type="button" class="btn btn-xs" onclick="checkBackstageBridge()">
                 <i class="fa-solid fa-arrows-rotate"></i> Kiểm tra
               </button>
@@ -2790,7 +2818,7 @@
             <td style="font-family:var(--font-mono);">${minStr}</td>
             <td>${statusTag}</td>
             <td style="color:var(--text-muted);">${escHtml(e.note || '')}</td>
-            <td><button type="button" class="btn btn-sm btn-ghost" onclick="openSessionModal('${e.accountId}', '${e.date}')"><i class="fa-solid fa-pen"></i></button></td>
+            <td><button type="button" class="btn btn-sm btn-ghost" onclick="openSessionModal('${e.accountId}', '${e.date}')" title="${isOperatorMode() && e.status === 'live' ? 'Xem chi tiết phiên đã live' : 'Chỉnh sửa'}"><i class="fa-solid ${isOperatorMode() && e.status === 'live' ? 'fa-eye' : 'fa-pen'}"></i></button></td>
           </tr>`;
       }).join('');
 
@@ -2976,15 +3004,83 @@
       setTimeFieldValue('sesPlannedTimeInput', initPlannedTime);
       document.getElementById('sesPlannedMinInput').value = initPlannedMin;
       document.getElementById('sesNoteInput').value = (existing && existing.note) ? existing.note : '';
-      document.getElementById('btnClearSession').style.visibility = existing ? 'visible' : 'hidden';
+      const isOp = isOperatorMode();
+      const isOpLiveLocked = Boolean(isOp && existing && existing.status === 'live');
+      const titleEl = document.getElementById('sessionModalTitle');
+      if (titleEl) {
+        titleEl.textContent = isOp
+          ? (isOpLiveLocked ? 'Chi Tiết Phiên Đã Live' : 'Lên Lịch / Báo Vắng Live')
+          : 'Ghi Nhận / Lên Lịch Live';
+      }
 
-      setSessionMode(existing ? existing.status : 'live', true);
+      const lockBox = document.getElementById('sesOperatorLiveLockBox');
+      const modeGroup = document.getElementById('sesModeGroup');
+      const hostGroup = document.getElementById('sesHostGroup');
+      const noteGroup = document.getElementById('sesNoteGroup');
+      const saveBtn = document.getElementById('btnSaveSession');
+      const cancelBtn = document.getElementById('btnCancelSession');
+      const clearBtn = document.getElementById('btnClearSession');
+
+      if (isOpLiveLocked) {
+        const qual = isDayQualified(existing);
+        const limit = Number(state.settings.minMinutes) || 30;
+        const op = state.settings.strictGreater ? '>' : '≥';
+        const timeRange = (existing.startTime && existing.endTime)
+          ? `${existing.startTime} - ${existing.endTime}`
+          : (existing.startTime || existing.plannedTime || '—');
+        const statusTag = qual
+          ? `<span class="status-tag tag-pass"><i class="fa-solid fa-check"></i> Đủ giờ (${op}${limit}p)</span>`
+          : `<span class="status-tag tag-short"><i class="fa-solid fa-triangle-exclamation"></i> Thiếu giờ (&lt;${limit}p)</span>`;
+        if (lockBox) {
+          lockBox.style.display = 'flex';
+          lockBox.innerHTML = `
+            <div class="op-live-lock-head">
+              <span><i class="fa-solid fa-circle-check"></i> Đã Live (Admin đã xác nhận)</span>
+              ${statusTag}
+            </div>
+            <div class="op-live-lock-grid">
+              <div><span style="color:var(--text-muted);">Thời lượng:</span> <strong style="font-family:var(--font-mono);">${Number(existing.minutes) || 0} phút</strong></div>
+              <div><span style="color:var(--text-muted);">Khung giờ:</span> <strong style="font-family:var(--font-mono);">${escHtml(timeRange)}</strong></div>
+              <div><span style="color:var(--text-muted);">Người live:</span> <strong>${escHtml(existing.hostName || '—')}</strong></div>
+              <div><span style="color:var(--text-muted);">Ghi chú:</span> <span>${escHtml(existing.note || '—')}</span></div>
+            </div>
+            <div class="op-live-lock-note">
+              <i class="fa-solid fa-lock"></i>
+              <span>Trạng thái <strong>Đã Live</strong> chỉ được kiểm tra &amp; chỉnh sửa tại trang Admin.</span>
+            </div>`;
+        }
+        if (modeGroup) modeGroup.style.display = 'none';
+        if (hostGroup) hostGroup.style.display = 'none';
+        if (noteGroup) noteGroup.style.display = 'none';
+        document.getElementById('sesLiveFields').style.display = 'none';
+        document.getElementById('sesSchedFields').style.display = 'none';
+        if (saveBtn) saveBtn.style.display = 'none';
+        if (clearBtn) clearBtn.style.visibility = 'hidden';
+        if (cancelBtn) cancelBtn.textContent = 'Đóng';
+        sessionMode = 'live';
+        openModal('sessionModal');
+        return;
+      }
+
+      if (lockBox) lockBox.style.display = 'none';
+      if (modeGroup) modeGroup.style.display = '';
+      if (hostGroup) hostGroup.style.display = '';
+      if (noteGroup) noteGroup.style.display = '';
+      if (saveBtn) saveBtn.style.display = '';
+      if (cancelBtn) cancelBtn.textContent = 'Hủy';
+      if (clearBtn) clearBtn.style.visibility = existing ? 'visible' : 'hidden';
+
+      const initMode = isOp
+        ? ((existing && existing.status === 'missed') ? 'missed' : 'scheduled')
+        : (existing ? existing.status : 'live');
+      setSessionMode(initMode, true);
       updateKpiPreview();
       openModal('sessionModal');
       setTimeout(() => document.getElementById('sesHostInput')?.focus(), 50);
     }
 
     function setSessionMode(mode, isInit = false) {
+      if (isOperatorMode() && mode === 'live') mode = 'scheduled';
       if (!isInit) {
         closeTimePicker(true);
         if (sessionMode === 'live') {
@@ -3066,6 +3162,18 @@
 
     function saveCurrentSession() {
       if (!editingSessionKey) return;
+      if (isOperatorMode()) {
+        const curKey = `${editingSessionKey.accountId}__${editingSessionKey.date}`;
+        const existingCur = state.records[curKey];
+        if (existingCur && existingCur.status === 'live') {
+          closeModal('sessionModal');
+          return;
+        }
+        if (sessionMode === 'live') {
+          showToast('Link MC / vận hành chỉ được phép Lên Lịch hoặc báo Vắng / Nghỉ', 'warn');
+          return;
+        }
+      }
       closeTimePicker(true);
       const startEl = document.getElementById('sesStartInput');
       const endEl = document.getElementById('sesEndInput');
@@ -3123,6 +3231,13 @@
     function clearCurrentSession() {
       if (!editingSessionKey) return;
       const key = `${editingSessionKey.accountId}__${editingSessionKey.date}`;
+      if (isOperatorMode()) {
+        const existingCur = state.records[key];
+        if (existingCur && existingCur.status === 'live') {
+          showToast('Ô Đã Live chỉ có thể chỉnh sửa tại trang Admin', 'warn');
+          return;
+        }
+      }
       delete state.records[key];
       if (isOperatorMode()) {
         saveState(false);
@@ -3598,7 +3713,7 @@
               <strong>Khu Vực Vận Hành Nhóm: ${escHtml(getDisplayName(matched))}</strong>
               <span style="opacity:0.75;margin-left:6px;">(${escHtml(matched.accountName)})</span>
             </div>
-            <div style="font-size:0.76rem;opacity:0.85;">Nhấn vào ô ngày để điền người live, số phút live hoặc đặt lịch live</div>
+            <div style="font-size:0.76rem;opacity:0.85;">Nhấn vào ô ngày để đặt lịch live hoặc báo vắng/nghỉ (trạng thái Đã Live do Admin kiểm tra)</div>
           `;
         }
         return true;
@@ -4130,6 +4245,7 @@
 
     // Smart paste anywhere inside open Session Modal when clipboard has 2 datetime timestamps
     document.getElementById('sessionModal')?.addEventListener('paste', (ev) => {
+      if (isOperatorMode()) return;
       const target = ev.target;
       if (target && (target.id === 'sesQuickPasteInput' || target.id === 'sesStartInput' || target.id === 'sesEndInput' || target.id === 'sesPlannedTimeInput' || target.id === 'sesNoteInput')) {
         return; // dedicated handlers or explicit note field
@@ -4608,11 +4724,11 @@
           info.innerHTML = `
             <strong style="color:#d97706;"><i class="fa-solid fa-puzzle-piece"></i> Chưa cài Extension Quét Backstage</strong>
             <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;line-height:1.5;">
-              Cài <strong>1 lần duy nhất</strong> (khỏi cần bật server mỗi lần quét):<br>
-              1. Mở <code>edge://extensions</code> (hoặc <code>chrome://extensions</code>) → bật <strong>Chế độ nhà phát triển (Developer mode)</strong><br>
-              2. Bấm <strong>Tải tiện ích đã giải nén (Load unpacked)</strong> → chọn thư mục <code>extensions\\tiktok-backstage-sync</code>
-              <button type="button" class="btn btn-xs" style="margin-left:4px;padding:2px 7px;font-size:0.68rem;" onclick="copyBackstageExtPath()"><i class="fa-regular fa-copy"></i> Copy đường dẫn</button><br>
-              3. Tải lại trang này (F5) rồi bấm <strong>Quét Backstage ngay</strong>!
+              Cài <strong>1 lần duy nhất</strong> trên bất kỳ máy nào:<br>
+              1. Bấm <a href="./extensions/tiktok-backstage-sync.zip" download="tiktok-backstage-sync.zip" style="color:var(--accent-sky);font-weight:700;text-decoration:underline;">Tải Extension (.zip)</a> rồi <strong>giải nén</strong> ra thư mục <code>tiktok-backstage-sync</code><br>
+              2. Mở <code>edge://extensions</code> (hoặc <code>chrome://extensions</code>) → bật <strong>Chế độ nhà phát triển (Developer mode)</strong><br>
+              3. Bấm <strong>Tải tiện ích đã giải nén (Load unpacked)</strong> → chọn thư mục vừa giải nén<br>
+              4. Tải lại trang này (F5) rồi bấm <strong>Quét Backstage ngay</strong>!
             </div>`;
         }
         if (scanBtn) scanBtn.disabled = true;
@@ -4663,7 +4779,7 @@
       if (!bsBridgeOnline) {
         await checkBackstageBridge();
         if (!bsBridgeOnline) {
-          showToast('Vui lòng cài Extension (extensions\\tiktok-backstage-sync) rồi F5 trang này', 'warn', 4200);
+          showToast('Vui lòng bấm "Tải Extension (.zip)", giải nén và cài vào trình duyệt rồi F5 trang này', 'warn', 4500);
           return;
         }
       }
