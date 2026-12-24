@@ -375,6 +375,97 @@ export default async function handler(req, res) {
             });
         }
 
+        // Cấp khóa tin cậy cho thiết bị (dùng cho Face ID WebAuthn hoặc mở khóa 1 chạm trên máy cá nhân)
+        if (action === 'vaultIssueDeviceKey') {
+            const token = extractBearerToken(req, parsedBody);
+            const verified = verifyVaultToken(token);
+            if (!verified.valid) {
+                return res.status(401).json({
+                    status: 'error',
+                    code: verified.reason,
+                    message: 'Cần đăng nhập hợp lệ trước khi kích hoạt thiết bị tin cậy.'
+                });
+            }
+            const mode = payload.mode === 'passkey' ? 'passkey' : 'stealth';
+            const credentialId = String(payload.credentialId || '').trim().slice(0, 256);
+            const now = Date.now();
+            const ttlMs = 30 * 24 * 60 * 60 * 1000; // 30 ngày
+            const devPayload = {
+                v: 'dev1',
+                mode,
+                cid: credentialId,
+                iat: now,
+                exp: now + ttlMs,
+                jti: crypto.randomBytes(12).toString('hex')
+            };
+            const encoded = Buffer.from(JSON.stringify(devPayload), 'utf8').toString('base64url');
+            const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(`dev:${encoded}`).digest('base64url');
+            return res.status(200).json({
+                status: 'success',
+                data: {
+                    deviceKey: `${encoded}.${sig}`,
+                    expiresAt: devPayload.exp,
+                    mode
+                }
+            });
+        }
+
+        // Mở khóa nhanh bằng DeviceKey đã ký HMAC (từ Face ID trên iPhone hoặc phím 1 chạm trên máy đã tin cậy)
+        if (action === 'vaultDeviceUnlock') {
+            const rl = checkRateLimit(clientKey);
+            if (rl.blocked) {
+                return res.status(429).json({
+                    status: 'error',
+                    code: 'RATE_LIMITED',
+                    retryAfterSec: rl.retryAfterSec,
+                    message: `Vui lòng thử lại sau ${rl.retryAfterSec} giây.`
+                });
+            }
+
+            const rawKey = String(payload.deviceKey || '').trim();
+            const expectedCid = String(payload.credentialId || '').trim().slice(0, 256);
+            const parts = rawKey.split('.');
+            if (parts.length !== 2) {
+                recordFailedAttempt(clientKey);
+                return res.status(401).json({ status: 'error', code: 'DEVICE_KEY_INVALID', message: 'Khóa thiết bị không hợp lệ.' });
+            }
+            const [encoded, receivedSig] = parts;
+            const expectedSig = crypto.createHmac('sha256', TOKEN_SECRET).update(`dev:${encoded}`).digest('base64url');
+            if (!timingSafeHexEqual(receivedSig, expectedSig)) {
+                recordFailedAttempt(clientKey);
+                return res.status(401).json({ status: 'error', code: 'DEVICE_KEY_INVALID', message: 'Khóa thiết bị không hợp lệ.' });
+            }
+
+            try {
+                const parsedDev = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+                if (!parsedDev || parsedDev.v !== 'dev1' || typeof parsedDev.exp !== 'number' || parsedDev.exp <= Date.now()) {
+                    return res.status(401).json({
+                        status: 'error',
+                        code: 'DEVICE_KEY_EXPIRED',
+                        message: 'Thiết bị tin cậy đã hết hạn (30 ngày). Vui lòng đăng nhập lại bằng mật mã.'
+                    });
+                }
+                if (parsedDev.cid && parsedDev.cid !== expectedCid) {
+                    recordFailedAttempt(clientKey);
+                    return res.status(401).json({ status: 'error', code: 'DEVICE_MISMATCH', message: 'Xác thực thiết bị không khớp.' });
+                }
+            } catch (_) {
+                return res.status(401).json({ status: 'error', code: 'DEVICE_KEY_INVALID', message: 'Khóa thiết bị lỗi định dạng.' });
+            }
+
+            clearFailedAttempts(clientKey);
+            const issued = signVaultToken(TOKEN_TTL_MS);
+            return res.status(200).json({
+                status: 'success',
+                data: {
+                    token: issued.token,
+                    expiresAt: issued.expiresAt,
+                    ttlMs: issued.ttlMs,
+                    serverTime: Date.now()
+                }
+            });
+        }
+
         // Kiểm tra xem request có dùng Bearer Token (2fa-pro.html) hay legacy payload.pass (2fa.html)
         const bearerToken = extractBearerToken(req, parsedBody);
         const isVaultV2Request = Boolean(bearerToken) || action === 'vaultBootstrap';

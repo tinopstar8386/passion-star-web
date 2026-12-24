@@ -81,6 +81,15 @@ function handleAppScriptRequest(e) {
         );
         break;
 
+      case "updateTiktokIdToMasterSheet":
+        resultData = updateTiktokIdToMasterSheet(
+          payload.targetEmail,
+          payload.targetName,
+          payload.newTiktokId,
+          payload.sheetName
+        );
+        break;
+
       case "getEmailVerificationCode":
         resultData = getEmailVerificationCode(payload.targetEmail);
         break;
@@ -1078,3 +1087,88 @@ function getColumnWidths() {
     return null;
   }
 }
+
+/**
+ * Cập nhật TikTok ID trực tiếp trên trang tính Tkhoan
+ */
+function updateTiktokIdToMasterSheet(targetEmail, targetName, newTiktokId, targetSheetName) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    throw new Error("Hệ thống đang bận lưu dữ liệu, vui lòng thử lại sau vài giây.");
+  }
+  try {
+    const ss = getMasterSpreadsheet();
+    const sheet = ss.getSheetByName("Tkhoan");
+    if (!sheet) throw new Error("Không tìm thấy trang tính Tkhoan");
+
+    const cleanEmail = (targetEmail || "").toString().trim().toLowerCase();
+    const cleanName = (targetName || "").toString().trim().toLowerCase();
+    const cleanTiktok = (newTiktokId || "").toString().trim().replace(/^@+/, "");
+    const normSheet = (targetSheetName || "").toString().trim().toLowerCase();
+
+    const values = sheet.getDataRange().getValues();
+    const bounds = resolveTkhoanSectionBounds(values);
+
+    const isAccMoi = normSheet.includes("mới") || normSheet.includes("moi") || normSheet.includes("waiting");
+    const isRetire = normSheet.includes("retire");
+    const isIdolTeam = normSheet.includes("idol team") || normSheet === "idol";
+    const isVelion = normSheet.includes("velion");
+    const isPrimeRadiant = normSheet.includes("prime radiant") || normSheet.includes("radiant");
+    const isPassionStar = !isIdolTeam && !isPrimeRadiant && normSheet.includes("passion");
+
+    function matchRow(em, nm) {
+      if (cleanEmail && em === cleanEmail) return true;
+      if (!cleanEmail && cleanName && nm === cleanName) return true;
+      return false;
+    }
+
+    if (isAccMoi) {
+      const startIdx = bounds.accMoiStartRow !== -1 ? bounds.accMoiStartRow : 45;
+      const endIdx = bounds.accMoiEndRow !== -1 ? bounds.accMoiEndRow : values.length;
+      for (let i = startIdx; i < endIdx && i < values.length; i++) {
+        const em = (values[i][12] || "").toString().trim().toLowerCase();
+        const nm = (values[i][15] || "").toString().trim().toLowerCase();
+        if (matchRow(em, nm)) {
+          sheet.getRange(i + 1, 17).setValue(cleanTiktok); // Cột Q
+          return { success: true, row: i + 1, tiktokId: cleanTiktok };
+        }
+      }
+    } else if (isRetire) {
+      const endIdx = Math.min(106, values.length);
+      for (let i = 2; i < endIdx; i++) {
+        const row = values[i];
+        if (row.length > 26 && matchRow((row[22] || "").toString().trim().toLowerCase(), (row[25] || "").toString().trim().toLowerCase())) {
+          sheet.getRange(i + 1, 27).setValue(cleanTiktok); // Cột AA
+          return { success: true, row: i + 1, tiktokId: cleanTiktok };
+        }
+        if (row.length > 35 && matchRow((row[31] || "").toString().trim().toLowerCase(), (row[34] || "").toString().trim().toLowerCase())) {
+          sheet.getRange(i + 1, 36).setValue(cleanTiktok); // Cột AJ
+          return { success: true, row: i + 1, tiktokId: cleanTiktok };
+        }
+      }
+    } else {
+      const range = isPrimeRadiant
+        ? bounds.primeRadiant
+        : isPassionStar
+          ? bounds.passionStar
+          : isVelion
+            ? bounds.velion
+            : isIdolTeam
+              ? bounds.idolTeam
+              : { start: bounds.mainDataStart, end: values.length };
+      for (let i = Math.max(0, range.start); i < Math.min(values.length, range.end); i++) {
+        const em = (values[i][1] || "").toString().trim().toLowerCase();
+        const nm = (values[i][4] || "").toString().trim().toLowerCase();
+        if (matchRow(em, nm)) {
+          sheet.getRange(i + 1, 6).setValue(cleanTiktok); // Cột F
+          return { success: true, row: i + 1, tiktokId: cleanTiktok };
+        }
+      }
+    }
+
+    throw new Error("Không tìm thấy tài khoản tương ứng để cập nhật TikTok ID.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
