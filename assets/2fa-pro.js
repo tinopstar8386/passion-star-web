@@ -213,8 +213,7 @@
         cmdPaletteOpen: false,
         cmdActiveIndex: 0,
         activeDrawer: null, // 'inspector' | 'forward' | 'utility'
-        utilityMode: 'security', // 'security' | 'duplicates' | 'alarms'
-        bossKeyActive: false
+        utilityMode: 'security' // 'security' | 'duplicates' | 'alarms'
     };
 
     // =========================================================================
@@ -915,8 +914,6 @@
         closeAllDrawers();
         closeCommandPalette();
         closeDropdown();
-        document.getElementById('bossOverlay')?.classList.add('hidden');
-        state.bossKeyActive = false;
 
         const dataRegion = document.getElementById('vaultDataRegion');
         if (dataRegion) dataRegion.innerHTML = '';
@@ -1774,26 +1771,76 @@
         document.getElementById('retryLoadBtn')?.addEventListener('click', () => bootstrapVaultData(true));
     }
 
-    function buildTotpWidgetHtml(acc, size = 'normal') {
+    function buildPeekSurfaceHtml(val, isInspector = false) {
+        const str = String(val || '');
+        const mask = '•'.repeat(Math.min(28, Math.max(8, str.length)));
+        return `
+            <span class="peek-surface ${isInspector ? 'insp-peek' : ''}" data-peek-surface title="Di chuột hoặc lướt ngón tay để soi từng ký tự">
+                <span class="peek-mask">${mask}</span>
+                <span class="peek-clear">${escapeHtml(str)}</span>
+            </span>
+        `;
+    }
+
+    function bindPeekSurfaces(root) {
+        if (!root) return;
+        root.querySelectorAll('[data-peek-surface]').forEach((el) => {
+            if (el.dataset.peekBound === '1') return;
+            el.dataset.peekBound = '1';
+
+            const updatePos = (clientX, clientY) => {
+                const rect = el.getBoundingClientRect();
+                const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
+                const y = Math.max(0, Math.min(rect.height, clientY - rect.top));
+                el.style.setProperty('--px', `${x}px`);
+                el.style.setProperty('--py', `${y}px`);
+                el.classList.add('is-active');
+            };
+
+            const hideSpotlight = () => {
+                el.classList.remove('is-active');
+                el.style.setProperty('--px', '-999px');
+                el.style.setProperty('--py', '-999px');
+            };
+
+            el.addEventListener('pointerenter', (e) => updatePos(e.clientX, e.clientY));
+            el.addEventListener('pointermove', (e) => updatePos(e.clientX, e.clientY));
+            el.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+                updatePos(e.clientX, e.clientY);
+            });
+            el.addEventListener('pointerup', hideSpotlight);
+            el.addEventListener('pointerleave', hideSpotlight);
+            el.addEventListener('pointercancel', hideSpotlight);
+        });
+    }
+
+    function buildTotpWidgetHtml(acc) {
         if (!acc._has2fa) {
             return `<span class="no-totp-badge"><i class="fa-solid fa-minus"></i>Chưa có 2FA</span>`;
         }
+        const isVisible = Boolean(state.revealedMap.get(`${acc._id}:totp`));
         const rem = TotpEngine.getRemainingSeconds();
-        const code = TotpEngine.generate(acc.key2fa, 0);
-        const urgency = rem <= 4 ? 'urgent' : rem <= 8 ? 'warn' : '';
+        const code = isVisible ? TotpEngine.generate(acc.key2fa, 0) : null;
+        const urgency = isVisible ? (rem <= 4 ? 'urgent' : rem <= 8 ? 'warn' : '') : 'is-masked';
         const circ = 62.83; // 2 * PI * 10
         const offset = circ * (1 - rem / 30);
 
         return `
-            <div class="totp-widget ${urgency}" data-action="copy-totp" data-id="${escapeHtml(acc._id)}" data-totp-key="${escapeHtml(acc.key2fa)}" title="Bấm để sao chép mã 2FA (tự xóa sau 30s)">
-                <span class="totp-code" data-totp-digits>${TotpEngine.formatDigits(code)}</span>
-                <span class="totp-ring">
-                    <svg viewBox="0 0 24 24">
-                        <circle class="totp-ring-bg" cx="12" cy="12" r="10"></circle>
-                        <circle class="totp-ring-fg" data-totp-circle cx="12" cy="12" r="10" stroke-dasharray="${circ}" stroke-dashoffset="${offset.toFixed(2)}"></circle>
-                    </svg>
-                    <span class="totp-ring-sec" data-totp-sec>${rem}</span>
-                </span>
+            <div class="totp-group">
+                <div class="totp-widget ${urgency}" data-action="copy-totp" data-id="${escapeHtml(acc._id)}" data-totp-key="${escapeHtml(acc.key2fa)}" data-totp-visible="${isVisible ? '1' : '0'}" title="Bấm để sao chép mã 2FA (không cần hiện ra màn hình)">
+                    <span class="totp-code" data-totp-digits>${isVisible ? TotpEngine.formatDigits(code) : '••• •••'}</span>
+                    <span class="totp-ring">
+                        <svg viewBox="0 0 24 24">
+                            <circle class="totp-ring-bg" cx="12" cy="12" r="10"></circle>
+                            <circle class="totp-ring-fg" data-totp-circle cx="12" cy="12" r="10" stroke-dasharray="${circ}" stroke-dashoffset="${offset.toFixed(2)}"></circle>
+                        </svg>
+                        <span class="totp-ring-sec" data-totp-sec>${rem}</span>
+                    </span>
+                </div>
+                <button type="button" class="totp-eye-btn ${isVisible ? 'is-visible' : ''}" data-action="toggle-totp" data-id="${escapeHtml(acc._id)}" title="${isVisible ? 'Ẩn mã 2FA' : 'Hiện mã 2FA (tự ẩn sau 15s)'}" aria-label="${isVisible ? 'Ẩn mã 2FA' : 'Hiện mã 2FA'}">
+                    <i class="fa-regular ${isVisible ? 'fa-eye-slash' : 'fa-eye'}"></i>
+                </button>
             </div>
         `;
     }
@@ -1886,7 +1933,7 @@
                         <td style="width:42px;text-align:center;" data-stop-row>
                             <input type="checkbox" class="vault-check" data-action="toggle-select" data-id="${escapeHtml(acc._id)}" ${isChecked ? 'checked' : ''} aria-label="Chọn ${escapeHtml(acc.tenIdol)}">
                         </td>
-                        <td style="width:22%;">
+                        <td style="width:21%;">
                             <div class="idol-primary">
                                 <span class="idol-name-text" title="${escapeHtml(acc.tenIdol)}">${escapeHtml(acc.tenIdol)}</span>
                             </div>
@@ -1896,7 +1943,7 @@
                                 ${acc.tiktokId ? `<span class="mono" style="font-size:11px;color:var(--text-muted);">@${escapeHtml(acc.tiktokId.replace(/^@/, ''))}</span>` : ''}
                             </div>
                         </td>
-                        <td style="width:24%;" data-stop-row>
+                        <td style="width:23%;" data-stop-row>
                             <div class="email-cell-wrap">
                                 ${
                                     acc.email
@@ -1912,16 +1959,16 @@
                                 </div>
                             </div>
                         </td>
-                        <td style="width:20%;" data-stop-row>
+                        <td style="width:21%;" data-stop-row>
                             <div class="secret-inline-group">
                                 ${buildMiniSecretRow(acc, 'passTiktok', 'TikTok', revTt)}
                                 ${buildMiniSecretRow(acc, 'passEmail', 'Email', revEmail)}
                             </div>
                         </td>
-                        <td style="width:18%;">
+                        <td style="width:16%;">
                             ${buildDeviceChipsHtml(acc, 2)}
                         </td>
-                        <td style="width:16%;" data-stop-row>
+                        <td style="width:19%;" data-stop-row>
                             ${buildTotpWidgetHtml(acc)}
                         </td>
                     </tr>
@@ -1937,11 +1984,11 @@
                             <th style="width:42px;text-align:center;">
                                 <input type="checkbox" id="tableSelectAll" class="vault-check" ${allSelected ? 'checked' : ''} aria-label="Chọn tất cả dòng đang hiển thị">
                             </th>
-                            <th style="width:22%;">Idol / Team</th>
-                            <th style="width:24%;">Email &amp; OTP Mail</th>
-                            <th style="width:20%;">Mật khẩu (Ẩn/Copy)</th>
-                            <th style="width:18%;">Thiết bị đăng nhập</th>
-                            <th style="width:16%;">Live 2FA OTP</th>
+                            <th style="width:21%;">Idol / Team</th>
+                            <th style="width:23%;">Email &amp; OTP Mail</th>
+                            <th style="width:21%;">Mật khẩu (Soi/Copy)</th>
+                            <th style="width:16%;">Thiết bị đăng nhập</th>
+                            <th style="width:19%;">Live 2FA OTP</th>
                         </tr>
                     </thead>
                     <tbody>${rowsHtml}</tbody>
@@ -1973,13 +2020,17 @@
             `;
         }
         return `
-            <div class="secret-mini-row">
+            <div class="secret-mini-row ${isRevealed ? 'is-peeking' : ''}">
                 <span class="secret-mini-tag">${label}</span>
-                <span class="secret-mini-val ${isRevealed ? '' : 'masked'}">${isRevealed ? escapeHtml(val) : '••••••••'}</span>
-                <button type="button" class="mini-icon-btn" data-action="toggle-reveal" data-field="${field}" data-id="${escapeHtml(acc._id)}" title="${isRevealed ? 'Ẩn mật khẩu' : 'Hiện mật khẩu (tự ẩn sau 15s)'}">
+                ${
+                    isRevealed
+                        ? buildPeekSurfaceHtml(val, false)
+                        : `<span class="secret-mini-val masked">••••••••</span>`
+                }
+                <button type="button" class="mini-icon-btn" data-action="toggle-reveal" data-field="${field}" data-id="${escapeHtml(acc._id)}" title="${isRevealed ? 'Tắt kính lúp soi mật khẩu' : 'Bật kính lúp soi chống nhìn trộm (di chuột để xem từng ký tự)'}">
                     <i class="fa-regular ${isRevealed ? 'fa-eye-slash' : 'fa-eye'}"></i>
                 </button>
-                <button type="button" class="mini-icon-btn" data-action="copy-field" data-field="${field}" data-id="${escapeHtml(acc._id)}" title="Sao chép ${label}">
+                <button type="button" class="mini-icon-btn" data-action="copy-field" data-field="${field}" data-id="${escapeHtml(acc._id)}" title="Sao chép ${label} (không lộ lên màn hình)">
                     <i class="fa-regular fa-copy"></i>
                 </button>
             </div>
@@ -2051,6 +2102,8 @@
     }
 
     function bindDataRegionEvents(region) {
+        bindPeekSurfaces(region);
+
         region.querySelectorAll('[data-row-id]').forEach((row) => {
             row.addEventListener('click', (e) => {
                 if (e.target.closest('[data-stop-row]')) return;
@@ -2086,6 +2139,8 @@
                 } else if (action === 'toggle-reveal') {
                     const field = el.getAttribute('data-field');
                     toggleSecretReveal(id, field);
+                } else if (action === 'toggle-totp') {
+                    toggleSecretReveal(id, 'totp');
                 } else if (action === 'copy-totp') {
                     const code = TotpEngine.generate(acc.key2fa, 0);
                     if (code) copySensitive(code, `Mã 2FA (${acc.tenIdol})`, true);
@@ -2111,7 +2166,15 @@
         } else {
             state.revealedMap.set(key, true);
             const acc = state.accounts.find((a) => a._id === accountId);
-            addAuditLog('REVEAL_SECRET', `Hiển thị ${field}`, acc ? `${acc.tenIdol} (${acc.email})` : '');
+            const isOtp = field === 'totp';
+            addAuditLog(
+                'REVEAL_SECRET',
+                isOtp ? 'Hiện mã Live 2FA OTP' : `Bật kính lúp soi ${field}`,
+                acc ? `${acc.tenIdol} (${acc.email})` : ''
+            );
+            if (!isOtp) {
+                showToast('Di chuột hoặc lướt ngón tay lên ô mật khẩu để soi từng ký tự.', 'info', 2200);
+            }
             if (revealTimers.has(key)) clearTimeout(revealTimers.get(key));
             revealTimers.set(
                 key,
@@ -2138,24 +2201,31 @@
         const offset = (circ * (1 - rem / 30)).toFixed(2);
 
         document.querySelectorAll('[data-totp-key]').forEach((widget) => {
-            const key = widget.getAttribute('data-totp-key');
-            const code = TotpEngine.generate(key, 0);
+            const isVisible = widget.getAttribute('data-totp-visible') === '1';
             const digitsEl = widget.querySelector('[data-totp-digits]');
             const secEl = widget.querySelector('[data-totp-sec]');
             const circleEl = widget.querySelector('[data-totp-circle]');
-            if (digitsEl) digitsEl.textContent = TotpEngine.formatDigits(code);
             if (secEl) secEl.textContent = String(rem);
             if (circleEl) circleEl.setAttribute('stroke-dashoffset', offset);
-            widget.classList.remove('warn', 'urgent');
-            if (urgency) widget.classList.add(urgency);
+
+            widget.classList.remove('warn', 'urgent', 'is-masked');
+            if (isVisible) {
+                const key = widget.getAttribute('data-totp-key');
+                const code = TotpEngine.generate(key, 0);
+                if (digitsEl) digitsEl.textContent = TotpEngine.formatDigits(code);
+                if (urgency) widget.classList.add(urgency);
+            } else {
+                if (digitsEl) digitsEl.textContent = '••• •••';
+                widget.classList.add('is-masked');
+            }
         });
 
         const nextEl = document.getElementById('inspNextTotpDigits');
         if (nextEl && state.inspectedId) {
+            const isInspOtpVisible = Boolean(state.revealedMap.get(`${state.inspectedId}:totp`));
             const acc = state.accounts.find((a) => a._id === state.inspectedId);
             if (acc && acc._has2fa) {
-                const nextCode = TotpEngine.generate(acc.key2fa, 1);
-                nextEl.textContent = TotpEngine.formatDigits(nextCode);
+                nextEl.textContent = isInspOtpVisible ? TotpEngine.formatDigits(TotpEngine.generate(acc.key2fa, 1)) : '••• •••';
             }
         }
     }
@@ -2410,10 +2480,11 @@
         if (subEl) subEl.textContent = `${acc._sheet} • ${acc.team}${acc.tiktokId ? ' • @' + acc.tiktokId.replace(/^@/, '') : ''}`;
         if (!body) return;
 
+        const isInspOtpVisible = Boolean(state.revealedMap.get(`${acc._id}:totp`));
         const rem = TotpEngine.getRemainingSeconds();
-        const codeNow = acc._has2fa ? TotpEngine.generate(acc.key2fa, 0) : null;
-        const codeNext = acc._has2fa ? TotpEngine.generate(acc.key2fa, 1) : null;
-        const urgency = rem <= 4 ? 'urgent' : rem <= 8 ? 'warn' : '';
+        const codeNow = acc._has2fa && isInspOtpVisible ? TotpEngine.generate(acc.key2fa, 0) : null;
+        const codeNext = acc._has2fa && isInspOtpVisible ? TotpEngine.generate(acc.key2fa, 1) : null;
+        const urgency = isInspOtpVisible ? (rem <= 4 ? 'urgent' : rem <= 8 ? 'warn' : '') : 'is-masked';
         const circ = 62.83;
         const offset = (circ * (1 - rem / 30)).toFixed(2);
 
@@ -2458,19 +2529,26 @@
             : `<div style="font-size:12.5px;color:var(--text-muted);text-align:center;padding:12px 8px;border:1px dashed var(--border-strong);border-radius:10px;">Chưa có thiết bị nào. Chọn nhanh bên dưới hoặc bấm Thêm máy.</div>`;
 
         body.innerHTML = `
-            <!-- 1. LIVE 2FA AUTHENTICATOR -->
+            <!-- 1. LIVE 2FA AUTHENTICATOR (CHE MẶC ĐỊNH — BẤM MẮT ĐỂ HIỆN HOẶC BẤM COPY NGAY) -->
             <div class="insp-section">
                 <div class="insp-section-head">
                     <span class="insp-section-title"><i class="fa-solid fa-shield-halved" style="color:var(--accent);"></i>Mã xác thực 2FA (TOTP)</span>
-                    ${acc._has2fa ? `<span class="pill-tag fwd-ok">Đang hoạt động</span>` : `<span class="pill-tag fwd-missing">Thiếu Key 2FA</span>`}
+                    ${
+                        acc._has2fa
+                            ? `<button type="button" class="btn btn-sm ${isInspOtpVisible ? 'btn-primary' : ''}" id="inspToggleTotpBtn">
+                                   <i class="fa-regular ${isInspOtpVisible ? 'fa-eye-slash' : 'fa-eye'}"></i>
+                                   <span>${isInspOtpVisible ? 'Ẩn mã' : 'Hiện mã'}</span>
+                               </button>`
+                            : `<span class="pill-tag fwd-missing">Thiếu Key 2FA</span>`
+                    }
                 </div>
                 ${
                     acc._has2fa
                         ? `
-                    <div class="insp-totp-hero ${urgency}" data-totp-key="${escapeHtml(acc.key2fa)}" id="inspTotpCopyBox" title="Bấm để sao chép mã 2FA">
+                    <div class="insp-totp-hero ${urgency}" data-totp-key="${escapeHtml(acc.key2fa)}" data-totp-visible="${isInspOtpVisible ? '1' : '0'}" id="inspTotpCopyBox" title="Bấm để sao chép mã 2FA (không cần hiện ra màn hình)">
                         <div>
-                            <div class="insp-totp-digits" data-totp-digits>${TotpEngine.formatDigits(codeNow)}</div>
-                            <div class="insp-totp-next">Kế tiếp: <strong id="inspNextTotpDigits" class="mono">${TotpEngine.formatDigits(codeNext)}</strong></div>
+                            <div class="insp-totp-digits" data-totp-digits style="${isInspOtpVisible ? '' : 'color:var(--text-muted);letter-spacing:0.16em;'}">${isInspOtpVisible ? TotpEngine.formatDigits(codeNow) : '••• •••'}</div>
+                            <div class="insp-totp-next">${isInspOtpVisible ? `Kế tiếp: <strong id="inspNextTotpDigits" class="mono">${TotpEngine.formatDigits(codeNext)}</strong>` : 'Bấm ô này để copy ngay không cần hiện số'}</div>
                         </div>
                         <div style="display:flex;align-items:center;gap:12px;">
                             <span class="totp-ring" style="width:36px;height:36px;">
@@ -2485,11 +2563,15 @@
                     <div class="insp-field">
                         <div class="insp-field-label">
                             <span>Secret Key 2FA</span>
-                            <span style="font-size:10.5px;">Tự ẩn sau 15s</span>
+                            ${revKey ? `<span class="peek-hint-pill">Di chuột / lướt để soi</span>` : `<span style="font-size:10.5px;">Chống nhìn trộm</span>`}
                         </div>
-                        <div class="insp-field-box">
-                            <span class="insp-field-val ${revKey ? '' : 'is-masked'}">${revKey ? escapeHtml(acc.key2fa) : '••••••••••••••••••••'}</span>
-                            <button type="button" class="mini-icon-btn" id="inspRevealKeyBtn" title="Hiện/Ẩn Secret Key"><i class="fa-regular ${revKey ? 'fa-eye-slash' : 'fa-eye'}"></i></button>
+                        <div class="insp-field-box ${revKey ? 'is-peeking' : ''}">
+                            ${
+                                revKey
+                                    ? buildPeekSurfaceHtml(acc.key2fa, true)
+                                    : `<span class="insp-field-val is-masked">••••••••••••••••••••</span>`
+                            }
+                            <button type="button" class="mini-icon-btn" id="inspRevealKeyBtn" title="${revKey ? 'Tắt kính lúp soi' : 'Bật kính lúp soi Secret Key'}"><i class="fa-regular ${revKey ? 'fa-eye-slash' : 'fa-eye'}"></i></button>
                             <button type="button" class="mini-icon-btn" id="inspCopyKeyBtn" title="Copy Secret Key"><i class="fa-regular fa-copy"></i></button>
                         </div>
                     </div>
@@ -2596,7 +2678,10 @@
             </div>
         `;
 
+        bindPeekSurfaces(body);
+
         // Bind Inspector events
+        document.getElementById('inspToggleTotpBtn')?.addEventListener('click', () => toggleSecretReveal(acc._id, 'totp'));
         document.getElementById('inspTotpCopyBox')?.addEventListener('click', () => {
             const c = TotpEngine.generate(acc.key2fa, 0);
             if (c) copySensitive(c, `Mã 2FA (${acc.tenIdol})`, true);
@@ -2717,20 +2802,30 @@
     }
 
     function buildInspCredentialField(label, value, field, isVisible, isSecret = false) {
-        const displayVal = !value ? '—' : isVisible ? escapeHtml(value) : '••••••••••••';
+        const isPeeking = Boolean(isSecret && isVisible && value);
+        const valueHtml = !value
+            ? `<span class="insp-field-val">—</span>`
+            : isPeeking
+              ? buildPeekSurfaceHtml(value, true)
+              : isSecret
+                ? `<span class="insp-field-val is-masked">••••••••••••</span>`
+                : `<span class="insp-field-val">${escapeHtml(value)}</span>`;
         return `
             <div class="insp-field">
-                <div class="insp-field-label"><span>${escapeHtml(label)}</span></div>
-                <div class="insp-field-box">
-                    <span class="insp-field-val ${!isVisible && value ? 'is-masked' : ''}">${displayVal}</span>
+                <div class="insp-field-label">
+                    <span>${escapeHtml(label)}</span>
+                    ${isPeeking ? `<span class="peek-hint-pill">Di chuột / lướt để soi</span>` : ''}
+                </div>
+                <div class="insp-field-box ${isPeeking ? 'is-peeking' : ''}">
+                    ${valueHtml}
                     ${
                         isSecret && value
-                            ? `<button type="button" class="mini-icon-btn" data-insp-reveal="${field}" title="Hiện/Ẩn"><i class="fa-regular ${isVisible ? 'fa-eye-slash' : 'fa-eye'}"></i></button>`
+                            ? `<button type="button" class="mini-icon-btn" data-insp-reveal="${field}" title="${isVisible ? 'Tắt kính lúp soi' : 'Bật kính lúp soi chống nhìn trộm'}"><i class="fa-regular ${isVisible ? 'fa-eye-slash' : 'fa-eye'}"></i></button>`
                             : ''
                     }
                     ${
                         value
-                            ? `<button type="button" class="mini-icon-btn" data-insp-copy="${field}" title="Sao chép"><i class="fa-regular fa-copy"></i></button>`
+                            ? `<button type="button" class="mini-icon-btn" data-insp-copy="${field}" title="Sao chép (không lộ lên màn hình)"><i class="fa-regular fa-copy"></i></button>`
                             : ''
                     }
                 </div>
@@ -3377,8 +3472,9 @@
                         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
                             ${
                                 code
-                                    ? `<button type="button" class="btn btn-sm" data-cmd-copy-otp="${escapeHtml(acc._id)}" title="Copy ngay mã 2FA">
-                                            <span class="mono" style="color:var(--accent);font-weight:800;">${TotpEngine.formatDigits(code)}</span>
+                                    ? `<button type="button" class="btn btn-sm" data-cmd-copy-otp="${escapeHtml(acc._id)}" title="Copy ngay mã 2FA (không hiện số ra màn hình)">
+                                            <i class="fa-solid fa-shield-halved" style="color:var(--accent);font-size:12px;"></i>
+                                            <span style="font-weight:700;">Copy 2FA</span>
                                             <i class="fa-regular fa-copy" style="font-size:11px;"></i>
                                        </button>`
                                     : ''
@@ -3409,7 +3505,7 @@
     }
 
     // =========================================================================
-    // 21. BATCH BAR, THEME, PRIVACY CURTAIN, BOSS KEY & MOBILE SIDEBAR
+    // 21. BATCH BAR, THEME & SIDEBAR (DESKTOP COLLAPSE / MOBILE DRAWER)
     // =========================================================================
     function updateBatchBar() {
         const bar = document.getElementById('batchBar');
@@ -3442,14 +3538,24 @@
         applyTheme(isDark ? 'light' : 'dark');
     }
 
-    function toggleBossKey(force) {
-        if (!vaultSessionToken) return;
-        const next = typeof force === 'boolean' ? force : !state.bossKeyActive;
-        state.bossKeyActive = next;
-        document.getElementById('bossOverlay')?.classList.toggle('hidden', !next);
+    function toggleSidebar() {
+        if (window.innerWidth > 1120) {
+            // Trên Desktop: thu gọn / mở rộng Sidebar trái mượt mà, không hiện lớp phủ mờ
+            closeMobileSidebar();
+            document.body.classList.toggle('sidebar-collapsed');
+            return;
+        }
+        // Trên Mobile / Tablet: mở hoặc đóng ngăn Sidebar trượt
+        const sb = document.getElementById('vaultSidebar');
+        if (sb && sb.classList.contains('mobile-open')) {
+            closeMobileSidebar();
+        } else {
+            openMobileSidebar();
+        }
     }
 
     function openMobileSidebar() {
+        if (window.innerWidth > 1120) return;
         document.getElementById('vaultSidebar')?.classList.add('mobile-open');
         document.getElementById('sidebarBackdrop')?.classList.add('open');
     }
@@ -3496,9 +3602,12 @@
         });
 
         // Topbar & Sidebar
-        document.getElementById('openSidebarMobileBtn')?.addEventListener('click', openMobileSidebar);
+        document.getElementById('toggleSidebarBtn')?.addEventListener('click', toggleSidebar);
         document.getElementById('closeSidebarMobileBtn')?.addEventListener('click', closeMobileSidebar);
         document.getElementById('sidebarBackdrop')?.addEventListener('click', closeMobileSidebar);
+        window.addEventListener('resize', () => {
+            if (window.innerWidth > 1120) closeMobileSidebar();
+        });
 
         const globalSearch = document.getElementById('globalSearchInput');
         const clearSearchBtn = document.getElementById('clearGlobalSearchBtn');
@@ -3521,8 +3630,6 @@
         document.getElementById('viewTableBtn')?.addEventListener('click', () => setViewMode('table'));
         document.getElementById('viewCardsBtn')?.addEventListener('click', () => setViewMode('cards'));
         document.getElementById('refreshAllBtn')?.addEventListener('click', () => bootstrapVaultData(false));
-        document.getElementById('bossKeyBtn')?.addEventListener('click', () => toggleBossKey());
-        document.getElementById('exitBossKeyBtn')?.addEventListener('click', () => toggleBossKey(false));
         document.getElementById('themeToggleBtn')?.addEventListener('click', toggleTheme);
         document.getElementById('lockNowBtn')?.addEventListener('click', () => lockVault('Đã khóa thủ công.'));
         document.getElementById('clearClipboardNowBtn')?.addEventListener('click', () => clearClipboardNow(false));
@@ -3788,14 +3895,6 @@
         // Phím tắt chuyên nghiệp
         document.addEventListener('keydown', (e) => {
             if (!vaultSessionToken) return;
-
-            // Boss Key: Ctrl + F1
-            if (e.ctrlKey && e.key === 'F1') {
-                e.preventDefault();
-                toggleBossKey();
-                return;
-            }
-            if (state.bossKeyActive) return;
 
             // Khóa nhanh: Alt + L
             if (e.altKey && e.key.toLowerCase() === 'l') {
