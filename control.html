@@ -2003,7 +2003,7 @@
   <!-- ======================== FIREBASE SDK 10.8.1 ======================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-    import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
@@ -2017,7 +2017,7 @@
     try {
       const app = initializeApp(firebaseConfig);
       const db = getFirestore(app);
-      window.__hubFb = { db, doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot };
+      window.__hubFb = { db, doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot, runTransaction };
       if (window.PSRoster) window.PSRoster.bindFirestore(db, window.__hubFb);
     } catch (err) {
       console.error("[Assistant Hub] Firebase init error:", err);
@@ -2232,16 +2232,26 @@
 
     let realtimeUnsub = null;
     let hasInitialSnapshot = false;
+    const notifiedUsedInviteIds = new Set();
 
     function applyCloudDoc(data, isLiveUpdate = false) {
       const prevInvites = hubDoc.invites || {};
       const nextInvites = data.invites || {};
 
-      // Phát hiện link vừa chuyển sang ĐÃ DÙNG theo thời gian thực để cảnh báo Admin
-      if (isLiveUpdate && hasInitialSnapshot) {
+      // Phát hiện link vừa chuyển sang ĐÃ DÙNG / ĐANG XỬ LÝ theo thời gian thực để cảnh báo Admin
+      if (!hasInitialSnapshot) {
+        for (const [id, inv] of Object.entries(nextInvites)) {
+          if (inv && (inv.status === "used" || inv.status === "processing")) {
+            notifiedUsedInviteIds.add(id);
+          }
+        }
+      } else if (isLiveUpdate) {
         const newlyUsed = [];
         for (const [id, inv] of Object.entries(nextInvites)) {
-          if (inv && inv.status === "used" && prevInvites[id] && prevInvites[id].status !== "used") {
+          const isConsumed = inv && (inv.status === "used" || inv.status === "processing");
+          const wasActive = prevInvites[id] && prevInvites[id].status === "active";
+          if (isConsumed && (wasActive || (inv.status === "used" && prevInvites[id]?.status !== "used")) && !notifiedUsedInviteIds.has(id)) {
+            notifiedUsedInviteIds.add(id);
             newlyUsed.push(inv);
           }
         }
@@ -2340,8 +2350,18 @@
       if (!fb) throw new Error("Firebase SDK chưa sẵn sàng.");
       setLoading(true);
       try {
-        hubDoc.updatedAt = new Date().toISOString();
-        await fb.setDoc(fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID), hubDoc, { merge: true });
+        const nowIso = new Date().toISOString();
+        hubDoc.updatedAt = nowIso;
+        // TUYỆT ĐỐI không gửi invites / auditLogs / inOutLogs khi save tổng để không ghi đè dữ liệu realtime từ nhân sự
+        const safePayload = {
+          schemaVersion: hubDoc.schemaVersion || 1,
+          sourceSpreadsheetId: hubDoc.sourceSpreadsheetId || "",
+          groupOrder: Array.isArray(hubDoc.groupOrder) ? hubDoc.groupOrder : [],
+          groups: hubDoc.groups || {},
+          settings: hubDoc.settings || {},
+          updatedAt: nowIso
+        };
+        await fb.setDoc(fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID), safePayload, { merge: true });
         localStorage.setItem(CACHE_KEY, JSON.stringify(hubDoc));
         setFbStatus("ok", `Firebase Realtime • ${Object.keys(hubDoc.groups).length} nhóm`);
         syncAllViews();
@@ -2349,6 +2369,36 @@
       } finally {
         setLoading(false);
       }
+    }
+
+    async function appendAuditLogsSafe(entries = []) {
+      const fb = window.__hubFb;
+      if (!fb || !Array.isArray(entries) || !entries.length) return;
+      const docRef = fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID);
+      const nowIso = new Date().toISOString();
+      if (fb.runTransaction) {
+        const mergedLogs = await fb.runTransaction(fb.db, async (tx) => {
+          const snap = await tx.get(docRef);
+          const curr = snap.exists() && Array.isArray(snap.data()?.auditLogs) ? snap.data().auditLogs : [];
+          const next = [...entries, ...curr].slice(0, 200);
+          if (snap.exists()) {
+            tx.update(docRef, { auditLogs: next, updatedAt: nowIso });
+          } else {
+            tx.set(docRef, { auditLogs: next, updatedAt: nowIso }, { merge: true });
+          }
+          return next;
+        });
+        hubDoc.auditLogs = mergedLogs;
+      } else {
+        const snap = await fb.getDoc(docRef);
+        const curr = snap.exists() && Array.isArray(snap.data()?.auditLogs) ? snap.data().auditLogs : [];
+        const next = [...entries, ...curr].slice(0, 200);
+        await fb.updateDoc(docRef, { auditLogs: next, updatedAt: nowIso });
+        hubDoc.auditLogs = next;
+      }
+      hubDoc.updatedAt = nowIso;
+      localStorage.setItem(CACHE_KEY, JSON.stringify(hubDoc));
+      syncAllViews();
     }
 
     async function patchHubFields(fieldsPatch, toastMsg = "") {
@@ -2904,11 +2954,19 @@
     let highlightClearTimer = null;
     let lastInvitesRenderSig = "";
 
+    const PROCESSING_STALE_MS = 90 * 1000;
+
     function getInviteEffectiveState(inv, now) {
-      if (inv.status === "used") return "used";
+      if (inv.status === "used" || inv.status === "processing") return "used";
       if (inv.status === "revoked") return "revoked";
       if (Number(inv.expiresAt || 0) <= now) return "expired";
       return "active";
+    }
+
+    function isInviteProcessingLive(inv, now) {
+      if (!inv || inv.status !== "processing") return false;
+      const started = Number(inv.processingAt || inv.usedBy?.usedAt || 0);
+      return started > 0 && (now - started) < PROCESSING_STALE_MS;
     }
 
     function formatRemainingShort(expiresAt, now) {
@@ -2958,7 +3016,7 @@
         activeCount,
         usedCount,
         inactiveCount,
-        filtered.map(inv => `${inv.id}|${getInviteEffectiveState(inv, now)}|${inv.note || ""}|${inv.allowedIdol || ""}|${inv.otp || ""}|${inv.usedBy?.email || ""}|${inv.usedBy?.usedAt || ""}`).join(";")
+        filtered.map(inv => `${inv.id}|${inv.status || ""}|${getInviteEffectiveState(inv, now)}|${isInviteProcessingLive(inv, now) ? "p" : "s"}|${inv.usedBy?.pendingSync ? "1" : "0"}|${inv.note || ""}|${inv.allowedIdol || ""}|${inv.otp || ""}|${inv.usedBy?.email || ""}|${inv.usedBy?.usedAt || ""}`).join(";")
       ].join("#");
 
       if (renderSig === lastInvitesRenderSig && pendingAnimateIds.size === 0) {
@@ -2987,11 +3045,15 @@
         const delayStyle = shouldAnimate && popIdx > 0 ? `style="animation-delay:${popIdx * 30}ms;"` : "";
         if (shouldAnimate) popIdx++;
         const usedAtText = inv.usedBy?.usedAt ? new Date(inv.usedBy.usedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "";
+        const procLive = isInviteProcessingLive(inv, now);
+        const isPendingSync = Boolean(inv.usedBy?.pendingSync || (inv.status === "processing" && !procLive));
 
         const statusBadge = st === "active"
           ? `<span class="status-text ok" style="font-size:11.5px;"><span class="dot ok"></span><span class="mono" data-inv-timer="${escapeHtml(inv.id)}">${formatRemainingShort(inv.expiresAt, now)}</span></span>`
           : st === "used"
-            ? `<span class="used-pill"><span class="dot ok"></span>ĐÃ DÙNG${usedAtText ? ` ${escapeHtml(usedAtText)}` : ""}</span>`
+            ? procLive
+              ? `<span class="status-text warn" style="font-size:11.5px;" data-inv-proc="${escapeHtml(inv.id)}"><span class="dot warn"></span>Đang cấp quyền...</span>`
+              : `<span class="used-pill"><span class="dot ${isPendingSync ? "warn" : "ok"}"></span>ĐÃ DÙNG${usedAtText ? ` ${escapeHtml(usedAtText)}` : ""}</span>`
             : st === "revoked"
               ? `<span class="status-text err" style="font-size:11.5px;"><span class="dot err"></span>Đã hủy</span>`
               : `<span class="status-text warn" style="font-size:11.5px;"><span class="dot warn"></span>Hết hạn</span>`;
@@ -3018,6 +3080,7 @@
                   <div style="font-weight:600; color:var(--text);">${escapeHtml(inv.usedBy.name || "-")}</div>
                   <div class="mono" style="font-size:11px; color:var(--text-3); word-break:break-all;">${escapeHtml(inv.usedBy.email || "-")}</div>
                   <div style="font-size:11px; margin-top:2px;">Idol: <b class="mono">${escapeHtml(inv.usedBy.idol || "-")}</b></div>
+                  ${isPendingSync ? `<div style="font-size:10.5px; color:var(--warning); margin-top:3px;">Đã khóa link (trình duyệt nhân sự mất phản hồi)</div>` : ""}
                 </div>
               ` : `
                 <button type="button" class="invite-otp-tile" onclick="copyText('${escapeHtml(inv.otp)}', 'mã OTP ${escapeHtml(inv.otp)}')" title="Bấm để sao chép OTP">
@@ -3080,6 +3143,13 @@
           }
           el.textContent = formatRemainingShort(inv.expiresAt, now);
         });
+        document.querySelectorAll("[data-inv-proc]").forEach(el => {
+          const id = el.getAttribute("data-inv-proc");
+          const inv = hubDoc.invites?.[id];
+          if (!inv || !isInviteProcessingLive(inv, now)) {
+            needsRerender = true;
+          }
+        });
         if (needsRerender) {
           syncAllViews();
         }
@@ -3128,7 +3198,10 @@
 
     async function cleanupInactiveInvites() {
       const now = Date.now();
-      const keys = Object.keys(hubDoc.invites || {}).filter(id => getInviteEffectiveState(hubDoc.invites[id], now) !== "active");
+      const keys = Object.keys(hubDoc.invites || {}).filter(id => {
+        const inv = hubDoc.invites[id];
+        return inv && getInviteEffectiveState(inv, now) !== "active" && !isInviteProcessingLive(inv, now);
+      });
       if (!keys.length) return showToast("Không có link cũ nào cần dọn", "info");
       const ok = await askConfirm("Dọn dẹp link cũ", `Xoá ${keys.length} link đã dùng, đã hủy hoặc hết hạn khỏi danh sách?`, "Dọn dẹp");
       if (!ok) return;
@@ -3226,18 +3299,15 @@
 
       if (res && res.success) {
         const nowStr = nowVnTimestamp();
-        emailsArr.forEach(email => {
-          hubDoc.auditLogs.unshift({
-            time: nowStr,
-            name: "Admin",
-            email,
-            team: g.name,
-            idol: "-",
-            status: res.message || "Đã thu hồi quyền"
-          });
-        });
-        hubDoc.auditLogs = hubDoc.auditLogs.slice(0, 200);
-        await saveToFirebase();
+        const newEntries = emailsArr.map(email => ({
+          time: nowStr,
+          name: "Admin",
+          email,
+          team: g.name,
+          idol: "-",
+          status: res.message || "Đã thu hồi quyền"
+        }));
+        await appendAuditLogsSafe(newEntries);
       }
       return res;
     }
@@ -3465,7 +3535,10 @@
         };
         hubDoc.groupOrder = [...getOrderedTeamIds()];
         closeModal("teamModal");
-        await saveToFirebase(`Đã tạo nhóm ${name} trên Firebase`);
+        await patchHubFields(
+          { [`groups.${code}`]: hubDoc.groups[code], groupOrder: hubDoc.groupOrder },
+          `Đã tạo nhóm ${name} trên Firebase`
+        );
       } else {
         const g = hubDoc.groups[origId];
         if (!g) return;
@@ -3474,7 +3547,7 @@
         g.link2 = link2;
         g.updatedAt = new Date().toISOString();
         closeModal("teamModal");
-        await saveToFirebase(`Đã cập nhật nhóm ${name}`);
+        await patchHubFields({ [`groups.${origId}`]: g }, `Đã cập nhật nhóm ${name}`);
       }
     }
 
@@ -3521,7 +3594,7 @@
       if (!added) return showToast("Idol này đã có trong nhóm", "error");
       g.updatedAt = new Date().toISOString();
       inp.value = "";
-      await saveToFirebase(`Đã thêm ${added} Idol vào nhóm ${g.name}`);
+      await patchHubFields({ [`groups.${teamId}`]: g }, `Đã thêm ${added} Idol vào nhóm ${g.name}`);
     }
 
     function openIdolRenameModal(teamId, index) {
@@ -3555,7 +3628,7 @@
       g.idols[index] = newName;
       g.updatedAt = new Date().toISOString();
       closeModal("idolRenameModal");
-      await saveToFirebase(`Đã đổi tên ${oldName} → ${newName}`);
+      await patchHubFields({ [`groups.${teamId}`]: g }, `Đã đổi tên ${oldName} → ${newName}`);
     }
 
     async function confirmDeleteIdol(teamId, index) {
@@ -3566,7 +3639,7 @@
       if (!ok) return;
       g.idols.splice(index, 1);
       g.updatedAt = new Date().toISOString();
-      await saveToFirebase(`Đã xoá Idol ${idolName}`);
+      await patchHubFields({ [`groups.${teamId}`]: g }, `Đã xoá Idol ${idolName}`);
     }
 
     /* ======================== ADMIN TAB 4: NHẬT KÝ ======================== */
@@ -3694,7 +3767,7 @@
         telegramBotToken: document.getElementById("cfgTgToken").value.trim(),
         telegramChatId: document.getElementById("cfgTgChat").value.trim()
       };
-      await saveToFirebase("Đã lưu cấu hình lên Firebase");
+      await patchHubFields({ settings: hubDoc.settings }, "Đã lưu cấu hình lên Firebase");
     }
 
     async function pullSheetToFirebase(silent = false) {
@@ -3843,9 +3916,12 @@
           showUserPortalBlocked("Liên kết đã bị thu hồi", "Quản trị viên đã hủy hiệu lực của liên kết này.");
           return;
         }
-        if (inv.status === "used") {
+        if (inv.status === "used" || inv.status === "processing") {
           const who = inv.usedBy ? ` (đã dùng bởi ${inv.usedBy.name || inv.usedBy.email})` : "";
-          showUserPortalBlocked("Liên kết đã được sử dụng", `Mỗi liên kết bảo mật chỉ dùng được một lần duy nhất${who}.`);
+          showUserPortalBlocked(
+            inv.status === "processing" ? "Liên kết đang được xử lý" : "Liên kết đã được sử dụng",
+            `Mỗi liên kết bảo mật chỉ dùng được một lần duy nhất${who}.`
+          );
           return;
         }
         if (Date.now() > Number(inv.expiresAt || 0)) {
@@ -3911,97 +3987,201 @@
       btn.disabled = true;
       btn.textContent = "Đang xác thực và cấp quyền...";
 
+      const fb = window.__hubFb;
+      const docRef = fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID);
+      const claimTs = Date.now();
+      let claimedInv = null;
+      let claimedGroup = null;
+
       try {
-        const fb = window.__hubFb;
-        const snap = await fb.getDoc(fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID));
-        if (!snap.exists()) throw new Error("Không tìm thấy dữ liệu hệ thống.");
-        const freshDoc = snap.data();
-        hubDoc = { ...hubDoc, ...freshDoc };
+        // BƯỚC 1: Khóa nguyên tử (Atomic Claim) link NGAY TRƯỚC khi gọi GAS
+        // Đảm bảo dù GAS chạy lâu / mất mạng / nhân sự tắt trình duyệt giữa chừng, link vẫn bị thu hồi ngay lập tức!
+        const claimResult = await fb.runTransaction(fb.db, async (tx) => {
+          const snap = await tx.get(docRef);
+          if (!snap.exists()) return { ok: false, reason: "no_doc" };
+          const freshDoc = snap.data() || {};
+          const freshInv = (freshDoc.invites || {})[uInviteId];
+          const freshGroup = freshInv ? (freshDoc.groups || {})[freshInv.teamId] : null;
 
-        const freshInv = (freshDoc.invites || {})[uInviteId];
-        const freshGroup = freshInv ? (freshDoc.groups || {})[freshInv.teamId] : null;
+          if (!freshInv || freshInv.sig !== uSig || freshInv.status !== "active") {
+            return { ok: false, reason: "inactive", inv: freshInv };
+          }
+          if (claimTs > Number(freshInv.expiresAt || 0)) {
+            return { ok: false, reason: "expired" };
+          }
 
-        if (!freshInv || freshInv.sig !== uSig || freshInv.status !== "active") {
-          showUserPortalBlocked("Liên kết đã hết hiệu lực", "Vé mời này đã được sử dụng hoặc bị Admin thu hồi.");
-          return;
-        }
-        if (Date.now() > Number(freshInv.expiresAt || 0)) {
-          showUserPortalBlocked("Liên kết đã hết hạn", "Vui lòng xin liên kết mới từ Admin.");
-          return;
-        }
+          if (otpInput.toUpperCase() !== String(freshInv.otp || "").trim().toUpperCase()) {
+            const audit = Array.isArray(freshDoc.auditLogs) ? [...freshDoc.auditLogs] : [];
+            audit.unshift({
+              time: nowVnTimestamp(),
+              name,
+              email,
+              team: freshGroup?.name || freshInv.teamId,
+              idol: uSelectedIdol,
+              status: `Nhập sai mã OTP (vé ${uInviteId})`
+            });
+            tx.update(docRef, {
+              auditLogs: audit.slice(0, 200),
+              updatedAt: new Date().toISOString()
+            });
+            return { ok: false, reason: "wrong_otp" };
+          }
 
-        if (otpInput.toUpperCase() !== String(freshInv.otp || "").trim().toUpperCase()) {
-          const audit = Array.isArray(freshDoc.auditLogs) ? [...freshDoc.auditLogs] : [];
-          audit.unshift({
-            time: nowVnTimestamp(),
-            name,
-            email,
-            team: freshGroup?.name || freshInv.teamId,
-            idol: uSelectedIdol,
-            status: `Nhập sai mã OTP (vé ${uInviteId})`
+          const lockedInvite = {
+            ...freshInv,
+            status: "processing",
+            processingAt: claimTs,
+            usedBy: { name, email, idol: uSelectedIdol, usedAt: claimTs }
+          };
+          tx.update(docRef, {
+            [`invites.${uInviteId}`]: lockedInvite,
+            updatedAt: new Date().toISOString()
           });
-          await fb.setDoc(
-            fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID),
-            { auditLogs: audit.slice(0, 200), updatedAt: new Date().toISOString() },
-            { merge: true }
-          ).catch(() => {});
-          showToast("Mã OTP không chính xác cho liên kết này", "error");
-          document.getElementById("uOtpInput").select();
+          return { ok: true, inv: lockedInvite, group: freshGroup, settings: freshDoc.settings };
+        });
+
+        if (!claimResult.ok) {
+          if (claimResult.reason === "no_doc") throw new Error("Không tìm thấy dữ liệu hệ thống.");
+          if (claimResult.reason === "expired") {
+            showUserPortalBlocked("Liên kết đã hết hạn", "Vui lòng xin liên kết mới từ Admin.");
+            return;
+          }
+          if (claimResult.reason === "wrong_otp") {
+            showToast("Mã OTP không chính xác cho liên kết này", "error");
+            document.getElementById("uOtpInput").select();
+            return;
+          }
+          const who = claimResult.inv?.usedBy ? ` (đã dùng bởi ${claimResult.inv.usedBy.name || claimResult.inv.usedBy.email})` : "";
+          showUserPortalBlocked("Liên kết đã hết hiệu lực", `Vé mời này đã được sử dụng${who} hoặc bị Admin thu hồi.`);
           return;
         }
 
-        const link1 = freshGroup?.link1 || "";
-        const link2 = freshGroup?.link2 || "";
+        claimedInv = claimResult.inv;
+        claimedGroup = claimResult.group;
+        if (claimResult.settings) hubDoc.settings = { ...hubDoc.settings, ...claimResult.settings };
+
+        const link1 = claimedGroup?.link1 || "";
+        const link2 = claimedGroup?.link2 || "";
+        const teamName = claimedGroup?.name || claimedInv.teamId;
+
+        // Helper mở khóa lại link CHỈ KHI GAS xác nhận chắc chắn từ chối (chưa cấp quyền)
+        async function releaseClaimedInvite(errNote) {
+          try {
+            await fb.runTransaction(fb.db, async (tx) => {
+              const snap = await tx.get(docRef);
+              if (!snap.exists()) return;
+              const currDoc = snap.data() || {};
+              const currInv = (currDoc.invites || {})[uInviteId];
+              const patch = { updatedAt: new Date().toISOString() };
+              if (currInv && currInv.status === "processing" && Number(currInv.processingAt) === claimTs) {
+                const restored = { ...currInv, status: "active", usedBy: null };
+                delete restored.processingAt;
+                patch[`invites.${uInviteId}`] = restored;
+              }
+              if (errNote) {
+                const audit = Array.isArray(currDoc.auditLogs) ? [...currDoc.auditLogs] : [];
+                audit.unshift({
+                  time: nowVnTimestamp(),
+                  name,
+                  email,
+                  team: teamName,
+                  idol: uSelectedIdol,
+                  status: errNote
+                });
+                patch.auditLogs = audit.slice(0, 200);
+              }
+              tx.update(docRef, patch);
+            });
+          } catch {}
+        }
+
+        // BƯỚC 2: Gọi Google Apps Script cấp quyền (tăng timeout 60 giây tránh cắt ngang khi mở 2 bảng + gửi Telegram)
         let gasRes;
         try {
           gasRes = await callGas("grantSheetAccess", [{
-            groupId: freshInv.teamId,
-            teamName: freshGroup?.name || freshInv.teamId,
+            groupId: claimedInv.teamId,
+            teamName,
             name,
             email,
             idol: uSelectedIdol,
             link1,
             link2
-          }]);
+          }], 60000);
         } catch (err) {
           if (String(err.message).includes("Không tìm thấy action")) {
+            await releaseClaimedInvite("Lỗi cấu hình GAS (chưa có action grantSheetAccess)");
             renderUserPortalResult(false, "Cần dán file scripts/ControlCenter_GAS.gs mới lên Apps Script và Deploy phiên bản mới để bật cấp quyền Google Drive tự động.");
             return;
           }
-          throw err;
-        }
-
-        if (!gasRes || !gasRes.success) {
-          renderUserPortalResult(false, gasRes?.message || "Google Drive từ chối cấp quyền. Vui lòng báo lại Admin.");
+          // Lỗi mạng / Timeout (AbortError): GAS có thể đã cấp quyền thành công trên server -> GIỮ KHÓA LINK sang "used"
+          const pendingInvite = {
+            ...claimedInv,
+            status: "used",
+            usedBy: { name, email, idol: uSelectedIdol, usedAt: claimTs, pendingSync: true }
+          };
+          delete pendingInvite.processingAt;
+          try {
+            await fb.runTransaction(fb.db, async (tx) => {
+              const snap = await tx.get(docRef);
+              if (!snap.exists()) return;
+              const currDoc = snap.data() || {};
+              const audit = Array.isArray(currDoc.auditLogs) ? [...currDoc.auditLogs] : [];
+              audit.unshift({
+                time: nowVnTimestamp(),
+                name,
+                email,
+                team: teamName,
+                idol: uSelectedIdol,
+                status: `Đã gửi yêu cầu nhưng trình duyệt mất phản hồi (${err.name === "AbortError" ? "quá thời gian chờ" : "lỗi mạng"}) — kiểm tra Google Drive`
+              });
+              tx.update(docRef, {
+                [`invites.${uInviteId}`]: pendingInvite,
+                auditLogs: audit.slice(0, 200),
+                updatedAt: new Date().toISOString()
+              });
+            });
+          } catch {}
+          if (uCountdownTimer) clearInterval(uCountdownTimer);
+          renderUserPortalResult(false, "Đã gửi yêu cầu cấp quyền nhưng đường truyền bị gián đoạn trước khi nhận phản hồi. Vui lòng kiểm tra Google Drive / Gmail (hoặc nhắn Admin xác nhận) — liên kết này đã được khóa để bảo mật.", "", "", "", false);
           return;
         }
 
+        if (!gasRes || !gasRes.success) {
+          const failReason = gasRes?.message || "Google Drive từ chối cấp quyền. Vui lòng báo lại Admin.";
+          await releaseClaimedInvite(`Từ chối cấp quyền: ${failReason}`);
+          renderUserPortalResult(false, failReason);
+          return;
+        }
+
+        // BƯỚC 3: GAS xác nhận cấp quyền thành công -> Chốt status "used" và nối auditLogs mới nhất
         const usedInvite = {
-          ...freshInv,
+          ...claimedInv,
           status: "used",
           usedBy: { name, email, idol: uSelectedIdol, usedAt: Date.now() }
         };
-        const updatedAudit = Array.isArray(freshDoc.auditLogs) ? [...freshDoc.auditLogs] : [];
-        updatedAudit.unshift({
-          time: nowVnTimestamp(),
-          name,
-          email,
-          team: freshGroup?.name || freshInv.teamId,
-          idol: uSelectedIdol,
-          status: gasRes.statusMessage || "Cấp quyền thành công"
-        });
+        delete usedInvite.processingAt;
 
-        await fb.updateDoc(
-          fb.doc(fb.db, FB_COLLECTION, FB_DOC_ID),
-          {
+        await fb.runTransaction(fb.db, async (tx) => {
+          const snap = await tx.get(docRef);
+          const currDoc = snap.exists() ? (snap.data() || {}) : {};
+          const updatedAudit = Array.isArray(currDoc.auditLogs) ? [...currDoc.auditLogs] : [];
+          updatedAudit.unshift({
+            time: nowVnTimestamp(),
+            name,
+            email,
+            team: teamName,
+            idol: uSelectedIdol,
+            status: gasRes.statusMessage || "Cấp quyền thành công"
+          });
+          tx.update(docRef, {
             [`invites.${uInviteId}`]: usedInvite,
             auditLogs: updatedAudit.slice(0, 200),
             updatedAt: new Date().toISOString()
-          }
-        );
+          });
+        });
 
         if (uCountdownTimer) clearInterval(uCountdownTimer);
-        renderUserPortalResult(true, "", freshGroup?.name || freshInv.teamId, link1, link2);
+        renderUserPortalResult(true, "", teamName, link1, link2);
       } catch (err) {
         renderUserPortalResult(false, err.message || "Lỗi kết nối máy chủ.");
       } finally {
@@ -4010,7 +4190,7 @@
       }
     }
 
-    function renderUserPortalResult(ok, errMsg, teamName = "", link1 = "", link2 = "") {
+    function renderUserPortalResult(ok, errMsg, teamName = "", link1 = "", link2 = "", canRetry = true) {
       const box = document.getElementById("uViewResult");
       if (ok) {
         showToast("Đã cấp quyền chỉnh sửa thành công", "success");
@@ -4030,9 +4210,9 @@
         showToast("Không thể hoàn tất", "error");
         box.innerHTML = `
           <div class="state-icon err"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div>
-          <h2 style="font-size:18px; font-weight:600;">Không thể hoàn tất</h2>
+          <h2 style="font-size:18px; font-weight:600;">${canRetry ? "Không thể hoàn tất" : "Liên kết đã được khóa"}</h2>
           <p style="font-size:13px; color:var(--danger);">${escapeHtml(errMsg)}</p>
-          <button type="button" class="btn btn-secondary w-full" onclick="showUserPortalSubView('uViewForm')">Quay lại kiểm tra</button>
+          ${canRetry ? `<button type="button" class="btn btn-secondary w-full" onclick="showUserPortalSubView('uViewForm')">Quay lại kiểm tra</button>` : ""}
         `;
       }
       showUserPortalSubView("uViewResult");
