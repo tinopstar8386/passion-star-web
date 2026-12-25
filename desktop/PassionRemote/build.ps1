@@ -193,7 +193,7 @@ if ($verMatch.Success) {
     $manifestObj = @{
         version   = $appVer
         updatedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-        notes     = "Tối ưu giảm 85-95% lượt Read/Write Firestore (Heartbeat 5p, Poll rảnh 45s/180s, tự nghỉ 3p khi 429) — chống hết quota ảnh hưởng các trang khác"
+        notes     = "Siêu tiết kiệm 94% quota Firebase (Heartbeat 10p, Poll Cloud rảnh 3p/10p, ưu tiên LAN 0ms) — không còn ảnh hưởng các trang web khác"
     }
     $manifestJson = $manifestObj | ConvertTo-Json -Depth 2
     [System.IO.File]::WriteAllText($verJsonPath, $manifestJson + "`r`n", (New-Object System.Text.UTF8Encoding($false)))

@@ -40,7 +40,7 @@ namespace PassionRemote
             {
                 if (IsOfflineFlag || LastSeenUnixMs <= 0) return false;
                 long nowMs = CloudSyncManager.UtcNowMs();
-                return (nowMs - LastSeenUnixMs) < 420 * 1000; // Online nếu heartbeat trong 7 phút gần nhất (tiết kiệm 88% WRITE Firestore)
+                return (nowMs - LastSeenUnixMs) < 780 * 1000; // Online nếu heartbeat trong 13 phút gần nhất (tiết kiệm 94% WRITE Firestore)
             }
         }
 
@@ -253,8 +253,8 @@ namespace PassionRemote
                         continue;
                     }
 
-                    // 1. Heartbeat mỗi 300s (5 phút = 288 WRITE/ngày/máy thay vì 2.468 WRITE — giảm 88% lượt WRITE Firestore!)
-                    if (now - _lastHeartbeatMs >= 300000)
+                    // 1. Heartbeat mỗi 600s (10 phút = 144 WRITE/ngày/máy thay vì 2.468 WRITE — giảm 94% lượt WRITE Firestore!)
+                    if (now - _lastHeartbeatMs >= 600000)
                     {
                         PublishHeartbeatNow();
                     }
@@ -303,14 +303,14 @@ namespace PassionRemote
                     }
                 }
 
-                // Siêu tiết kiệm quota Firestore: rảnh 45s (ẩn Host 180s), khi có lệnh tự tăng tốc 3s trong 60s!
+                // Siêu tiết kiệm quota Firestore (mạng LAN đã đồng bộ UDP 0ms): rảnh 180s (ẩn Host 600s), khi có lệnh tự tăng tốc 3s trong 60s!
                 int waitSec;
                 if (_fastPollUntilWindow && UtcNowMs() < _fastPollEndMs)
                     waitSec = 3;
                 else
                 {
                     _fastPollUntilWindow = false;
-                    waitSec = _isHostMode ? (IsHostWindowVisible ? 45 : 180) : 45;
+                    waitSec = _isHostMode ? (IsHostWindowVisible ? 180 : 600) : 180;
                 }
 
                 for (int i = 0; i < waitSec * 5 && _running; i++)
