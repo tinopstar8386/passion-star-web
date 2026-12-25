@@ -99,7 +99,14 @@ function handleAppScriptRequest(e) {
         break;
 
       case "getLatestLoginDevice":
-        resultData = getLatestLoginDevice(payload.targetEmail, payload.targetTiktok, payload.targetName);
+        resultData = getLatestLoginDevice(
+          payload.targetEmail,
+          payload.targetTiktok,
+          payload.targetName,
+          payload.maxAgeMinutes,
+          payload.afterTimestamp,
+          payload.excludeMsgIds
+        );
         break;
 
       case "logDeviceAction":
@@ -1270,14 +1277,26 @@ function doesMessageBelongToAccount(msg, cleanEmail, cleanTiktok, plainBody, men
 }
 
 /**
- * Quét hộp thư tino.hohr@gmail.com tìm email thông báo thiết bị vừa đăng nhập gần nhất cho ĐÚNG targetEmail / targetTiktok
+ * Quét hộp thư tino.hohr@gmail.com tìm email thông báo thiết bị vừa đăng nhập MỚI NHẤT trong vòng 15 phút
+ * (Bỏ qua tuyệt đối email quá 15 phút và các email đã lấy/đã nhập trước đó)
  */
-function getLatestLoginDevice(targetEmail, targetTiktok, targetName) {
+function getLatestLoginDevice(targetEmail, targetTiktok, targetName, maxAgeMinutes, afterTimestamp, excludeMsgIds) {
   if (!targetEmail && !targetTiktok) {
     return { found: false, hasMail: false, message: "Thiếu Email và TikTok ID" };
   }
   const clean = (targetEmail || "").toString().trim().toLowerCase();
   const cleanTiktok = (targetTiktok || "").toString().trim().replace(/^@+/, "").toLowerCase();
+  const maxAgeMin = Math.min(15, Math.max(1, Number(maxAgeMinutes) || 15));
+  const maxAgeMs = maxAgeMin * 60 * 1000;
+  const afterTs = Number(afterTimestamp) || 0;
+  const excludeMap = {};
+  if (Array.isArray(excludeMsgIds)) {
+    for (let ei = 0; ei < excludeMsgIds.length; ei++) {
+      const eid = String(excludeMsgIds[ei] || "").trim();
+      if (eid) excludeMap[eid] = true;
+    }
+  }
+  const nowMs = Date.now();
 
   const searchQueries = [];
   if (clean) {
@@ -1291,9 +1310,10 @@ function getLatestLoginDevice(targetEmail, targetTiktok, targetName) {
 
   const loginKeywordRe = /đăng\s*nhập\s*mới|thiết\s*bị\s*mới|cảnh\s*báo\s*bảo\s*mật|vừa\s*đăng\s*nhập|new\s*login|new\s*device|logged\s*in|signed\s*in|security\s*alert|login\s*detected|device\s*type\s*:|device\s*:/i;
 
-  let bestLoginHit = null;
-  let bestAnyHit = null;
-  let latestMailFallback = null;
+  let bestFreshLoginHit = null;
+  let bestFreshAnyHit = null;
+  let latestIgnoredUsed = null;
+  let latestStaleMail = null;
   const seenMsgIds = {};
 
   for (let qi = 0; qi < searchQueries.length; qi++) {
@@ -1320,12 +1340,14 @@ function getLatestLoginDevice(targetEmail, targetTiktok, targetName) {
 
           const msgDate = msg.getDate();
           const msgTs = msgDate ? msgDate.getTime() : 0;
+          const ageMs = msgTs > 0 ? (nowMs - msgTs) : 999999999;
           const combined = subject + "\n" + plainBody;
           const isLoginMail = loginKeywordRe.test(combined);
 
           const record = {
             found: Boolean(parsed.device),
             hasMail: true,
+            msgId: mid,
             device: parsed.device,
             rawDevice: parsed.rawDevice,
             location: parsed.location,
@@ -1338,38 +1360,80 @@ function getLatestLoginDevice(targetEmail, targetTiktok, targetName) {
             isLoginMail: isLoginMail
           };
 
-          if (!latestMailFallback || msgTs > latestMailFallback.ts) {
-            latestMailFallback = record;
+          // 1. Bỏ qua email cũ hơn 15 phút
+          if (ageMs < -60000 || ageMs > maxAgeMs) {
+            if (!latestStaleMail || msgTs > latestStaleMail.ts) latestStaleMail = record;
+            continue;
+          }
+
+          // 2. Bỏ qua email đã từng lấy/đã nhập thiết bị trước đó
+          if (excludeMap[mid] || (afterTs > 0 && msgTs <= afterTs)) {
+            if (!latestIgnoredUsed || msgTs > latestIgnoredUsed.ts) latestIgnoredUsed = record;
+            continue;
           }
 
           if (parsed.device) {
-            if (isLoginMail && (!bestLoginHit || msgTs > bestLoginHit.ts)) {
-              bestLoginHit = record;
+            if (isLoginMail && (!bestFreshLoginHit || msgTs > bestFreshLoginHit.ts)) {
+              bestFreshLoginHit = record;
             }
-            if (!bestAnyHit || msgTs > bestAnyHit.ts) {
-              bestAnyHit = record;
+            if (!bestFreshAnyHit || msgTs > bestFreshAnyHit.ts) {
+              bestFreshAnyHit = record;
             }
           }
         }
       }
-      if (bestLoginHit) break;
+      if (bestFreshLoginHit) break;
     } catch (e) {}
   }
 
-  const chosen = bestLoginHit || bestAnyHit || latestMailFallback;
-  if (!chosen) {
+  const chosen = bestFreshLoginHit || bestFreshAnyHit;
+  if (chosen) {
+    chosen.stale = false;
+    chosen.alreadyUsed = false;
+    return chosen;
+  }
+
+  if (latestIgnoredUsed) {
     return {
       found: false,
-      hasMail: false,
+      stale: false,
+      alreadyUsed: true,
+      hasMail: true,
+      msgId: latestIgnoredUsed.msgId,
       device: "",
-      message: "Chưa tìm thấy email đăng nhập nào thuộc riêng tài khoản này trong hộp thư chuyển tiếp."
+      subject: latestIgnoredUsed.subject,
+      date: latestIgnoredUsed.date,
+      ts: latestIgnoredUsed.ts,
+      mentionedAccount: latestIgnoredUsed.mentionedAccount,
+      message: "Email đăng nhập gần nhất đã được thêm vào thiết bị rồi — chỉ quét email đăng nhập mới hơn."
     };
   }
 
-  if (!chosen.found) {
-    chosen.message = "Đã tìm thấy email gần nhất của tài khoản nhưng không tách được tên thiết bị tự động — bạn có thể xem trích đoạn hoặc nhập nhanh bên dưới.";
+  if (latestStaleMail) {
+    const minsAgo = Math.max(16, Math.floor((nowMs - latestStaleMail.ts) / 60000));
+    return {
+      found: false,
+      stale: true,
+      alreadyUsed: false,
+      hasMail: true,
+      msgId: latestStaleMail.msgId,
+      device: "",
+      subject: latestStaleMail.subject,
+      date: latestStaleMail.date,
+      ts: latestStaleMail.ts,
+      mentionedAccount: latestStaleMail.mentionedAccount,
+      message: "Email đăng nhập gần nhất đã cũ (" + (minsAgo >= 60 ? Math.floor(minsAgo / 60) + " giờ" : minsAgo + " phút") + " trước) — chỉ lấy trong vòng 15 phút gần đây."
+    };
   }
-  return chosen;
+
+  return {
+    found: false,
+    stale: false,
+    alreadyUsed: false,
+    hasMail: false,
+    device: "",
+    message: "Chưa có email đăng nhập mới nào thuộc tài khoản này trong vòng 15 phút qua."
+  };
 }
 
 /**

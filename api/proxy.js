@@ -787,11 +787,19 @@ export default async function handler(req, res) {
                 });
             }
 
-            // Lấy thông tin thiết bị vừa đăng nhập từ Email chuyển tiếp về tino.hohr@gmail.com
+            // Lấy thông tin thiết bị vừa đăng nhập MỚI NHẤT trong vòng 15 phút từ Email chuyển tiếp về tino.hohr@gmail.com
             if (action === 'getLatestLoginDevice') {
                 const targetEmail = String(payload.targetEmail || '').trim();
                 const targetTiktok = String(payload.targetTiktok || '').trim().replace(/^@+/, '');
                 const targetName = String(payload.targetName || '').trim();
+                const maxAgeMinutes = Math.min(15, Math.max(1, Number(payload.maxAgeMinutes) || 15));
+                const maxAgeMs = maxAgeMinutes * 60 * 1000;
+                const afterTimestamp = Number(payload.afterTimestamp) || 0;
+                const excludeMsgIds = Array.isArray(payload.excludeMsgIds)
+                    ? payload.excludeMsgIds.map((x) => String(x || '').trim()).filter(Boolean)
+                    : [];
+                const excludeMsgSet = new Set(excludeMsgIds);
+
                 if (!targetEmail && !targetTiktok) {
                     return res.status(400).json({ status: 'error', message: 'Thiếu địa chỉ Email cần kiểm tra thiết bị đăng nhập.' });
                 }
@@ -800,6 +808,9 @@ export default async function handler(req, res) {
                     targetEmail,
                     targetTiktok,
                     targetName,
+                    maxAgeMinutes,
+                    afterTimestamp,
+                    excludeMsgIds,
                     pass: SERVER_AUTH_HASH
                 });
 
@@ -820,13 +831,17 @@ export default async function handler(req, res) {
                     const subj = (stData && stData.subject) || '';
                     const latestDate = (stData && stData.date) || '';
                     const latestTs = latestDate ? Date.parse(latestDate) : NaN;
-                    const ageSec = Number.isFinite(latestTs) ? Math.max(0, Math.floor((nowMs - latestTs) / 1000)) : null;
-                    const extracted = extractLoginDeviceFromText(subj, '');
+                    const ageMs = Number.isFinite(latestTs) ? Math.max(0, nowMs - latestTs) : Infinity;
+                    const ageSec = Number.isFinite(ageMs) ? Math.floor(ageMs / 1000) : null;
+                    const isStale = !Number.isFinite(latestTs) || ageMs > maxAgeMs;
+                    const extracted = isStale ? { device: '', rawDevice: '' } : extractLoginDeviceFromText(subj, '');
 
                     return res.status(200).json({
                         status: 'success',
                         data: {
                             found: Boolean(extracted.device),
+                            stale: isStale,
+                            alreadyUsed: false,
                             hasMail: Boolean(stData && stData.hasMail),
                             device: extracted.device,
                             rawDevice: extracted.rawDevice,
@@ -837,11 +852,81 @@ export default async function handler(req, res) {
                             latestTs: Number.isFinite(latestTs) ? latestTs : 0,
                             ageSec,
                             snippet: '',
-                            needsGasDeploy: !extracted.device,
+                            needsGasDeploy: !extracted.device && !isStale,
                             serverTime: nowMs,
-                            message: extracted.device
-                                ? 'Đã tách tên thiết bị từ tiêu đề email mới nhất.'
-                                : 'Google Apps Script chưa cập nhật hàm đọc nội dung email (2FA_Service.gs). Hãy triển khai phiên bản mới trên Apps Script hoặc dán nhanh nội dung email bên dưới.'
+                            message: isStale
+                                ? 'Chưa có email đăng nhập nào mới trong vòng 15 phút qua.'
+                                : extracted.device
+                                  ? 'Đã tách tên thiết bị từ tiêu đề email mới nhất.'
+                                  : 'Google Apps Script chưa cập nhật hàm đọc nội dung email (2FA_Service.gs). Hãy triển khai phiên bản mới trên Apps Script hoặc dán nhanh nội dung email bên dưới.'
+                        }
+                    });
+                }
+
+                const latestDate = String(rawData.date || '');
+                const latestTs = latestDate ? Date.parse(latestDate) : Number(rawData.ts) || NaN;
+                const ageMs = Number.isFinite(latestTs) ? Math.max(0, nowMs - latestTs) : Infinity;
+                const ageSec = Number.isFinite(ageMs) ? Math.floor(ageMs / 1000) : null;
+                const ageMin = Number.isFinite(ageMs) ? Math.floor(ageMs / 60000) : null;
+                const msgId = String(rawData.msgId || '').trim();
+
+                // Chặn tuyệt đối mọi email đăng nhập đã nhập trước đó (trùng msgId hoặc <= afterTimestamp)
+                const alreadyUsed = Boolean(
+                    rawData.alreadyUsed ||
+                        (msgId && excludeMsgSet.has(msgId)) ||
+                        (afterTimestamp > 0 && Number.isFinite(latestTs) && latestTs <= afterTimestamp)
+                );
+                if (alreadyUsed) {
+                    return res.status(200).json({
+                        status: 'success',
+                        data: {
+                            found: false,
+                            stale: false,
+                            alreadyUsed: true,
+                            hasMail: Boolean(rawData.hasMail),
+                            msgId,
+                            device: '',
+                            rawDevice: '',
+                            location: String(rawData.location || ''),
+                            timeText: String(rawData.timeText || ''),
+                            mentionedAccount: String(rawData.mentionedAccount || ''),
+                            subject: String(rawData.subject || ''),
+                            date: latestDate,
+                            latestTs: Number.isFinite(latestTs) ? latestTs : 0,
+                            ageSec,
+                            snippet: '',
+                            serverTime: nowMs,
+                            message: 'Email đăng nhập gần nhất đã được thêm vào thiết bị rồi — chỉ quét email đăng nhập mới hơn.'
+                        }
+                    });
+                }
+
+                // Chặn tuyệt đối mọi email đăng nhập cũ hơn 15 phút
+                const isStale = Boolean(rawData.stale) || (rawData.hasMail && (!Number.isFinite(latestTs) || ageMs > maxAgeMs));
+                if (isStale) {
+                    return res.status(200).json({
+                        status: 'success',
+                        data: {
+                            found: false,
+                            stale: true,
+                            alreadyUsed: false,
+                            hasMail: Boolean(rawData.hasMail),
+                            msgId,
+                            device: '',
+                            rawDevice: '',
+                            location: String(rawData.location || ''),
+                            timeText: String(rawData.timeText || ''),
+                            mentionedAccount: String(rawData.mentionedAccount || ''),
+                            subject: String(rawData.subject || ''),
+                            date: latestDate,
+                            latestTs: Number.isFinite(latestTs) ? latestTs : 0,
+                            ageSec,
+                            snippet: '',
+                            serverTime: nowMs,
+                            message:
+                                ageMin !== null
+                                    ? `Email đăng nhập gần nhất đã cũ (${ageMin >= 60 ? Math.floor(ageMin / 60) + ' giờ' : ageMin + ' phút'} trước) — chỉ lấy trong vòng 15 phút gần đây.`
+                                    : 'Chưa có email đăng nhập nào mới trong vòng 15 phút qua.'
                         }
                     });
                 }
@@ -849,15 +934,15 @@ export default async function handler(req, res) {
                 const normDev =
                     normalizeLoginDeviceName(rawData.device || rawData.rawDevice || '') ||
                     extractLoginDeviceFromText(rawData.subject || '', rawData.snippet || '').device;
-                const latestDate = String(rawData.date || '');
-                const latestTs = latestDate ? Date.parse(latestDate) : Number(rawData.ts) || NaN;
-                const ageSec = Number.isFinite(latestTs) ? Math.max(0, Math.floor((nowMs - latestTs) / 1000)) : null;
 
                 return res.status(200).json({
                     status: 'success',
                     data: {
                         found: Boolean(normDev),
+                        stale: false,
+                        alreadyUsed: false,
                         hasMail: Boolean(rawData.hasMail),
+                        msgId,
                         device: normDev,
                         rawDevice: String(rawData.rawDevice || normDev || ''),
                         location: String(rawData.location || ''),
@@ -874,8 +959,8 @@ export default async function handler(req, res) {
                         message: String(
                             rawData.message ||
                                 (normDev
-                                    ? 'Đã tách thông tin thiết bị đăng nhập từ email mới nhất.'
-                                    : 'Không tìm thấy tên thiết bị trong email gần nhất.')
+                                    ? 'Đã tách thông tin thiết bị đăng nhập mới nhất trong 15 phút qua.'
+                                    : 'Chưa có email đăng nhập mới nào trong vòng 15 phút qua.')
                         )
                     }
                 });

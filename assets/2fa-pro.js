@@ -113,6 +113,7 @@
         TEMP_ALARMS: 'passion_temp_device_alarms',
         TEMP_ALARMS_DELETED: 'passion_temp_device_alarms_deleted',
         OTP_HISTORY: 'passion_mail_otp_history_v2',
+        LOGIN_DEVICE_HISTORY: 'passion_login_device_mail_history_v1',
         DEVICE_LOGS: 'device_audit_logs_local',
         SETTINGS: 'passion_2fa_pro_settings_v2',
         CLIENT_ID: 'passion_vault_client_id',
@@ -2561,17 +2562,7 @@
                             </div>
                         </td>
                         <td style="width:16%;">
-                            <div class="device-cell-stack">
-                                ${buildDeviceChipsHtml(acc, 2)}
-                                ${
-                                    acc.email
-                                        ? `<button type="button" class="login-dev-quick-btn" data-stop-row data-action="detect-login-device" data-id="${escapeHtml(acc._id)}" title="Đọc email gần nhất để tách thiết bị vừa đăng nhập và thêm vào tài khoản này">
-                                               <i class="fa-solid fa-envelope-open-text" style="font-size:10px;"></i>
-                                               <span>Lấy máy vừa đăng nhập</span>
-                                           </button>`
-                                        : ''
-                                }
-                            </div>
+                            ${buildDeviceChipsHtml(acc, 2)}
                         </td>
                         <td style="width:19%;" data-stop-row>
                             ${buildTotpWidgetHtml(acc)}
@@ -2687,17 +2678,7 @@
                         </div>
 
                         <div class="vault-card-footer">
-                            <div class="device-cell-stack" style="flex:1;min-width:0;">
-                                ${buildDeviceChipsHtml(acc, 2)}
-                                ${
-                                    acc.email
-                                        ? `<button type="button" class="login-dev-quick-btn" data-stop-row data-action="detect-login-device" data-id="${escapeHtml(acc._id)}" title="Đọc email gần nhất để tách thiết bị vừa đăng nhập">
-                                               <i class="fa-solid fa-envelope-open-text" style="font-size:10px;"></i>
-                                               <span>Lấy máy vừa đăng nhập</span>
-                                           </button>`
-                                        : ''
-                                }
-                            </div>
+                            <div style="flex:1;min-width:0;">${buildDeviceChipsHtml(acc, 2)}</div>
                             <button type="button" class="btn btn-sm" data-action="open-inspector" data-id="${escapeHtml(acc._id)}" data-stop-row>
                                 <span>Chi tiết</span>
                                 <i class="fa-solid fa-chevron-right" style="font-size:10px;"></i>
@@ -2971,15 +2952,26 @@
         }
 
         const prevState = state.emailOtpState[key] || {};
-        const afterTimestamp = waitForNewer && prevState.latestTs ? prevState.latestTs : 0;
-        const excludeCodes = waitForNewer && prevState.code ? [prevState.code] : [];
+        // Tự động loại trừ tất cả mã & mốc email đã lấy trong vòng 15 phút qua -> KHÔNG bao giờ quét lại mail cũ đã lấy!
+        const recentOtpEntries = loadOtpHistory()[key] || [];
+        const latestHistTs = recentOtpEntries.reduce((maxT, item) => Math.max(maxT, Number(item && item.time) || 0), 0);
+        const afterTimestamp = Math.max(
+            prevState.latestTs ? Number(prevState.latestTs) || 0 : 0,
+            latestHistTs
+        );
+        const excludeSet = new Set();
+        recentOtpEntries.forEach((item) => {
+            if (item && item.code) excludeSet.add(String(item.code).trim());
+        });
+        if (prevState.code) excludeSet.add(String(prevState.code).trim());
+        const excludeCodes = Array.from(excludeSet);
 
         state.emailOtpState[key] = {
             loading: true,
             code: '', // Xóa mã hiển thị cũ để tuyệt đối không lấy nhầm mã cũ
-            latestTs: prevState.latestTs || 0,
-            message: waitForNewer
-                ? 'Đang chờ email OTP mới hơn gửi về hộp thư (tối đa 15 phút)...'
+            latestTs: afterTimestamp,
+            message: afterTimestamp > 0 || waitForNewer
+                ? 'Đang chờ email OTP mới hơn (bỏ qua mã đã lấy trong 15 phút qua)...'
                 : 'Đang kiểm tra email mới nhất trong 15 phút gần đây...'
         };
         renderDataRegion();
@@ -3984,6 +3976,50 @@
         return matched.slice(0, 4);
     }
 
+    function loadLoginDeviceHistory() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.LOGIN_DEVICE_HISTORY) || '{}') || {};
+            const now = Date.now();
+            const cleaned = {};
+            Object.entries(raw).forEach(([k, arr]) => {
+                if (!Array.isArray(arr)) return;
+                // Chỉ giữ lịch sử email thiết bị đã thêm trong cửa sổ 15 phút
+                const fresh = arr.filter(
+                    (item) => item && typeof item.recordedAt === 'number' && now - item.recordedAt <= EMAIL_OTP_MAX_AGE_MS
+                );
+                if (fresh.length) cleaned[k] = fresh;
+            });
+            return cleaned;
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function saveLoginDeviceHistoryEntry(email, { msgId = '', mailTs = 0, device = '' } = {}) {
+        const key = String(email || '').trim().toLowerCase();
+        if (!key) return;
+        const hist = loadLoginDeviceHistory();
+        const arr = Array.isArray(hist[key]) ? hist[key] : [];
+        const entry = {
+            msgId: String(msgId || '').trim(),
+            mailTs: Number(mailTs) || 0,
+            device: String(device || '').trim(),
+            recordedAt: Date.now()
+        };
+        const exists = arr.some(
+            (x) =>
+                (entry.msgId && x.msgId === entry.msgId) ||
+                (entry.mailTs > 0 && x.mailTs === entry.mailTs && x.device.toLowerCase() === entry.device.toLowerCase())
+        );
+        if (!exists) {
+            arr.unshift(entry);
+            hist[key] = arr.slice(0, 10);
+            try {
+                localStorage.setItem(STORAGE_KEYS.LOGIN_DEVICE_HISTORY, JSON.stringify(hist));
+            } catch (_) {}
+        }
+    }
+
     let loginDeviceModalState = {
         open: false,
         accId: null,
@@ -4290,14 +4326,23 @@
         renderLoginDeviceModalBody();
 
         try {
+            const emailKey = acc.email.toLowerCase();
+            const usedEntries = loadLoginDeviceHistory()[emailKey] || [];
+            const afterTimestamp = usedEntries.reduce((maxT, item) => Math.max(maxT, Number(item && item.mailTs) || 0), 0);
+            const excludeMsgIds = usedEntries.map((item) => item && item.msgId).filter(Boolean);
+
             const res = await callProxy('getLatestLoginDevice', {
                 targetEmail: acc.email,
                 targetTiktok: acc.tiktokId || '',
-                targetName: acc.tenIdol || ''
+                targetName: acc.tenIdol || '',
+                maxAgeMinutes: 15,
+                afterTimestamp,
+                excludeMsgIds
             });
             if (!loginDeviceModalState.open || loginDeviceModalState.accId !== acc._id) return;
 
-            const detectedDev = String((res && res.device) || '').trim();
+            const isUsable = Boolean(res && res.found && !res.stale && !res.alreadyUsed && res.device);
+            const detectedDev = isUsable ? String(res.device).trim() : '';
             const staffHints = findStaffSuggestionsByDevice(detectedDev);
             const autoRole = staffHints.length === 1 ? staffHints[0] : '';
 
@@ -4383,6 +4428,16 @@
             }).catch(() => {});
 
             updateTempAlarmsAfterDeviceChange(acc, oldDevices, nextDevices);
+
+            // Đánh dấu email vừa tách thiết bị này đã được nhập -> 15 phút tới không quét lại email này nữa!
+            const srcRes = loginDeviceModalState.result || {};
+            if (acc.email && (srcRes.msgId || srcRes.latestTs)) {
+                saveLoginDeviceHistoryEntry(acc.email, {
+                    msgId: srcRes.msgId || '',
+                    mailTs: srcRes.latestTs || Date.now(),
+                    device: deviceName
+                });
+            }
 
             addAuditLog(
                 'ADD_DEVICE_FROM_EMAIL',
