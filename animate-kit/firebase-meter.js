@@ -107,6 +107,7 @@
 
     let flushTimer = null;
     let isFlushing = false;
+    let quotaCooldownUntil = 0;
 
     function recordOps(reads = 0, writes = 0, deletes = 0, autoFlush = true) {
         const r = Math.max(0, Math.round(Number(reads) || 0));
@@ -129,15 +130,19 @@
     }
 
     function scheduleFlush() {
-        if (flushTimer) return;
+        if (flushTimer || Date.now() < quotaCooldownUntil) return;
+        // Gom 5 phút/lần để chính bộ đếm KHÔNG đốt thêm lượt WRITE Firestore!
         flushTimer = setTimeout(() => {
             flushTimer = null;
-            flushPendingOps(false);
-        }, 90000);
+            const p = loadPending();
+            if ((p.reads + p.writes * 5 + p.deletes * 5) >= 15) {
+                flushPendingOps(false);
+            }
+        }, 300000);
     }
 
     async function flushPendingOps(useKeepalive = false) {
-        if (isFlushing) return;
+        if (isFlushing || Date.now() < quotaCooldownUntil) return;
         const p = loadPending();
         if (p.reads <= 0 && p.writes <= 0 && p.deletes <= 0) return;
 
@@ -173,6 +178,10 @@
                 }),
                 keepalive: Boolean(useKeepalive)
             });
+            if (resp.status === 429) {
+                quotaCooldownUntil = Date.now() + 600000; // Nghỉ 10 phút nếu Firestore đang hết hạn mức 429
+                throw new Error('HTTP 429');
+            }
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             if (bc) {
                 try { bc.postMessage({ type: 'ops_flushed', dayKey: p.dayKey, ts: Date.now() }); } catch (_) {}
@@ -341,14 +350,12 @@
         return origFetch(...args);
     };
 
-    // Tự động đẩy phần còn đọng trước khi đóng tab / ẩn app trên điện thoại
+    // Chỉ đẩy phần còn đọng khi đóng trang thật (tránh bắn WRITE mỗi lần chuyển tab!)
     function flushOnExitIfSignificant() {
+        if (Date.now() < quotaCooldownUntil) return;
         const p = loadPending();
-        if (p.writes > 0 || p.deletes > 0 || p.reads >= 3) flushPendingOps(true);
+        if (p.writes >= 3 || p.deletes >= 2 || p.reads >= 25) flushPendingOps(true);
     }
-    window.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') flushOnExitIfSignificant();
-    });
     window.addEventListener('pagehide', flushOnExitIfSignificant);
 
     // Expose API cho trang Hub điều khiển trực tiếp

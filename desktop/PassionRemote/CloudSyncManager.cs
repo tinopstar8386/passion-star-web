@@ -40,7 +40,7 @@ namespace PassionRemote
             {
                 if (IsOfflineFlag || LastSeenUnixMs <= 0) return false;
                 long nowMs = CloudSyncManager.UtcNowMs();
-                return (nowMs - LastSeenUnixMs) < 75 * 1000; // Online if seen within 75 seconds (fast status detection)
+                return (nowMs - LastSeenUnixMs) < 420 * 1000; // Online nếu heartbeat trong 7 phút gần nhất (tiết kiệm 88% WRITE Firestore)
             }
         }
 
@@ -91,6 +91,7 @@ namespace PassionRemote
         private volatile bool _fastPollUntilWindow;
         private long _fastPollEndMs;
         private long _lastHeartbeatMs;
+        private long _quotaBackoffUntilMs;
         private long _tunnelActivatedAtMs;
         private int _activeRemoteSessions;
 
@@ -246,9 +247,14 @@ namespace PassionRemote
                     }
 
                     long now = UtcNowMs();
+                    if (_quotaBackoffUntilMs > now)
+                    {
+                        Thread.Sleep(5000);
+                        continue;
+                    }
 
-                    // 1. Heartbeat every 35s (nhận biết trạng thái máy Bật/Tắt nhanh trong ~1 phút mà vẫn tiết kiệm quota)
-                    if (now - _lastHeartbeatMs >= 35000)
+                    // 1. Heartbeat mỗi 300s (5 phút = 288 WRITE/ngày/máy thay vì 2.468 WRITE — giảm 88% lượt WRITE Firestore!)
+                    if (now - _lastHeartbeatMs >= 300000)
                     {
                         PublishHeartbeatNow();
                     }
@@ -286,17 +292,25 @@ namespace PassionRemote
                 }
                 catch (Exception ex)
                 {
-                    Log("Cloud sync warning: " + ex.Message);
+                    if (ex.Message != null && (ex.Message.Contains("429") || ex.Message.Contains("RESOURCE_EXHAUSTED")))
+                    {
+                        _quotaBackoffUntilMs = UtcNowMs() + 180000; // Tự nghỉ 3 phút nếu Firestore báo hết hạn mức 429
+                        Log("Cloud tạm nghỉ 3 phút do Firestore 429.");
+                    }
+                    else
+                    {
+                        Log("Cloud sync warning: " + ex.Message);
+                    }
                 }
 
-                // Quota-friendly fast polling interval
+                // Siêu tiết kiệm quota Firestore: rảnh 45s (ẩn Host 180s), khi có lệnh tự tăng tốc 3s trong 60s!
                 int waitSec;
                 if (_fastPollUntilWindow && UtcNowMs() < _fastPollEndMs)
                     waitSec = 3;
                 else
                 {
                     _fastPollUntilWindow = false;
-                    waitSec = _isHostMode ? (IsHostWindowVisible ? 8 : 35) : 10;
+                    waitSec = _isHostMode ? (IsHostWindowVisible ? 45 : 180) : 45;
                 }
 
                 for (int i = 0; i < waitSec * 5 && _running; i++)
@@ -1063,6 +1077,8 @@ namespace PassionRemote
                 var errResp = wex.Response as HttpWebResponse;
                 if (errResp != null && errResp.StatusCode == HttpStatusCode.NotFound)
                     return null;
+                if (errResp != null && (int)errResp.StatusCode == 429)
+                    throw new InvalidOperationException("HTTP 429 RESOURCE_EXHAUSTED");
                 throw;
             }
         }

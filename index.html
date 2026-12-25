@@ -2570,18 +2570,23 @@
                 }
             } catch (_) {}
 
-            // 2. Tự động đồng bộ từ các máy/điện thoại khác khi quay lại tab Hub & mỗi 25s khi đang nhìn màn hình Hub
-            window.addEventListener('focus', () => {
+            // 2. Tự động đồng bộ nhẹ từ máy khác (throttle tối thiểu 120s tránh Alt-Tab đốt READ Firestore)
+            let lastHubOpsFetchMs = 0;
+            const fetchHubOpsThrottled = () => {
+                const now = Date.now();
+                if (now - lastHubOpsFetchMs < 120000) return;
+                lastHubOpsFetchMs = now;
                 fetchLiveDailyOpsDoc();
-            });
+            };
+            window.addEventListener('focus', fetchHubOpsThrottled);
             document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible') fetchLiveDailyOpsDoc();
+                if (document.visibilityState === 'visible') fetchHubOpsThrottled();
             });
             setInterval(() => {
                 if (!document.hidden && document.hasFocus()) {
-                    fetchLiveDailyOpsDoc();
+                    fetchHubOpsThrottled();
                 }
-            }, 60000);
+            }, 180000);
         }
 
         async function initFirebaseHubMonitor() {

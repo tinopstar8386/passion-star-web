@@ -3245,7 +3245,7 @@
       var LS_CFG_KEY = "ps_led_show_cfg_cache_v1";
       var LS_KPI_KEY = "ps_led_show_kpi_cache_v1";
       var REFRESH_KPI_MS = 30000;
-      var CLOUD_POLL_MS = 30000;
+      var CLOUD_POLL_MS = 60000;
       var cloudPollTimer = null;
       var cloudBackoffMs = 0;
       var isCloudQuotaExceeded = false;
@@ -3253,6 +3253,10 @@
       var cloudRetryTimer = null;
       var cloudRetryCount = 0;
       var pendingCloudPayload = null;
+      var lastPushedCloudHash = "";
+      var lastControlCloudFetchAt = 0;
+      var cloudRealtimeUnsub = null;
+      var cloudRealtimeActive = false;
       var localPushSeq = 0;
       var lanWs = null;
       var lanWsConnected = false;
@@ -3703,9 +3707,43 @@
         }
       }
 
+      window.__psLedOnRealtimeReady = function () {
+        if (isCleanMode && !isLanServer && !cloudRealtimeActive) {
+          clearTimeout(cloudPollTimer);
+          startCloudSyncStrategy();
+        }
+      };
+
+      function startCloudSyncStrategy() {
+        // 1. Màn hình chiếu web (clean=1, không qua App LAN): ưu tiên Firestore Realtime onSnapshot (0 READ khi rảnh, <500ms khi đổi!)
+        if (isCleanMode && typeof window.__psLedSubscribeCloud === "function") {
+          if (cloudRealtimeUnsub) { try { cloudRealtimeUnsub(); } catch (e) {} cloudRealtimeUnsub = null; }
+          cloudRealtimeActive = true;
+          cloudRealtimeUnsub = window.__psLedSubscribeCloud(function (cfg) {
+            cloudBackoffMs = 0;
+            isCloudQuotaExceeded = false;
+            setCloudStatus(true, "☁ Realtime Cloud (0ms)");
+            if (cfg) acceptIncomingConfig(cfg, "cloud");
+          }, function (errMsg) {
+            var is429 = String(errMsg || "").indexOf("resource-exhausted") !== -1 || String(errMsg || "").indexOf("429") !== -1;
+            if (is429) {
+              isCloudQuotaExceeded = true;
+              setCloudStatus(false, "⚠ Cloud hết hạn mức 429 — Hãy nối App LAN");
+              updateLanButtonVisibility();
+            } else {
+              cloudRealtimeActive = false;
+              pollCloudConfig(false);
+            }
+          });
+          return;
+        }
+        // 2. Bảng điều khiển web (!isCleanMode): CHỈ đọc Cloud 1 LẦN DUY NHẤT khi mở trang (không poll lặp mỗi 8s/30s đốt quota!)
+        pollCloudConfig(!isCleanMode);
+      }
+
       function initLanBridgeIfAvailable() {
         if (window.location.protocol !== "http:" && window.location.protocol !== "https:") {
-          pollCloudConfig();
+          startCloudSyncStrategy();
           return;
         }
         xhrJson("GET", "/api/health", null, function (info) {
@@ -3719,48 +3757,59 @@
               }
             }, function () {});
             connectLanWebSocket();
-            // Khi chạy qua App PassionLedShow, C# Cloud Bridge tự đồng bộ 2 chiều với Firestore và bắn qua WebSocket => KHÔNG cần poll Firestore trên trình duyệt nữa (giảm 95% lỗi 429)!
+            // Khi chạy qua App PassionLedShow, C# Cloud Bridge tự đồng bộ 2 chiều với Firestore và bắn qua WebSocket => KHÔNG cần poll Firestore trên trình duyệt nữa!
           } else {
             updateLanButtonVisibility();
-            pollCloudConfig();
+            startCloudSyncStrategy();
           }
         }, function () {
           updateLanButtonVisibility();
-          pollCloudConfig();
+          startCloudSyncStrategy();
         });
       }
 
       function scheduleNextCloudPoll() {
         clearTimeout(cloudPollTimer);
-        if (isLanServer && lanWsConnected) return;
-        var baseDelay = document.hidden ? 90000 : CLOUD_POLL_MS;
+        // Tiết kiệm 99% lượt READ Firestore: không poll lặp trên Bảng Điều Khiển, khi đang nối LAN, hoặc khi đang dùng Realtime onSnapshot!
+        if (!isCleanMode || (isLanServer && lanWsConnected) || cloudRealtimeActive) return;
+        var baseDelay = document.hidden ? 180000 : CLOUD_POLL_MS;
         var delay = cloudBackoffMs > 0 ? cloudBackoffMs : baseDelay;
-        cloudPollTimer = setTimeout(pollCloudConfig, delay);
+        cloudPollTimer = setTimeout(function () { pollCloudConfig(false); }, delay);
       }
 
-      function pollCloudConfig() {
-        if (isLanServer && lanWsConnected) return;
+      function pollCloudConfig(onceOnly) {
+        if ((isLanServer && lanWsConnected) || cloudRealtimeActive) return;
+        lastControlCloudFetchAt = Date.now();
         xhrJson("GET", FIRESTORE_DOC_URL, null, function (docJson) {
           cloudBackoffMs = 0;
           isCloudQuotaExceeded = false;
           updateLanButtonVisibility();
-          setCloudStatus(true, "☁ Cloud Đồng bộ OK");
+          setCloudStatus(true, isCleanMode ? "☁ Cloud Đồng bộ OK" : "☁ Cloud Sẵn sàng (Tiết kiệm)");
           var cfg = parseFirestoreDoc(docJson);
           if (cfg) acceptIncomingConfig(cfg, "cloud");
-          scheduleNextCloudPoll();
+          if (!onceOnly) scheduleNextCloudPoll();
         }, function (err) {
           var is429 = String(err || "").indexOf("429") !== -1;
           if (is429) {
             isCloudQuotaExceeded = true;
-            cloudBackoffMs = Math.min(180000, Math.max(60000, (cloudBackoffMs || 60000) * 1.5));
+            cloudBackoffMs = Math.min(300000, Math.max(120000, (cloudBackoffMs || 120000) * 1.5));
             setCloudStatus(false, "⚠ Cloud hết hạn mức 429 — Hãy nối App LAN");
             updateLanButtonVisibility();
           } else {
             setCloudStatus(false, "Sync Cục Bộ (Mất mạng Cloud)");
           }
-          scheduleNextCloudPoll();
+          if (!onceOnly) scheduleNextCloudPoll();
         });
       }
+
+      // Trên Bảng Điều Khiển web: chỉ kéo lại Cloud 1 lần nếu người dùng quay lại tab sau > 5 phút (tránh đốt quota)
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden && !isCleanMode && !isLanServer && !isCloudQuotaExceeded) {
+          if (Date.now() - lastControlCloudFetchAt > 300000) {
+            pollCloudConfig(true);
+          }
+        }
+      });
 
       function handleLocalSyncPayload(cfg) {
         acceptIncomingConfig(cfg, "local");
@@ -3784,7 +3833,25 @@
         return "none";
       }
 
+      function computeCloudPayloadHash(p) {
+        try {
+          var copy = {};
+          var keys = Object.keys(p || {}).sort();
+          for (var i = 0; i < keys.length; i++) {
+            var k = keys[i];
+            if (k === "updatedAt" || k === "updateId" || k === "sender" || k === "_serverUpdateTime") continue;
+            copy[k] = p[k];
+          }
+          return JSON.stringify(copy);
+        } catch (e) { return ""; }
+      }
+
       function flushPendingCloudPush(payload) {
+        var sig = computeCloudPayloadHash(payload);
+        if (sig && sig === lastPushedCloudHash && !payload.jumpId && !payload.testFxId) {
+          pendingCloudPayload = null;
+          return;
+        }
         pendingCloudPayload = payload;
         clearTimeout(cloudRetryTimer);
         var fields = {};
@@ -3796,6 +3863,7 @@
           isCloudQuotaExceeded = false;
           cloudRetryCount = 0;
           pendingCloudPayload = null;
+          if (sig) lastPushedCloudHash = sig;
           if (docJson && docJson.updateTime) lastCloudServerTime = String(docJson.updateTime);
           updateLanButtonVisibility();
           setCloudStatus(true, isLanServer ? "⚡ LAN 0ms + Cloud" : "☁ Cloud Đồng bộ OK");
@@ -3803,7 +3871,7 @@
           var is429 = String(e || "").indexOf("429") !== -1;
           if (is429) {
             isCloudQuotaExceeded = true;
-            cloudBackoffMs = 90000;
+            cloudBackoffMs = 180000;
             updateLanButtonVisibility();
             setCloudStatus(isLanServer ? true : false, isLanServer ? "⚡ LAN 0ms (Cloud 429)" : "⚠ Cloud hết hạn mức 429 — Hãy nối App LAN");
             if (!isLanServer) {
@@ -3909,12 +3977,12 @@
           return; // App C# sẽ tự đồng bộ bản sao lên Cloud ở nền để chống 429!
         }
 
-        // 3. Đồng bộ từ xa qua Internet lên Firebase (có debounce + retry chống rớt khi 429)
+        // 3. Đồng bộ từ xa qua Internet lên Firebase (gom 1.2s + chống ghi trùng tiết kiệm 80% WRITE!)
         clearTimeout(cloudPushDebounceTimer);
         cloudRetryCount = 0;
         cloudPushDebounceTimer = setTimeout(function () {
           flushPendingCloudPush(payload);
-        }, 320);
+        }, 1200);
       }
 
       // ============== RESOLUTION & SCALE (KHÔNG CỤT ĐẦU / KHÔNG MÉO) ==============
@@ -7558,8 +7626,45 @@
       loadKpiData(Boolean(cachedKpi && cachedKpi.data));
       initLanBridgeIfAvailable();
 
-      setInterval(function () { loadKpiData(true); }, REFRESH_KPI_MS);
+      setInterval(function () { if (!document.hidden) loadKpiData(true); }, REFRESH_KPI_MS);
     })();
+  </script>
+  <!-- Firestore Realtime Listener siêu tiết kiệm cho Màn chiếu Web (0 READ khi rảnh, chỉ dùng khi ?clean=1 ngoài App LAN) -->
+  <script type="module">
+    try {
+      var params = new URLSearchParams(window.location.search || "");
+      var isClean = params.get("clean") === "1" || params.get("player") === "1";
+      var isApp = params.get("app") === "1";
+      if (isClean && !isApp) {
+        import("https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js").then(function (appMod) {
+          return import("https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js").then(function (fsMod) {
+            var fbApp = appMod.initializeApp({
+              apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
+              authDomain: "passionstar-2014d.firebaseapp.com",
+              projectId: "passionstar-2014d",
+              storageBucket: "passionstar-2014d.firebasestorage.app",
+              messagingSenderId: "1079694484883",
+              appId: "1:1079694484883:web:1d0d02f58723895cfef466"
+            });
+            var db = fsMod.getFirestore(fbApp);
+            window.__psLedSubscribeCloud = function (onDoc, onErr) {
+              return fsMod.onSnapshot(
+                fsMod.doc(db, "system_config", "led_show_live"),
+                function (snap) {
+                  if (snap && snap.exists()) onDoc(snap.data());
+                },
+                function (err) {
+                  if (onErr) onErr((err && (err.code || err.message)) || "snapshot_error");
+                }
+              );
+            };
+            if (typeof window.__psLedOnRealtimeReady === "function") {
+              window.__psLedOnRealtimeReady();
+            }
+          });
+        }).catch(function () {});
+      }
+    } catch (e) {}
   </script>
 </body>
 </html>

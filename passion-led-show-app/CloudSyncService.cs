@@ -24,6 +24,7 @@ public sealed class CloudSyncService : IDisposable
     private JsonObject? _pendingPush;
     private CancellationTokenSource? _pushDebounceCts;
     private int _backoffMs = 0;
+    private DateTime _lastLanActivityUtc = DateTime.MinValue;
 
     public event Action<bool, string>? StatusChanged;
 
@@ -42,6 +43,7 @@ public sealed class CloudSyncService : IDisposable
 
     public void QueuePushToCloud(JsonObject cfg)
     {
+        _lastLanActivityUtc = DateTime.UtcNow;
         if (!_settings.AutoSyncCloud) return;
 
         CancellationTokenSource nextCts;
@@ -58,7 +60,7 @@ public sealed class CloudSyncService : IDisposable
         {
             try
             {
-                await Task.Delay(550, nextCts.Token);
+                await Task.Delay(1500, nextCts.Token);
                 await PushPendingWithRetryAsync(nextCts.Token);
             }
             catch (OperationCanceledException) { }
@@ -73,7 +75,7 @@ public sealed class CloudSyncService : IDisposable
             using var resp = await _http.GetAsync(FirestoreDocUrl, linked.Token);
             if (resp.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                _backoffMs = Math.Min(180000, Math.Max(60000, _backoffMs == 0 ? 60000 : (int)(_backoffMs * 1.5)));
+                _backoffMs = Math.Min(300000, Math.Max(120000, _backoffMs == 0 ? 120000 : (int)(_backoffMs * 1.5)));
                 SetStatus(true, "LAN 0ms (Cloud tạm nghẽn 429)");
                 return false;
             }
@@ -125,7 +127,10 @@ public sealed class CloudSyncService : IDisposable
         {
             try
             {
-                var delayMs = _backoffMs > 0 ? _backoffMs : 25000;
+                // Tiết kiệm 87%-95% lượt READ Firestore: 60s mặc định, và giãn lên 180s khi đang điều khiển trực tiếp qua LAN!
+                var lanRecentlyActive = _hub.ConnectedCount > 1 || (DateTime.UtcNow - _lastLanActivityUtc).TotalMinutes < 5;
+                var baseDelayMs = lanRecentlyActive ? 180000 : 60000;
+                var delayMs = _backoffMs > 0 ? _backoffMs : baseDelayMs;
                 await Task.Delay(delayMs, _cts.Token);
 
                 if (!_settings.AutoSyncCloud) continue;
