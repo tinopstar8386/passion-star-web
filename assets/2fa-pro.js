@@ -959,12 +959,33 @@
         el.classList.remove('hidden');
     }
 
+    let forceShowPasswordFallback = false;
+
     function refreshTrustedUnlockControls() {
         const bioBtn = document.getElementById('faceIdUnlockBtn');
+        const passSection = document.getElementById('authPasswordSection');
+        const heading = document.getElementById('authHeading');
+        const fallbackBtn = document.getElementById('authFallbackPassBtn');
         const passkey = loadStoredPasskeyDevice();
+        const hasFaceId = Boolean(passkey && isBiometricSupported() && !vaultSessionToken);
+        const faceIdOnlyMode = hasFaceId && !forceShowPasswordFallback;
+
+        if (passSection) {
+            passSection.classList.toggle('hidden', faceIdOnlyMode);
+        }
+        if (heading) {
+            heading.textContent = faceIdOnlyMode ? 'Mở khóa bằng Face ID' : 'Nhập mật khẩu để vào trang';
+        }
         if (bioBtn) {
-            const showBio = Boolean(passkey && isBiometricSupported() && !vaultSessionToken);
-            bioBtn.classList.toggle('hidden', !showBio);
+            bioBtn.classList.toggle('hidden', !hasFaceId);
+            bioBtn.classList.toggle('is-primary', faceIdOnlyMode);
+            const labelEl = document.getElementById('faceIdUnlockLabel');
+            if (labelEl) {
+                labelEl.textContent = faceIdOnlyMode ? 'Mở khóa bằng Face ID' : 'Mở khóa bằng Face ID / Sinh trắc học';
+            }
+        }
+        if (fallbackBtn && (!hasFaceId || forceShowPasswordFallback)) {
+            fallbackBtn.classList.add('hidden');
         }
         randomizeStealthCorner();
     }
@@ -1043,7 +1064,8 @@
         hideAuthError();
         if (bioBtn) {
             bioBtn.disabled = true;
-            bioBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Đang xác thực Face ID...</span>';
+            bioBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span id="faceIdUnlockLabel">Đang xác thực Face ID...</span>';
+            hydrateSvgIcons(bioBtn);
         }
         try {
             const challenge = new Uint8Array(32);
@@ -1079,6 +1101,8 @@
             if (err && (err.code === 'DEVICE_KEY_EXPIRED' || err.code === 'DEVICE_KEY_INVALID')) {
                 try { localStorage.removeItem(STORAGE_KEYS.PASSKEY_DEVICE); } catch (_) {}
                 refreshTrustedUnlockControls();
+            } else if (!forceShowPasswordFallback) {
+                document.getElementById('authFallbackPassBtn')?.classList.remove('hidden');
             }
             if (!err || err.name !== 'NotAllowedError') {
                 showAuthError(err?.message || 'Không thể mở khóa bằng Face ID.');
@@ -1086,7 +1110,9 @@
         } finally {
             if (bioBtn) {
                 bioBtn.disabled = false;
-                bioBtn.innerHTML = '<i class="fa-solid fa-fingerprint"></i><span>Mở khóa bằng Face ID / Sinh trắc học</span>';
+                const labelText = !forceShowPasswordFallback ? 'Mở khóa bằng Face ID' : 'Mở khóa bằng Face ID / Sinh trắc học';
+                bioBtn.innerHTML = `<i class="fa-solid fa-fingerprint"></i><span id="faceIdUnlockLabel">${labelText}</span>`;
+                hydrateSvgIcons(bioBtn);
             }
         }
     }
@@ -1178,6 +1204,8 @@
     }
 
     function openAuthenticatedWorkspace() {
+        forceShowPasswordFallback = false;
+        document.getElementById('authFallbackPassBtn')?.classList.add('hidden');
         const overlay = document.getElementById('authOverlay');
         if (overlay) {
             overlay.classList.add('closing');
@@ -1201,6 +1229,8 @@
         const oldToken = vaultSessionToken;
         vaultSessionToken = '';
         vaultTokenExpiresAt = 0;
+        forceShowPasswordFallback = false;
+        document.getElementById('authFallbackPassBtn')?.classList.add('hidden');
 
         if (oldToken) {
             // Thu hồi token phía server (fire & forget)
@@ -1234,9 +1264,12 @@
         state.inspectedId = null;
         state.emailOtpState = {};
 
+        closeIphoneInstallModal();
+        closeLoginDeviceModal();
         closeAllDrawers();
         closeCommandPalette();
         closeDropdown();
+        closeMobileSidebar();
 
         const dataRegion = document.getElementById('vaultDataRegion');
         if (dataRegion) dataRegion.innerHTML = '';
@@ -1248,9 +1281,10 @@
         refreshTrustedUnlockControls();
 
         const passInput = document.getElementById('authPassInput');
+        const passSectionHidden = document.getElementById('authPasswordSection')?.classList.contains('hidden');
         if (passInput) {
             passInput.value = '';
-            if (window.innerWidth > 767) setTimeout(() => passInput.focus(), 100);
+            if (!passSectionHidden && window.innerWidth > 767) setTimeout(() => passInput.focus(), 100);
         }
 
         addAuditLog('LOCK', 'Đã khóa phiên làm việc', reason);
@@ -1873,6 +1907,7 @@
             activeDropdownCleanup();
             activeDropdownCleanup = null;
         }
+        syncBodyScrollLock();
     }
 
     function openCustomDropdown({ triggerEl, title, options, selectedValue, searchable = false, onSelect }) {
@@ -1970,7 +2005,10 @@
             menu.style.width = '';
         }
 
-        requestAnimationFrame(() => menu.classList.add('open'));
+        requestAnimationFrame(() => {
+            menu.classList.add('open');
+            syncBodyScrollLock();
+        });
 
         const onResize = () => closeDropdown();
         window.addEventListener('resize', onResize, { once: true });
@@ -3076,10 +3114,68 @@
     // =========================================================================
     // 17. INSPECTOR DRAWER (CHI TIẾT TÀI KHOẢN & QUẢN LÝ THIẾT BỊ INLINE)
     // =========================================================================
+    let isBodyScrollLocked = false;
+    let lockedScrollY = 0;
+
+    function isIphoneInstallModalOpen() {
+        return Boolean(document.getElementById('iphoneInstallBackdrop')?.classList.contains('open'));
+    }
+
+    function hasAnyBlockingOverlayOpen() {
+        const isMobile = window.innerWidth <= 767;
+        const drawerOpen = Boolean(state.activeDrawer);
+        const loginDevOpen = Boolean(loginDeviceModalState.open);
+        const iphoneModalOpen = isIphoneInstallModalOpen();
+        const cmdOpen = Boolean(state.cmdPaletteOpen);
+        const sidebarOpen = Boolean(document.getElementById('vaultSidebar')?.classList.contains('mobile-open'));
+        const mobileDropdownOpen = Boolean(isMobile && document.getElementById('cdMenu')?.classList.contains('open'));
+        return drawerOpen || loginDevOpen || iphoneModalOpen || cmdOpen || sidebarOpen || mobileDropdownOpen;
+    }
+
+    function syncBodyScrollLock() {
+        const shouldLock = hasAnyBlockingOverlayOpen();
+        if (shouldLock && !isBodyScrollLocked) {
+            lockedScrollY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+            isBodyScrollLocked = true;
+            document.documentElement.classList.add('sheet-scroll-lock');
+            document.body.style.top = `-${lockedScrollY}px`;
+            document.body.classList.add('drawer-open-lock');
+        } else if (!shouldLock && isBodyScrollLocked) {
+            isBodyScrollLocked = false;
+            document.documentElement.classList.remove('sheet-scroll-lock');
+            document.body.classList.remove('drawer-open-lock');
+            document.body.style.top = '';
+            window.scrollTo(0, lockedScrollY);
+        }
+    }
+
+    function openIphoneInstallModal() {
+        const backdrop = document.getElementById('iphoneInstallBackdrop');
+        if (!backdrop) return;
+        closeMobileSidebar();
+        backdrop.classList.remove('hidden');
+        const body = backdrop.querySelector('.ld-body');
+        if (body) body.scrollTop = 0;
+        requestAnimationFrame(() => {
+            backdrop.classList.add('open');
+            syncBodyScrollLock();
+        });
+    }
+
+    function closeIphoneInstallModal() {
+        const backdrop = document.getElementById('iphoneInstallBackdrop');
+        if (!backdrop) return;
+        backdrop.classList.remove('open');
+        syncBodyScrollLock();
+        setTimeout(() => {
+            if (!backdrop.classList.contains('open')) backdrop.classList.add('hidden');
+        }, 190);
+    }
+
     function openDrawer(kind) {
         closeAllDrawers(true);
         state.activeDrawer = kind;
-        document.body.classList.add('drawer-open-lock');
+        syncBodyScrollLock();
         document.getElementById('drawerBackdrop')?.classList.add('open');
         const map = {
             inspector: 'inspectorDrawer',
@@ -3087,20 +3183,26 @@
             utility: 'utilityDrawer'
         };
         const panel = document.getElementById(map[kind]);
-        if (panel) panel.classList.add('open');
+        if (panel) {
+            const body = panel.querySelector('.drawer-body');
+            if (body) body.scrollTop = 0;
+            panel.classList.add('open');
+        }
     }
 
     function closeAllDrawers(silent = false) {
         state.activeDrawer = null;
         if (!silent) {
             state.inspectedId = null;
-            document.body.classList.remove('drawer-open-lock');
         }
         document.getElementById('drawerBackdrop')?.classList.remove('open');
         ['inspectorDrawer', 'forwardDrawer', 'utilityDrawer'].forEach((id) => {
             document.getElementById(id)?.classList.remove('open');
         });
-        if (!silent) renderDataRegion();
+        if (!silent) {
+            renderDataRegion();
+            syncBodyScrollLock();
+        }
     }
 
     function addDraftDeviceInInspector() {
@@ -4043,6 +4145,7 @@
                 if (!loginDeviceModalState.open) backdrop.classList.add('hidden');
             }, 190);
         }
+        syncBodyScrollLock();
     }
 
     function openLoginDeviceModalShell(acc) {
@@ -4053,6 +4156,9 @@
         if (titleEl) titleEl.textContent = `Thiết bị vừa đăng nhập • ${acc.tenIdol}`;
         if (subEl) subEl.textContent = `${acc.email || acc.tiktokId || ''} (${acc._sheet})`;
         backdrop.classList.remove('hidden');
+        const body = document.getElementById('loginDeviceBody');
+        if (body) body.scrollTop = 0;
+        syncBodyScrollLock();
         requestAnimationFrame(() => backdrop.classList.add('open'));
     }
 
@@ -5080,6 +5186,7 @@
         const backdrop = document.getElementById('cmdBackdrop');
         const input = document.getElementById('cmdInput');
         if (backdrop) backdrop.classList.remove('hidden');
+        syncBodyScrollLock();
         if (input) {
             input.value = state.searchQuery || '';
             setTimeout(() => {
@@ -5093,6 +5200,7 @@
     function closeCommandPalette() {
         state.cmdPaletteOpen = false;
         document.getElementById('cmdBackdrop')?.classList.add('hidden');
+        syncBodyScrollLock();
     }
 
     function getCommandMatches() {
@@ -5220,11 +5328,13 @@
         if (window.innerWidth > 1120) return;
         document.getElementById('vaultSidebar')?.classList.add('mobile-open');
         document.getElementById('sidebarBackdrop')?.classList.add('open');
+        syncBodyScrollLock();
     }
 
     function closeMobileSidebar() {
         document.getElementById('vaultSidebar')?.classList.remove('mobile-open');
         document.getElementById('sidebarBackdrop')?.classList.remove('open');
+        syncBodyScrollLock();
     }
 
     function resetAllFilters() {
@@ -5252,6 +5362,12 @@
         document.getElementById('authForm')?.addEventListener('submit', handleAuthSubmit);
         document.getElementById('authThemeBtn')?.addEventListener('click', toggleTheme);
         document.getElementById('faceIdUnlockBtn')?.addEventListener('click', unlockWithPasskeyBiometric);
+        document.getElementById('authFallbackPassBtn')?.addEventListener('click', () => {
+            forceShowPasswordFallback = true;
+            hideAuthError();
+            refreshTrustedUnlockControls();
+            document.getElementById('authPassInput')?.focus();
+        });
         document.getElementById('authEyeBtn')?.addEventListener('click', () => {
             const inp = document.getElementById('authPassInput');
             const eyeBtn = document.getElementById('authEyeBtn');
@@ -5264,12 +5380,29 @@
             }
         });
 
+        // Đưa ra Màn hình chính iPhone (.mobileconfig)
+        const isStandalonePwa =
+            window.navigator.standalone === true ||
+            Boolean(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+        const mobileInstallBtn = document.getElementById('mobileIphoneInstallBtn');
+        if (mobileInstallBtn && isStandalonePwa) {
+            mobileInstallBtn.classList.add('is-standalone');
+        }
+        document.getElementById('navIphoneInstallBtn')?.addEventListener('click', openIphoneInstallModal);
+        mobileInstallBtn?.addEventListener('click', openIphoneInstallModal);
+        document.getElementById('closeIphoneInstallModalBtn')?.addEventListener('click', closeIphoneInstallModal);
+        document.getElementById('iphoneInstallDoneBtn')?.addEventListener('click', closeIphoneInstallModal);
+        document.getElementById('iphoneInstallBackdrop')?.addEventListener('click', (e) => {
+            if (e.target === e.currentTarget) closeIphoneInstallModal();
+        });
+
         // Topbar & Sidebar
         document.getElementById('toggleSidebarBtn')?.addEventListener('click', toggleSidebar);
         document.getElementById('closeSidebarMobileBtn')?.addEventListener('click', closeMobileSidebar);
         document.getElementById('sidebarBackdrop')?.addEventListener('click', closeMobileSidebar);
         window.addEventListener('resize', () => {
             if (window.innerWidth > 1120) closeMobileSidebar();
+            syncBodyScrollLock();
         });
 
         const globalSearch = document.getElementById('globalSearchInput');
@@ -5426,6 +5559,21 @@
         });
         window.addEventListener('focus', checkInactivityLockNow);
 
+        // Chặn tuyệt đối thao tác vuốt trên lớp nền mờ (scrim) làm trôi trang phía sau trên iPhone
+        ['drawerBackdrop', 'cdBackdrop', 'loginDeviceBackdrop', 'iphoneInstallBackdrop', 'sidebarBackdrop'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener(
+                'touchmove',
+                (e) => {
+                    if (e.target === el && e.cancelable) {
+                        e.preventDefault();
+                    }
+                },
+                { passive: false }
+            );
+        });
+
         // Thao tác vuốt xuống để đóng Bottom Sheet chuẩn iOS mượt 60-120fps trên iPhone (GPU translate3d + rAF)
         function attachBottomSheetSwipe(panelEl, scrollSelector, backdropEl, onDismiss) {
             if (!panelEl) return;
@@ -5441,6 +5589,9 @@
             let dragging = false;
             let cachedScrollEl = null;
             let startedOnHandle = false;
+
+            const isSheetOpen = () =>
+                panelEl.classList.contains('open') || Boolean(backdropEl && backdropEl.classList.contains('open'));
 
             const flushFrame = () => {
                 rafId = 0;
@@ -5470,16 +5621,26 @@
             panelEl.addEventListener(
                 'touchstart',
                 (e) => {
-                    if (window.innerWidth > 767 || !panelEl.classList.contains('open')) return;
+                    if (window.innerWidth > 767 || !isSheetOpen()) return;
                     if (!e.touches || e.touches.length !== 1) return;
                     const touch = e.touches[0];
                     const target = e.target;
 
-                    // Không cướp thao tác khi đang gõ input/textarea
+                    // Không cướp thao tác khi đang gõ input/textarea hoặc bấm nút trong header/footer
                     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+                    if (
+                        target &&
+                        target.closest('button, a') &&
+                        target.closest('.drawer-header, .drawer-footer, .ld-header, .cd-sheet-header')
+                    ) {
+                        return;
+                    }
 
                     startedOnHandle = Boolean(
-                        target && target.closest('.drawer-handle, .drawer-header, .cd-sheet-header')
+                        target &&
+                            target.closest(
+                                '.drawer-handle, .drawer-header, .drawer-footer, .cd-sheet-header, .ld-sheet-handle, .ld-header'
+                            )
                     );
                     cachedScrollEl = scrollSelector ? panelEl.querySelector(scrollSelector) : null;
                     const atScrollTop = !cachedScrollEl || cachedScrollEl.scrollTop <= 1;
@@ -5508,8 +5669,28 @@
                     const dx = Math.abs(touch.clientX - startX);
 
                     if (!dragging) {
-                        // Chỉ bắt đầu kéo đóng khi vuốt xuống rõ rệt hơn vuốt ngang
-                        if (dy > 6 && dy > dx * 1.15) {
+                        const isScrollable = Boolean(
+                            cachedScrollEl && cachedScrollEl.scrollHeight > cachedScrollEl.clientHeight + 1
+                        );
+
+                        // Vuốt lên để cuộn xuống xem nội dung bên trong hộp chi tiết: nhả ngay cho native scroll iOS
+                        if (dy < -3) {
+                            if (startedOnHandle || !isScrollable) {
+                                if (e.cancelable) e.preventDefault();
+                                return;
+                            }
+                            tracking = false;
+                            return;
+                        }
+
+                        // Vuốt ngang: bỏ theo dõi kéo đóng
+                        if (dx > 12 && dx > Math.abs(dy)) {
+                            tracking = false;
+                            return;
+                        }
+
+                        // Vuốt xuống từ thanh kéo/header hoặc khi nội dung đang ở đỉnh (scrollTop <= 1)
+                        if (dy > 4 && dy >= dx) {
                             if (!startedOnHandle && cachedScrollEl && cachedScrollEl.scrollTop > 1) {
                                 tracking = false;
                                 return;
@@ -5517,9 +5698,6 @@
                             dragging = true;
                             panelEl.classList.add('is-dragging');
                             if (backdropEl) backdropEl.classList.add('is-dragging');
-                        } else if (dy < -6 || dx > 14) {
-                            tracking = false;
-                            return;
                         } else {
                             return;
                         }
@@ -5587,6 +5765,12 @@
             '.ld-body',
             document.getElementById('loginDeviceBackdrop'),
             () => closeLoginDeviceModal()
+        );
+        attachBottomSheetSwipe(
+            document.getElementById('iphoneInstallModal'),
+            '.ld-body',
+            document.getElementById('iphoneInstallBackdrop'),
+            () => closeIphoneInstallModal()
         );
 
         document.getElementById('closeLoginDeviceModalBtn')?.addEventListener('click', closeLoginDeviceModal);
@@ -5672,6 +5856,10 @@
             }
 
             if (e.key === 'Escape') {
+                if (isIphoneInstallModalOpen()) {
+                    closeIphoneInstallModal();
+                    return;
+                }
                 if (loginDeviceModalState.open) {
                     closeLoginDeviceModal();
                     return;
@@ -5876,6 +6064,9 @@
         setViewMode(state.settings.viewMode);
         bindGlobalEvents();
         refreshTrustedUnlockControls();
-        document.getElementById('authPassInput')?.focus();
+        const passSectionHidden = document.getElementById('authPasswordSection')?.classList.contains('hidden');
+        if (!passSectionHidden && window.innerWidth > 767) {
+            document.getElementById('authPassInput')?.focus();
+        }
     });
 })();
