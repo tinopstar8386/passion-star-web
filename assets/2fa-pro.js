@@ -3121,16 +3121,37 @@
     }
 
     function buildDevSuggestChipsHtml(idx, role, currentDevice) {
+        // Nếu đã xác định được thiết bị thì bỏ dòng gợi ý bên dưới để khung gọn gàng
+        if (String(currentDevice || '').trim()) return '';
         const suggestions = getSuggestedDevicesForRole(role);
         if (!suggestions.length) return '';
-        const curLow = String(currentDevice || '').trim().toLowerCase();
         const chips = suggestions
-            .map((dev) => {
-                const isSame = curLow === dev.toLowerCase();
-                return `<button type="button" class="dev-suggest-chip" data-apply-suggest="${idx}" data-suggest-dev="${escapeHtml(dev)}" style="${isSame ? 'opacity:0.55;' : ''}" title="Chọn nhanh ${escapeHtml(dev)}">${escapeHtml(dev)}</button>`;
-            })
+            .map(
+                (dev) =>
+                    `<button type="button" class="dev-suggest-chip" data-apply-suggest="${idx}" data-suggest-dev="${escapeHtml(dev)}" title="Chọn nhanh ${escapeHtml(dev)}">${escapeHtml(dev)}</button>`
+            )
             .join('');
-        return `<span style="font-size:10.5px;color:var(--text-muted);font-weight:600;">Gợi ý:</span>${chips}`;
+        return `<span class="dev-suggest-label">Gợi ý:</span>${chips}`;
+    }
+
+    function getAllKnownDeviceModels(roleName) {
+        const roleDevs = getSuggestedDevicesForRole(roleName);
+        const seen = new Set();
+        const list = [];
+        const push = (dev, isRoleMatch) => {
+            const clean = normalizeDeviceText(dev);
+            if (!clean) return;
+            const k = clean.toLowerCase();
+            if (seen.has(k)) return;
+            seen.add(k);
+            list.push({ value: clean, isRoleMatch: Boolean(isRoleMatch) });
+        };
+        roleDevs.forEach((d) => push(d, true));
+        (state.configDevices || []).forEach((d) => push(d, false));
+        Object.values(learnedStaffDeviceMap || {}).forEach((entry) => {
+            (entry.devices || []).forEach((d) => push(d, false));
+        });
+        return list;
     }
 
     function renderInspectorContent() {
@@ -3170,31 +3191,29 @@
                 <div class="dev-edit-row ${entry.isTemp ? 'is-temp-row' : ''}" data-dev-idx="${idx}">
                     <div class="dev-edit-top">
                         <div class="dev-role-input-wrap">
-                            <input type="text" class="dev-role-input" data-dev-role-input="${idx}" value="${escapeHtml(entry.role)}" placeholder="Tên NV..." autocomplete="off">
-                            <button type="button" class="dev-role-pick-btn" data-dev-pick-role="${idx}" title="Chọn người giữ máy">
-                                <i class="fa-solid fa-chevron-down" style="font-size:10px;"></i>
+                            <input type="text" class="dev-role-input" data-dev-role-input="${idx}" value="${escapeHtml(entry.role)}" placeholder="Nhân sự" autocomplete="off">
+                            <button type="button" class="dev-role-pick-btn" data-dev-pick-role="${idx}" title="Chọn người giữ máy" aria-label="Chọn người giữ máy">
+                                <i class="fa-solid fa-chevron-down" style="font-size:9.5px;"></i>
                             </button>
                         </div>
-                        <input type="text" class="dev-text-input" data-dev-name-input="${idx}" value="${escapeHtml(entry.device)}" placeholder="Tên thiết bị (tự gợi ý theo tên NV)" autocomplete="off">
-                        <button type="button" class="btn btn-icon btn-sm" data-dev-pick-model="${idx}" title="Chọn từ danh sách thiết bị">
-                            <i class="fa-solid fa-list"></i>
+                        <div class="dev-name-input-wrap">
+                            <input type="text" class="dev-text-input" data-dev-name-input="${idx}" value="${escapeHtml(entry.device)}" placeholder="Tên thiết bị..." autocomplete="off">
+                            <div class="dev-inline-ac hidden" data-dev-ac="${idx}" role="listbox"></div>
+                        </div>
+                        <button type="button" class="dev-temp-btn ${entry.isTemp ? 'active' : ''}" data-dev-toggle-temp="${idx}" aria-pressed="${entry.isTemp ? 'true' : 'false'}" title="${entry.isTemp ? 'Thiết bị tạm (nhắc sau 24h) — Bấm để bỏ đánh dấu' : 'Đánh dấu tạm (nhắc gỡ sau 24h)'}">
+                            <i class="fa-solid fa-clock"></i>
+                            <span>Tạm</span>
+                        </button>
+                        <button type="button" class="dev-remove-btn" data-dev-remove="${idx}" title="Xóa thiết bị này" aria-label="Xóa thiết bị">
+                            <i class="fa-solid fa-trash-can"></i>
                         </button>
                     </div>
                     <div class="dev-suggest-strip" data-dev-suggest-strip="${idx}" style="${suggestHtml ? '' : 'display:none;'}">${suggestHtml}</div>
-                    <div class="dev-row-bottom">
-                        <label class="ios-switch-label ${entry.isTemp ? 'active' : ''}" data-dev-toggle-temp="${idx}">
-                            <span class="ios-switch ${entry.isTemp ? 'on' : ''}" role="switch" aria-checked="${entry.isTemp ? 'true' : 'false'}"></span>
-                            <span>${entry.isTemp ? 'Thiết bị tạm (nhắc sau 24h)' : 'Đánh dấu tạm'}</span>
-                        </label>
-                        <button type="button" class="btn btn-icon btn-sm btn-danger-soft" data-dev-remove="${idx}" title="Xóa thiết bị này" aria-label="Xóa thiết bị">
-                            <i class="fa-solid fa-trash-can" style="font-size:12px;"></i>
-                        </button>
-                    </div>
                 </div>
             `;
                   })
                   .join('')
-            : `<div style="font-size:12.5px;color:var(--text-muted);text-align:center;padding:12px 8px;border:1px dashed var(--border-strong);border-radius:10px;">Chưa có thiết bị nào. Bấm <strong>Thêm máy</strong> rồi nhập tên nhân sự để tự gợi ý máy.</div>`;
+            : `<div class="dev-empty-state">Chưa ghi nhận thiết bị đăng nhập.</div>`;
 
         body.innerHTML = `
             <!-- 1. LIVE 2FA AUTHENTICATOR (CHE MẶC ĐỊNH — BẤM MẮT ĐỂ HIỆN HOẶC BẤM COPY NGAY) -->
@@ -3336,18 +3355,13 @@
             </div>
 
             <!-- 4. QUẢN LÝ THIẾT BỊ ĐĂNG NHẬP (NÚT THÊM MÁY & LƯU NẰM GỌN Ở FOOTER) -->
-            <div class="insp-section">
+            <div class="insp-section insp-devices-section">
                 <div class="insp-section-head">
                     <span class="insp-section-title"><i class="fa-solid fa-mobile-screen-button" style="color:var(--warning);"></i>Thiết bị đăng nhập (${state.inspectedDraftDevices.length})</span>
                 </div>
 
-                <div style="display:flex;flex-direction:column;gap:8px;">
+                <div class="dev-edit-list">
                     ${draftRowsHtml}
-                </div>
-
-                <div style="font-size:11px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
-                    <i class="fa-solid fa-circle-info" style="font-size:11px;color:var(--info);"></i>
-                    <span>Bấm <strong>+ Thêm máy</strong> bên dưới rồi gõ tên nhân sự để tự gợi ý máy. Mọi thay đổi tự lưu khi bấm <strong>Lưu &amp; Xong</strong>.</span>
                 </div>
             </div>
         `;
@@ -3394,7 +3408,7 @@
             updateInspectorFooterButton();
         });
 
-        // Helper gắn sự kiện chọn chip gợi ý thiết bị trên từng dòng
+        // Helper cập nhật & gắn sự kiện dòng chip gợi ý thiết bị (chỉ hiện khi chưa xác định thiết bị)
         const bindSuggestChipsForRow = (idx) => {
             const strip = body.querySelector(`[data-dev-suggest-strip="${idx}"]`);
             if (!strip) return;
@@ -3405,17 +3419,147 @@
                     state.inspectedDraftDevices[idx].device = devName;
                     const devInput = body.querySelector(`[data-dev-name-input="${idx}"]`);
                     if (devInput) devInput.value = devName;
-                    strip.innerHTML = buildDevSuggestChipsHtml(idx, state.inspectedDraftDevices[idx].role, devName);
-                    bindSuggestChipsForRow(idx);
+                    refreshSuggestStripForRow(idx);
                     updateInspectorFooterButton();
                 });
             });
         };
 
+        const refreshSuggestStripForRow = (idx) => {
+            const strip = body.querySelector(`[data-dev-suggest-strip="${idx}"]`);
+            const entry = state.inspectedDraftDevices[idx];
+            if (!strip || !entry) return;
+            const html = buildDevSuggestChipsHtml(idx, entry.role, entry.device);
+            strip.innerHTML = html;
+            strip.style.display = html ? '' : 'none';
+            if (html) bindSuggestChipsForRow(idx);
+        };
+
         state.inspectedDraftDevices.forEach((_, idx) => bindSuggestChipsForRow(idx));
 
-        // Device Editor events
+        // Gợi ý trực tiếp tại trường nhập thiết bị (Custom Inline Autocomplete Popover)
+        let activeAcHighlightIdx = -1;
 
+        const closeInlineDevAc = (idx) => {
+            const ac = body.querySelector(`[data-dev-ac="${idx}"]`);
+            if (ac) {
+                ac.classList.add('hidden');
+                ac.classList.remove('open-up');
+                ac.innerHTML = '';
+            }
+            const row = body.querySelector(`[data-dev-idx="${idx}"]`);
+            row?.classList.remove('ac-open');
+            activeAcHighlightIdx = -1;
+        };
+
+        const closeAllInlineDevAc = (exceptIdx = -1) => {
+            body.querySelectorAll('[data-dev-ac]').forEach((ac) => {
+                const i = Number(ac.getAttribute('data-dev-ac'));
+                if (i !== exceptIdx) closeInlineDevAc(i);
+            });
+        };
+
+        const openOrUpdateInlineDevAc = (idx, mode = 'typing') => {
+            const entry = state.inspectedDraftDevices[idx];
+            const inp = body.querySelector(`[data-dev-name-input="${idx}"]`);
+            const ac = body.querySelector(`[data-dev-ac="${idx}"]`);
+            if (!entry || !inp || !ac) return;
+
+            closeAllInlineDevAc(idx);
+
+            const allModels = getAllKnownDeviceModels(entry.role);
+            const curRaw = String(inp.value || '').trim();
+            const q = mode === 'focus' ? '' : removeVietnameseTones(curRaw);
+
+            let items;
+            if (!q) {
+                items = allModels.slice(0, 14);
+            } else {
+                const starts = [];
+                const contains = [];
+                allModels.forEach((m) => {
+                    const normM = removeVietnameseTones(m.value);
+                    if (normM.startsWith(q)) starts.push(m);
+                    else if (normM.includes(q)) contains.push(m);
+                });
+                items = [...starts, ...contains].slice(0, 12);
+                // Nếu chỉ khớp đúng 1 thiết bị y hệt nội dung đã gõ và không còn gợi ý khác thì đóng gọn
+                if (items.length === 1 && removeVietnameseTones(items[0].value) === q) {
+                    closeInlineDevAc(idx);
+                    return;
+                }
+            }
+
+            if (!items.length) {
+                closeInlineDevAc(idx);
+                return;
+            }
+
+            activeAcHighlightIdx = -1;
+            const curLower = curRaw.toLowerCase();
+
+            ac.innerHTML = items
+                .map((item, itemIdx) => {
+                    const isSelected = curLower && item.value.toLowerCase() === curLower;
+                    return `
+                        <button type="button" class="dev-ac-item ${isSelected ? 'selected' : ''}" data-ac-idx="${itemIdx}" data-ac-val="${escapeHtml(item.value)}" role="option" aria-selected="${isSelected}">
+                            <span class="dev-ac-name">${escapeHtml(item.value)}</span>
+                            <span class="dev-ac-right">
+                                ${item.isRoleMatch ? '<span class="dev-ac-badge">Gợi ý</span>' : ''}
+                                ${isSelected ? '<i class="fa-solid fa-check dev-ac-check"></i>' : ''}
+                            </span>
+                        </button>
+                    `;
+                })
+                .join('');
+
+            hydrateSvgIcons(ac);
+
+            ac.querySelectorAll('.dev-ac-item').forEach((itemBtn) => {
+                itemBtn.addEventListener('mousedown', (ev) => {
+                    // Giữ focus không bị blur sớm trước khi gán giá trị
+                    ev.preventDefault();
+                });
+                itemBtn.addEventListener('click', () => {
+                    const picked = itemBtn.getAttribute('data-ac-val') || '';
+                    entry.device = picked;
+                    inp.value = picked;
+                    closeInlineDevAc(idx);
+                    refreshSuggestStripForRow(idx);
+                    updateInspectorFooterButton();
+                });
+            });
+
+            ac.classList.remove('hidden');
+            const row = body.querySelector(`[data-dev-idx="${idx}"]`);
+            row?.classList.add('ac-open');
+
+            // Tự động mở ngược lên trên nếu dòng ở gần đáy vùng cuộn
+            const bodyRect = body.getBoundingClientRect();
+            const inpRect = inp.getBoundingClientRect();
+            const spaceBelow = bodyRect.bottom - inpRect.bottom;
+            const spaceAbove = inpRect.top - bodyRect.top;
+            ac.classList.toggle('open-up', spaceBelow < 165 && spaceAbove > 150);
+        };
+
+            if (!body._devAcOutsideBound) {
+                body._devAcOutsideBound = true;
+                const drawerEl = document.getElementById('inspectorDrawer') || body;
+                const dismissOutsideAc = (ev) => {
+                    if (!ev.target.closest?.('.dev-name-input-wrap')) {
+                        body.querySelectorAll('[data-dev-ac]').forEach((acEl) => {
+                            acEl.classList.add('hidden');
+                            acEl.classList.remove('open-up');
+                            acEl.innerHTML = '';
+                        });
+                        body.querySelectorAll('.dev-edit-row.ac-open').forEach((r) => r.classList.remove('ac-open'));
+                    }
+                };
+                drawerEl.addEventListener('pointerdown', dismissOutsideAc);
+                drawerEl.addEventListener('focusin', dismissOutsideAc);
+            }
+
+        // Device Editor events
         body.querySelectorAll('[data-dev-role-input]').forEach((inp) => {
             inp.addEventListener('input', (e) => {
                 const idx = Number(inp.getAttribute('data-dev-role-input'));
@@ -3423,7 +3567,7 @@
                 if (!entry) return;
                 entry.role = e.target.value;
 
-                // Tự động gợi ý thiết bị theo tên nhân sự (và tự điền nếu khớp chính xác 1 máy duy nhất khi ô máy đang trống)
+                // Tự điền ngay nếu nhân sự khớp chính xác 1 thiết bị duy nhất và ô máy đang trống
                 const normRole = removeVietnameseTones(entry.role);
                 const exactHit = normRole ? learnedStaffDeviceMap[normRole] : null;
                 if (exactHit && exactHit.devices.length === 1 && !String(entry.device || '').trim()) {
@@ -3432,29 +3576,63 @@
                     if (devInput) devInput.value = entry.device;
                 }
 
-                const strip = body.querySelector(`[data-dev-suggest-strip="${idx}"]`);
-                if (strip) {
-                    const html = buildDevSuggestChipsHtml(idx, entry.role, entry.device);
-                    strip.innerHTML = html;
-                    strip.style.display = html ? '' : 'none';
-                    bindSuggestChipsForRow(idx);
-                }
+                refreshSuggestStripForRow(idx);
                 updateInspectorFooterButton();
             });
         });
 
         body.querySelectorAll('[data-dev-name-input]').forEach((inp) => {
+            const idx = Number(inp.getAttribute('data-dev-name-input'));
+
+            inp.addEventListener('focus', () => {
+                openOrUpdateInlineDevAc(idx, 'focus');
+            });
+
             inp.addEventListener('input', (e) => {
-                const idx = Number(inp.getAttribute('data-dev-name-input'));
-                if (state.inspectedDraftDevices[idx]) {
-                    state.inspectedDraftDevices[idx].device = e.target.value;
-                    updateInspectorFooterButton();
+                const entry = state.inspectedDraftDevices[idx];
+                if (!entry) return;
+                entry.device = e.target.value;
+                refreshSuggestStripForRow(idx);
+                openOrUpdateInlineDevAc(idx, 'typing');
+                updateInspectorFooterButton();
+            });
+
+            inp.addEventListener('keydown', (e) => {
+                const ac = body.querySelector(`[data-dev-ac="${idx}"]`);
+                if (!ac || ac.classList.contains('hidden')) {
+                    if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        openOrUpdateInlineDevAc(idx, 'focus');
+                    }
+                    return;
+                }
+                const opts = Array.from(ac.querySelectorAll('.dev-ac-item'));
+                if (!opts.length) return;
+
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    activeAcHighlightIdx = (activeAcHighlightIdx + 1) % opts.length;
+                    opts.forEach((el, i) => el.classList.toggle('is-highlighted', i === activeAcHighlightIdx));
+                    opts[activeAcHighlightIdx]?.scrollIntoView({ block: 'nearest' });
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    activeAcHighlightIdx = (activeAcHighlightIdx - 1 + opts.length) % opts.length;
+                    opts.forEach((el, i) => el.classList.toggle('is-highlighted', i === activeAcHighlightIdx));
+                    opts[activeAcHighlightIdx]?.scrollIntoView({ block: 'nearest' });
+                } else if (e.key === 'Enter' && activeAcHighlightIdx >= 0 && opts[activeAcHighlightIdx]) {
+                    e.preventDefault();
+                    opts[activeAcHighlightIdx].click();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeInlineDevAc(idx);
                 }
             });
         });
 
         body.querySelectorAll('[data-dev-pick-role]').forEach((btn) => {
             btn.addEventListener('click', () => {
+                closeAllInlineDevAc();
                 const idx = Number(btn.getAttribute('data-dev-pick-role'));
                 const roleList = getAllStaffRoleSuggestions();
                 const opts = [
@@ -3475,36 +3653,15 @@
                         if (!entry) return;
                         entry.role = val;
                         const suggestions = getSuggestedDevicesForRole(val);
-                        if (suggestions.length && !String(entry.device || '').trim()) {
+                        const wasEmpty = !String(entry.device || '').trim();
+                        if (suggestions.length === 1 && wasEmpty) {
                             entry.device = suggestions[0];
                         }
                         renderInspectorContent();
-                    }
-                });
-            });
-        });
-
-        body.querySelectorAll('[data-dev-pick-model]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const idx = Number(btn.getAttribute('data-dev-pick-model'));
-                const roleSuggestions = getSuggestedDevicesForRole(state.inspectedDraftDevices[idx]?.role || '');
-                const mergedModels = Array.from(new Set([...roleSuggestions, ...state.configDevices]));
-                const opts = mergedModels.map((d) => ({
-                    value: d,
-                    label: d,
-                    meta: roleSuggestions.includes(d) ? 'Gợi ý' : '',
-                    icon: 'fa-mobile-screen'
-                }));
-                openCustomDropdown({
-                    triggerEl: btn,
-                    title: 'Chọn mẫu thiết bị',
-                    options: opts,
-                    selectedValue: state.inspectedDraftDevices[idx]?.device || '',
-                    searchable: true,
-                    onSelect: (val) => {
-                        if (state.inspectedDraftDevices[idx]) {
-                            state.inspectedDraftDevices[idx].device = val;
-                            renderInspectorContent();
+                        if (suggestions.length > 1 && wasEmpty) {
+                            setTimeout(() => {
+                                body.querySelector(`[data-dev-name-input="${idx}"]`)?.focus();
+                            }, 40);
                         }
                     }
                 });
@@ -3514,10 +3671,20 @@
         body.querySelectorAll('[data-dev-toggle-temp]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const idx = Number(btn.getAttribute('data-dev-toggle-temp'));
-                if (state.inspectedDraftDevices[idx]) {
-                    state.inspectedDraftDevices[idx].isTemp = !state.inspectedDraftDevices[idx].isTemp;
-                    renderInspectorContent();
-                }
+                const entry = state.inspectedDraftDevices[idx];
+                if (!entry) return;
+                entry.isTemp = !entry.isTemp;
+                btn.classList.toggle('active', entry.isTemp);
+                btn.setAttribute('aria-pressed', entry.isTemp ? 'true' : 'false');
+                btn.setAttribute(
+                    'title',
+                    entry.isTemp
+                        ? 'Thiết bị tạm (nhắc sau 24h) — Bấm để bỏ đánh dấu'
+                        : 'Đánh dấu tạm (nhắc gỡ sau 24h)'
+                );
+                const row = body.querySelector(`[data-dev-idx="${idx}"]`);
+                row?.classList.toggle('is-temp-row', entry.isTemp);
+                updateInspectorFooterButton();
             });
         });
 
