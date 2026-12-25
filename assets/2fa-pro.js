@@ -5189,7 +5189,6 @@
         setViewMode(state.settings.viewMode);
         bindGlobalEvents();
         refreshTrustedUnlockControls();
-        checkProxyHealth();
         document.getElementById('authPassInput')?.focus();
     });
 })();
