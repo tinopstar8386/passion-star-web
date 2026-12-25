@@ -288,7 +288,7 @@ function normalizeLoginDeviceName(raw) {
         .replace(/\s+/g, ' ')
         .trim();
     if (!s) return '';
-    s = s.replace(/\s+(?:tại|vào lúc|lúc|ngày|ở|in|at|from|near|on\s+\d)\b[\s\S]*$/i, '').trim();
+    s = s.replace(/\s+(?:tại|vào lúc|lúc|ngày|ở|in|at|from|near|on\s+\d|if\s+this|if\s+you|nếu\s+không|nếu\s+đây|not\s+you|secure\s+your|change\s+your|manage\s+your|time\s*:|location\s*:|vị\s*trí\s*:|thời\s*gian\s*:)\b[\s\S]*$/i, '').trim();
     s = s.replace(/\s*\((?:iOS|Android|Windows|macOS|Mac OS X|Linux|Mobile|App|TikTok)[^)]*\)?\s*$/i, '').trim();
     s = s.replace(/^[\s:\-–—•·.,;()\[\]"'`]+|[\s:\-–—•·.,;()\[\]"'`]+$/g, '').trim();
     if (!s) return '';
@@ -317,8 +317,7 @@ function extractLoginDeviceFromText(subject, body = '') {
     };
 
     const patterns = [
-        /(?:^|\n)\s*(?:thiết\s*bị|tên\s*thiết\s*bị|device\s*name|device|model)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
-        /(?:thiết\s*bị|device)\s*[:：]\s*([^\n•|;]{2,70})/i,
+        /(?:^|\n|\s)(?:device\s*type|loại\s*thiết\s*bị|tên\s*thiết\s*bị|device\s*name|thiết\s*bị|device|model)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
         /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:on|from|via)|signed\s*in\s*(?:on|from|via))\s+(?:thiết\s*bị\s+)?([^\n.,!?()]{2,65})/i,
         /\biPhone\s*(?:1[0-9]|[6-9]|XS\s*Max|XS|XR|X|SE)(?:\s*(?:Pro\s*Max|Pro|Plus|mini|Air))?\b/i,
         /\biPhone\d{1,2},\d{1,2}\b/i,
@@ -791,12 +790,16 @@ export default async function handler(req, res) {
             // Lấy thông tin thiết bị vừa đăng nhập từ Email chuyển tiếp về tino.hohr@gmail.com
             if (action === 'getLatestLoginDevice') {
                 const targetEmail = String(payload.targetEmail || '').trim();
-                if (!targetEmail) {
+                const targetTiktok = String(payload.targetTiktok || '').trim().replace(/^@+/, '');
+                const targetName = String(payload.targetName || '').trim();
+                if (!targetEmail && !targetTiktok) {
                     return res.status(400).json({ status: 'error', message: 'Thiếu địa chỉ Email cần kiểm tra thiết bị đăng nhập.' });
                 }
 
                 const gasRes = await callGas('getLatestLoginDevice', {
                     targetEmail,
+                    targetTiktok,
+                    targetName,
                     pass: SERVER_AUTH_HASH
                 });
 
@@ -859,6 +862,7 @@ export default async function handler(req, res) {
                         rawDevice: String(rawData.rawDevice || normDev || ''),
                         location: String(rawData.location || ''),
                         timeText: String(rawData.timeText || ''),
+                        mentionedAccount: String(rawData.mentionedAccount || ''),
                         subject: String(rawData.subject || ''),
                         date: latestDate,
                         latestTs: Number.isFinite(latestTs) ? latestTs : 0,

@@ -99,7 +99,7 @@ function handleAppScriptRequest(e) {
         break;
 
       case "getLatestLoginDevice":
-        resultData = getLatestLoginDevice(payload.targetEmail);
+        resultData = getLatestLoginDevice(payload.targetEmail, payload.targetTiktok, payload.targetName);
         break;
 
       case "logDeviceAction":
@@ -1064,8 +1064,8 @@ function normalizeDetectedDeviceName(raw) {
     .trim();
   if (!s) return "";
 
-  // Cắt bỏ phần đuôi thừa kiểu "tại Ho Chi Minh", "at 15:30", "(iOS 18)" TRƯỚC khi bỏ ký tự đầu/cuối
-  s = s.replace(/\s+(?:tại|vào lúc|lúc|ngày|ở|in|at|from|near|on\s+\d)\b[\s\S]*$/i, "").trim();
+  // Cắt bỏ phần đuôi thừa kiểu "tại Ho Chi Minh", "at 15:30", "(iOS 18)", "If this wasn't you..." TRƯỚC khi bỏ ký tự đầu/cuối
+  s = s.replace(/\s+(?:tại|vào lúc|lúc|ngày|ở|in|at|from|near|on\s+\d|if\s+this|if\s+you|nếu\s+không|nếu\s+đây|not\s+you|secure\s+your|change\s+your|manage\s+your|time\s*:|location\s*:|vị\s*trí\s*:|thời\s*gian\s*:)\b[\s\S]*$/i, "").trim();
   s = s.replace(/\s*\((?:iOS|Android|Windows|macOS|Mac OS X|Linux|Mobile|App|TikTok)[^)]*\)?\s*$/i, "").trim();
   s = s.replace(/^[\s:\-–—•·.,;()\[\]"'`]+|[\s:\-–—•·.,;()\[\]"'`]+$/g, "").trim();
   if (!s) return "";
@@ -1137,10 +1137,9 @@ function extractLoginDeviceFromEmail(subject, plainBody) {
 
   let rawDevice = "";
 
-  // 1. Khớp theo dòng nhãn rõ ràng (Thiết bị: ..., Device: ..., Máy: ...)
+  // 1. Khớp theo dòng nhãn rõ ràng (Device type: ..., Thiết bị: ..., Device: ..., Máy: ...)
   const labelPatterns = [
-    /(?:^|\n)\s*(?:thiết\s*bị|tên\s*thiết\s*bị|device\s*name|device|model|máy\s*đăng\s*nhập)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
-    /(?:thiết\s*bị|device)\s*[:：]\s*([^\n•|;]{2,70})/i,
+    /(?:^|\n|\s)(?:device\s*type|loại\s*thiết\s*bị|tên\s*thiết\s*bị|device\s*name|thiết\s*bị|device|model|máy\s*đăng\s*nhập)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
     /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:vào\s*tài\s*khoản\s*(?:của\s*bạn\s*)?)?(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:to\s*your\s*account\s*)?(?:on|from|via)|signed\s*in\s*(?:on|from|via)|login\s*detected\s*(?:on|from))\s+(?:thiết\s*bị\s+|a\s+new\s+device\s*[:\-]?\s*)?([^\n.,!?()]{2,65})/i
   ];
 
@@ -1183,18 +1182,31 @@ function extractLoginDeviceFromEmail(subject, plainBody) {
 
   const device = normalizeDetectedDeviceName(rawDevice);
 
-  // Tách vị trí (Location / Vị trí / Địa điểm)
+  // Tách vị trí (Location / Vị trí / Địa điểm) - dừng trước "Device type:" nếu viết trên cùng 1 dòng
   let location = "";
-  const locMatch = body.match(/(?:^|\n)\s*(?:vị\s*trí|địa\s*điểm|location|where)\s*[:：\-]\s*([^\n]{2,80})/i);
+  const locMatch = body.match(/(?:^|\n|\s)(?:vị\s*trí|địa\s*điểm|location|where)\s*[:：\-]\s*([^\n]{2,80})/i);
   if (locMatch && locMatch[1]) {
-    location = locMatch[1].trim().replace(/\s+/g, " ");
+    location = locMatch[1]
+      .replace(/\s+(?:device\s*type|device|thiết\s*bị|loại\s*thiết\s*bị|time|thời\s*gian)\s*[:：][\s\S]*$/i, "")
+      .trim()
+      .replace(/\s+/g, " ");
   }
 
-  // Tách thời gian hiển thị trong email
+  // Tách thời gian hiển thị trong email - dừng trước "Location:" nếu viết trên cùng 1 dòng
   let timeText = "";
-  const timeMatch = body.match(/(?:^|\n)\s*(?:thời\s*gian|lúc|time|when|date)\s*[:：\-]\s*([^\n]{2,80})/i);
+  const timeMatch = body.match(/(?:^|\n|\s)(?:thời\s*gian|lúc|time|when|date)\s*[:：\-]\s*([^\n]{2,80})/i);
   if (timeMatch && timeMatch[1]) {
-    timeText = timeMatch[1].trim().replace(/\s+/g, " ");
+    timeText = timeMatch[1]
+      .replace(/\s+(?:location|vị\s*trí|địa\s*điểm|device\s*type|device|thiết\s*bị)\s*[:：][\s\S]*$/i, "")
+      .trim()
+      .replace(/\s+/g, " ");
+  }
+
+  // Tách @handle TikTok xuất hiện trong email (VD: "with your account @ps.lullaby") để xác minh đúng tài khoản
+  let mentionedAccount = "";
+  const accMatch = body.match(/(?:account|tài\s*khoản)\s+@([A-Za-z0-9._]{2,40})/i) || body.match(/(?:^|\s)@([A-Za-z0-9._]{2,40})\b/);
+  if (accMatch && accMatch[1]) {
+    mentionedAccount = accMatch[1].trim().toLowerCase();
   }
 
   // Tạo đoạn trích sạch để người dùng đối chiếu nhanh
@@ -1209,28 +1221,75 @@ function extractLoginDeviceFromEmail(subject, plainBody) {
     rawDevice: rawDevice,
     location: location,
     timeText: timeText,
+    mentionedAccount: mentionedAccount,
     snippet: cleanSnippet
   };
 }
 
 /**
- * Quét hộp thư tino.hohr@gmail.com tìm email thông báo thiết bị vừa đăng nhập gần nhất cho targetEmail
+ * Kiểm tra chặt chẽ 1 tin nhắn Gmail cụ thể có THỰC SỰ thuộc về targetEmail / targetTiktok hay không
+ * (Chống tuyệt đối lỗi Gmail gộp chung nhiều tài khoản cùng tiêu đề "Security alert: New login detected" vào 1 thread!)
  */
-function getLatestLoginDevice(targetEmail) {
-  if (!targetEmail) {
-    return { found: false, hasMail: false, message: "Email trống" };
+function doesMessageBelongToAccount(msg, cleanEmail, cleanTiktok, plainBody, mentionedAccount) {
+  const toStr = (msg.getTo() || "").toLowerCase();
+  const ccStr = (msg.getCc() || "").toLowerCase();
+  const fromStr = (msg.getFrom() || "").toLowerCase();
+  const bodyLow = (plainBody || "").toLowerCase();
+
+  let rawHead = "";
+  try {
+    // Đọc phần header thô (~5000 ký tự đầu) chứa X-Forwarded-To, Delivered-To, To, Received...
+    rawHead = (msg.getRawContent() || "").substring(0, 5000).toLowerCase();
+  } catch (e) {}
+
+  const emailMatched = Boolean(
+    cleanEmail &&
+    (toStr.indexOf(cleanEmail) !== -1 ||
+      ccStr.indexOf(cleanEmail) !== -1 ||
+      fromStr.indexOf(cleanEmail) !== -1 ||
+      bodyLow.indexOf(cleanEmail) !== -1 ||
+      rawHead.indexOf(cleanEmail) !== -1)
+  );
+
+  const tiktokMatched = Boolean(
+    cleanTiktok &&
+    ((mentionedAccount && mentionedAccount === cleanTiktok) ||
+      bodyLow.indexOf("@" + cleanTiktok) !== -1)
+  );
+
+  // Chặn tuyệt đối nếu nội dung email ghi rõ thuộc 1 tài khoản @khác hoàn toàn (VD: Fashion quét dính @ps.lullaby)
+  if (cleanTiktok && mentionedAccount && mentionedAccount !== cleanTiktok) {
+    return false;
   }
-  const clean = targetEmail.trim().toLowerCase();
-  const username = clean.split("@")[0];
 
-  const searchQueries = [
-    '"' + clean + '"',
-    clean,
-    "to:" + clean,
-    username.length >= 6 ? username : null
-  ].filter(Boolean);
+  // Nếu có targetEmail mà không khớp cả email lẫn tiktokId -> bỏ qua (là tin nhắn của acc khác nằm chung thread!)
+  if (cleanEmail) {
+    return emailMatched || tiktokMatched;
+  }
+  return tiktokMatched;
+}
 
-  const loginKeywordRe = /đăng\s*nhập\s*mới|thiết\s*bị\s*mới|cảnh\s*báo\s*bảo\s*mật|vừa\s*đăng\s*nhập|new\s*login|new\s*device|logged\s*in|signed\s*in|security\s*alert|login\s*detected|device\s*:/i;
+/**
+ * Quét hộp thư tino.hohr@gmail.com tìm email thông báo thiết bị vừa đăng nhập gần nhất cho ĐÚNG targetEmail / targetTiktok
+ */
+function getLatestLoginDevice(targetEmail, targetTiktok, targetName) {
+  if (!targetEmail && !targetTiktok) {
+    return { found: false, hasMail: false, message: "Thiếu Email và TikTok ID" };
+  }
+  const clean = (targetEmail || "").toString().trim().toLowerCase();
+  const cleanTiktok = (targetTiktok || "").toString().trim().replace(/^@+/, "").toLowerCase();
+
+  const searchQueries = [];
+  if (clean) {
+    searchQueries.push('to:' + clean);
+    searchQueries.push('"' + clean + '"');
+    searchQueries.push(clean);
+  }
+  if (cleanTiktok && cleanTiktok.length >= 3) {
+    searchQueries.push('"@' + cleanTiktok + '"');
+  }
+
+  const loginKeywordRe = /đăng\s*nhập\s*mới|thiết\s*bị\s*mới|cảnh\s*báo\s*bảo\s*mật|vừa\s*đăng\s*nhập|new\s*login|new\s*device|logged\s*in|signed\s*in|security\s*alert|login\s*detected|device\s*type\s*:|device\s*:/i;
 
   let bestLoginHit = null;
   let bestAnyHit = null;
@@ -1239,7 +1298,7 @@ function getLatestLoginDevice(targetEmail) {
 
   for (let qi = 0; qi < searchQueries.length; qi++) {
     try {
-      const threads = GmailApp.search(searchQueries[qi], 0, 8);
+      const threads = GmailApp.search(searchQueries[qi], 0, 10);
       if (!threads || threads.length === 0) continue;
 
       for (let ti = 0; ti < threads.length; ti++) {
@@ -1250,13 +1309,19 @@ function getLatestLoginDevice(targetEmail) {
           if (seenMsgIds[mid]) continue;
           seenMsgIds[mid] = true;
 
-          const msgDate = msg.getDate();
-          const msgTs = msgDate ? msgDate.getTime() : 0;
           const subject = msg.getSubject() || "";
           const plainBody = msg.getPlainBody() || "";
+          const parsed = extractLoginDeviceFromEmail(subject, plainBody);
+
+          // BẮT BUỘC xác minh từng tin nhắn bên trong thread thuộc ĐÚNG tài khoản này (tránh Gmail gộp thread!)
+          if (!doesMessageBelongToAccount(msg, clean, cleanTiktok, plainBody, parsed.mentionedAccount)) {
+            continue;
+          }
+
+          const msgDate = msg.getDate();
+          const msgTs = msgDate ? msgDate.getTime() : 0;
           const combined = subject + "\n" + plainBody;
           const isLoginMail = loginKeywordRe.test(combined);
-          const parsed = extractLoginDeviceFromEmail(subject, plainBody);
 
           const record = {
             found: Boolean(parsed.device),
@@ -1265,6 +1330,7 @@ function getLatestLoginDevice(targetEmail) {
             rawDevice: parsed.rawDevice,
             location: parsed.location,
             timeText: parsed.timeText,
+            mentionedAccount: parsed.mentionedAccount,
             subject: subject,
             date: msgDate ? msgDate.toISOString() : "",
             ts: msgTs,
@@ -1296,12 +1362,12 @@ function getLatestLoginDevice(targetEmail) {
       found: false,
       hasMail: false,
       device: "",
-      message: "Chưa tìm thấy email nào được chuyển tiếp cho tài khoản này."
+      message: "Chưa tìm thấy email đăng nhập nào thuộc riêng tài khoản này trong hộp thư chuyển tiếp."
     };
   }
 
   if (!chosen.found) {
-    chosen.message = "Đã tìm thấy email gần nhất nhưng không tách được tên thiết bị tự động — bạn có thể xem trích đoạn hoặc nhập nhanh bên dưới.";
+    chosen.message = "Đã tìm thấy email gần nhất của tài khoản nhưng không tách được tên thiết bị tự động — bạn có thể xem trích đoạn hoặc nhập nhanh bên dưới.";
   }
   return chosen;
 }

@@ -3899,7 +3899,7 @@
             .replace(/\s+/g, ' ')
             .trim();
         if (!s) return '';
-        s = s.replace(/\s+(?:tại|vào lúc|lúc|ngày|ở|in|at|from|near|on\s+\d)\b[\s\S]*$/i, '').trim();
+        s = s.replace(/\s+(?:tại|vào lúc|lúc|ngày|ở|in|at|from|near|on\s+\d|if\s+this|if\s+you|nếu\s+không|nếu\s+đây|not\s+you|secure\s+your|change\s+your|manage\s+your|time\s*:|location\s*:|vị\s*trí\s*:|thời\s*gian\s*:)\b[\s\S]*$/i, '').trim();
         s = s.replace(/\s*\((?:iOS|Android|Windows|macOS|Mac OS X|Linux|Mobile|App|TikTok)[^)]*\)?\s*$/i, '').trim();
         s = s.replace(/^[\s:\-–—•·.,;()\[\]"'`]+|[\s:\-–—•·.,;()\[\]"'`]+$/g, '').trim();
         if (!s) return '';
@@ -3927,8 +3927,7 @@
         };
 
         const patterns = [
-            /(?:^|\n)\s*(?:thiết\s*bị|tên\s*thiết\s*bị|device\s*name|device|model|máy\s*đăng\s*nhập)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
-            /(?:thiết\s*bị|device)\s*[:：]\s*([^\n•|;]{2,70})/i,
+            /(?:^|\n|\s)(?:device\s*type|loại\s*thiết\s*bị|tên\s*thiết\s*bị|device\s*name|thiết\s*bị|device|model|máy\s*đăng\s*nhập)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
             /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:vào\s*tài\s*khoản\s*(?:của\s*bạn\s*)?)?(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:to\s*your\s*account\s*)?(?:on|from|via)|signed\s*in\s*(?:on|from|via))\s+(?:thiết\s*bị\s+|a\s+new\s+device\s*[:\-]?\s*)?([^\n.,!?()]{2,65})/i,
             /\biPhone\s*(?:1[0-9]|[6-9]|XS\s*Max|XS|XR|X|SE)(?:\s*(?:Pro\s*Max|Pro|Plus|mini|Air))?\b/i,
             /\biPhone\d{1,2},\d{1,2}\b/i,
@@ -4062,6 +4061,7 @@
         const ageText = res.ageSec !== null && res.ageSec !== undefined ? formatRelativeAge(res.ageSec) : '';
         const emailMetaBits = [];
         if (ageText) emailMetaBits.push(`<span><i class="fa-solid fa-clock" style="font-size:10px;margin-right:3px;"></i>${escapeHtml(ageText)}</span>`);
+        if (res.mentionedAccount) emailMetaBits.push(`<span class="mono" style="color:var(--accent);font-weight:700;">@${escapeHtml(res.mentionedAccount)}</span>`);
         if (res.timeText) emailMetaBits.push(`<span>${escapeHtml(res.timeText)}</span>`);
         if (res.location) emailMetaBits.push(`<span>${escapeHtml(res.location)}</span>`);
 
@@ -4291,7 +4291,9 @@
 
         try {
             const res = await callProxy('getLatestLoginDevice', {
-                targetEmail: acc.email
+                targetEmail: acc.email,
+                targetTiktok: acc.tiktokId || '',
+                targetName: acc.tenIdol || ''
             });
             if (!loginDeviceModalState.open || loginDeviceModalState.accId !== acc._id) return;
 
