@@ -250,6 +250,99 @@ async function callGas(action, payload) {
     return parseGasResponse(await postResp.text());
 }
 
+const APPLE_MODEL_MAP = {
+    'iphone17,1': 'iPhone 16 Pro',
+    'iphone17,2': 'iPhone 16 Pro Max',
+    'iphone17,3': 'iPhone 16',
+    'iphone17,4': 'iPhone 16 Plus',
+    'iphone16,1': 'iPhone 15 Pro',
+    'iphone16,2': 'iPhone 15 Pro Max',
+    'iphone15,4': 'iPhone 15',
+    'iphone15,5': 'iPhone 15 Plus',
+    'iphone15,2': 'iPhone 14 Pro',
+    'iphone15,3': 'iPhone 14 Pro Max',
+    'iphone14,7': 'iPhone 14',
+    'iphone14,8': 'iPhone 14 Plus',
+    'iphone14,2': 'iPhone 13 Pro',
+    'iphone14,3': 'iPhone 13 Pro Max',
+    'iphone14,5': 'iPhone 13',
+    'iphone14,4': 'iPhone 13 mini',
+    'iphone13,3': 'iPhone 12 Pro',
+    'iphone13,4': 'iPhone 12 Pro Max',
+    'iphone13,2': 'iPhone 12',
+    'iphone13,1': 'iPhone 12 mini',
+    'iphone12,3': 'iPhone 11 Pro',
+    'iphone12,5': 'iPhone 11 Pro Max',
+    'iphone12,1': 'iPhone 11',
+    'iphone11,6': 'iPhone XS Max',
+    'iphone11,4': 'iPhone XS Max',
+    'iphone11,2': 'iPhone XS',
+    'iphone11,8': 'iPhone XR',
+    'iphone10,6': 'iPhone X',
+    'iphone10,3': 'iPhone X'
+};
+
+function normalizeLoginDeviceName(raw) {
+    let s = String(raw || '')
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!s) return '';
+    s = s.replace(/\s+(?:tại|vào lúc|lúc|ngày|ở|in|at|from|near|on\s+\d)\b[\s\S]*$/i, '').trim();
+    s = s.replace(/\s*\((?:iOS|Android|Windows|macOS|Mac OS X|Linux|Mobile|App|TikTok)[^)]*\)?\s*$/i, '').trim();
+    s = s.replace(/^[\s:\-–—•·.,;()\[\]"'`]+|[\s:\-–—•·.,;()\[\]"'`]+$/g, '').trim();
+    if (!s) return '';
+
+    const compact = s.toLowerCase().replace(/\s+/g, '');
+    if (APPLE_MODEL_MAP[compact]) return APPLE_MODEL_MAP[compact];
+    if (/^sm-s938/i.test(s)) return 'Galaxy S25 Ultra';
+    if (/^sm-s928/i.test(s)) return 'Galaxy S24 Ultra';
+    if (/^sm-s918/i.test(s)) return 'Galaxy S23 Ultra';
+    if (/^sm-s908/i.test(s)) return 'Galaxy S22 Ultra';
+    if (/^sm-n975/i.test(s)) return 'Samsung Galaxy Note 10+';
+    if (/^sm-a057/i.test(s)) return 'Samsung Galaxy A05s';
+    if (/^cph2219$/i.test(s)) return 'Oppo CPH2219';
+    if (/^v2111$/i.test(s)) return 'Vivo V2111';
+    return s.length > 64 ? s.slice(0, 64).trim() : s;
+}
+
+function extractLoginDeviceFromText(subject, body = '') {
+    const combined = `${String(subject || '')}\n${String(body || '')}`;
+    const isInvalid = (cand) => {
+        if (!cand || cand.length < 2 || cand.length > 80) return true;
+        if (/https?:\/\/|@/.test(cand)) return true;
+        return /^(tiktok|google|microsoft|apple|email|mail|unknown|không xác định|đăng nhập|login|sign in|tài khoản|account)$/i.test(
+            cand.toLowerCase()
+        );
+    };
+
+    const patterns = [
+        /(?:^|\n)\s*(?:thiết\s*bị|tên\s*thiết\s*bị|device\s*name|device|model)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
+        /(?:thiết\s*bị|device)\s*[:：]\s*([^\n•|;]{2,70})/i,
+        /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:on|from|via)|signed\s*in\s*(?:on|from|via))\s+(?:thiết\s*bị\s+)?([^\n.,!?()]{2,65})/i,
+        /\biPhone\s*(?:1[0-9]|[6-9]|XS\s*Max|XS|XR|X|SE)(?:\s*(?:Pro\s*Max|Pro|Plus|mini|Air))?\b/i,
+        /\biPhone\d{1,2},\d{1,2}\b/i,
+        /\biPad(?:\s*(?:Pro|Air|mini)(?:\s*\d{1,2}(?:\.\d)?)?)?\b/i,
+        /\b(?:Samsung\s+)?Galaxy\s+[A-Z][A-Za-z0-9]*(?:\s+(?:Ultra|Plus|Pro|FE|5G|4G|\+)){0,2}/i,
+        /\bSM-[A-Z0-9]{4,8}\b/i,
+        /\b(?:Redmi\s*Note|Redmi|Xiaomi|POCO|OPPO|Oppo|Vivo|Realme|OnePlus|Huawei|Google\s*Pixel|Pixel)\s+[A-Za-z0-9][A-Za-z0-9\s\+\-]{0,24}/i,
+        /\b(?:CPH\d{4}|V\d{4}[A-Z]?)\b/i,
+        /\bMacBook(?:\s*(?:Pro|Air))?\b/i,
+        /\b(?:Chrome|Safari|Edge|Firefox)\s+on\s+(?:Windows|macOS|Mac|iOS|Android)\b/i,
+        /\bWindows\s*(?:11|10|PC)\b/i
+    ];
+
+    for (const re of patterns) {
+        const m = combined.match(re);
+        if (m) {
+            const raw = (m[1] || m[0] || '').trim();
+            const norm = normalizeLoginDeviceName(raw);
+            if (!isInvalid(norm)) return { device: norm, rawDevice: raw };
+        }
+    }
+    return { device: '', rawDevice: '' };
+}
+
 function parseIncomingBody(req) {
     let raw = req.body;
     if (typeof raw === 'object' && raw !== null) {
@@ -691,6 +784,95 @@ export default async function handler(req, res) {
                         ageMin,
                         subject: statusData.subject || '',
                         serverTime: nowMs
+                    }
+                });
+            }
+
+            // Lấy thông tin thiết bị vừa đăng nhập từ Email chuyển tiếp về tino.hohr@gmail.com
+            if (action === 'getLatestLoginDevice') {
+                const targetEmail = String(payload.targetEmail || '').trim();
+                if (!targetEmail) {
+                    return res.status(400).json({ status: 'error', message: 'Thiếu địa chỉ Email cần kiểm tra thiết bị đăng nhập.' });
+                }
+
+                const gasRes = await callGas('getLatestLoginDevice', {
+                    targetEmail,
+                    pass: SERVER_AUTH_HASH
+                });
+
+                if (gasRes && gasRes.proxyNetworkError) {
+                    return res.status(502).json(gasRes);
+                }
+
+                const nowMs = Date.now();
+                const rawData = gasRes && gasRes.status === 'success' ? gasRes.data : null;
+
+                // Nếu GAS chưa triển khai bản mới có case getLatestLoginDevice -> rơi vào default trả về Array (getSheetData)
+                if (!rawData || Array.isArray(rawData) || typeof rawData !== 'object') {
+                    const fallbackStatus = await callGas('checkEmailForwardStatus', {
+                        targetEmail,
+                        pass: SERVER_AUTH_HASH
+                    }).catch(() => null);
+                    const stData = fallbackStatus && fallbackStatus.status === 'success' ? fallbackStatus.data : null;
+                    const subj = (stData && stData.subject) || '';
+                    const latestDate = (stData && stData.date) || '';
+                    const latestTs = latestDate ? Date.parse(latestDate) : NaN;
+                    const ageSec = Number.isFinite(latestTs) ? Math.max(0, Math.floor((nowMs - latestTs) / 1000)) : null;
+                    const extracted = extractLoginDeviceFromText(subj, '');
+
+                    return res.status(200).json({
+                        status: 'success',
+                        data: {
+                            found: Boolean(extracted.device),
+                            hasMail: Boolean(stData && stData.hasMail),
+                            device: extracted.device,
+                            rawDevice: extracted.rawDevice,
+                            location: '',
+                            timeText: '',
+                            subject: subj,
+                            date: latestDate,
+                            latestTs: Number.isFinite(latestTs) ? latestTs : 0,
+                            ageSec,
+                            snippet: '',
+                            needsGasDeploy: !extracted.device,
+                            serverTime: nowMs,
+                            message: extracted.device
+                                ? 'Đã tách tên thiết bị từ tiêu đề email mới nhất.'
+                                : 'Google Apps Script chưa cập nhật hàm đọc nội dung email (2FA_Service.gs). Hãy triển khai phiên bản mới trên Apps Script hoặc dán nhanh nội dung email bên dưới.'
+                        }
+                    });
+                }
+
+                const normDev =
+                    normalizeLoginDeviceName(rawData.device || rawData.rawDevice || '') ||
+                    extractLoginDeviceFromText(rawData.subject || '', rawData.snippet || '').device;
+                const latestDate = String(rawData.date || '');
+                const latestTs = latestDate ? Date.parse(latestDate) : Number(rawData.ts) || NaN;
+                const ageSec = Number.isFinite(latestTs) ? Math.max(0, Math.floor((nowMs - latestTs) / 1000)) : null;
+
+                return res.status(200).json({
+                    status: 'success',
+                    data: {
+                        found: Boolean(normDev),
+                        hasMail: Boolean(rawData.hasMail),
+                        device: normDev,
+                        rawDevice: String(rawData.rawDevice || normDev || ''),
+                        location: String(rawData.location || ''),
+                        timeText: String(rawData.timeText || ''),
+                        subject: String(rawData.subject || ''),
+                        date: latestDate,
+                        latestTs: Number.isFinite(latestTs) ? latestTs : 0,
+                        ageSec,
+                        snippet: String(rawData.snippet || ''),
+                        isLoginMail: Boolean(rawData.isLoginMail),
+                        needsGasDeploy: false,
+                        serverTime: nowMs,
+                        message: String(
+                            rawData.message ||
+                                (normDev
+                                    ? 'Đã tách thông tin thiết bị đăng nhập từ email mới nhất.'
+                                    : 'Không tìm thấy tên thiết bị trong email gần nhất.')
+                        )
                     }
                 });
             }

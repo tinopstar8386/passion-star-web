@@ -2561,7 +2561,17 @@
                             </div>
                         </td>
                         <td style="width:16%;">
-                            ${buildDeviceChipsHtml(acc, 2)}
+                            <div class="device-cell-stack">
+                                ${buildDeviceChipsHtml(acc, 2)}
+                                ${
+                                    acc.email
+                                        ? `<button type="button" class="login-dev-quick-btn" data-stop-row data-action="detect-login-device" data-id="${escapeHtml(acc._id)}" title="Đọc email gần nhất để tách thiết bị vừa đăng nhập và thêm vào tài khoản này">
+                                               <i class="fa-solid fa-envelope-open-text" style="font-size:10px;"></i>
+                                               <span>Lấy máy vừa đăng nhập</span>
+                                           </button>`
+                                        : ''
+                                }
+                            </div>
                         </td>
                         <td style="width:19%;" data-stop-row>
                             ${buildTotpWidgetHtml(acc)}
@@ -2677,7 +2687,17 @@
                         </div>
 
                         <div class="vault-card-footer">
-                            <div style="flex:1;min-width:0;">${buildDeviceChipsHtml(acc, 2)}</div>
+                            <div class="device-cell-stack" style="flex:1;min-width:0;">
+                                ${buildDeviceChipsHtml(acc, 2)}
+                                ${
+                                    acc.email
+                                        ? `<button type="button" class="login-dev-quick-btn" data-stop-row data-action="detect-login-device" data-id="${escapeHtml(acc._id)}" title="Đọc email gần nhất để tách thiết bị vừa đăng nhập">
+                                               <i class="fa-solid fa-envelope-open-text" style="font-size:10px;"></i>
+                                               <span>Lấy máy vừa đăng nhập</span>
+                                           </button>`
+                                        : ''
+                                }
+                            </div>
                             <button type="button" class="btn btn-sm" data-action="open-inspector" data-id="${escapeHtml(acc._id)}" data-stop-row>
                                 <span>Chi tiết</span>
                                 <i class="fa-solid fa-chevron-right" style="font-size:10px;"></i>
@@ -2776,6 +2796,8 @@
                 } else if (action === 'copy-mail-otp') {
                     const st = state.emailOtpState[acc.email.toLowerCase()];
                     if (st && st.code) copySensitive(st.code, `Mã OTP Email (${acc.tenIdol})`, true);
+                } else if (action === 'detect-login-device') {
+                    fetchLatestLoginDeviceForAccount(acc);
                 }
             });
         });
@@ -3382,6 +3404,10 @@
             <div class="insp-section insp-devices-section">
                 <div class="insp-section-head">
                     <span class="insp-section-title"><i class="fa-solid fa-mobile-screen-button" style="color:var(--warning);"></i>Thiết bị đăng nhập (${state.inspectedDraftDevices.length})</span>
+                    <button type="button" class="insp-detect-dev-btn" id="inspDetectLoginDeviceBtn" ${!acc.email ? 'disabled' : ''} title="Đọc email cảnh báo đăng nhập mới nhất để tách tên thiết bị và thêm vào tài khoản này">
+                        <i class="fa-solid fa-envelope-open-text" style="font-size:11px;"></i>
+                        <span>Lấy máy vừa đăng nhập</span>
+                    </button>
                 </div>
 
                 <div class="dev-edit-list">
@@ -3411,6 +3437,7 @@
             if (mailSt && mailSt.code) copySensitive(mailSt.code, `Mã OTP Email (${acc.tenIdol})`, true);
         });
         document.getElementById('inspCheckFwdBtn')?.addEventListener('click', () => checkSingleAccountForward(acc));
+        document.getElementById('inspDetectLoginDeviceBtn')?.addEventListener('click', () => fetchLatestLoginDeviceForAccount(acc));
 
         body.querySelectorAll('[data-copy-hist]').forEach((b) => {
             b.addEventListener('click', () => copySensitive(b.getAttribute('data-copy-hist'), 'Mã OTP lịch sử', true));
@@ -3828,6 +3855,555 @@
         } finally {
             state.isSavingDevices = false;
             updateInspectorFooterButton();
+        }
+    }
+
+    // =========================================================================
+    // 17B. LẤY & TÁCH THIẾT BỊ VỪA ĐĂNG NHẬP TỪ EMAIL + HỎI TẠM / KHÔNG TẠM
+    // =========================================================================
+    const CLIENT_APPLE_MODEL_MAP = {
+        'iphone17,1': 'iPhone 16 Pro',
+        'iphone17,2': 'iPhone 16 Pro Max',
+        'iphone17,3': 'iPhone 16',
+        'iphone17,4': 'iPhone 16 Plus',
+        'iphone16,1': 'iPhone 15 Pro',
+        'iphone16,2': 'iPhone 15 Pro Max',
+        'iphone15,4': 'iPhone 15',
+        'iphone15,5': 'iPhone 15 Plus',
+        'iphone15,2': 'iPhone 14 Pro',
+        'iphone15,3': 'iPhone 14 Pro Max',
+        'iphone14,7': 'iPhone 14',
+        'iphone14,8': 'iPhone 14 Plus',
+        'iphone14,2': 'iPhone 13 Pro',
+        'iphone14,3': 'iPhone 13 Pro Max',
+        'iphone14,5': 'iPhone 13',
+        'iphone14,4': 'iPhone 13 mini',
+        'iphone13,3': 'iPhone 12 Pro',
+        'iphone13,4': 'iPhone 12 Pro Max',
+        'iphone13,2': 'iPhone 12',
+        'iphone13,1': 'iPhone 12 mini',
+        'iphone12,3': 'iPhone 11 Pro',
+        'iphone12,5': 'iPhone 11 Pro Max',
+        'iphone12,1': 'iPhone 11',
+        'iphone11,6': 'iPhone XS Max',
+        'iphone11,4': 'iPhone XS Max',
+        'iphone11,2': 'iPhone XS',
+        'iphone11,8': 'iPhone XR',
+        'iphone10,6': 'iPhone X',
+        'iphone10,3': 'iPhone X'
+    };
+
+    function normalizeClientLoginDevice(raw) {
+        let s = String(raw || '')
+            .replace(/[\r\n\t]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!s) return '';
+        s = s.replace(/\s+(?:tại|vào lúc|lúc|ngày|ở|in|at|from|near|on\s+\d)\b[\s\S]*$/i, '').trim();
+        s = s.replace(/\s*\((?:iOS|Android|Windows|macOS|Mac OS X|Linux|Mobile|App|TikTok)[^)]*\)?\s*$/i, '').trim();
+        s = s.replace(/^[\s:\-–—•·.,;()\[\]"'`]+|[\s:\-–—•·.,;()\[\]"'`]+$/g, '').trim();
+        if (!s) return '';
+        const compact = s.toLowerCase().replace(/\s+/g, '');
+        if (CLIENT_APPLE_MODEL_MAP[compact]) return CLIENT_APPLE_MODEL_MAP[compact];
+        if (/^sm-s938/i.test(s)) return 'Galaxy S25 Ultra';
+        if (/^sm-s928/i.test(s)) return 'Galaxy S24 Ultra';
+        if (/^sm-s918/i.test(s)) return 'Galaxy S23 Ultra';
+        if (/^sm-s908/i.test(s)) return 'Galaxy S22 Ultra';
+        if (/^sm-n975/i.test(s)) return 'Samsung Galaxy Note 10+';
+        if (/^sm-a057/i.test(s)) return 'Samsung Galaxy A05s';
+        if (/^cph2219$/i.test(s)) return 'Oppo CPH2219';
+        if (/^v2111$/i.test(s)) return 'Vivo V2111';
+        return s.length > 64 ? s.slice(0, 64).trim() : s;
+    }
+
+    function extractLoginDeviceFromEmailText(rawText) {
+        const text = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        const isInvalid = (cand) => {
+            if (!cand || cand.length < 2 || cand.length > 80) return true;
+            if (/https?:\/\/|@/.test(cand)) return true;
+            return /^(tiktok|google|microsoft|apple|email|mail|unknown|không xác định|đăng nhập|login|sign in|tài khoản|account)$/i.test(
+                cand.toLowerCase()
+            );
+        };
+
+        const patterns = [
+            /(?:^|\n)\s*(?:thiết\s*bị|tên\s*thiết\s*bị|device\s*name|device|model|máy\s*đăng\s*nhập)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
+            /(?:thiết\s*bị|device)\s*[:：]\s*([^\n•|;]{2,70})/i,
+            /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:vào\s*tài\s*khoản\s*(?:của\s*bạn\s*)?)?(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:to\s*your\s*account\s*)?(?:on|from|via)|signed\s*in\s*(?:on|from|via))\s+(?:thiết\s*bị\s+|a\s+new\s+device\s*[:\-]?\s*)?([^\n.,!?()]{2,65})/i,
+            /\biPhone\s*(?:1[0-9]|[6-9]|XS\s*Max|XS|XR|X|SE)(?:\s*(?:Pro\s*Max|Pro|Plus|mini|Air))?\b/i,
+            /\biPhone\d{1,2},\d{1,2}\b/i,
+            /\biPad(?:\s*(?:Pro|Air|mini)(?:\s*\d{1,2}(?:\.\d)?)?)?\b/i,
+            /\b(?:Samsung\s+)?Galaxy\s+[A-Z][A-Za-z0-9]*(?:\s+(?:Ultra|Plus|Pro|FE|5G|4G|\+)){0,2}/i,
+            /\bSM-[A-Z0-9]{4,8}\b/i,
+            /\b(?:Redmi\s*Note|Redmi|Xiaomi|POCO|OPPO|Oppo|Vivo|Realme|OnePlus|Huawei|Google\s*Pixel|Pixel)\s+[A-Za-z0-9][A-Za-z0-9\s\+\-]{0,24}/i,
+            /\b(?:CPH\d{4}|V\d{4}[A-Z]?)\b/i,
+            /\bMacBook(?:\s*(?:Pro|Air))?\b/i,
+            /\b(?:Chrome|Safari|Edge|Firefox)\s+on\s+(?:Windows|macOS|Mac|iOS|Android)\b/i,
+            /\bWindows\s*(?:11|10|PC)\b/i
+        ];
+
+        let device = '';
+        for (const re of patterns) {
+            const m = text.match(re);
+            if (m) {
+                const norm = normalizeClientLoginDevice(m[1] || m[0] || '');
+                if (!isInvalid(norm)) {
+                    device = norm;
+                    break;
+                }
+            }
+        }
+
+        const locMatch = text.match(/(?:^|\n)\s*(?:vị\s*trí|địa\s*điểm|location|where)\s*[:：\-]\s*([^\n]{2,80})/i);
+        const timeMatch = text.match(/(?:^|\n)\s*(?:thời\s*gian|lúc|time|when|date)\s*[:：\-]\s*([^\n]{2,80})/i);
+        return {
+            device,
+            location: locMatch && locMatch[1] ? locMatch[1].trim() : '',
+            timeText: timeMatch && timeMatch[1] ? timeMatch[1].trim() : ''
+        };
+    }
+
+    function findStaffSuggestionsByDevice(deviceName) {
+        const cleanDev = removeVietnameseTones(deviceName || '');
+        if (!cleanDev || cleanDev.length < 3) return [];
+        const matched = [];
+        const seen = new Set();
+        Object.values(learnedStaffDeviceMap || {}).forEach((entry) => {
+            if (!entry || !entry.displayName) return;
+            const hit = (entry.devices || []).some((d) => {
+                const nd = removeVietnameseTones(d);
+                return nd && (nd === cleanDev || nd.includes(cleanDev) || cleanDev.includes(nd));
+            });
+            if (hit) {
+                const k = removeVietnameseTones(entry.displayName);
+                if (!seen.has(k)) {
+                    seen.add(k);
+                    matched.push(entry.displayName);
+                }
+            }
+        });
+        return matched.slice(0, 4);
+    }
+
+    let loginDeviceModalState = {
+        open: false,
+        accId: null,
+        loading: false,
+        saving: false,
+        result: null,
+        draftDevice: '',
+        draftRole: '',
+        showPasteBox: false,
+        pasteText: ''
+    };
+
+    function closeLoginDeviceModal() {
+        const backdrop = document.getElementById('loginDeviceBackdrop');
+        loginDeviceModalState.open = false;
+        loginDeviceModalState.loading = false;
+        loginDeviceModalState.saving = false;
+        if (backdrop) {
+            backdrop.classList.remove('open');
+            setTimeout(() => {
+                if (!loginDeviceModalState.open) backdrop.classList.add('hidden');
+            }, 190);
+        }
+    }
+
+    function openLoginDeviceModalShell(acc) {
+        const backdrop = document.getElementById('loginDeviceBackdrop');
+        const titleEl = document.getElementById('ldModalTitle');
+        const subEl = document.getElementById('ldModalSubtitle');
+        if (!backdrop) return;
+        if (titleEl) titleEl.textContent = `Thiết bị vừa đăng nhập • ${acc.tenIdol}`;
+        if (subEl) subEl.textContent = `${acc.email || acc.tiktokId || ''} (${acc._sheet})`;
+        backdrop.classList.remove('hidden');
+        requestAnimationFrame(() => backdrop.classList.add('open'));
+    }
+
+    function findExistingDeviceIndex(acc, role, deviceName) {
+        const normDev = removeVietnameseTones(deviceName || '');
+        const normRole = removeVietnameseTones(role || '');
+        if (!normDev) return -1;
+        return (acc._devices || []).findIndex((raw) => {
+            const p = splitDeviceRoleAndName(raw);
+            const pDev = removeVietnameseTones(p.device || '');
+            const pRole = removeVietnameseTones(p.role || '');
+            if (!pDev) return false;
+            if (pDev !== normDev) return false;
+            if (normRole && pRole) return pRole === normRole;
+            return true;
+        });
+    }
+
+    function renderLoginDeviceModalBody() {
+        const body = document.getElementById('loginDeviceBody');
+        const acc = state.accounts.find((a) => a._id === loginDeviceModalState.accId);
+        if (!body || !acc) return;
+
+        if (loginDeviceModalState.loading) {
+            body.innerHTML = `
+                <div class="ld-loading-box">
+                    <i class="fa-solid fa-spinner fa-spin" style="font-size:24px;color:var(--info);"></i>
+                    <div style="font-weight:700;color:var(--text-primary);">Đang đọc email đăng nhập mới nhất...</div>
+                    <div style="font-size:12px;color:var(--text-muted);">Quét hộp thư chuyển tiếp cho <span class="mono">${escapeHtml(acc.email)}</span></div>
+                </div>
+            `;
+            hydrateSvgIcons(body);
+            return;
+        }
+
+        const res = loginDeviceModalState.result || {};
+        const draftDev = loginDeviceModalState.draftDevice || '';
+        const draftRole = loginDeviceModalState.draftRole || '';
+        const staffHints = findStaffSuggestionsByDevice(draftDev);
+        const dupIdx = findExistingDeviceIndex(acc, draftRole, draftDev);
+        const existingRaw = dupIdx >= 0 ? acc._devices[dupIdx] : '';
+        const ageText = res.ageSec !== null && res.ageSec !== undefined ? formatRelativeAge(res.ageSec) : '';
+        const emailMetaBits = [];
+        if (ageText) emailMetaBits.push(`<span><i class="fa-solid fa-clock" style="font-size:10px;margin-right:3px;"></i>${escapeHtml(ageText)}</span>`);
+        if (res.timeText) emailMetaBits.push(`<span>${escapeHtml(res.timeText)}</span>`);
+        if (res.location) emailMetaBits.push(`<span>${escapeHtml(res.location)}</span>`);
+
+        const emailCardHtml = res.hasMail
+            ? `
+                <div class="ld-email-card ${res.found ? '' : 'is-warn'}">
+                    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+                        <div class="ld-email-subject">${escapeHtml(res.subject || 'Email gần nhất trong hộp thư')}</div>
+                        <button type="button" class="btn btn-sm" id="ldRescanBtn" style="height:26px;padding:0 8px;font-size:11px;flex-shrink:0;" title="Quét lại email mới nhất">
+                            <i class="fa-solid fa-rotate" style="font-size:10px;"></i>
+                            <span>Quét lại</span>
+                        </button>
+                    </div>
+                    ${emailMetaBits.length ? `<div class="ld-email-meta">${emailMetaBits.join('<span>•</span>')}</div>` : ''}
+                    ${res.snippet ? `<div class="ld-email-snippet">${escapeHtml(res.snippet)}</div>` : ''}
+                    ${!res.found && res.message ? `<div style="font-size:11.5px;color:var(--warning);font-weight:700;margin-top:2px;">${escapeHtml(res.message)}</div>` : ''}
+                </div>
+            `
+            : `
+                <div class="ld-email-card is-warn">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <div style="font-size:12px;font-weight:700;color:var(--warning);">
+                            <i class="fa-solid fa-triangle-exclamation" style="margin-right:5px;"></i>
+                            ${escapeHtml(res.message || 'Chưa tìm thấy email đăng nhập nào cho tài khoản này.')}
+                        </div>
+                        <button type="button" class="btn btn-sm" id="ldRescanBtn" style="height:26px;padding:0 8px;font-size:11px;flex-shrink:0;">
+                            <i class="fa-solid fa-rotate" style="font-size:10px;"></i>
+                            <span>Thử lại</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+
+        const staffHintHtml = staffHints.length
+            ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;">
+                   <span style="font-size:11px;color:var(--text-muted);font-weight:600;">Gợi ý nhân sự:</span>
+                   ${staffHints
+                       .map(
+                           (s) =>
+                               `<button type="button" class="dev-suggest-chip" data-ld-pick-staff="${escapeHtml(s)}">${escapeHtml(s)}</button>`
+                       )
+                       .join('')}
+               </div>`
+            : '';
+
+        const dupNoticeHtml =
+            dupIdx >= 0
+                ? `<div class="ld-dup-notice">
+                       <i class="fa-solid fa-circle-info"></i>
+                       <span>Đã có sẵn "${escapeHtml(existingRaw)}" trong tài khoản — chọn bên dưới để cập nhật trạng thái.</span>
+                   </div>`
+                : '';
+
+        const disabledCommit = loginDeviceModalState.saving || !draftDev.trim();
+
+        body.innerHTML = `
+            ${emailCardHtml}
+
+            <div class="ld-field-group">
+                <div class="ld-field-label">
+                    <span>Thiết bị đăng nhập tách được</span>
+                    ${res.rawDevice && res.rawDevice !== draftDev ? `<span class="mono" style="font-size:10.5px;color:var(--text-muted);">Gốc: ${escapeHtml(res.rawDevice)}</span>` : ''}
+                </div>
+                <input type="text" id="ldDeviceInput" class="ld-input" value="${escapeHtml(draftDev)}" placeholder="VD: iPhone 15 Pro Max, Galaxy S24 Ultra..." autocomplete="off">
+            </div>
+
+            <div class="ld-field-group">
+                <div class="ld-field-label">
+                    <span>Người giữ máy (tùy chọn)</span>
+                </div>
+                <div class="ld-input-row">
+                    <input type="text" id="ldRoleInput" class="ld-input" value="${escapeHtml(draftRole)}" placeholder="Bỏ trống hoặc nhập / chọn nhân sự..." autocomplete="off">
+                    <button type="button" class="btn btn-icon" id="ldPickRoleBtn" style="height:38px;width:38px;flex-shrink:0;" title="Chọn nhân sự giữ máy">
+                        <i class="fa-solid fa-chevron-down" style="font-size:11px;"></i>
+                    </button>
+                </div>
+                ${staffHintHtml}
+            </div>
+
+            ${dupNoticeHtml}
+
+            <div class="ld-question-box">
+                <div class="ld-question-title">Thiết bị này là đăng nhập TẠM hay KHÔNG TẠM?</div>
+                <div class="ld-choice-grid">
+                    <button type="button" class="ld-choice-btn is-permanent" id="ldConfirmPermanentBtn" ${disabledCommit ? 'disabled' : ''}>
+                        <span class="ld-choice-head">
+                            <i class="fa-solid ${loginDeviceModalState.saving ? 'fa-spinner fa-spin' : 'fa-circle-check'}"></i>
+                            <span>Không tạm (Cố định)</span>
+                        </span>
+                        <span class="ld-choice-desc">Thêm vào thiết bị chính thức của tài khoản</span>
+                    </button>
+                    <button type="button" class="ld-choice-btn is-temp" id="ldConfirmTempBtn" ${disabledCommit ? 'disabled' : ''}>
+                        <span class="ld-choice-head">
+                            <i class="fa-solid ${loginDeviceModalState.saving ? 'fa-spinner fa-spin' : 'fa-clock'}"></i>
+                            <span>Thiết bị [TẠM]</span>
+                        </span>
+                        <span class="ld-choice-desc">Gắn cờ [TẠM] &amp; tự nhắc gỡ sau 24 giờ</span>
+                    </button>
+                </div>
+            </div>
+
+            <button type="button" class="ld-paste-toggle" id="ldTogglePasteBtn">
+                <i class="fa-solid fa-clipboard-check" style="font-size:11px;"></i>
+                <span>${loginDeviceModalState.showPasteBox ? 'Ẩn ô dán nội dung email' : 'Dán nội dung email thủ công để tự tách thiết bị'}</span>
+            </button>
+            ${
+                loginDeviceModalState.showPasteBox
+                    ? `
+                <div class="ld-paste-box">
+                    <textarea id="ldPasteTextarea" class="ld-textarea" placeholder="Dán toàn bộ nội dung email cảnh báo đăng nhập TikTok / Google / Outlook vào đây, hệ thống sẽ tự tách tên thiết bị...">${escapeHtml(loginDeviceModalState.pasteText)}</textarea>
+                </div>
+            `
+                    : ''
+            }
+        `;
+
+        hydrateSvgIcons(body);
+
+        const devInp = document.getElementById('ldDeviceInput');
+        const roleInp = document.getElementById('ldRoleInput');
+        const btnPerm = document.getElementById('ldConfirmPermanentBtn');
+        const btnTemp = document.getElementById('ldConfirmTempBtn');
+
+        const syncChoiceDisabled = () => {
+            const dis = loginDeviceModalState.saving || !String(loginDeviceModalState.draftDevice || '').trim();
+            if (btnPerm) btnPerm.disabled = dis;
+            if (btnTemp) btnTemp.disabled = dis;
+        };
+
+        devInp?.addEventListener('input', (e) => {
+            loginDeviceModalState.draftDevice = e.target.value;
+            syncChoiceDisabled();
+        });
+
+        roleInp?.addEventListener('input', (e) => {
+            loginDeviceModalState.draftRole = e.target.value;
+        });
+
+        document.getElementById('ldPickRoleBtn')?.addEventListener('click', (e) => {
+            const roleList = getAllStaffRoleSuggestions();
+            const opts = [
+                { value: '', label: 'Không ghi tên người giữ' },
+                ...roleList.map((r) => {
+                    const devs = getSuggestedDevicesForRole(r);
+                    return { value: r, label: r, meta: devs[0] || '', dot: '#0ea5e9' };
+                })
+            ];
+            openCustomDropdown({
+                triggerEl: e.currentTarget,
+                title: 'Chọn người giữ máy',
+                options: opts,
+                selectedValue: loginDeviceModalState.draftRole || '',
+                searchable: true,
+                onSelect: (val) => {
+                    loginDeviceModalState.draftRole = val;
+                    if (roleInp) roleInp.value = val;
+                }
+            });
+        });
+
+        body.querySelectorAll('[data-ld-pick-staff]').forEach((chip) => {
+            chip.addEventListener('click', () => {
+                const staffName = chip.getAttribute('data-ld-pick-staff') || '';
+                loginDeviceModalState.draftRole = staffName;
+                if (roleInp) roleInp.value = staffName;
+            });
+        });
+
+        document.getElementById('ldRescanBtn')?.addEventListener('click', () => {
+            fetchLatestLoginDeviceForAccount(acc);
+        });
+
+        document.getElementById('ldConfirmPermanentBtn')?.addEventListener('click', () => {
+            commitDetectedLoginDevice(false);
+        });
+
+        document.getElementById('ldConfirmTempBtn')?.addEventListener('click', () => {
+            commitDetectedLoginDevice(true);
+        });
+
+        document.getElementById('ldTogglePasteBtn')?.addEventListener('click', () => {
+            loginDeviceModalState.showPasteBox = !loginDeviceModalState.showPasteBox;
+            renderLoginDeviceModalBody();
+            if (loginDeviceModalState.showPasteBox) {
+                setTimeout(() => document.getElementById('ldPasteTextarea')?.focus(), 40);
+            }
+        });
+
+        document.getElementById('ldPasteTextarea')?.addEventListener('input', (e) => {
+            const txt = e.target.value || '';
+            loginDeviceModalState.pasteText = txt;
+            const parsed = extractLoginDeviceFromEmailText(txt);
+            if (parsed.device) {
+                loginDeviceModalState.draftDevice = parsed.device;
+                if (devInp) devInp.value = parsed.device;
+                const hints = findStaffSuggestionsByDevice(parsed.device);
+                if (hints.length === 1 && !String(loginDeviceModalState.draftRole || '').trim()) {
+                    loginDeviceModalState.draftRole = hints[0];
+                    if (roleInp) roleInp.value = hints[0];
+                }
+                syncChoiceDisabled();
+                showToast(`Đã tách được thiết bị: ${parsed.device}`, 'success', 1800);
+            }
+        });
+    }
+
+    async function fetchLatestLoginDeviceForAccount(acc) {
+        if (!acc || !acc.email) {
+            showToast('Tài khoản này chưa có địa chỉ Email để đọc thiết bị đăng nhập.', 'warning');
+            return;
+        }
+        touchActivity();
+
+        loginDeviceModalState = {
+            open: true,
+            accId: acc._id,
+            loading: true,
+            saving: false,
+            result: null,
+            draftDevice: '',
+            draftRole: '',
+            showPasteBox: false,
+            pasteText: ''
+        };
+        openLoginDeviceModalShell(acc);
+        renderLoginDeviceModalBody();
+
+        try {
+            const res = await callProxy('getLatestLoginDevice', {
+                targetEmail: acc.email
+            });
+            if (!loginDeviceModalState.open || loginDeviceModalState.accId !== acc._id) return;
+
+            const detectedDev = String((res && res.device) || '').trim();
+            const staffHints = findStaffSuggestionsByDevice(detectedDev);
+            const autoRole = staffHints.length === 1 ? staffHints[0] : '';
+
+            loginDeviceModalState.loading = false;
+            loginDeviceModalState.result = res || { found: false, hasMail: false };
+            loginDeviceModalState.draftDevice = detectedDev;
+            loginDeviceModalState.draftRole = autoRole;
+            loginDeviceModalState.showPasteBox = Boolean(!detectedDev && res && res.needsGasDeploy);
+            renderLoginDeviceModalBody();
+
+            if (!detectedDev) {
+                setTimeout(() => document.getElementById('ldDeviceInput')?.focus(), 60);
+            }
+        } catch (err) {
+            if (!loginDeviceModalState.open || loginDeviceModalState.accId !== acc._id) return;
+            loginDeviceModalState.loading = false;
+            loginDeviceModalState.result = {
+                found: false,
+                hasMail: false,
+                message: err.message || 'Không thể kết nối hộp thư để đọc thiết bị vừa đăng nhập.'
+            };
+            loginDeviceModalState.showPasteBox = true;
+            renderLoginDeviceModalBody();
+        }
+    }
+
+    async function commitDetectedLoginDevice(isTemp) {
+        const acc = state.accounts.find((a) => a._id === loginDeviceModalState.accId);
+        const deviceName = normalizeDeviceText(loginDeviceModalState.draftDevice);
+        const roleName = normalizeDeviceText(loginDeviceModalState.draftRole);
+        if (!acc || !deviceName || loginDeviceModalState.saving) return;
+
+        touchActivity();
+        loginDeviceModalState.saving = true;
+        renderLoginDeviceModalBody();
+
+        const newEntryFormatted = formatDeviceEntry({
+            role: roleName,
+            device: deviceName,
+            isTemp: Boolean(isTemp)
+        });
+
+        const oldDevices = [...(acc._devices || [])];
+        const nextDevices = [...oldDevices];
+        const existingIdx = findExistingDeviceIndex(acc, roleName, deviceName);
+        if (existingIdx >= 0) {
+            nextDevices[existingIdx] = newEntryFormatted;
+        } else {
+            nextDevices.push(newEntryFormatted);
+        }
+
+        const newDeviceString = nextDevices.join(', ');
+
+        try {
+            await callProxy('updateDeviceToMasterSheet', {
+                targetEmail: acc.email,
+                targetTiktok: acc.tiktokId,
+                targetName: acc.tenIdol,
+                newDeviceString,
+                sheetName: acc._sheet
+            });
+
+            acc.thietBiIdol = newDeviceString;
+            acc.thietBiTroLi = '';
+            acc._devices = nextDevices;
+            acc._hasTemp = nextDevices.some((d) => isTempDeviceText(d));
+            acc._search = removeVietnameseTones(
+                [acc._sheet, acc.team, acc.tenIdol, acc.tiktokId, acc.email, acc.daiLi, nextDevices.join(' ')].join(' ')
+            );
+
+            // Đồng bộ luôn draft trong Inspector Drawer nếu đang mở đúng tài khoản này
+            if (state.inspectedId === acc._id) {
+                state.inspectedDraftDevices = nextDevices.map((d) => splitDeviceRoleAndName(d));
+                state.inspectedOriginalDevicesStr = newDeviceString;
+            }
+
+            rebuildLearnedStaffDeviceMap();
+
+            callProxy('logDeviceAction', {
+                account: `${acc.tenIdol} (${acc.email || acc.tiktokId})`,
+                actionType: isTemp ? 'Thêm thiết bị [TẠM] từ Email' : 'Thêm thiết bị cố định từ Email',
+                device: newEntryFormatted
+            }).catch(() => {});
+
+            updateTempAlarmsAfterDeviceChange(acc, oldDevices, nextDevices);
+
+            addAuditLog(
+                'ADD_DEVICE_FROM_EMAIL',
+                `Thêm thiết bị ${isTemp ? '[TẠM]' : 'cố định'} từ Email cho ${acc.tenIdol}`,
+                newEntryFormatted
+            );
+
+            closeLoginDeviceModal();
+            renderAll();
+            if (state.activeDrawer === 'inspector' && state.inspectedId === acc._id) {
+                renderInspectorContent();
+            }
+            showToast(
+                isTemp
+                    ? `Đã thêm "${newEntryFormatted}" và bật nhắc gỡ sau 24h!`
+                    : `Đã thêm thiết bị cố định "${newEntryFormatted}" vào ${acc.tenIdol}!`,
+                'success',
+                2600
+            );
+        } catch (err) {
+            loginDeviceModalState.saving = false;
+            renderLoginDeviceModalBody();
+            showToast(err.message || 'Không thể lưu thiết bị lên Google Sheet.', 'error', 2800);
         }
     }
 
@@ -4949,6 +5525,17 @@
         attachBottomSheetSwipe(document.getElementById('forwardDrawer'), '.drawer-body', drawerBackdrop, () => closeAllDrawers());
         attachBottomSheetSwipe(document.getElementById('utilityDrawer'), '.drawer-body', drawerBackdrop, () => closeAllDrawers());
         attachBottomSheetSwipe(document.getElementById('cdMenu'), '.cd-list', document.getElementById('cdBackdrop'), () => closeDropdown());
+        attachBottomSheetSwipe(
+            document.getElementById('loginDeviceModal'),
+            '.ld-body',
+            document.getElementById('loginDeviceBackdrop'),
+            () => closeLoginDeviceModal()
+        );
+
+        document.getElementById('closeLoginDeviceModalBtn')?.addEventListener('click', closeLoginDeviceModal);
+        document.getElementById('loginDeviceBackdrop')?.addEventListener('click', (e) => {
+            if (e.target === e.currentTarget) closeLoginDeviceModal();
+        });
 
         // Theo dõi tương tác để reset đồng hồ tự khóa
         ['pointerdown', 'keydown', 'scroll'].forEach((ev) => {
@@ -5028,6 +5615,10 @@
             }
 
             if (e.key === 'Escape') {
+                if (loginDeviceModalState.open) {
+                    closeLoginDeviceModal();
+                    return;
+                }
                 closeDropdown();
                 closeAllDrawers();
                 closeMobileSidebar();

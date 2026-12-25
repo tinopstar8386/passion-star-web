@@ -98,6 +98,10 @@ function handleAppScriptRequest(e) {
         resultData = checkEmailForwardStatus(payload.targetEmail);
         break;
 
+      case "getLatestLoginDevice":
+        resultData = getLatestLoginDevice(payload.targetEmail);
+        break;
+
       case "logDeviceAction":
         resultData = logDeviceAction(payload.account, payload.actionType, payload.device);
         break;
@@ -1048,6 +1052,258 @@ function checkEmailForwardStatus(targetEmail) {
   }
 
   return { hasMail: false, code: "", message: "Chưa tìm thấy mail" };
+}
+
+/**
+ * Chuẩn hóa mã/tên thiết bị tách được từ email (iPhone16,2 -> iPhone 15 Pro Max, SM-S928B -> Galaxy S24 Ultra...)
+ */
+function normalizeDetectedDeviceName(raw) {
+  let s = (raw || "").toString()
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s) return "";
+
+  // Cắt bỏ phần đuôi thừa kiểu "tại Ho Chi Minh", "at 15:30", "(iOS 18)" TRƯỚC khi bỏ ký tự đầu/cuối
+  s = s.replace(/\s+(?:tại|vào lúc|lúc|ngày|ở|in|at|from|near|on\s+\d)\b[\s\S]*$/i, "").trim();
+  s = s.replace(/\s*\((?:iOS|Android|Windows|macOS|Mac OS X|Linux|Mobile|App|TikTok)[^)]*\)?\s*$/i, "").trim();
+  s = s.replace(/^[\s:\-–—•·.,;()\[\]"'`]+|[\s:\-–—•·.,;()\[\]"'`]+$/g, "").trim();
+  if (!s) return "";
+
+  const appleMap = {
+    "iphone17,1": "iPhone 16 Pro",
+    "iphone17,2": "iPhone 16 Pro Max",
+    "iphone17,3": "iPhone 16",
+    "iphone17,4": "iPhone 16 Plus",
+    "iphone16,1": "iPhone 15 Pro",
+    "iphone16,2": "iPhone 15 Pro Max",
+    "iphone15,4": "iPhone 15",
+    "iphone15,5": "iPhone 15 Plus",
+    "iphone15,2": "iPhone 14 Pro",
+    "iphone15,3": "iPhone 14 Pro Max",
+    "iphone14,7": "iPhone 14",
+    "iphone14,8": "iPhone 14 Plus",
+    "iphone14,2": "iPhone 13 Pro",
+    "iphone14,3": "iPhone 13 Pro Max",
+    "iphone14,5": "iPhone 13",
+    "iphone14,4": "iPhone 13 mini",
+    "iphone13,3": "iPhone 12 Pro",
+    "iphone13,4": "iPhone 12 Pro Max",
+    "iphone13,2": "iPhone 12",
+    "iphone13,1": "iPhone 12 mini",
+    "iphone12,3": "iPhone 11 Pro",
+    "iphone12,5": "iPhone 11 Pro Max",
+    "iphone12,1": "iPhone 11",
+    "iphone11,6": "iPhone XS Max",
+    "iphone11,4": "iPhone XS Max",
+    "iphone11,2": "iPhone XS",
+    "iphone11,8": "iPhone XR",
+    "iphone10,6": "iPhone X",
+    "iphone10,3": "iPhone X"
+  };
+
+  const compact = s.toLowerCase().replace(/\s+/g, "");
+  if (appleMap[compact]) return appleMap[compact];
+
+  // Mã model Samsung phổ biến
+  if (/^sm-s938/i.test(s)) return "Galaxy S25 Ultra";
+  if (/^sm-s928/i.test(s)) return "Galaxy S24 Ultra";
+  if (/^sm-s918/i.test(s)) return "Galaxy S23 Ultra";
+  if (/^sm-s908/i.test(s)) return "Galaxy S22 Ultra";
+  if (/^sm-n975/i.test(s)) return "Samsung Galaxy Note 10+";
+  if (/^sm-a057/i.test(s)) return "Samsung Galaxy A05s";
+  if (/^cph2219$/i.test(s)) return "Oppo CPH2219";
+  if (/^v2111$/i.test(s)) return "Vivo V2111";
+
+  return s.length > 64 ? s.substring(0, 64).trim() : s;
+}
+
+/**
+ * Tách thông tin thiết bị đăng nhập, vị trí, thời gian từ tiêu đề & nội dung email (TikTok / Google / Outlook / Apple)
+ */
+function extractLoginDeviceFromEmail(subject, plainBody) {
+  const subj = (subject || "").toString();
+  const body = (plainBody || "").toString().replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const combined = subj + "\n" + body;
+
+  const isInvalidCandidate = function (cand) {
+    if (!cand) return true;
+    const low = cand.toLowerCase();
+    if (cand.length < 2 || cand.length > 80) return true;
+    if (/^(tiktok|google|microsoft|apple|email|mail|http|https|www\.|nếu|if|you|your|bạn|tài khoản|account|đăng nhập|login|sign in|xác nhận|verify|bảo mật|security|không phải|wasn't you|unknown|không xác định)$/i.test(low)) return true;
+    if (/https?:\/\/|@/.test(cand)) return true;
+    return false;
+  };
+
+  let rawDevice = "";
+
+  // 1. Khớp theo dòng nhãn rõ ràng (Thiết bị: ..., Device: ..., Máy: ...)
+  const labelPatterns = [
+    /(?:^|\n)\s*(?:thiết\s*bị|tên\s*thiết\s*bị|device\s*name|device|model|máy\s*đăng\s*nhập)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
+    /(?:thiết\s*bị|device)\s*[:：]\s*([^\n•|;]{2,70})/i,
+    /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:vào\s*tài\s*khoản\s*(?:của\s*bạn\s*)?)?(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:to\s*your\s*account\s*)?(?:on|from|via)|signed\s*in\s*(?:on|from|via)|login\s*detected\s*(?:on|from))\s+(?:thiết\s*bị\s+|a\s+new\s+device\s*[:\-]?\s*)?([^\n.,!?()]{2,65})/i
+  ];
+
+  for (let i = 0; i < labelPatterns.length; i++) {
+    const m = combined.match(labelPatterns[i]);
+    if (m && m[1]) {
+      const cleaned = normalizeDetectedDeviceName(m[1]);
+      if (!isInvalidCandidate(cleaned)) {
+        rawDevice = m[1].trim();
+        break;
+      }
+    }
+  }
+
+  // 2. Dự phòng: nhận diện trực tiếp tên dòng máy phổ biến trong email (iPhone, Samsung, Redmi, Oppo, Vivo, MacBook, Chrome...)
+  if (!rawDevice) {
+    const modelPatterns = [
+      /\biPhone\s*(?:1[0-9]|[6-9]|XS\s*Max|XS|XR|X|SE)(?:\s*(?:Pro\s*Max|Pro|Plus|mini|Air))?\b/i,
+      /\biPhone\d{1,2},\d{1,2}\b/i,
+      /\biPad(?:\s*(?:Pro|Air|mini)(?:\s*\d{1,2}(?:\.\d)?)?)?\b/i,
+      /\b(?:Samsung\s+)?Galaxy\s+[A-Z][A-Za-z0-9]*(?:\s+(?:Ultra|Plus|Pro|FE|5G|4G|\+)){0,2}/i,
+      /\bSM-[A-Z0-9]{4,8}\b/i,
+      /\b(?:Redmi\s*Note|Redmi|Xiaomi|POCO|OPPO|Oppo|Vivo|Realme|OnePlus|Huawei|Google\s*Pixel|Pixel)\s+[A-Za-z0-9][A-Za-z0-9\s\+\-]{0,24}/i,
+      /\b(?:CPH\d{4}|V\d{4}[A-Z]?)\b/i,
+      /\bMacBook(?:\s*(?:Pro|Air))?\b/i,
+      /\b(?:Chrome|Safari|Edge|Firefox)\s+on\s+(?:Windows|macOS|Mac|iOS|Android)\b/i,
+      /\bWindows\s*(?:11|10|PC)\b/i
+    ];
+    for (let k = 0; k < modelPatterns.length; k++) {
+      const m = combined.match(modelPatterns[k]);
+      if (m && m[0]) {
+        const cleaned = normalizeDetectedDeviceName(m[0]);
+        if (!isInvalidCandidate(cleaned)) {
+          rawDevice = m[0].trim();
+          break;
+        }
+      }
+    }
+  }
+
+  const device = normalizeDetectedDeviceName(rawDevice);
+
+  // Tách vị trí (Location / Vị trí / Địa điểm)
+  let location = "";
+  const locMatch = body.match(/(?:^|\n)\s*(?:vị\s*trí|địa\s*điểm|location|where)\s*[:：\-]\s*([^\n]{2,80})/i);
+  if (locMatch && locMatch[1]) {
+    location = locMatch[1].trim().replace(/\s+/g, " ");
+  }
+
+  // Tách thời gian hiển thị trong email
+  let timeText = "";
+  const timeMatch = body.match(/(?:^|\n)\s*(?:thời\s*gian|lúc|time|when|date)\s*[:：\-]\s*([^\n]{2,80})/i);
+  if (timeMatch && timeMatch[1]) {
+    timeText = timeMatch[1].trim().replace(/\s+/g, " ");
+  }
+
+  // Tạo đoạn trích sạch để người dùng đối chiếu nhanh
+  const cleanSnippet = body
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .substring(0, 320);
+
+  return {
+    device: device,
+    rawDevice: rawDevice,
+    location: location,
+    timeText: timeText,
+    snippet: cleanSnippet
+  };
+}
+
+/**
+ * Quét hộp thư tino.hohr@gmail.com tìm email thông báo thiết bị vừa đăng nhập gần nhất cho targetEmail
+ */
+function getLatestLoginDevice(targetEmail) {
+  if (!targetEmail) {
+    return { found: false, hasMail: false, message: "Email trống" };
+  }
+  const clean = targetEmail.trim().toLowerCase();
+  const username = clean.split("@")[0];
+
+  const searchQueries = [
+    '"' + clean + '"',
+    clean,
+    "to:" + clean,
+    username.length >= 6 ? username : null
+  ].filter(Boolean);
+
+  const loginKeywordRe = /đăng\s*nhập\s*mới|thiết\s*bị\s*mới|cảnh\s*báo\s*bảo\s*mật|vừa\s*đăng\s*nhập|new\s*login|new\s*device|logged\s*in|signed\s*in|security\s*alert|login\s*detected|device\s*:/i;
+
+  let bestLoginHit = null;
+  let bestAnyHit = null;
+  let latestMailFallback = null;
+  const seenMsgIds = {};
+
+  for (let qi = 0; qi < searchQueries.length; qi++) {
+    try {
+      const threads = GmailApp.search(searchQueries[qi], 0, 8);
+      if (!threads || threads.length === 0) continue;
+
+      for (let ti = 0; ti < threads.length; ti++) {
+        const msgs = threads[ti].getMessages();
+        for (let mi = msgs.length - 1; mi >= 0; mi--) {
+          const msg = msgs[mi];
+          const mid = msg.getId();
+          if (seenMsgIds[mid]) continue;
+          seenMsgIds[mid] = true;
+
+          const msgDate = msg.getDate();
+          const msgTs = msgDate ? msgDate.getTime() : 0;
+          const subject = msg.getSubject() || "";
+          const plainBody = msg.getPlainBody() || "";
+          const combined = subject + "\n" + plainBody;
+          const isLoginMail = loginKeywordRe.test(combined);
+          const parsed = extractLoginDeviceFromEmail(subject, plainBody);
+
+          const record = {
+            found: Boolean(parsed.device),
+            hasMail: true,
+            device: parsed.device,
+            rawDevice: parsed.rawDevice,
+            location: parsed.location,
+            timeText: parsed.timeText,
+            subject: subject,
+            date: msgDate ? msgDate.toISOString() : "",
+            ts: msgTs,
+            snippet: parsed.snippet,
+            isLoginMail: isLoginMail
+          };
+
+          if (!latestMailFallback || msgTs > latestMailFallback.ts) {
+            latestMailFallback = record;
+          }
+
+          if (parsed.device) {
+            if (isLoginMail && (!bestLoginHit || msgTs > bestLoginHit.ts)) {
+              bestLoginHit = record;
+            }
+            if (!bestAnyHit || msgTs > bestAnyHit.ts) {
+              bestAnyHit = record;
+            }
+          }
+        }
+      }
+      if (bestLoginHit) break;
+    } catch (e) {}
+  }
+
+  const chosen = bestLoginHit || bestAnyHit || latestMailFallback;
+  if (!chosen) {
+    return {
+      found: false,
+      hasMail: false,
+      device: "",
+      message: "Chưa tìm thấy email nào được chuyển tiếp cho tài khoản này."
+    };
+  }
+
+  if (!chosen.found) {
+    chosen.message = "Đã tìm thấy email gần nhất nhưng không tách được tên thiết bị tự động — bạn có thể xem trích đoạn hoặc nhập nhanh bên dưới.";
+  }
+  return chosen;
 }
 
 /**
