@@ -951,7 +951,6 @@
         currentStealthChar = next.toUpperCase();
         const corner = STEALTH_CORNERS[Math.floor(Math.random() * STEALTH_CORNERS.length)];
         el.textContent = currentStealthChar;
-        el.classList.remove('is-unlocking');
         el.style.top = corner.top;
         el.style.bottom = corner.bottom;
         el.style.left = corner.left;
@@ -1129,12 +1128,10 @@
 
         stealthUnlocking = true;
         hideAuthError();
-        const cornerEl = document.getElementById('stealthCornerKey');
         const submitBtn = document.getElementById('authSubmitBtn');
-        if (cornerEl) cornerEl.classList.add('is-unlocking');
         if (submitBtn) {
             submitBtn.disabled = true;
-            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Đang mở khóa 1 chạm...</span>';
+            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Đang xác thực...</span>';
             hydrateSvgIcons(submitBtn);
         }
 
@@ -1157,7 +1154,6 @@
             showAuthError(err?.message || 'Khóa mở nhanh đã hết hạn, vui lòng nhập mật mã.');
         } finally {
             stealthUnlocking = false;
-            if (cornerEl) cornerEl.classList.remove('is-unlocking');
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '<span>Mở Kho Xác Thực</span><i class="fa-solid fa-arrow-right"></i>';
@@ -2449,6 +2445,29 @@
         }
     }
 
+    function buildIdolTeamBadgeHtml(acc) {
+        if (!acc) return '';
+        // Riêng các mục Acc Idol (Acc Idol mới, Acc Idol Retire) không hiển thị thẻ nhóm
+        const sheetNorm = removeVietnameseTones(acc._sheet || '');
+        if (sheetNorm.includes('acc idol')) return '';
+
+        const rawTeam = String(acc.team || '').trim();
+        const teamNorm = removeVietnameseTones(rawTeam);
+        if (!rawTeam || teamNorm === 'acc moi' || teamNorm === 'retire' || teamNorm === 'idol team') {
+            return '';
+        }
+
+        const style =
+            window.PSRoster && typeof window.PSRoster.getTeamBadgeStyle === 'function'
+                ? window.PSRoster.getTeamBadgeStyle(rawTeam)
+                : null;
+        const label = style && style.matched ? style.displayName : rawTeam;
+        if (removeVietnameseTones(label) === removeVietnameseTones(acc.tenIdol || '')) return '';
+
+        const colorStyle = style && style.matched && style.color ? `--team-c:${style.color};` : '';
+        return `<span class="idol-team-badge ${style && style.matched ? 'has-brand' : ''}" style="${colorStyle}" title="Nhóm ${escapeHtml(label)}">${escapeHtml(label)}</span>`;
+    }
+
     function buildTiktokHandleHtml(acc) {
         const cleanId = String(acc.tiktokId || '').trim().replace(/^@+/, '');
         if (state.editingTiktokId === acc._id) {
@@ -2512,6 +2531,7 @@
                         <td style="width:21%;">
                             <div class="idol-primary">
                                 <span class="idol-name-text" title="${escapeHtml(acc.tenIdol)}">${escapeHtml(acc.tenIdol)}</span>
+                                ${buildIdolTeamBadgeHtml(acc)}
                             </div>
                             ${buildTiktokHandleHtml(acc)}
                         </td>
@@ -2622,6 +2642,7 @@
                             <div style="min-width:0;flex:1;">
                                 <div class="idol-primary">
                                     <span class="idol-name-text">${escapeHtml(acc.tenIdol)}</span>
+                                    ${buildIdolTeamBadgeHtml(acc)}
                                 </div>
                                 ${buildTiktokHandleHtml(acc)}
                             </div>
@@ -4312,7 +4333,7 @@
                         <div style="font-size:13px;font-weight:700;">Mở nhanh 1 chạm bí mật (Góc màn hình PC)</div>
                         <div style="font-size:11.5px;color:var(--text-muted);">${
                             stealthStored
-                                ? 'Đang bật — bấm hoặc gõ ký tự mờ ngẫu nhiên ở 1 trong 4 góc màn hình khóa để vào ngay'
+                                ? 'Đang bật — gõ ký tự mờ ngẫu nhiên ở 1 trong 4 góc màn hình khóa để vào ngay'
                                 : 'Hiện 1 ký tự mờ ngẫu nhiên ở 4 góc (chỉ hoạt động trên đúng máy này, máy lạ không thấy)'
                         }</div>
                     </div>
@@ -4595,7 +4616,6 @@
         document.getElementById('authForm')?.addEventListener('submit', handleAuthSubmit);
         document.getElementById('authThemeBtn')?.addEventListener('click', toggleTheme);
         document.getElementById('faceIdUnlockBtn')?.addEventListener('click', unlockWithPasskeyBiometric);
-        document.getElementById('stealthCornerKey')?.addEventListener('click', unlockWithStealthOneTap);
         document.getElementById('authEyeBtn')?.addEventListener('click', () => {
             const inp = document.getElementById('authPassInput');
             const eyeBtn = document.getElementById('authEyeBtn');
