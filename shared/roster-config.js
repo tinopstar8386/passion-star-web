@@ -311,6 +311,7 @@
     const isTraffic = Boolean(raw.isTraffic !== undefined ? raw.isTraffic : (tpl.isTraffic || false));
 
     const primaryHandle = cleanHandle(raw.tiktokHandle !== undefined ? raw.tiktokHandle : (tpl.tiktokHandle || ""));
+    const psTiktokHandle = cleanHandle(raw.psTiktokHandle !== undefined ? raw.psTiktokHandle : (tpl.psTiktokHandle || ""));
     const handleSet = new Set();
     if (primaryHandle) handleSet.add(primaryHandle);
     const rawHandles = Array.isArray(raw.tiktokHandles) ? raw.tiktokHandles : (Array.isArray(tpl.tiktokHandles) ? tpl.tiktokHandles : []);
@@ -318,6 +319,11 @@
       const ch = cleanHandle(h);
       if (ch) handleSet.add(ch);
     });
+
+    const teamEffMode = ["all", "from_date", "from_month", "range"].includes(raw.effectiveMode) ? raw.effectiveMode : "all";
+    const teamEffFrom = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.effectiveFrom || "").trim()) ? String(raw.effectiveFrom).trim() : "";
+    const teamEffTo = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.effectiveTo || "").trim()) ? String(raw.effectiveTo).trim() : "";
+    const nameHistory = Array.isArray(raw.nameHistory) ? raw.nameHistory.filter(x => x && typeof x === "object").slice(-20) : [];
 
     const trackerCode = String(
       raw.trackerCode !== undefined
@@ -379,11 +385,21 @@
 
       let handle = "";
       let subHandle = "";
+      let psHandle = "";
+      let effMode = "all";
+      let effFrom = "";
+      let effTo = "";
+      let history = [];
       if (typeof hEntry === "string") {
         handle = formatHandleAt(hEntry);
       } else if (hEntry && typeof hEntry === "object") {
         handle = formatHandleAt(hEntry.handle || hEntry.tiktokHandle || "");
         subHandle = formatHandleAt(hEntry.subHandle || "");
+        psHandle = formatHandleAt(hEntry.psHandle || "");
+        if (["all", "from_date", "from_month", "range"].includes(hEntry.effectiveMode)) effMode = hEntry.effectiveMode;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(String(hEntry.effectiveFrom || "").trim())) effFrom = String(hEntry.effectiveFrom).trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(String(hEntry.effectiveTo || "").trim())) effTo = String(hEntry.effectiveTo).trim();
+        if (Array.isArray(hEntry.history)) history = hEntry.history.filter(x => x && typeof x === "object").slice(-20);
       }
 
       members.push(upper);
@@ -391,7 +407,12 @@
       memberMeta[upper] = {
         displayName: String(explicitDisp).trim() || upper,
         ...(handle ? { handle } : {}),
-        ...(subHandle ? { subHandle } : {})
+        ...(subHandle ? { subHandle } : {}),
+        ...(psHandle ? { psHandle } : {}),
+        ...(effMode !== "all" ? { effectiveMode: effMode } : {}),
+        ...(effFrom ? { effectiveFrom: effFrom } : {}),
+        ...(effTo ? { effectiveTo: effTo } : {}),
+        ...(history.length ? { history } : {})
       };
     });
 
@@ -409,6 +430,11 @@
       trackerCode,
       tiktokHandle: primaryHandle,
       tiktokHandles: Array.from(handleSet),
+      psTiktokHandle,
+      ...(teamEffMode !== "all" ? { effectiveMode: teamEffMode } : {}),
+      ...(teamEffFrom ? { effectiveFrom: teamEffFrom } : {}),
+      ...(teamEffTo ? { effectiveTo: teamEffTo } : {}),
+      ...(nameHistory.length ? { nameHistory } : {}),
       timeline,
       kpiTarget: Number(raw.kpiTarget || tpl.kpiTarget || 0),
       kpiBasic: Number(raw.kpiBasic || tpl.kpiBasic || 0),
@@ -655,12 +681,56 @@
   function getDisplayNameMap() {
     const map = {};
     _state.groups.forEach(g => {
+      if (g.psTiktokHandle) map[g.psTiktokHandle] = g.displayName;
       if (g.tiktokHandle) map[g.tiktokHandle] = g.displayName;
       (g.tiktokHandles || []).forEach(h => {
         if (h) map[h] = g.displayName;
       });
+      if (g.memberMeta && typeof g.memberMeta === "object") {
+        Object.entries(g.memberMeta).forEach(([mUp, meta]) => {
+          const psH = cleanHandle(meta && meta.psHandle);
+          if (psH) map[psH] = `${g.displayName} • ${(meta && meta.displayName) || mUp}`;
+        });
+      }
     });
     return map;
+  }
+
+  function getPsKpiAccountsMap() {
+    const out = [];
+    _state.groups.forEach(g => {
+      if (g.psTiktokHandle) {
+        out.push({
+          type: "GROUP",
+          groupId: g.id,
+          groupName: g.displayName,
+          accountName: g.psTiktokHandle,
+          displayName: g.displayName,
+          effectiveMode: g.effectiveMode || "all",
+          effectiveFrom: g.effectiveFrom || "",
+          effectiveTo: g.effectiveTo || ""
+        });
+      }
+      g.members.forEach((mUp, mi) => {
+        const meta = (g.memberMeta && g.memberMeta[mUp]) || {};
+        const psH = cleanHandle(meta.psHandle || "");
+        if (psH) {
+          const disp = (g.displayMembers && g.displayMembers[mi]) || meta.displayName || mUp;
+          out.push({
+            type: "IDOL",
+            groupId: g.id,
+            groupName: g.displayName,
+            member: mUp,
+            accountName: psH,
+            displayName: `${g.displayName} - ${disp}`,
+            effectiveMode: meta.effectiveMode || "all",
+            effectiveFrom: meta.effectiveFrom || "",
+            effectiveTo: meta.effectiveTo || ""
+          });
+        }
+      });
+    });
+    return out;
   }
 
   function getDefaultGroupCodes() {
@@ -857,7 +927,12 @@
           member: upper,
           displayName: (g.displayMembers && g.displayMembers[idx]) || meta.displayName || formatMemberName(g, upper),
           handle: meta.handle || "",
-          subHandle: meta.subHandle || ""
+          subHandle: meta.subHandle || "",
+          psHandle: meta.psHandle || "",
+          effectiveMode: meta.effectiveMode || "all",
+          effectiveFrom: meta.effectiveFrom || "",
+          effectiveTo: meta.effectiveTo || "",
+          history: Array.isArray(meta.history) ? meta.history : []
         };
       }
     }
@@ -1090,6 +1165,7 @@
     getKnownLiveSubs,
     getDefaultBadges,
     getDisplayNameMap,
+    getPsKpiAccountsMap,
     getDefaultGroupCodes,
     getGroupVisualDefaults,
     getDailyTimelineTeams,
