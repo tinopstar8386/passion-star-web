@@ -73,7 +73,7 @@ public sealed class CloudSyncService : IDisposable
             using var resp = await _http.GetAsync(FirestoreDocUrl, linked.Token);
             if (resp.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                _backoffMs = Math.Min(90000, Math.Max(25000, _backoffMs == 0 ? 25000 : (int)(_backoffMs * 1.4)));
+                _backoffMs = Math.Min(180000, Math.Max(60000, _backoffMs == 0 ? 60000 : (int)(_backoffMs * 1.5)));
                 SetStatus(true, "LAN 0ms (Cloud tạm nghẽn 429)");
                 return false;
             }
@@ -125,7 +125,7 @@ public sealed class CloudSyncService : IDisposable
         {
             try
             {
-                var delayMs = _backoffMs > 0 ? _backoffMs : 8000;
+                var delayMs = _backoffMs > 0 ? _backoffMs : 25000;
                 await Task.Delay(delayMs, _cts.Token);
 
                 if (!_settings.AutoSyncCloud) continue;

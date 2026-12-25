@@ -2475,6 +2475,15 @@
           <span id="fbBadge" class="pill-status"><span class="pill-dot"></span><span id="fbText">Đang nối Cloud...</span></span>
           <span id="playStateBadge" class="pill-status ok">Đang chạy...</span>
           <button type="button" id="btnTogglePreviewEco" class="pill-status ok" style="cursor:pointer;border:1px solid rgba(52,211,153,0.45);" title="Bấm để bật/tắt Preview tĩnh tiết kiệm GPU trên Chrome (không ảnh hưởng màn chiếu App LED)">⚡ Preview Eco</button>
+          <button type="button" id="btnConnectLanApp" class="pill-status" style="cursor:pointer;border:1px solid rgba(56,189,248,0.45);color:#bae6fd;" title="Chuyển sang điều khiển trực tiếp App PassionLedShow qua Wi-Fi/LAN 0ms (bỏ qua lỗi hết hạn mức Firebase 429)">🔗 Nối App LAN</button>
+        </div>
+        <div id="lanConnectBox" style="display:none;margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.92);border:1px solid rgba(251,191,36,0.55);font-size:11.5px;color:#e2e8f0;">
+          <div id="lanConnectHint" style="color:#fde68a;font-weight:700;margin-bottom:6px;line-height:1.35;">⚡ Điều khiển trực tiếp App LED qua Wi-Fi/LAN 0ms (không cần Firebase):</div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="lanIpInput" type="text" placeholder="Nhập IP máy chiếu (VD: 192.168.1.50)" style="flex:1;min-width:0;padding:6px 8px;border-radius:7px;border:1px solid rgba(148,163,184,0.35);background:#0f172a;color:#f8fafc;font-size:12px;outline:none;">
+            <button type="button" id="btnGoLanApp" style="padding:6px 10px;border-radius:7px;border:none;background:#10b981;color:#022c22;font-weight:800;font-size:11.5px;cursor:pointer;white-space:nowrap;">Mở LAN 0ms →</button>
+          </div>
+          <div style="margin-top:5px;font-size:10.5px;color:#94a3b8;line-height:1.35;">Xem IP trên máy chiếu: bấm <b>F2 → 📱 QR Điện thoại</b> (chạy <b>MoCongWiFi_LAN.bat</b> 1 lần nếu chưa mở cổng 5890).</div>
         </div>
       </div>
 
@@ -3236,9 +3245,10 @@
       var LS_CFG_KEY = "ps_led_show_cfg_cache_v1";
       var LS_KPI_KEY = "ps_led_show_kpi_cache_v1";
       var REFRESH_KPI_MS = 30000;
-      var CLOUD_POLL_MS = 8000;
+      var CLOUD_POLL_MS = 30000;
       var cloudPollTimer = null;
       var cloudBackoffMs = 0;
+      var isCloudQuotaExceeded = false;
       var cloudPushDebounceTimer = null;
       var cloudRetryTimer = null;
       var cloudRetryCount = 0;
@@ -3669,6 +3679,30 @@
         }
       }
 
+      function updateLanButtonVisibility() {
+        var btn = document.getElementById("btnConnectLanApp");
+        var box = document.getElementById("lanConnectBox");
+        if (isLanServer) {
+          if (btn) btn.style.display = "none";
+          if (box) box.style.display = "none";
+          return;
+        }
+        if (btn) {
+          btn.style.display = "";
+          if (isCloudQuotaExceeded) {
+            btn.style.borderColor = "rgba(251,191,36,0.9)";
+            btn.style.background = "rgba(245,158,11,0.22)";
+            btn.style.color = "#fde68a";
+            btn.textContent = "⚡ Dùng App LAN ngay";
+          } else {
+            btn.style.borderColor = "rgba(56,189,248,0.45)";
+            btn.style.background = "";
+            btn.style.color = "#bae6fd";
+            btn.textContent = "🔗 Nối App LAN";
+          }
+        }
+      }
+
       function initLanBridgeIfAvailable() {
         if (window.location.protocol !== "http:" && window.location.protocol !== "https:") {
           pollCloudConfig();
@@ -3677,6 +3711,7 @@
         xhrJson("GET", "/api/health", null, function (info) {
           if (info && info.app === "PassionLedShow") {
             isLanServer = true;
+            updateLanButtonVisibility();
             setCloudStatus(true, "⚡ LAN 0ms + Cloud");
             xhrJson("GET", "/api/config", null, function (res) {
               if (res && res.config && typeof res.config === "object" && Object.keys(res.config).length > 0) {
@@ -3686,9 +3721,11 @@
             connectLanWebSocket();
             // Khi chạy qua App PassionLedShow, C# Cloud Bridge tự đồng bộ 2 chiều với Firestore và bắn qua WebSocket => KHÔNG cần poll Firestore trên trình duyệt nữa (giảm 95% lỗi 429)!
           } else {
+            updateLanButtonVisibility();
             pollCloudConfig();
           }
         }, function () {
+          updateLanButtonVisibility();
           pollCloudConfig();
         });
       }
@@ -3696,7 +3733,7 @@
       function scheduleNextCloudPoll() {
         clearTimeout(cloudPollTimer);
         if (isLanServer && lanWsConnected) return;
-        var baseDelay = document.hidden ? 25000 : CLOUD_POLL_MS;
+        var baseDelay = document.hidden ? 90000 : CLOUD_POLL_MS;
         var delay = cloudBackoffMs > 0 ? cloudBackoffMs : baseDelay;
         cloudPollTimer = setTimeout(pollCloudConfig, delay);
       }
@@ -3705,6 +3742,8 @@
         if (isLanServer && lanWsConnected) return;
         xhrJson("GET", FIRESTORE_DOC_URL, null, function (docJson) {
           cloudBackoffMs = 0;
+          isCloudQuotaExceeded = false;
+          updateLanButtonVisibility();
           setCloudStatus(true, "☁ Cloud Đồng bộ OK");
           var cfg = parseFirestoreDoc(docJson);
           if (cfg) acceptIncomingConfig(cfg, "cloud");
@@ -3712,8 +3751,10 @@
         }, function (err) {
           var is429 = String(err || "").indexOf("429") !== -1;
           if (is429) {
-            cloudBackoffMs = Math.min(90000, Math.max(25000, (cloudBackoffMs || 20000) * 1.4));
-            setCloudStatus(true, "Sync Cục Bộ (FB tạm nghẽn 429)");
+            isCloudQuotaExceeded = true;
+            cloudBackoffMs = Math.min(180000, Math.max(60000, (cloudBackoffMs || 60000) * 1.5));
+            setCloudStatus(false, "⚠ Cloud hết hạn mức 429 — Hãy nối App LAN");
+            updateLanButtonVisibility();
           } else {
             setCloudStatus(false, "Sync Cục Bộ (Mất mạng Cloud)");
           }
@@ -3752,24 +3793,32 @@
 
         xhrJson("PATCH", FIRESTORE_DOC_URL, { fields: fields }, function (docJson) {
           cloudBackoffMs = 0;
+          isCloudQuotaExceeded = false;
           cloudRetryCount = 0;
           pendingCloudPayload = null;
           if (docJson && docJson.updateTime) lastCloudServerTime = String(docJson.updateTime);
+          updateLanButtonVisibility();
           setCloudStatus(true, isLanServer ? "⚡ LAN 0ms + Cloud" : "☁ Cloud Đồng bộ OK");
         }, function (e) {
           var is429 = String(e || "").indexOf("429") !== -1;
           if (is429) {
-            cloudBackoffMs = 30000;
-            setCloudStatus(true, isLanServer ? "⚡ LAN 0ms (Đợi đẩy Cloud...)" : "Đang thử đẩy lại Cloud (429)...");
+            isCloudQuotaExceeded = true;
+            cloudBackoffMs = 90000;
+            updateLanButtonVisibility();
+            setCloudStatus(isLanServer ? true : false, isLanServer ? "⚡ LAN 0ms (Cloud 429)" : "⚠ Cloud hết hạn mức 429 — Hãy nối App LAN");
+            if (!isLanServer) {
+              var lanBox = document.getElementById("lanConnectBox");
+              if (lanBox && lanBox.style.display === "none") lanBox.style.display = "block";
+            }
           } else {
             setCloudStatus(false, isLanServer ? "⚡ LAN 0ms (Cloud Offline)" : "Lỗi mạng Cloud — Đang thử lại...");
           }
-          if (cloudRetryCount < 5 && pendingCloudPayload) {
+          if (cloudRetryCount < 3 && pendingCloudPayload && !is429) {
             cloudRetryCount++;
             var retryPayload = pendingCloudPayload;
             cloudRetryTimer = setTimeout(function () {
               if (pendingCloudPayload === retryPayload) flushPendingCloudPush(retryPayload);
-            }, is429 ? (4000 * cloudRetryCount) : 3000);
+            }, 3500);
           }
         });
       }
@@ -7368,8 +7417,58 @@
         var pushInfo = rebuildSlidesDom(false);
         syncPlaybackAfterSlidesChange(pushInfo, -1);
         pushShowConfig();
-        showToast("☁ Đã lưu toàn bộ cấu hình lên Firebase & bộ nhớ đệm (0ms)!");
+        if (isLanServer) {
+          showToast("⚡ Đã đồng bộ tức thì (0ms) sang màn chiếu App LED!");
+        } else if (isCloudQuotaExceeded) {
+          showToast("⚠ Firebase đang hết hạn mức 429! Bấm '⚡ Dùng App LAN ngay' để đồng bộ máy chiếu 0ms.");
+          var lb = document.getElementById("lanConnectBox");
+          if (lb) lb.style.display = "block";
+        } else {
+          showToast("☁ Đã gửi cấu hình đồng bộ lên Cloud & bộ nhớ đệm!");
+        }
       });
+
+      (function bindLanConnectControls() {
+        var btnOpen = document.getElementById("btnConnectLanApp");
+        var box = document.getElementById("lanConnectBox");
+        var ipInput = document.getElementById("lanIpInput");
+        var btnGo = document.getElementById("btnGoLanApp");
+        if (!btnOpen || !box || !ipInput || !btnGo) return;
+        try {
+          var savedIp = localStorage.getItem("ps_led_lan_ip") || "";
+          if (savedIp) ipInput.value = savedIp;
+        } catch (e) {}
+        function openLanControlUrl() {
+          var raw = (ipInput.value || "").trim();
+          if (!raw) {
+            showToast("Vui lòng nhập IP máy đang chạy App LED (xem tại F2 → QR Điện thoại)");
+            ipInput.focus();
+            return;
+          }
+          try { localStorage.setItem("ps_led_lan_ip", raw); } catch (e) {}
+          var target = raw;
+          if (!/^https?:\/\//i.test(target)) target = "http://" + target;
+          if (!/:\d+(\/|$)/.test(target.replace(/^https?:\/\//i, ""))) {
+            target = target.replace(/\/+$/, "") + ":5890";
+          }
+          if (!/\.html(\?|$)/i.test(target)) {
+            target = target.replace(/\/+$/, "") + "/led-show.html";
+          }
+          window.location.href = target;
+        }
+        btnOpen.addEventListener("click", function () {
+          var isHidden = (box.style.display === "none" || !box.style.display);
+          box.style.display = isHidden ? "block" : "none";
+          if (isHidden) {
+            ipInput.focus();
+            ipInput.select();
+          }
+        });
+        btnGo.addEventListener("click", openLanControlUrl);
+        ipInput.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") { e.preventDefault(); openLanControlUrl(); }
+        });
+      })();
 
       document.getElementById("btnJumpRanking").addEventListener("click", function () {
         var rankIdx = getValidSlides().length;
