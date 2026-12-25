@@ -271,7 +271,7 @@ public sealed class MainForm : Form
             var userDataFolder = Path.Combine(_dataDir, "webview2-profile");
             Directory.CreateDirectory(userDataFolder);
 
-            // Cờ Chromium tối ưu tối đa RAM & CPU cho máy All-in-One cấu hình thấp
+            // Cờ Chromium tối ưu tối đa VRAM, RAM & chống crash GPU (màn hình đen) cho máy All-in-One / iGPU
             var flags = new List<string>
             {
                 "--disable-background-networking",
@@ -283,6 +283,9 @@ public sealed class MainForm : Form
                 "--disable-features=Translate,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion",
                 "--disable-renderer-backgrounding",
                 "--disable-background-timer-throttling",
+                "--disable-smooth-scrolling",
+                "--disable-gpu-shader-disk-cache",
+                "--js-flags=--max-old-space-size=256",
                 "--autoplay-policy=no-user-gesture-required",
                 "--no-first-run"
             };

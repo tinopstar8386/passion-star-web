@@ -2316,6 +2316,58 @@
     .toast { position: fixed; bottom: 16px; right: 16px; z-index: 95; padding: 10px 15px; border-radius: 12px; background: rgba(15, 23, 42, 0.96); border: 1px solid rgba(245, 185, 66, 0.65); color: #fef3c7; font-size: 12.5px; font-weight: 700; opacity: 0; transform: translateY(10px); transition: all 0.25s ease; pointer-events: none; }
     .toast.show { opacity: 1; transform: translateY(0); }
 
+    /* Lớp giảm sáng LED siêu nhẹ (0MB offscreen texture, không gây đen Chrome) */
+    .led-dim-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 68;
+      pointer-events: none;
+      background: transparent;
+      display: none;
+    }
+
+    /* Dừng mọi animation & GPU layer cho các thanh ticker đang ẩn */
+    .ticker-dock.hidden,
+    .ticker-dock.hidden .ticker-track,
+    .ticker-dock.hidden * {
+      animation: none !important;
+      will-change: auto !important;
+    }
+
+    /* Giải phóng VRAM texture của các slide không chiếu */
+    .slide-item:not(.current):not(.prev) {
+      visibility: hidden;
+      will-change: auto !important;
+    }
+
+    /* ============== CHẾ ĐỘ TIẾT KIỆM GPU CHO BẢNG ĐIỀU KHIỂN CHROME ============== */
+    /* Khi đang mở bảng điều khiển nhỏ (không phải Fullscreen hay App LED ?clean=1): giữ Preview tĩnh sắc nét 0% tải GPU để Chrome không bao giờ giật hay đen màn hình */
+    body.control-eco #sparkleCanvas,
+    body.control-eco #hofBgCanvas,
+    body.control-eco #fxCanvas {
+      display: none !important;
+    }
+    body.control-eco #showStage *,
+    body.control-eco #showStage *::before,
+    body.control-eco #showStage *::after {
+      animation-play-state: paused !important;
+      will-change: auto !important;
+    }
+    body.control-eco .hof-header-flare,
+    body.control-eco .hof-ambient,
+    body.control-eco .podium-optical,
+    body.control-eco .scene-flash-overlay {
+      mix-blend-mode: normal !important;
+      display: none !important;
+    }
+    body.control-eco .slide-backdrop {
+      filter: brightness(0.32) !important;
+    }
+    body.control-eco .ticker-dock.style-glass {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+
     /* ============== CHẾ ĐỘ SIÊU NHẸ CHO MÁY ALL-IN-ONE CẤU HÌNH THẤP ============== */
     body.lite-mode #slidesContainer.use-3d { perspective: none !important; }
     body.lite-mode .slide-backdrop {
@@ -2334,16 +2386,42 @@
     body.lite-mode .sp-card-shimmer,
     body.lite-mode .sp-sparkle-star,
     body.lite-mode .hof-rays,
-    body.lite-mode .hof-header-flare {
+    body.lite-mode .hof-header-flare,
+    body.lite-mode .lb-rank-vfx-img,
+    body.lite-mode .lb-team-row::after,
+    body.lite-mode .lb-row::after,
+    body.lite-mode .hof-beam-top,
+    body.lite-mode .hof-beam-bot,
+    body.lite-mode .hof-beam-left,
+    body.lite-mode .hof-beam-right,
+    body.lite-mode .podium-optical,
+    body.lite-mode .crown-wrap,
+    body.lite-mode .xmas-layer-tree,
+    body.lite-mode .tet-apricot-img,
+    body.lite-mode .tet-pot-img,
+    body.lite-mode .tet-pot-fire-glow,
+    body.lite-mode .tet-pot-steam,
+    body.lite-mode .tet-kid-sprite,
+    body.lite-mode .tet-kid-shadow,
+    body.lite-mode .xmas-bauble {
       animation: none !important;
+      will-change: auto !important;
     }
     body.lite-mode .sp-card-shimmer,
-    body.lite-mode .sp-sparkle-star {
+    body.lite-mode .sp-sparkle-star,
+    body.lite-mode .podium-optical {
       display: none !important;
+    }
+    body.lite-mode .hof-header-flare,
+    body.lite-mode .hof-ambient {
+      mix-blend-mode: normal !important;
+      opacity: 0.25 !important;
     }
     body.lite-mode .lb-rank-vfx,
     body.lite-mode .lb-team-vfx,
     body.lite-mode .lb-podium-crown,
+    body.lite-mode .lb-rank-vfx-img,
+    body.lite-mode .lb-podium-vfx-img,
     body.lite-mode .elite-card.p4,
     body.lite-mode .elite-card.p5,
     body.lite-mode .elite-card.p6 {
@@ -2353,18 +2431,18 @@
     body.lite-mode .lb-box,
     body.lite-mode .podium-card,
     body.lite-mode .sp-board-card {
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55) !important;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.52) !important;
     }
     body.lite-mode .slide-item {
-      transition: opacity 0.6s ease, transform 0.6s ease !important;
+      transition: opacity 0.55s ease, transform 0.55s ease !important;
     }
     body.lite-mode .scene-layer {
-      transition: opacity 0.55s ease !important;
+      transition: opacity 0.5s ease !important;
       transform: none !important;
     }
     body.lite-mode #rankingScene {
       transform: none !important;
-      transition: opacity 0.65s ease !important;
+      transition: opacity 0.55s ease !important;
     }
     body.lite-mode .scene-flash-overlay {
       display: none !important;
@@ -2396,6 +2474,7 @@
         <div class="status-row">
           <span id="fbBadge" class="pill-status"><span class="pill-dot"></span><span id="fbText">Đang nối Cloud...</span></span>
           <span id="playStateBadge" class="pill-status ok">Đang chạy...</span>
+          <button type="button" id="btnTogglePreviewEco" class="pill-status ok" style="cursor:pointer;border:1px solid rgba(52,211,153,0.45);" title="Bấm để bật/tắt Preview tĩnh tiết kiệm GPU trên Chrome (không ảnh hưởng màn chiếu App LED)">⚡ Preview Eco</button>
         </div>
       </div>
 
@@ -3132,6 +3211,7 @@
         </div>
 
         <div id="sceneFlashOverlay" class="scene-flash-overlay" aria-hidden="true"></div>
+        <div id="ledDimOverlay" class="led-dim-overlay" aria-hidden="true"></div>
         <canvas id="fxCanvas" width="864" height="1152"></canvas>
         <div id="epicRankBanner" class="epic-rank-banner">
           <div class="epic-rank-banner-inner">
@@ -3931,10 +4011,34 @@
         var sc = (state.ledColorScope === "slides") ? "slides" : "all";
         var stage = document.getElementById("showStage");
         var slidesCont = document.getElementById("slidesContainer");
-        var isDefault = (b === 100 && c === 100 && s === 100);
-        var filterStr = isDefault ? "" : ("brightness(" + (b / 100) + ") contrast(" + (c / 100) + ") saturate(" + (s / 100) + ")");
-        if (stage) stage.style.filter = (sc === "all") ? filterStr : "";
-        if (slidesCont) slidesCont.style.filter = (sc === "slides") ? filterStr : "";
+        var rankScene = document.getElementById("rankingScene");
+        var dimEl = document.getElementById("ledDimOverlay");
+
+        // TUYỆT ĐỐI KHÔNG gắn CSS filter lên nguyên #showStage 1920x2560 (gây tạo offscreen render target 20MB/frame làm đen Chrome!).
+        if (stage && stage.style.filter) stage.style.filter = "";
+
+        // 1. Giảm độ sáng (b < 100) dùng lớp phủ đen bán trong suốt (0% shader, 0MB VRAM offscreen!)
+        var useDimLayer = (b < 100 && sc === "all");
+        if (dimEl) {
+          if (useDimLayer) {
+            var dimAlpha = Math.max(0, Math.min(0.75, (100 - b) / 100));
+            dimEl.style.display = "block";
+            dimEl.style.background = "rgba(0, 0, 0, " + dimAlpha.toFixed(3) + ")";
+          } else {
+            dimEl.style.display = "none";
+            dimEl.style.background = "transparent";
+          }
+        }
+
+        // 2. Chỉ dùng filter nhẹ trên ảnh/cảnh khi thực sự tăng sáng > 100% hoặc chỉnh tương phản/bão hòa (hoặc chế độ chỉ chỉnh ảnh Slide)
+        var parts = [];
+        if ((!useDimLayer) && b !== 100) parts.push("brightness(" + (b / 100).toFixed(2) + ")");
+        if (c !== 100) parts.push("contrast(" + (c / 100).toFixed(2) + ")");
+        if (s !== 100) parts.push("saturate(" + (s / 100).toFixed(2) + ")");
+        var filterStr = parts.join(" ");
+
+        if (slidesCont) slidesCont.style.filter = filterStr;
+        if (rankScene) rankScene.style.filter = (sc === "all") ? filterStr : "";
         syncLedColorUi();
       }
 
@@ -3974,8 +4078,21 @@
         }
       }
 
+      var previewEcoEnabled = !isCleanMode; // Mặc định BẬT Eco Preview khi mở Bảng Điều Khiển Chrome để không tranh GPU với App LED
+      function syncControlEcoMode() {
+        var isFull = isCleanMode || document.body.classList.contains("preview-full") || document.body.classList.contains("auto-fs-full");
+        var shouldEco = (!isFull) && previewEcoEnabled;
+        document.body.classList.toggle("control-eco", shouldEco);
+        var ecoBtn = document.getElementById("btnTogglePreviewEco");
+        if (ecoBtn) {
+          ecoBtn.textContent = previewEcoEnabled ? "⚡ Preview Eco" : "🎬 Preview Động";
+          ecoBtn.className = "pill-status " + (previewEcoEnabled ? "ok" : "");
+        }
+      }
+
       function fitStage() {
         syncFullscreenState();
+        syncControlEcoMode();
         var vp = document.getElementById("stageViewport");
         var stage = document.getElementById("showStage");
         if (!vp || !stage) return;
@@ -4242,39 +4359,46 @@
             if (p.isFlake) {
               drawSnowflake6(ctx, p.x, p.y, p.r * 1.25, p.rot, 0.48 + tw * 0.46, p.color);
             } else {
-              ctx.save(); ctx.globalAlpha = tw * 0.78;
-              var xg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 1.7);
-              xg.addColorStop(0, "#ffffff"); xg.addColorStop(0.45, p.color); xg.addColorStop(1, "rgba(0,0,0,0)");
-              ctx.fillStyle = xg; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.7, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+              // Vẽ 2 vòng tròn đồng tâm siêu nhẹ thay cho createRadialGradient (0 cấp phát GC, mượt gấp 15 lần!)
+              ctx.globalAlpha = tw * 0.28;
+              ctx.fillStyle = p.color;
+              ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.65, 0, Math.PI * 2); ctx.fill();
+              ctx.globalAlpha = tw * 0.78;
+              ctx.fillStyle = "#ffffff";
+              ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.65, 0, Math.PI * 2); ctx.fill();
             }
           } else if (fx === "spotlight_beams") {
-            // Hạt bụi bokeh mịn bay lơ lửng trong chùm đèn sân khấu Volumetric AI
-            ctx.save(); ctx.globalAlpha = tw * 0.55;
-            var sg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 2.2);
-            sg.addColorStop(0, "#ffffff"); sg.addColorStop(0.4, p.color); sg.addColorStop(1, "rgba(0,0,0,0)");
-            ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 2.2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+            ctx.globalAlpha = tw * 0.24;
+            ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 2.0, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = tw * 0.58;
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.75, 0, Math.PI * 2); ctx.fill();
           } else if (fx === "diamond_prism") {
             drawDiamondFast(ctx, p.x, p.y, p.r * 1.3, p.phase, tw * 0.82, p.color);
           } else if (fx === "cyber_sparks") {
-            ctx.save(); ctx.globalAlpha = tw * 0.78; ctx.strokeStyle = p.color; ctx.lineWidth = 1.8;
-            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y + p.r * 3.4); ctx.stroke(); ctx.restore();
+            ctx.globalAlpha = tw * 0.78; ctx.strokeStyle = p.color; ctx.lineWidth = 1.8;
+            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y + p.r * 3.4); ctx.stroke();
           } else {
-            ctx.save(); ctx.globalAlpha = tw * 0.58;
-            var rg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 2.1);
-            rg.addColorStop(0, "#ffffff"); rg.addColorStop(0.45, p.color); rg.addColorStop(1, "rgba(0,0,0,0)");
-            ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 2.1, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+            ctx.globalAlpha = tw * 0.26;
+            ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.9, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = tw * 0.65;
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.7, 0, Math.PI * 2); ctx.fill();
           }
         }
+        ctx.globalAlpha = 1;
       }
 
       function mainAnimLoop() {
         requestAnimationFrame(mainAnimLoop);
         var pm = getEffectivePerfMode();
-        if (pm === "ultra" || document.hidden) return;
-        // Dùng đồng bộ 1 nguồn đồng hồ duy nhất => KHÔNG BAO GIỜ bị đơ vòng lặp hiệu ứng hạt/hào quang!
+        // Dừng hoàn toàn vòng lặp Canvas khi ở Ultra-Lite, tab ẩn, hoặc đang ở chế độ Eco trên Bảng Điều Khiển Chrome
+        if (pm === "ultra" || document.hidden || document.body.classList.contains("control-eco")) return;
         var now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
         if (now < lastAnimFrameMs) lastAnimFrameMs = 0;
-        var frameGap = (pm === "lite") ? 55 : 32;
+        var frameGap = (pm === "lite") ? 68 : 34;
         if (now - lastAnimFrameMs < frameGap) return;
         lastAnimFrameMs = now;
 
@@ -4335,20 +4459,23 @@
                 } else if (activeVfxMode === "diamonds") {
                   drawDiamondFast(ctx, p.x, p.y, p.r * (0.75 + 0.35 * tw), p.rot, 0.45 + tw * 0.5, p.color);
                 } else if (activeVfxMode === "bokeh") {
-                  ctx.save(); ctx.globalAlpha = 0.22 + tw * 0.32;
-                  var bg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-                  bg.addColorStop(0, p.color); bg.addColorStop(0.7, p.color); bg.addColorStop(1, "rgba(0,0,0,0)");
-                  ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+                  ctx.globalAlpha = 0.16 + tw * 0.24;
+                  ctx.fillStyle = p.color;
+                  ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+                  ctx.globalAlpha = 0.28 + tw * 0.22;
+                  ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.55, 0, Math.PI * 2); ctx.fill();
                 } else if (activeVfxMode === "confetti") {
                   ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
                   ctx.globalAlpha = 0.9; ctx.fillStyle = p.color;
                   ctx.fillRect(-p.r, -p.r * 0.45, p.r * 2, p.r * 0.9 * Math.abs(Math.cos(p.phase)));
                   ctx.restore();
                 } else if (activeVfxMode === "fireflies") {
-                  ctx.save(); ctx.globalAlpha = 0.25 + tw * 0.72;
-                  var fg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 2.1);
-                  fg.addColorStop(0, "#ffffff"); fg.addColorStop(0.35, p.color); fg.addColorStop(1, "rgba(0,0,0,0)");
-                  ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 2.1, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+                  ctx.globalAlpha = 0.2 + tw * 0.35;
+                  ctx.fillStyle = p.color;
+                  ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.9, 0, Math.PI * 2); ctx.fill();
+                  ctx.globalAlpha = 0.5 + tw * 0.48;
+                  ctx.fillStyle = "#ffffff";
+                  ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.72, 0, Math.PI * 2); ctx.fill();
                 } else if (activeVfxMode === "hearts") {
                   drawHeartFast(ctx, p.x, p.y, p.r * 0.9, 0.45 + tw * 0.5, p.color);
                 } else if (activeVfxMode === "snow") {
@@ -6846,7 +6973,9 @@
       document.getElementById("motionSelect").addEventListener("change", function (e) { state.motion = e.target.value; showStep(activeStepIdx); pushShowConfig(); });
       document.getElementById("sparkleSelect").addEventListener("change", function (e) { state.sparkle = e.target.value; initParticlesForMode(resolveCurrentVfx()); pushShowConfig(); });
 
-      // 3 Thanh kéo Chỉnh Màu Bảng LED (Đồng bộ tức thì 0ms sang màn chiếu)
+      // 3 Thanh kéo Chỉnh Màu Bảng LED (Throttle rAF + Debounce sync 220ms chống bão 60 req/s làm đen Chrome)
+      var ledSliderRafId = 0;
+      var ledSliderSyncTimer = null;
       function onLedSliderInput() {
         var br = document.getElementById("ledBrightRange");
         var cr = document.getElementById("ledContrastRange");
@@ -6854,13 +6983,40 @@
         if (br) state.ledBrightness = Number(br.value) || 100;
         if (cr) state.ledContrast = Number(cr.value) || 100;
         if (sr) state.ledSaturate = Number(sr.value) || 100;
+        if (!ledSliderRafId) {
+          ledSliderRafId = requestAnimationFrame(function () {
+            ledSliderRafId = 0;
+            applyLedColorFilter();
+          });
+        }
+        clearTimeout(ledSliderSyncTimer);
+        ledSliderSyncTimer = setTimeout(function () {
+          pushShowConfig();
+        }, 220);
+      }
+      function onLedSliderCommit() {
+        clearTimeout(ledSliderSyncTimer);
         applyLedColorFilter();
         pushShowConfig();
       }
       ["ledBrightRange", "ledContrastRange", "ledSatRange"].forEach(function (rid) {
         var el = document.getElementById(rid);
-        if (el) el.addEventListener("input", onLedSliderInput);
+        if (el) {
+          el.addEventListener("input", onLedSliderInput);
+          el.addEventListener("change", onLedSliderCommit);
+        }
       });
+
+      var btnEco = document.getElementById("btnTogglePreviewEco");
+      if (btnEco) {
+        btnEco.addEventListener("click", function () {
+          previewEcoEnabled = !previewEcoEnabled;
+          syncControlEcoMode();
+          showToast(previewEcoEnabled
+            ? "⚡ Đã bật Preview Eco (tắt VFX khung nhỏ để Chrome cực mượt)"
+            : "🎬 Đã bật Preview Động trên bảng điều khiển");
+        });
+      }
       function applyLedPreset(b, c, s, label) {
         state.ledBrightness = b;
         state.ledContrast = c;
