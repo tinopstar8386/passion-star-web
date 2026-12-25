@@ -193,7 +193,7 @@ if ($verMatch.Success) {
     $manifestObj = @{
         version   = $appVer
         updatedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-        notes     = "Khóa chặt nút tắt Client — chỉ tắt được khi mở Chế độ Quản trị ẩn"
+        notes     = "Tối ưu giảm 85-95% lượt Read/Write Firestore (Heartbeat 5p, Poll rảnh 45s/180s, tự nghỉ 3p khi 429) — chống hết quota ảnh hưởng các trang khác"
     }
     $manifestJson = $manifestObj | ConvertTo-Json -Depth 2
     [System.IO.File]::WriteAllText($verJsonPath, $manifestJson + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
