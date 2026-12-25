@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-  <script src="shared/roster-config.js"></script>
+  <script src="shared/roster-config.js?v=20261225"></script>
   <style>
     :root {
       --bg: #f4f6fb;
@@ -1498,7 +1498,11 @@
 
       if (idx >= 0 && draftGroups[idx]) {
         const g = draftGroups[idx];
-        const handles = Array.from(new Set([tiktokHandle, ...(g.tiktokHandles || [])].filter(Boolean)));
+        const prevPrimary = window.PSRoster.cleanHandle(g.tiktokHandle || "");
+        const restHandles = (g.tiktokHandles || [])
+          .map(h => window.PSRoster.cleanHandle(h))
+          .filter(h => h && h !== prevPrimary && h !== tiktokHandle);
+        const handles = tiktokHandle ? [tiktokHandle, ...restHandles] : [];
         draftGroups[idx] = window.PSRoster.normalizeGroup({
           ...g,
           name: displayName.toUpperCase(),
@@ -2152,10 +2156,12 @@
 
               if (matched) {
                 claimedDocIds.add(matched.id);
-                const oldSubs = [matched.subHandle, ...(Array.isArray(matched.subHandles) ? matched.subHandles : [])].filter(Boolean);
-                const mainHandle = window.PSRoster.formatHandleAt(matched.handle || teamHandles[0] || "");
-                const mergedSubs = collectMergedSubs(mainHandle, oldSubs, teamHandles.map(h => "@" + h));
+                // Quyền tối cao từ Roster Manager: ưu tiên handle mới của Team trên Roster Manager trước handle cũ của Tracker
+                const mainHandle = window.PSRoster.formatHandleAt(teamHandles[0] || matched.handle || "");
+                const extraTeamSubs = teamHandles.slice(1).map(h => "@" + h);
+                const mergedSubs = collectMergedSubs(mainHandle, [], extraTeamSubs);
                 const nextName = `${g.displayName} (Kênh Nhóm)`;
+                const nextUrl = mainHandle ? `https://www.tiktok.com/${mainHandle}` : (matched.url || "");
                 const prevGrp = String(matched.groupName || "").trim();
                 const nextHistory = (matched.groupHistory && typeof matched.groupHistory === "object") ? { ...matched.groupHistory } : {};
                 if (prevGrp && prevGrp.toUpperCase() !== g.displayName.toUpperCase() && Object.keys(nextHistory).length > 0) {
@@ -2164,7 +2170,8 @@
                 const changed =
                   matched.groupName !== g.displayName ||
                   matched.name !== nextName ||
-                  matched.handle !== mainHandle ||
+                  window.PSRoster.cleanHandle(matched.handle) !== window.PSRoster.cleanHandle(mainHandle) ||
+                  String(matched.url || "") !== nextUrl ||
                   JSON.stringify(Array.isArray(matched.subHandles) ? matched.subHandles : []) !== JSON.stringify(mergedSubs);
 
                 if (changed && mainHandle) {
@@ -2175,7 +2182,7 @@
                     handle: mainHandle,
                     subHandle: mergedSubs[0] || "",
                     subHandles: mergedSubs,
-                    url: matched.url || `https://www.tiktok.com/${mainHandle}`,
+                    url: nextUrl,
                     groupHistory: nextHistory
                   });
                   updatedCount++;
@@ -2294,8 +2301,8 @@
 
               if (task.matchedDoc) {
                 const ex = task.matchedDoc;
-                const oldSubs = [ex.subHandle, ...(Array.isArray(ex.subHandles) ? ex.subHandles : [])].filter(Boolean);
-                const mergedSubs = collectMergedSubs(task.handle, oldSubs, task.subHandle ? [task.subHandle] : []);
+                // Quyền tối cao từ Roster Manager: đồng bộ đúng handle chính & handle phụ từ Roster Manager (không để handle cũ bị giữ lại)
+                const mergedSubs = collectMergedSubs(task.handle, [], task.subHandle ? [task.subHandle] : []);
                 const nextName = `${task.group.displayName} - ${task.disp}`;
                 const nextUrl = `https://www.tiktok.com/${task.handle}`;
                 const prevGrp = String(ex.groupName || "").trim();
@@ -2309,6 +2316,8 @@
                   String(ex.idolName || "").trim() !== task.disp ||
                   String(ex.name || "").trim() !== nextName ||
                   window.PSRoster.cleanHandle(ex.handle) !== task.cleanH ||
+                  String(ex.subHandle || "") !== (mergedSubs[0] || "") ||
+                  String(ex.url || "") !== nextUrl ||
                   JSON.stringify(Array.isArray(ex.subHandles) ? ex.subHandles : []) !== JSON.stringify(mergedSubs);
 
                 if (changed) {

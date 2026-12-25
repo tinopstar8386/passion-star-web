@@ -1398,6 +1398,9 @@
             state.sheetCounts = counts;
             state.lastSyncedAt = Date.now();
 
+            // Áp quyền tối cao từ Roster Manager (system_config/idol_roster) cho Team & TikTok ID của các Idol hoạt động
+            applyRosterAuthorityToAccounts();
+
             if (res && Array.isArray(res.devices) && res.devices.length > 0) {
                 const devSet = new Set([...res.devices, ...DEFAULT_DEVICES]);
                 state.configDevices = Array.from(devSet);
@@ -5172,12 +5175,48 @@
         obs.observe(document.body, { childList: true, subtree: true });
     }
 
+    function applyRosterAuthorityToAccounts() {
+        if (!window.PSRoster || !Array.isArray(state.accounts) || !state.accounts.length) return;
+        state.accounts.forEach((acc) => {
+            const sheetNorm = removeVietnameseTones(acc._sheet || '');
+            // Riêng Acc Idol mới & Acc Idol Retire giữ nguyên theo bảng gốc
+            if (sheetNorm.includes('acc idol')) return;
+
+            const found = typeof window.PSRoster.findMember === 'function' ? window.PSRoster.findMember(acc.tenIdol) : null;
+            if (found && found.group) {
+                acc.team = found.group.displayName || found.group.name || acc.team;
+                const rosterHandle = String(found.handle || '').trim().replace(/^@+/, '');
+                if (rosterHandle) {
+                    acc.tiktokId = rosterHandle;
+                }
+            } else if (typeof window.PSRoster.resolveGroup === 'function') {
+                const grp = window.PSRoster.resolveGroup(acc.team);
+                if (grp && grp.displayName) {
+                    acc.team = grp.displayName;
+                }
+            }
+
+            acc._search = removeVietnameseTones(
+                [acc._sheet, acc.team, acc.tenIdol, acc.tiktokId, acc.email, acc.daiLi, (acc._devices || []).join(' ')].join(' ')
+            );
+        });
+    }
+
     // API công khai tối giản (chỉ callback đồng bộ roster, không lộ token hay dữ liệu nhạy cảm)
     window.VaultApp = {
         onRosterSynced() {
             if (vaultSessionToken) {
+                applyRosterAuthorityToAccounts();
                 renderFilterButtons();
                 renderDataRegion();
+                if (state.inspectedId) {
+                    const acc = state.accounts.find((a) => a._id === state.inspectedId);
+                    if (acc && !isInspectorDirty()) {
+                        state.inspectedDraftTiktokId = String(acc.tiktokId || '').trim().replace(/^@+/, '');
+                        state.inspectedOriginalTiktokId = state.inspectedDraftTiktokId;
+                        renderInspectorContent();
+                    }
+                }
             }
         }
     };

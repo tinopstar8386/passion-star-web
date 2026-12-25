@@ -333,11 +333,10 @@
       room: String(tlRaw.room || (isTraffic ? "2" : "G")).trim()
     };
 
-    const rawMemberHandles = {
-      ...(tpl.memberHandles || {}),
-      ...(raw.memberHandles && typeof raw.memberHandles === "object" ? raw.memberHandles : {})
-    };
+    const tplMemberHandles = (tpl.memberHandles && typeof tpl.memberHandles === "object") ? tpl.memberHandles : {};
+    const explicitMemberHandles = (raw.memberHandles && typeof raw.memberHandles === "object") ? raw.memberHandles : {};
     const rawMemberMeta = (raw.memberMeta && typeof raw.memberMeta === "object") ? raw.memberMeta : {};
+    const hasExplicitMetaMap = Boolean(raw.memberMeta && typeof raw.memberMeta === "object");
     const rawDisplayMembers = Array.isArray(raw.displayMembers) ? raw.displayMembers : [];
     const rawMembers = Array.isArray(raw.members) ? raw.members : [];
 
@@ -355,15 +354,29 @@
       if (!mk || seenMembers.has(mk)) return;
       seenMembers.add(mk);
 
+      const hasOwnMeta = Object.prototype.hasOwnProperty.call(rawMemberMeta, upper);
+      const hasExplicitHandle = Object.prototype.hasOwnProperty.call(explicitMemberHandles, upper);
+
       const explicitDisp =
         (typeof m === "object" && m && m.displayName) ||
-        (rawMemberMeta[upper] && rawMemberMeta[upper].displayName) ||
+        (hasOwnMeta && rawMemberMeta[upper] && rawMemberMeta[upper].displayName) ||
         (rawDisplayMembers[mi] && normKey(rawDisplayMembers[mi]) === mk ? rawDisplayMembers[mi] : "") ||
         (trimmed !== upper ? trimmed : "") ||
         (tpl.members || []).find(tm => normKey(tm) === mk) ||
         titleCaseFallback(trimmed);
 
-      const hEntry = rawMemberHandles[upper] || rawMemberMeta[upper] || (typeof m === "object" && m ? m : null);
+      // Quyền ưu tiên SSOT: memberMeta (dữ liệu từ Roster Manager / Cloud) > raw.memberHandles > object m > tpl.memberHandles (chỉ dùng khi khởi tạo mặc định chưa có memberMeta)
+      let hEntry = null;
+      if (hasOwnMeta) {
+        hEntry = rawMemberMeta[upper];
+      } else if (hasExplicitHandle) {
+        hEntry = explicitMemberHandles[upper];
+      } else if (typeof m === "object" && m && (m.handle || m.tiktokHandle || m.subHandle)) {
+        hEntry = m;
+      } else if (!hasExplicitMetaMap) {
+        hEntry = tplMemberHandles[upper] || null;
+      }
+
       let handle = "";
       let subHandle = "";
       if (typeof hEntry === "string") {
@@ -699,9 +712,7 @@
       GROUP_PRESETS[g.displayName] = { icon: g.emoji || "⭐", color: g.color || "#6366f1" };
       DEFAULT_GROUP_CODES[g.displayName] = g.trackerCode || (normKey(g.name) + "88");
 
-      const grpHandle = g.tiktokHandles && g.tiktokHandles.length > 1
-        ? formatHandleAt(g.tiktokHandles[1])
-        : formatHandleAt(g.tiktokHandle || g.id);
+      const grpHandle = formatHandleAt(g.tiktokHandle || (g.tiktokHandles && g.tiktokHandles[0]) || g.id);
 
       RAW_GROUPS.push({
         id: "grp_" + g.id,
@@ -840,10 +851,13 @@
       const idx = g.members.findIndex(m => normKey(m) === mk);
       if (idx >= 0) {
         const upper = g.members[idx];
+        const meta = (g.memberMeta && g.memberMeta[upper]) || {};
         return {
           group: g,
           member: upper,
-          displayName: (g.displayMembers && g.displayMembers[idx]) || formatMemberName(g, upper)
+          displayName: (g.displayMembers && g.displayMembers[idx]) || meta.displayName || formatMemberName(g, upper),
+          handle: meta.handle || "",
+          subHandle: meta.subHandle || ""
         };
       }
     }
