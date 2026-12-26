@@ -1026,15 +1026,33 @@
             </div>
         </section>
 
-        <!-- ===================== BƯỚC 3: BẢNG LINK NHẠC & BACKGROUND (GIỐNG Y HỆT GOOGLE SHEET) ===================== -->
+        <!-- ===================== BƯỚC 3: TẠO KHUNG COPY GOOGLE SHEETS + GẮN LINK CỐ ĐỊNH MC ===================== -->
         <section class="step-panel" id="stepPanel-3">
+            <!-- KHỐI 1: GẮN LINK GOOGLE SHEET VÀO TRANG CỐ ĐỊNH CHO MC & BẤM BACKGROUND -->
+            <div class="card" style="margin-bottom:14px; border:1.5px solid color-mix(in srgb, var(--accent) 45%, var(--border)); background: linear-gradient(135deg, var(--accent-soft), rgba(239, 68, 68, 0.06));">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+                    <div>
+                        <h2 class="card-title">🎬 Gắn Link Google Sheet → Trang Cố Định Cho MC &amp; Bấm Background</h2>
+                        <p class="card-subtitle" id="mcLinkStatusSub">Sau khi Copy khung dán ra Google Sheets, chỉ cần dán link Sheet vào đây → Trang cố định <b>mc-music.html</b> tự cập nhật nút bấm YouTube / Background cho MC &amp; Kỹ thuật!</p>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <a href="mc-music.html" target="_blank" class="btn btn-primary">▶ Mở Trang MC (mc-music.html)</a>
+                        <button type="button" class="btn" onclick="copyFixedMcMusicUrl()">🔗 Copy Link Cố Định MC</button>
+                    </div>
+                </div>
+                <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                    <input type="text" id="mcGoogleSheetUrlInput" style="flex:1; min-width:260px;" placeholder="Dán link Google Sheet (VD: https://docs.google.com/spreadsheets/d/.../edit?gid=...)" oninput="saveHubStateLocal()">
+                    <button type="button" class="btn btn-success" id="btnBindMcSheet" onclick="bindGoogleSheetToMcPage()">☁️ Lưu &amp; Gắn Vào Trang MC</button>
+                </div>
+            </div>
+
+            <!-- KHỐI 2: COPY KHUNG MẪU SANG GOOGLE SHEETS (LIÊN KẾT ROSTER MANAGER) -->
             <div class="sync-banner">
                 <div class="sync-banner-left">
-                    <strong>🎵 Bảng Quản Lý Link Nhạc &amp; Link Background (Liên Kết Roster Manager)</strong>
-                    <span id="musicStatusSub">Tự động lấy danh sách thành viên từng nhóm từ Roster Manager • Dance Teachers ở đầu bảng • Round 1 Group • Solo Round 2, 3, 4</span>
+                    <strong>📋 Bước Tạo Khung Nhanh: Copy Bảng Mẫu Dán Thẳng Vào Google Sheets</strong>
+                    <span id="musicStatusSub">Tự động lấy danh sách thành viên từ Roster Manager • Dance Teachers ở đầu bảng • Round 1 Group • Solo Round 2, 3, 4</span>
                 </div>
                 <div class="sync-actions">
-                    <button type="button" class="btn btn-success" id="btnSaveMusicCloud" onclick="saveMusicSheetToCloud(true)">☁️ Lưu Link Lên Cloud</button>
                     <button type="button" class="btn btn-primary" id="btnCopyMusicGS" onclick="copyMusicForGoogleSheets()">📋 Copy Dán Google Sheets</button>
                     <button type="button" class="btn btn-amber" id="btnExportMusicXlsx" onclick="exportMusicExcelXlsx()">📊 Xuất Excel (.xlsx)</button>
                     <button type="button" class="btn" id="btnExportMusicImg" onclick="exportMusicImage()">📸 Xuất Ảnh HD</button>
@@ -1063,10 +1081,7 @@
             <div class="music-meta-strip">
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                     <span class="roster-pill" id="musicRosterSummary">👥 Đang tải Roster Manager...</span>
-                    <span class="roster-pill" id="musicProgressPill">🎵 Đã điền: 0 / 0 ô link</span>
-                </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="btn btn-sm" onclick="clearAllMusicLinksConfirm()">🧹 Xóa trắng link (giữ cấu trúc)</button>
+                    <span class="roster-pill" id="musicProgressPill" style="display:none;"></span>
                 </div>
             </div>
 
@@ -1324,6 +1339,7 @@
             title: "LINK NHẠC CÔNG HỘI 27/12",
             showDanceTeachers: true,
             soloRounds: ["ROUND 2", "ROUND 3", "ROUND 4"],
+            googleSheetUrl: "https://docs.google.com/spreadsheets/d/1K1FBchGuTEMj3SuWcf4YsJ73tozwSfy2Of1crfMTEzA/edit?gid=1609900874#gid=1609900874",
             customMembers: {},
             links: {}
         };
@@ -2550,6 +2566,57 @@
             if (tEl) tEl.value = musicSheetConfig.title || buildDefaultMusicTitle(currentPlan.eventDateIso);
             const rEl = document.getElementById("musicSoloRoundsInput");
             if (rEl) rEl.value = (musicSheetConfig.soloRounds || ["ROUND 2", "ROUND 3", "ROUND 4"]).join(", ");
+            const uEl = document.getElementById("mcGoogleSheetUrlInput");
+            if (uEl) uEl.value = musicSheetConfig.googleSheetUrl || "https://docs.google.com/spreadsheets/d/1K1FBchGuTEMj3SuWcf4YsJ73tozwSfy2Of1crfMTEzA/edit?gid=1609900874#gid=1609900874";
+        }
+
+        async function bindGoogleSheetToMcPage() {
+            const inputEl = document.getElementById("mcGoogleSheetUrlInput");
+            const url = (inputEl?.value || "").trim();
+            if (!/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/.test(url)) {
+                showToast("❌ Vui lòng dán đúng đường dẫn Google Sheet!", "error");
+                return;
+            }
+            musicSheetConfig.googleSheetUrl = url;
+            saveHubStateLocal();
+
+            const btn = document.getElementById("btnBindMcSheet");
+            const oldTxt = btn.textContent;
+            btn.disabled = true; btn.textContent = "⏳ Đang gắn...";
+            try {
+                const nowIso = new Date().toISOString();
+                localStorage.setItem("ps_mc_music_board_cfg_v1", JSON.stringify({ sheetUrl: url, updatedAt: nowIso }));
+                if (window.db && window.fs) {
+                    await window.fs.setDoc(window.fs.doc(window.db, "system_config", "guild_music_board"), {
+                        sheetUrl: url,
+                        planId: currentPlan.id || "plan-default",
+                        title: musicSheetConfig.title || buildDefaultMusicTitle(currentPlan.eventDateIso),
+                        updatedAt: nowIso,
+                        updatedFrom: "guild-event-hub"
+                    }, { merge: true });
+                    await saveCurrentPlanToCloud(false);
+                }
+                const t = new Date(nowIso);
+                const hhmmss = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}`;
+                document.getElementById("mcLinkStatusSub").innerHTML = `✅ Đã gắn Google Sheet vào trang cố định <b>mc-music.html</b> lúc ${hhmmss} — mọi máy MC &amp; Kỹ thuật sẽ tự cập nhật!`;
+                document.getElementById("stepBtn-3").classList.add("done");
+                showToast("✅ Đã gắn Google Sheet vào trang cố định mc-music.html!", "success", 3000);
+            } catch (err) {
+                console.error(err);
+                showToast("❌ Lỗi lưu Cloud (đã lưu trên máy).", "error");
+            } finally {
+                btn.disabled = false; btn.textContent = oldTxt;
+            }
+        }
+
+        async function copyFixedMcMusicUrl() {
+            const fixedUrl = new URL("mc-music.html", window.location.href).href;
+            try {
+                await navigator.clipboard.writeText(fixedUrl);
+                showToast(`🔗 Đã copy link cố định MC: ${fixedUrl}`, "success", 2800);
+            } catch (_) {
+                showToast("Link cố định: " + fixedUrl, "info", 3500);
+            }
         }
 
         function normKeySafe(str) {
@@ -2879,14 +2946,13 @@
         async function loadMusicSheetFromCloud() {
             if (!window.db || !window.fs) return;
             try {
-                const snap = await window.fs.getDoc(window.fs.doc(window.db, "system_config", "guild_music_links"));
-                if (snap.exists()) {
-                    const data = snap.data();
-                    if (data && data.musicSheetConfig && Object.keys(data.musicSheetConfig.links || {}).length > 0 && Object.keys(musicSheetConfig.links || {}).length === 0) {
-                        musicSheetConfig = Object.assign({}, musicSheetConfig, data.musicSheetConfig);
-                        syncMusicControlsUI();
-                        initAllDropdowns();
-                        renderMusicSheet();
+                const boardSnap = await window.fs.getDoc(window.fs.doc(window.db, "system_config", "guild_music_board"));
+                if (boardSnap.exists()) {
+                    const bData = boardSnap.data();
+                    if (bData && bData.sheetUrl) {
+                        musicSheetConfig.googleSheetUrl = bData.sheetUrl;
+                        const uEl = document.getElementById("mcGoogleSheetUrlInput");
+                        if (uEl) uEl.value = bData.sheetUrl;
                     }
                 }
             } catch (_) {}
@@ -3185,6 +3251,8 @@
         }
 
         function saveHubStateLocal() {
+            const uEl = document.getElementById("mcGoogleSheetUrlInput");
+            if (uEl && uEl.value.trim()) musicSheetConfig.googleSheetUrl = uEl.value.trim();
             try {
                 localStorage.setItem(LS_HUB_STATE, JSON.stringify({ currentPlan, timelineConfig, musicSheetConfig }));
             } catch (_) {}
