@@ -771,6 +771,11 @@ function extractUrlFromText_(text) {
   return m ? m[0].replace(/[),.;]+$/, "") : "";
 }
 
+function extractUrlFromFormula_(formula) {
+  var m = String(formula || "").match(/HYPERLINK\\s*\\(\\s*"([^"]+)"/i);
+  return m ? m[1].trim() : "";
+}
+
 function doGet(e) {
   try {
     var p = (e && e.parameter) ? e.parameter : {};
@@ -782,13 +787,16 @@ function doGet(e) {
     var range = sheet.getDataRange();
     var values = range.getDisplayValues();
     var richVals = range.getRichTextValues();
+    var formulas = range.getFormulas();
     var rows = [];
 
     for (var r = 0; r < values.length; r++) {
       var rowOut = [];
       for (var c = 0; c < values[r].length; c++) {
         var txt = String(values[r][c] || "").trim();
-        var url = extractFirstRichLink_(richVals[r] && richVals[r][c]) || extractUrlFromText_(txt);
+        var url = extractFirstRichLink_(richVals[r] && richVals[r][c])
+          || extractUrlFromFormula_(formulas[r] && formulas[r][c])
+          || extractUrlFromText_(txt);
         rowOut.push({ text: txt, url: url });
       }
       rows.push(rowOut);

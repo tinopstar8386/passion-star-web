@@ -17,12 +17,68 @@ function parseSheetUrlParams(rawUrl, qSheetId, qGid) {
 
 function decodeHtmlEntities(str) {
   return String(str || "")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      try { return String.fromCodePoint(parseInt(hex, 16)); } catch (_) { return _; }
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      try { return String.fromCodePoint(parseInt(dec, 10)); } catch (_) { return _; }
+    })
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&apos;|&#39;/g, "'")
     .replace(/&nbsp;/g, " ");
+}
+
+function normLabelKey(str) {
+  return String(str || "").replace(/\s+/g, " ").trim();
+}
+
+async function fetchHtmlViewLinkMap(sheetId, gid) {
+  const linkByText = new Map();
+  const linkByNorm = new Map();
+  try {
+    const htmlUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/htmlview/sheet?headers=false&gid=${encodeURIComponent(gid)}&_ts=${Date.now()}`;
+    const hRes = await fetch(htmlUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
+    if (!hRes.ok) return { linkByText, linkByNorm };
+    const html = await hRes.text();
+    const trMatches = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || [];
+    const anchorRegex = /<a\s+[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    for (const tr of trMatches) {
+      let m;
+      while ((m = anchorRegex.exec(tr)) !== null) {
+        const href = unwrapGoogleRedirect(decodeHtmlEntities(m[1]));
+        const label = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, "")).trim();
+        if (href && label) {
+          if (!linkByText.has(label)) linkByText.set(label, href);
+          const nk = normLabelKey(label);
+          if (nk && !linkByNorm.has(nk)) linkByNorm.set(nk, href);
+        }
+      }
+    }
+  } catch (_) {}
+  return { linkByText, linkByNorm };
+}
+
+function enrichGridWithHtmlLinks(grid, linkMaps) {
+  if (!linkMaps || (!linkMaps.linkByText.size && !linkMaps.linkByNorm.size)) return grid;
+  grid.forEach(row => {
+    row.forEach(cell => {
+      if (!cell.url && cell.text) {
+        const exact = linkMaps.linkByText.get(cell.text);
+        if (exact) {
+          cell.url = exact;
+        } else {
+          const nk = normLabelKey(cell.text);
+          if (nk && linkMaps.linkByNorm.has(nk)) {
+            cell.url = linkMaps.linkByNorm.get(nk);
+          }
+        }
+      }
+    });
+  });
+  return grid;
 }
 
 function unwrapGoogleRedirect(href) {
@@ -89,10 +145,15 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    // 0. Ưu tiên đọc trực tiếp qua Apps Script Web App (Zero-Cache, dữ liệu mới nhất tức thì 1-2s)
+    // 0. Ưu tiên đọc trực tiếp qua Apps Script Web App (Zero-Cache, tức thì 1-2s)
+    //    chạy song song với htmlview để bổ sung đầy đủ URL ẩn của YouTube Smart Chip & =HYPERLINK()
     if (scriptUrl) {
-      const liveRows = await fetchViaAppsScript(scriptUrl, sheetId, gid);
+      const [liveRows, linkMaps] = await Promise.all([
+        fetchViaAppsScript(scriptUrl, sheetId, gid),
+        fetchHtmlViewLinkMap(sheetId, gid)
+      ]);
       if (liveRows) {
+        enrichGridWithHtmlLinks(liveRows, linkMaps);
         return res.status(200).json({
           ok: true,
           source: "apps-script",
@@ -104,9 +165,12 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // 1. Fallback: Lấy dữ liệu bảng chuẩn qua gviz/tq
+    // 1. Fallback: Lấy dữ liệu bảng chuẩn qua gviz/tq song song với htmlview
     const gvizUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&gid=${encodeURIComponent(gid)}&_ts=${Date.now()}`;
-    const gvizRes = await fetch(gvizUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const [gvizRes, linkMaps] = await Promise.all([
+      fetch(gvizUrl, { headers: { "User-Agent": "Mozilla/5.0" } }),
+      fetchHtmlViewLinkMap(sheetId, gid)
+    ]);
     if (!gvizRes.ok) {
       return res.status(gvizRes.status).json({
         ok: false,
@@ -132,36 +196,8 @@ module.exports = async function handler(req, res) {
       });
     });
 
-    // 2. Bổ sung hyperlink ẩn (trường hợp dùng Ctrl+K gán link vào chữ) bằng htmlview
-    try {
-      const htmlUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/htmlview/sheet?headers=false&gid=${encodeURIComponent(gid)}`;
-      const hRes = await fetch(htmlUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
-      if (hRes.ok) {
-        const html = await hRes.text();
-        const trMatches = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || [];
-        const linkByText = new Map();
-        const anchorRegex = /<a\s+[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-        for (const tr of trMatches) {
-          let m;
-          while ((m = anchorRegex.exec(tr)) !== null) {
-            const href = unwrapGoogleRedirect(decodeHtmlEntities(m[1]));
-            const label = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, "")).trim();
-            if (href && label && !linkByText.has(label)) {
-              linkByText.set(label, href);
-            }
-          }
-        }
-        if (linkByText.size > 0) {
-          grid.forEach(row => {
-            row.forEach(cell => {
-              if (!cell.url && cell.text && linkByText.has(cell.text)) {
-                cell.url = linkByText.get(cell.text);
-              }
-            });
-          });
-        }
-      }
-    } catch (_) {}
+    // 2. Bổ sung hyperlink ẩn (YouTube Smart Chip, Ctrl+K, =HYPERLINK) bằng htmlview
+    enrichGridWithHtmlLinks(grid, linkMaps);
 
     return res.status(200).json({
       ok: true,
