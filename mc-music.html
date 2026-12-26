@@ -148,6 +148,70 @@
         /* === MAIN === */
         .wrap { max-width: 1420px; margin: 14px auto 48px; padding: 0 18px; }
 
+        /* === PROGRESS DASHBOARD === */
+        .dash-grid {
+            display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px;
+            margin-bottom: 14px;
+        }
+        .dash-card {
+            background: var(--bg-surface); border: 1.5px solid var(--border);
+            border-radius: var(--radius); padding: 14px 16px;
+            box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 10px;
+        }
+        .dash-card.warn {
+            border-color: rgba(245, 158, 11, 0.55);
+            background: linear-gradient(135deg, var(--bg-surface), rgba(245, 158, 11, 0.06));
+        }
+        .dash-card.ok {
+            border-color: rgba(16, 185, 129, 0.5);
+            background: linear-gradient(135deg, var(--bg-surface), rgba(16, 185, 129, 0.06));
+        }
+        .dash-head {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        }
+        .dash-title { font-size: 13.5px; font-weight: 900; display: flex; align-items: center; gap: 7px; }
+        .dash-badge {
+            font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px;
+            background: var(--bg-subtle); border: 1px solid var(--border); color: var(--text-secondary);
+        }
+        .dash-badge.warn { background: rgba(239, 68, 68, 0.14); color: #ef4444; border-color: rgba(239, 68, 68, 0.35); }
+        .dash-badge.ok { background: rgba(16, 185, 129, 0.15); color: #10b981; border-color: rgba(16, 185, 129, 0.35); }
+        .missing-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+        .missing-chip {
+            padding: 5px 10px; border-radius: 8px;
+            background: rgba(239, 68, 68, 0.12); color: #ef4444;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            font-family: inherit; font-size: 12px; font-weight: 800; cursor: pointer;
+            transition: all 0.14s ease;
+        }
+        .missing-chip:hover { background: #ef4444; color: #fff; }
+        .solo-stat-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+        .solo-stat-item {
+            padding: 9px 11px; border-radius: 10px;
+            background: var(--bg-subtle); border: 1px solid var(--border);
+            cursor: pointer; transition: border-color 0.15s ease; text-align: left;
+            font-family: inherit; color: var(--text-main);
+        }
+        .solo-stat-item:hover { border-color: var(--accent); }
+        .solo-stat-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+        .solo-stat-name { font-size: 11.5px; font-weight: 800; color: var(--text-secondary); }
+        .solo-stat-num { font-size: 12.5px; font-weight: 900; color: var(--text-main); }
+        .solo-bar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
+        .solo-bar-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.25s ease; }
+        .dash-details { margin-top: 2px; }
+        .dash-details summary {
+            cursor: pointer; font-size: 11.5px; font-weight: 700; color: var(--text-muted);
+            user-select: none;
+        }
+        .dash-details-body {
+            margin-top: 8px; font-size: 12px; color: var(--text-secondary);
+            line-height: 1.55; max-height: 120px; overflow-y: auto;
+            padding: 8px 10px; border-radius: 8px; background: var(--bg-subtle); border: 1px solid var(--border);
+        }
+        @media (max-width: 960px) {
+            .dash-grid { grid-template-columns: 1fr; }
+        }
+
         /* === CONTROL DECK === */
         .deck {
             background: var(--bg-surface); border: 1px solid var(--border);
@@ -430,12 +494,14 @@
         </div>
         <div class="top-actions">
             <button type="button" class="btn btn-primary" id="btnRefreshSheet" onclick="loadCurrentSheet(true)">🔄 Làm mới</button>
-            <button type="button" class="btn" onclick="resetDoneMarks()" title="Xóa toàn bộ dấu đã diễn">↺ Reset đã diễn</button>
             <button type="button" class="btn" id="themeBtn" onclick="toggleTheme()" title="Đổi giao diện Sáng/Tối">☀️</button>
         </div>
     </header>
 
     <main class="wrap">
+        <!-- DASHBOARD THEO DÕI TIẾN ĐỘ ĐIỀN LINK NHẠC -->
+        <section class="dash-grid" id="musicDashboard" style="display:none;"></section>
+
         <!-- BẢNG ĐIỀU KHIỂN LỌC NHANH -->
         <section class="deck">
             <div class="deck-row">
@@ -850,6 +916,7 @@
                 document.getElementById("stageSub").textContent =
                     `${parsedSheet.subtitle ? parsedSheet.subtitle + " • " : ""}${parsedSheet.teams.length} nhóm • ${totalMembers} Idol • Cập nhật lúc ${hhmmss}`;
 
+                renderDashboard();
                 renderRoundTabs();
                 renderTeamPills();
                 renderStageBoard();
@@ -870,6 +937,140 @@
                 if (showNotify) showToast("❌ Lỗi đọc Google Sheet!", "error");
             } finally {
                 btn.disabled = false; btn.textContent = oldTxt;
+            }
+        }
+
+        function renderDashboard() {
+            const host = document.getElementById("musicDashboard");
+            if (!host || !parsedSheet) {
+                if (host) host.style.display = "none";
+                return;
+            }
+            host.style.display = "grid";
+
+            // 1. Round 1 + Dance Teachers (BẮT BUỘC — có cảnh báo ai chưa điền đủ)
+            const r1Required = [];
+            if (parsedSheet.danceTeachers) {
+                r1Required.push({
+                    label: parsedSheet.danceTeachers.name,
+                    filled: Boolean(parsedSheet.danceTeachers.music?.url),
+                    action: "dt"
+                });
+            }
+            parsedSheet.teams.forEach(t => {
+                r1Required.push({
+                    label: t.name,
+                    filled: Boolean(t.r1Music?.url),
+                    action: `team:${t.name}`
+                });
+            });
+
+            const r1Filled = r1Required.filter(x => x.filled).length;
+            const r1Missing = r1Required.filter(x => !x.filled);
+            const isAllR1Ok = r1Missing.length === 0;
+
+            const r1Html = `
+                <div class="dash-card ${isAllR1Ok ? 'ok' : 'warn'}">
+                    <div class="dash-head">
+                        <div class="dash-title">
+                            <span>${isAllR1Ok ? '✅' : '⚠️'} Tiến Độ ${escapeHtml(parsedSheet.r1Label)}${parsedSheet.danceTeachers ? ' &amp; Dance Teachers' : ''}</span>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <span class="dash-badge ${isAllR1Ok ? 'ok' : 'warn'}">
+                                ${isAllR1Ok ? `Đủ ${r1Filled}/${r1Required.length}` : `Thiếu ${r1Missing.length}/${r1Required.length}`}
+                            </span>
+                            ${!isAllR1Ok ? `<button type="button" class="btn btn-sm" onclick="copyMissingR1List()">📋 Copy nhắc nhóm thiếu</button>` : ''}
+                        </div>
+                    </div>
+                    ${isAllR1Ok
+                        ? `<div style="font-size:12.5px; font-weight:700; color:#10b981;">Tất cả nhóm và Dance Teachers đã điền đủ link nhạc Round 1!</div>`
+                        : `
+                            <div style="font-size:12px; font-weight:700; color:var(--text-muted);">Chưa điền link nhạc Round 1 (bấm để lọc nhanh):</div>
+                            <div class="missing-chips">
+                                ${r1Missing.map(m => `<button type="button" class="missing-chip" onclick="jumpToMissingR1('${escapeHtml(m.action)}')">✕ ${escapeHtml(m.label)}</button>`).join("")}
+                            </div>
+                        `
+                    }
+                </div>
+            `;
+
+            // 2. Round 2, 3, 4 Solo (HIỆN DASHBOARD THỐNG KÊ — KHÔNG CẢNH BÁO ĐỎ)
+            const allMembers = [];
+            parsedSheet.teams.forEach(t => {
+                t.members.forEach(m => allMembers.push({ team: t.name, member: m }));
+            });
+            const totalMembers = allMembers.length;
+
+            const soloStats = parsedSheet.soloCols.map((sc, idx) => {
+                const filledList = allMembers.filter(x => Boolean(x.member.rounds[idx]?.music?.url));
+                const pct = totalMembers > 0 ? Math.round((filledList.length / totalMembers) * 100) : 0;
+                return { idx, label: sc.label, filled: filledList.length, total: totalMembers, pct, filledList };
+            });
+
+            const soloDetailsHtml = soloStats.map(st => {
+                const names = st.filledList.map(x => `${x.member.name} (${x.team})`).join(", ");
+                return `<div style="margin-bottom:4px;"><b>${escapeHtml(st.label)} (${st.filled}/${st.total}):</b> ${names ? escapeHtml(names) : '<span style="color:var(--text-muted);">Chưa có Idol điền</span>'}</div>`;
+            }).join("");
+
+            const soloHtml = `
+                <div class="dash-card">
+                    <div class="dash-head">
+                        <div class="dash-title"><span>📊 Thống Kê Link Solo (Tham khảo)</span></div>
+                        <span class="dash-badge">${totalMembers} Idol</span>
+                    </div>
+                    <div class="solo-stat-list">
+                        ${soloStats.map(st => `
+                            <button type="button" class="solo-stat-item" onclick="setRoundFilter('solo_${st.idx}')" title="Bấm để lọc sang ${escapeHtml(st.label)}">
+                                <div class="solo-stat-top">
+                                    <span class="solo-stat-name">${escapeHtml(st.label)}</span>
+                                    <span class="solo-stat-num">${st.filled}/${st.total}</span>
+                                </div>
+                                <div class="solo-bar"><div class="solo-bar-fill" style="width:${st.pct}%;"></div></div>
+                            </button>
+                        `).join("")}
+                    </div>
+                    <details class="dash-details">
+                        <summary>👀 Xem danh sách Idol đã điền link Solo</summary>
+                        <div class="dash-details-body">${soloDetailsHtml}</div>
+                    </details>
+                </div>
+            `;
+
+            host.innerHTML = r1Html + soloHtml;
+        }
+
+        function jumpToMissingR1(action) {
+            if (action === "dt") {
+                activeTeam = "all";
+                activeRound = "dt";
+            } else if (action.startsWith("team:")) {
+                activeTeam = action.slice(5);
+                activeRound = "r1";
+            }
+            renderRoundTabs();
+            renderTeamPills();
+            renderStageBoard();
+        }
+
+        async function copyMissingR1List() {
+            if (!parsedSheet) return;
+            const missing = [];
+            if (parsedSheet.danceTeachers && !parsedSheet.danceTeachers.music?.url) {
+                missing.push(parsedSheet.danceTeachers.name);
+            }
+            parsedSheet.teams.forEach(t => {
+                if (!t.r1Music?.url) missing.push(t.name);
+            });
+            if (!missing.length) {
+                showToast("✅ Đã điền đủ Round 1 rồi!", "success");
+                return;
+            }
+            const text = `⚠️ Nhắc bổ sung LINK NHẠC ${parsedSheet.r1Label} (${parsedSheet.title}):\n` + missing.map((n, i) => `${i + 1}. ${n}`).join("\n");
+            try {
+                await navigator.clipboard.writeText(text);
+                showToast("📋 Đã copy danh sách chưa điền Round 1!", "success");
+            } catch (_) {
+                showToast("Không copy được danh sách!", "error");
             }
         }
 
@@ -984,7 +1185,6 @@
                 const dt = parsedSheet.danceTeachers;
                 if (!q || dt.name.toLowerCase().includes(q) || "dance teacher".includes(q)) {
                     const key = "cue__dt";
-                    const isDone = Boolean(doneMarks[key]);
                     const isPlaying = lastPlayedKey === key;
                     html += `
                         <section class="stage-section">
@@ -996,17 +1196,15 @@
                                 <span class="sec-sub">Link cố định đầu tiên</span>
                             </div>
                             <div class="stage-body">
-                                <div class="cue-card ${isDone ? 'is-done' : ''} ${isPlaying ? 'is-playing' : ''}" data-cue="${key}">
+                                <div class="cue-card ${isPlaying ? 'is-playing' : ''}" data-cue="${key}">
                                     <div class="cue-top">
                                         <div class="cue-name-wrap">
                                             <span class="cue-idx">★</span>
                                             <span class="cue-name">${escapeHtml(dt.name)}</span>
                                         </div>
-                                        <button type="button" class="done-check ${isDone ? 'checked' : ''}" onclick="toggleDoneMark('${key}')">${isDone ? '✅ Đã diễn' : '○ Đánh dấu'}</button>
                                     </div>
                                     <div class="cue-btns">
                                         ${buildLaunchButtonHtml("music", dt.music, key)}
-                                        ${buildLaunchButtonHtml("bg", dt.bg, key)}
                                     </div>
                                 </div>
                             </div>
@@ -1034,20 +1232,17 @@
                                 <div class="cue-grid">
                                     ${matchedTeams.map((t, idx) => {
                                         const key = `cue__r1__${normKey(t.name)}`;
-                                        const isDone = Boolean(doneMarks[key]);
                                         const isPlaying = lastPlayedKey === key;
                                         return `
-                                            <div class="cue-card ${isDone ? 'is-done' : ''} ${isPlaying ? 'is-playing' : ''}">
+                                            <div class="cue-card ${isPlaying ? 'is-playing' : ''}">
                                                 <div class="cue-top">
                                                     <div class="cue-name-wrap">
                                                         <span class="cue-idx">${idx + 1}</span>
                                                         <span class="cue-name">${escapeHtml(t.name)}</span>
                                                     </div>
-                                                    <button type="button" class="done-check ${isDone ? 'checked' : ''}" onclick="toggleDoneMark('${key}')">${isDone ? '✅ Đã diễn' : '○ Xong'}</button>
                                                 </div>
                                                 <div class="cue-btns">
                                                     ${buildLaunchButtonHtml("music", t.r1Music, key)}
-                                                    ${buildLaunchButtonHtml("bg", t.r1Bg, key)}
                                                 </div>
                                             </div>
                                         `;
@@ -1072,20 +1267,17 @@
                     let groupBlockHtml = "";
                     if (activeRound === "all") {
                         const r1Key = `cue__r1__${normKey(team.name)}`;
-                        const r1Done = Boolean(doneMarks[r1Key]);
                         const r1Play = lastPlayedKey === r1Key;
                         groupBlockHtml = `
-                            <div class="cue-card ${r1Done ? 'is-done' : ''} ${r1Play ? 'is-playing' : ''}" style="margin-bottom:12px; border-color: color-mix(in srgb, ${color} 45%, var(--border));">
+                            <div class="cue-card ${r1Play ? 'is-playing' : ''}" style="margin-bottom:12px; border-color: color-mix(in srgb, ${color} 45%, var(--border));">
                                 <div class="cue-top">
                                     <div class="cue-name-wrap">
                                         <span class="cue-round-badge">👥 ${escapeHtml(parsedSheet.r1Label)}</span>
                                         <span class="cue-name">${escapeHtml(team.name)} (NHÓM)</span>
                                     </div>
-                                    <button type="button" class="done-check ${r1Done ? 'checked' : ''}" onclick="toggleDoneMark('${r1Key}')">${r1Done ? '✅ Đã diễn' : '○ Đánh dấu'}</button>
                                 </div>
-                                <div class="cue-btns" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap:8px;">
+                                <div class="cue-btns">
                                     ${buildLaunchButtonHtml("music", team.r1Music, r1Key)}
-                                    ${buildLaunchButtonHtml("bg", team.r1Bg, r1Key)}
                                 </div>
                             </div>
                         `;
@@ -1099,21 +1291,18 @@
                                 ${visibleMembers.map((m, mIdx) => {
                                     const rd = m.rounds[soloIdx] || { music: {}, bg: {} };
                                     const key = `cue__solo_${soloIdx}__${normKey(team.name)}__${normKey(m.name)}`;
-                                    const isDone = Boolean(doneMarks[key]);
                                     const isPlaying = lastPlayedKey === key;
                                     return `
-                                        <div class="cue-card ${isDone ? 'is-done' : ''} ${isPlaying ? 'is-playing' : ''}">
+                                        <div class="cue-card ${isPlaying ? 'is-playing' : ''}">
                                             <div class="cue-top">
                                                 <div class="cue-name-wrap">
                                                     <span class="cue-idx">${mIdx + 1}</span>
                                                     <span class="cue-name">${escapeHtml(m.name)}</span>
                                                     <span class="cue-round-badge">${escapeHtml(sc.label)}</span>
                                                 </div>
-                                                <button type="button" class="done-check ${isDone ? 'checked' : ''}" onclick="toggleDoneMark('${key}')">${isDone ? '✅ Đã diễn' : '○ Xong'}</button>
                                             </div>
                                             <div class="cue-btns">
                                                 ${buildLaunchButtonHtml("music", rd.music, key)}
-                                                ${buildLaunchButtonHtml("bg", rd.bg, key)}
                                             </div>
                                         </div>
                                     `;
@@ -1126,15 +1315,13 @@
                             <div style="display:flex; flex-direction:column; gap:10px;">
                                 ${visibleMembers.map((m, mIdx) => {
                                     const mKey = `cue__member__${normKey(team.name)}__${normKey(m.name)}`;
-                                    const isDone = Boolean(doneMarks[mKey]);
                                     return `
-                                        <div class="cue-card ${isDone ? 'is-done' : ''}">
+                                        <div class="cue-card">
                                             <div class="cue-top">
                                                 <div class="cue-name-wrap">
                                                     <span class="cue-idx">${mIdx + 1}</span>
                                                     <span class="cue-name">${escapeHtml(m.name)}</span>
                                                 </div>
-                                                <button type="button" class="done-check ${isDone ? 'checked' : ''}" onclick="toggleDoneMark('${mKey}')">${isDone ? '✅ Đã xong' : '○ Đánh dấu'}</button>
                                             </div>
                                             <div class="solo-round-strip">
                                                 ${parsedSheet.soloCols.map((sc, rIdx) => {
