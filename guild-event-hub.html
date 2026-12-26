@@ -1,0 +1,2392 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Guild Event Hub">
+    <meta name="theme-color" content="#0f172a">
+    <title>Guild Event Hub — Tự Động Hóa Kế Hoạch Thi Đấu | Passion Star</title>
+
+    <script src="./animate-kit/firebase-meter.js"></script>
+    <script src="./animate-kit/off-cloud-v2.js"></script>
+    <script src="./shared/roster-config.js"></script>
+
+    <link rel="icon" href="./icon/timeline.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap&subset=vietnamese" rel="stylesheet">
+
+    <!-- Xuất ảnh / PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <!-- Đọc file PDF & DOCX trực tiếp trên trình duyệt -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+
+    <!-- Firebase Firestore (dùng chung project passionstar-2014d với timeline.html) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+        import {
+            initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
+            collection, getDocs, getDoc, doc, setDoc, deleteDoc, query, orderBy, limit
+        } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyAORs3ad5xDKZoGzqR_feTDamgL0gk3bPA",
+            authDomain: "passionstar-2014d.firebaseapp.com",
+            projectId: "passionstar-2014d",
+            storageBucket: "passionstar-2014d.firebasestorage.app",
+            messagingSenderId: "1079694484883",
+            appId: "1:1079694484883:web:1d0d02f58723895cfef466"
+        };
+        const app = initializeApp(firebaseConfig);
+        window.db = window.PSOffCloudV2
+            ? window.PSOffCloudV2.initFirestoreDb(app, { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager })
+            : getFirestore(app);
+        window.fs = { collection, getDocs, getDoc, doc, setDoc, deleteDoc, query, orderBy, limit };
+        window.dispatchEvent(new CustomEvent('ps-firebase-ready'));
+    </script>
+
+    <style>
+        :root {
+            --bg-page: #f1f5f9;
+            --bg-surface: #ffffff;
+            --bg-subtle: #f8fafc;
+            --bg-input: #ffffff;
+            --bg-hover: #eef2ff;
+            --border: #e2e8f0;
+            --border-strong: #cbd5e1;
+            --text-main: #0f172a;
+            --text-secondary: #334155;
+            --text-muted: #64748b;
+            --accent: #4f46e5;
+            --accent-hover: #4338ca;
+            --accent-soft: rgba(79, 70, 229, 0.1);
+            --cyan: #0284c7;
+            --red: #ef4444;
+            --amber: #f59e0b;
+            --green: #10b981;
+            --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+            --shadow-md: 0 8px 24px -4px rgba(15, 23, 42, 0.08);
+            --shadow-lg: 0 20px 44px -8px rgba(15, 23, 42, 0.18);
+            --radius: 14px;
+            --radius-sm: 10px;
+            --frame-header: #0f172a;
+            --frame-border: #0f172a;
+        }
+
+        html[data-theme="dark"] {
+            --bg-page: #0b1120;
+            --bg-surface: #111827;
+            --bg-subtle: #1e293b;
+            --bg-input: #0f172a;
+            --bg-hover: rgba(99, 102, 241, 0.14);
+            --border: #263348;
+            --border-strong: #334155;
+            --text-main: #f8fafc;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent: #6366f1;
+            --accent-hover: #818cf8;
+            --accent-soft: rgba(99, 102, 241, 0.18);
+            --cyan: #38bdf8;
+            --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+            --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+            --shadow-lg: 0 24px 48px rgba(0, 0, 0, 0.65);
+            --frame-header: #020617;
+            --frame-border: #475569;
+        }
+
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-page);
+            color: var(--text-main);
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* === TOP NAVBAR === */
+        .topbar {
+            position: sticky; top: 0; z-index: 900;
+            background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border-bottom: 1px solid var(--border);
+            padding: 10px 20px;
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            flex-wrap: wrap;
+        }
+        .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .btn-back {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 8px 12px; border-radius: 10px;
+            background: var(--bg-subtle); border: 1px solid var(--border);
+            color: var(--text-main); font-size: 13px; font-weight: 700;
+            text-decoration: none; transition: all 0.18s ease;
+        }
+        .btn-back:hover { border-color: var(--accent); color: var(--accent); }
+        .brand-title { display: flex; flex-direction: column; }
+        .brand-title h1 { margin: 0; font-size: 16px; font-weight: 900; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; }
+        .brand-title span { font-size: 11px; color: var(--text-muted); font-weight: 600; }
+        .pill-badge {
+            font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+            background: var(--accent-soft); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+        }
+
+        .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .cloud-chip {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
+            background: rgba(16, 185, 129, 0.12); color: #059669;
+            border: 1px solid rgba(16, 185, 129, 0.25);
+        }
+        html[data-theme="dark"] .cloud-chip { color: #34d399; }
+        .cloud-dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; }
+
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+            padding: 9px 14px; border-radius: var(--radius-sm);
+            font-family: inherit; font-size: 13px; font-weight: 700;
+            border: 1px solid var(--border); background: var(--bg-surface); color: var(--text-main);
+            cursor: pointer; transition: all 0.18s ease; text-decoration: none; white-space: nowrap;
+        }
+        .btn:hover { border-color: var(--accent); background: var(--bg-hover); }
+        .btn:active { transform: scale(0.98); }
+        .btn-primary {
+            background: var(--accent); color: #ffffff; border-color: var(--accent);
+            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
+        }
+        .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+        .btn-success {
+            background: #059669; color: #ffffff; border-color: #059669;
+            box-shadow: 0 4px 12px rgba(5, 150, 105, 0.28);
+        }
+        .btn-success:hover { background: #047857; border-color: #047857; color: #ffffff; }
+        .btn-amber { background: #d97706; color: #ffffff; border-color: #d97706; }
+        .btn-amber:hover { background: #b45309; color: #ffffff; }
+        .btn-danger { color: #ef4444; border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.06); }
+        .btn-danger:hover { background: #ef4444; color: #fff; border-color: #ef4444; }
+        .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+        .btn-icon { padding: 8px 10px; }
+
+        /* === WORKFLOW STEPPER === */
+        .stepper-bar {
+            max-width: 1460px; margin: 16px auto 0; padding: 0 20px;
+        }
+        .stepper-track {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+            background: var(--bg-surface); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 8px; box-shadow: var(--shadow-sm);
+        }
+        .step-tab {
+            display: flex; align-items: center; gap: 12px;
+            padding: 12px 14px; border-radius: 10px; border: 1.5px solid transparent;
+            background: transparent; color: var(--text-secondary);
+            cursor: pointer; text-align: left; font-family: inherit; transition: all 0.2s ease;
+        }
+        .step-tab:hover { background: var(--bg-subtle); }
+        .step-tab.active {
+            background: var(--accent-soft); border-color: var(--accent); color: var(--text-main);
+        }
+        .step-num {
+            width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 13px; font-weight: 900;
+            background: var(--bg-subtle); border: 1px solid var(--border); color: var(--text-muted);
+        }
+        .step-tab.active .step-num { background: var(--accent); color: #fff; border-color: var(--accent); }
+        .step-tab.done .step-num { background: #10b981; color: #fff; border-color: #10b981; }
+        .step-meta { min-width: 0; }
+        .step-meta strong { display: block; font-size: 13.5px; font-weight: 800; color: var(--text-main); }
+        .step-meta small { display: block; font-size: 11.5px; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* === MAIN CONTAINER === */
+        .main-wrap {
+            max-width: 1460px; margin: 16px auto 40px; padding: 0 20px;
+        }
+        .step-panel { display: none; }
+        .step-panel.active { display: block; }
+
+        .card {
+            background: var(--bg-surface); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow-sm);
+        }
+        .card-header {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+            flex-wrap: wrap;
+        }
+        .card-title { margin: 0; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+        .card-subtitle { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); font-weight: 500; }
+
+        /* === DROPZONE === */
+        .upload-grid { display: grid; grid-template-columns: 380px 1fr; gap: 18px; align-items: start; }
+        .dropzone {
+            border: 2px dashed var(--border-strong); border-radius: var(--radius);
+            background: var(--bg-subtle); padding: 26px 18px; text-align: center;
+            cursor: pointer; transition: all 0.2s ease; position: relative;
+        }
+        .dropzone:hover, .dropzone.dragover {
+            border-color: var(--accent); background: var(--accent-soft);
+        }
+        .dropzone-icon {
+            width: 48px; height: 48px; margin: 0 auto 10px; border-radius: 14px;
+            background: var(--bg-surface); border: 1px solid var(--border);
+            display: flex; align-items: center; justify-content: center; font-size: 22px;
+            box-shadow: var(--shadow-sm);
+        }
+        .dropzone h3 { margin: 0 0 4px; font-size: 14px; font-weight: 800; }
+        .dropzone p { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+        .file-tags { display: flex; justify-content: center; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+        .file-tag {
+            font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+            background: var(--bg-surface); border: 1px solid var(--border); color: var(--text-secondary);
+        }
+
+        /* === FORMS === */
+        .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .form-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+        .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+        .field:last-child { margin-bottom: 0; }
+        .field label { font-size: 12px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+        .field label small { font-weight: 600; color: var(--text-muted); font-size: 11px; }
+        input[type="text"], input[type="number"], textarea {
+            width: 100%; padding: 9px 12px; border-radius: var(--radius-sm);
+            border: 1.5px solid var(--border); background: var(--bg-input); color: var(--text-main);
+            font-family: inherit; font-size: 13px; font-weight: 600; outline: none;
+            transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        }
+        input[type="text"]:focus, input[type="number"]:focus, textarea:focus {
+            border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+        }
+        textarea { resize: vertical; line-height: 1.5; }
+
+        /* === TOGGLE SWITCH === */
+        .toggle-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            padding: 10px 12px; border-radius: var(--radius-sm);
+            background: var(--bg-subtle); border: 1px solid var(--border); margin-bottom: 12px;
+        }
+        .toggle-info strong { display: block; font-size: 12.5px; font-weight: 800; }
+        .toggle-info small { display: block; font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+        .switch {
+            position: relative; width: 42px; height: 24px; flex-shrink: 0;
+            border-radius: 999px; background: var(--border-strong); border: none;
+            cursor: pointer; transition: background 0.2s ease; padding: 0;
+        }
+        .switch::after {
+            content: ''; position: absolute; top: 3px; left: 3px;
+            width: 18px; height: 18px; border-radius: 50%; background: #fff;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: transform 0.2s ease;
+        }
+        .switch.on { background: var(--accent); }
+        .switch.on::after { transform: translateX(18px); }
+
+        /* === CUSTOM DROPDOWN POPOVER (TUÂN THỦ AGENTS.MD - KHÔNG DÙNG <select>) === */
+        .ps-dd { position: relative; width: 100%; }
+        .ps-dd-trigger {
+            width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            padding: 9px 12px; border-radius: var(--radius-sm);
+            border: 1.5px solid var(--border); background: var(--bg-input); color: var(--text-main);
+            font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+            transition: all 0.18s ease; text-align: left;
+        }
+        .ps-dd-trigger:hover { border-color: var(--accent); }
+        .ps-dd.open .ps-dd-trigger { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+        .ps-dd-val { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ps-dd-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+        .ps-dd-arrow { font-size: 10px; color: var(--text-muted); transition: transform 0.2s ease; flex-shrink: 0; }
+        .ps-dd.open .ps-dd-arrow { transform: rotate(180deg); color: var(--accent); }
+        .ps-dd-menu {
+            position: absolute; top: calc(100% + 6px); left: 0; right: 0; min-width: 220px;
+            background: var(--bg-surface); border: 1.5px solid var(--border-strong);
+            border-radius: 12px; box-shadow: var(--shadow-lg); padding: 6px;
+            z-index: 2000; display: none; flex-direction: column; gap: 2px;
+            max-height: 290px; overflow-y: auto;
+            animation: popIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .ps-dd.open .ps-dd-menu { display: flex; }
+        .ps-dd-item {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 9px 11px; border-radius: 8px; border: none; background: transparent;
+            color: var(--text-main); font-family: inherit; font-size: 13px; font-weight: 600;
+            cursor: pointer; text-align: left; transition: background 0.14s ease;
+        }
+        .ps-dd-item:hover { background: var(--bg-hover); }
+        .ps-dd-item.selected { background: var(--accent-soft); color: var(--accent); font-weight: 800; }
+        .ps-dd-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .ps-dd-check { font-size: 13px; font-weight: 900; opacity: 0; color: var(--accent); }
+        .ps-dd-item.selected .ps-dd-check { opacity: 1; }
+        .ps-dd-backdrop {
+            display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+            backdrop-filter: blur(4px); z-index: 1990;
+        }
+
+        /* === CUSTOM DATE & TIME PICKER (TUÂN THỦ AGENTS.MD - KHÔNG DÙNG NATIVE INPUT) === */
+        .picker-wrap { position: relative; width: 100%; }
+        .picker-trigger {
+            width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            padding: 9px 12px; border-radius: var(--radius-sm);
+            border: 1.5px solid var(--border); background: var(--bg-input); color: var(--text-main);
+            font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+            transition: all 0.18s ease;
+        }
+        .picker-trigger:hover { border-color: var(--accent); }
+        .picker-trigger.open { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+        .picker-popover {
+            position: fixed; z-index: 3000;
+            width: 320px; max-width: calc(100vw - 24px);
+            background: var(--bg-surface); border: 1.5px solid var(--border-strong);
+            border-radius: 16px; box-shadow: var(--shadow-lg); padding: 14px;
+            display: none; flex-direction: column; gap: 10px;
+            animation: popIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .picker-popover.show { display: flex; }
+        .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .cal-nav {
+            width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--bg-subtle); color: var(--text-main); cursor: pointer; font-weight: 800;
+        }
+        .cal-nav:hover { border-color: var(--accent); color: var(--accent); }
+        .cal-month-label { font-size: 13.5px; font-weight: 800; }
+        .cal-quick { display: flex; gap: 6px; flex-wrap: wrap; }
+        .cal-quick button {
+            flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--bg-subtle); color: var(--text-secondary);
+            font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+        }
+        .cal-quick button:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+        .cal-weekdays, .cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+        .cal-weekdays span { font-size: 11px; font-weight: 800; color: var(--text-muted); padding: 4px 0; }
+        .cal-day {
+            height: 34px; border-radius: 8px; border: 1px solid transparent;
+            background: transparent; color: var(--text-main); font-family: inherit;
+            font-size: 12.5px; font-weight: 700; cursor: pointer;
+        }
+        .cal-day:hover { background: var(--bg-hover); border-color: var(--accent); }
+        .cal-day.other { color: var(--text-muted); opacity: 0.45; }
+        .cal-day.today { border-color: var(--accent); color: var(--accent); }
+        .cal-day.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+        .time-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .time-col-label { font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px; }
+        .time-grid-h { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-height: 185px; overflow-y: auto; }
+        .time-grid-m { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; max-height: 185px; overflow-y: auto; }
+        .time-btn {
+            padding: 7px 4px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--bg-subtle); color: var(--text-main); font-family: inherit;
+            font-size: 12px; font-weight: 700; cursor: pointer;
+        }
+        .time-btn:hover { border-color: var(--accent); color: var(--accent); }
+        .time-btn.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+        @keyframes popIn {
+            from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        /* === TEAM CHIPS DRAGGABLE === */
+        .team-list-editor { display: flex; flex-direction: column; gap: 6px; }
+        .team-chip-row {
+            display: flex; align-items: center; gap: 8px;
+            padding: 7px 10px; border-radius: 10px;
+            background: var(--bg-subtle); border: 1px solid var(--border);
+            cursor: grab;
+        }
+        .team-chip-row.dragging { opacity: 0.45; border-style: dashed; border-color: var(--accent); }
+        .team-chip-row .drag-handle { color: var(--text-muted); font-size: 14px; cursor: grab; user-select: none; }
+        .team-chip-row .idx {
+            width: 22px; height: 22px; border-radius: 6px; background: var(--bg-surface);
+            border: 1px solid var(--border); font-size: 11px; font-weight: 800;
+            display: flex; align-items: center; justify-content: center; color: var(--text-muted); flex-shrink: 0;
+        }
+        .team-chip-row input { padding: 5px 8px; font-size: 12.5px; font-weight: 800; }
+
+        /* === STEP 2: TIMELINE WORKSPACE (CHUẨN 100% GIAO DIỆN TIMELINE.HTML) === */
+        .timeline-workspace {
+            display: grid; grid-template-columns: 390px 1fr; gap: 20px; align-items: start;
+        }
+        .timeline-preview-shell {
+            overflow-x: auto; padding-bottom: 10px;
+        }
+        #capture-wrapper-guild {
+            display: inline-block; min-width: 100%; background: #ffffff;
+            border-radius: 14px; padding: 0;
+        }
+        .ps-timeline-frame {
+            background: #ffffff;
+            border: 3px solid #0f172a;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: var(--shadow-md);
+            color: #0f172a;
+        }
+        .ps-head-title {
+            background: #0f172a; color: #ffffff;
+            text-align: center; padding: 16px 20px;
+            font-size: 28px; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase;
+            line-height: 1.2;
+        }
+        .ps-head-date {
+            background: #ffffff; color: #0f172a;
+            text-align: center; padding: 10px 16px;
+            font-size: 18px; font-weight: 900; text-transform: uppercase;
+            border-bottom: 2px solid #0f172a;
+        }
+        .ps-drag-hint {
+            text-align: center; padding: 6px 10px;
+            font-size: 11.5px; color: #ef4444; font-style: italic; font-weight: 600;
+            border-bottom: 2px solid #0f172a; background: #ffffff;
+        }
+        .ps-room-header {
+            text-align: center; padding: 12px 16px;
+            font-size: 21px; font-weight: 800; color: #0f172a;
+            background: #ffffff; border-bottom: 3px solid #0f172a;
+        }
+        .ps-room-header .txt-blue { color: #4f46e5; font-weight: 900; }
+        .ps-room-header .txt-cyan { color: #0284c7; font-weight: 900; }
+
+        .ps-table { width: 100%; border-collapse: collapse; background: #ffffff; }
+        .ps-table th {
+            background: #f8fafc; color: #64748b;
+            font-size: 15px; font-weight: 800; text-transform: uppercase;
+            padding: 12px 10px; border: 1px solid #cbd5e1; text-align: center;
+        }
+        .ps-table td {
+            padding: 10px 10px; border: 1px solid #cbd5e1;
+            text-align: center; font-weight: 700; font-size: 17px; color: #0f172a;
+            background: #ffffff;
+        }
+        .ps-table tbody tr.row-dragging { opacity: 0.4; background: #eef2ff; }
+        .ps-table tbody tr.row-dragover td { border-top: 3px solid #4f46e5; }
+        .ps-table td.stt-cell { width: 52px; color: #64748b; font-weight: 700; }
+        .ps-table td.name-cell {
+            text-align: left; padding-left: 16px; font-size: 19px; font-weight: 900;
+            color: #0f172a; min-width: 240px; cursor: grab;
+        }
+        .ps-table td.name-cell:hover { background: #f8fafc; }
+
+        .ps-badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            padding: 7px 14px; border-radius: 8px; font-size: 17px; font-weight: 800;
+            color: #ffffff; min-width: 96px; cursor: pointer;
+            transition: transform 0.14s ease, filter 0.14s ease;
+            border: none; font-family: inherit;
+        }
+        .ps-badge:hover { filter: brightness(1.06); transform: translateY(-1px); }
+        .ps-badge-voca { background: #ef4444; }
+        .ps-badge-mkp { background: #f59e0b; min-width: 148px; }
+        .ps-badge-live { background: #10b981; }
+        .ps-badge-room-g { background: #0ea5e9; min-width: 82px; font-size: 13px; padding: 6px 10px; }
+        .ps-badge-room-2 { background: #8b5cf6; min-width: 82px; font-size: 13px; padding: 6px 10px; }
+
+        .ps-footer-note {
+            padding: 14px 20px; border-top: 3px solid #0f172a;
+            background: #f8fafc; color: #334155;
+            font-size: 14.5px; font-weight: 600; line-height: 1.6;
+            white-space: pre-line; text-align: left;
+        }
+
+        /* === ACTION BAR === */
+        .sync-banner {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            flex-wrap: wrap; padding: 14px 16px; margin-bottom: 14px;
+            border-radius: var(--radius); border: 1.5px solid color-mix(in srgb, var(--accent) 40%, transparent);
+            background: linear-gradient(135deg, var(--accent-soft), rgba(16, 185, 129, 0.08));
+        }
+        .sync-banner-left { display: flex; flex-direction: column; gap: 2px; }
+        .sync-banner-left strong { font-size: 14px; font-weight: 800; }
+        .sync-banner-left span { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+        .sync-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+        /* === DATA SUMMARY (BƯỚC 3: KHO DỮ LIỆU CHO CÁC CÔNG ĐOẠN TIẾP THEO) === */
+        .vault-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+        .swatch-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+        .swatch {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+            background: var(--bg-subtle); border: 1px solid var(--border);
+        }
+        .swatch i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 1px solid rgba(0,0,0,0.18); }
+        .round-item {
+            padding: 11px 12px; border-radius: 10px;
+            background: var(--bg-subtle); border: 1px solid var(--border); margin-bottom: 8px;
+        }
+        .round-item:last-child { margin-bottom: 0; }
+        .round-item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+        .round-item-top strong { font-size: 13px; font-weight: 800; }
+        .round-tag { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
+        .kv-list { display: flex; flex-direction: column; gap: 8px; }
+        .kv-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding-bottom: 7px; border-bottom: 1px dashed var(--border); }
+        .kv-row:last-child { border-bottom: none; padding-bottom: 0; }
+        .kv-row span { color: var(--text-muted); font-weight: 600; }
+        .kv-row strong { color: var(--text-main); font-weight: 800; text-align: right; }
+
+        /* === INLINE MODAL EDIT ROW === */
+        .modal-overlay {
+            position: fixed; inset: 0; z-index: 4000;
+            background: rgba(15, 23, 42, 0.58); backdrop-filter: blur(6px);
+            display: none; align-items: center; justify-content: center; padding: 16px;
+        }
+        .modal-overlay.show { display: flex; }
+        .modal-box {
+            width: 100%; max-width: 440px; background: var(--bg-surface);
+            border: 1.5px solid var(--border-strong); border-radius: 16px;
+            padding: 20px; box-shadow: var(--shadow-lg);
+            animation: popIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .modal-box h3 { margin: 0 0 12px; font-size: 16px; font-weight: 900; }
+        .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+        /* === TOAST === */
+        #toast-box {
+            position: fixed; bottom: 22px; right: 22px; z-index: 9999;
+            display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+        }
+        .toast-item {
+            pointer-events: auto;
+            padding: 11px 16px; border-radius: 12px; font-size: 13px; font-weight: 700;
+            color: #fff; background: #0f172a; box-shadow: var(--shadow-lg);
+            display: flex; align-items: center; gap: 8px;
+            animation: popIn 0.2s ease;
+        }
+        .toast-item.success { background: #059669; }
+        .toast-item.error { background: #dc2626; }
+        .toast-item.info { background: #4f46e5; }
+
+        .hide-on-capture {}
+        .capturing .hide-on-capture { display: none !important; }
+
+        /* === RESPONSIVE & BOTTOM SHEET TRÊN IPHONE === */
+        @media (max-width: 1080px) {
+            .upload-grid, .timeline-workspace { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 720px) {
+            .stepper-track { grid-template-columns: 1fr; }
+            .form-grid-2, .form-grid-3 { grid-template-columns: 1fr; }
+            .topbar { padding: 10px 14px; }
+            .main-wrap, .stepper-bar { padding: 0 12px; }
+            .ps-dd.open .ps-dd-menu {
+                position: fixed; left: 10px; right: 10px; bottom: 12px; top: auto;
+                max-height: 62vh; border-radius: 18px; padding: 12px;
+                animation: sheetUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+            }
+            .ps-dd.open ~ .ps-dd-backdrop, body.sheet-open .ps-dd-backdrop { display: block; }
+            .picker-popover.show {
+                left: 10px !important; right: 10px !important; bottom: 12px !important; top: auto !important;
+                width: calc(100vw - 20px) !important; max-width: none; border-radius: 18px;
+                animation: sheetUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+            }
+            @keyframes sheetUp {
+                from { opacity: 0; transform: translateY(28px); }
+                to { opacity: 1; transform: translateY(0); }
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="toast-box"></div>
+    <div class="ps-dd-backdrop" id="globalBackdrop" onclick="closeAllPopovers()"></div>
+
+    <!-- THANH ĐIỀU HƯỚNG TRÊN CÙNG -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <a href="index.html" class="btn-back" title="Quay về Trang Chủ Passion Star">← Trang chủ</a>
+            <div class="brand-title">
+                <h1>Guild Event Hub <span class="pill-badge">AUTO PIPELINE</span></h1>
+                <span>Đọc file Kế Hoạch Thi Đấu Guild → Tự động xuất Timeline & các công đoạn vận hành</span>
+            </div>
+        </div>
+        <div class="topbar-right">
+            <div style="width: 230px;" id="savedPlansDropdownHost"></div>
+            <div class="cloud-chip" id="cloudStatusChip">
+                <span class="cloud-dot"></span>
+                <span id="cloudStatusText">Đang kết nối Cloud...</span>
+            </div>
+            <button type="button" class="btn btn-icon" id="themeToggleBtn" onclick="toggleTheme()" title="Chuyển Dark / Light Mode">🌙</button>
+            <a href="timeline.html?tab=event" target="_blank" class="btn">🏆 Mở Timeline.html</a>
+        </div>
+    </header>
+
+    <!-- THANH QUY TRÌNH CÔNG ĐOẠN -->
+    <nav class="stepper-bar">
+        <div class="stepper-track">
+            <button type="button" class="step-tab" id="stepBtn-1" onclick="switchStep(1)">
+                <span class="step-num">1</span>
+                <span class="step-meta">
+                    <strong>Nạp &amp; Phân Tích Kế Hoạch</strong>
+                    <small id="step1Sub">PDF / DOCX / Text → 7 khối dữ liệu chuẩn</small>
+                </span>
+            </button>
+            <button type="button" class="step-tab active" id="stepBtn-2" onclick="switchStep(2)">
+                <span class="step-num">2</span>
+                <span class="step-meta">
+                    <strong>Timeline Thi Đấu (timeline.html)</strong>
+                    <small id="step2Sub">MC + Thứ tự Team + Dance Teachers + Quy định trang phục</small>
+                </span>
+            </button>
+            <button type="button" class="step-tab" id="stepBtn-3" onclick="switchStep(3)">
+                <span class="step-num">3</span>
+                <span class="step-meta">
+                    <strong>Kho Dữ Liệu &amp; Bước Tiếp Theo</strong>
+                    <small>Chủ đề, 4 Vòng đấu, Pháo giấy, Phòng bị loại</small>
+                </span>
+            </button>
+        </div>
+    </nav>
+
+    <main class="main-wrap">
+        <!-- ===================== BƯỚC 1: NẠP & PHÂN TÍCH FILE KẾ HOẠCH ===================== -->
+        <section class="step-panel" id="stepPanel-1">
+            <div class="upload-grid">
+                <!-- Cột trái: Upload file / dán văn bản -->
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2 class="card-title">📥 Nạp File Kế Hoạch Mới</h2>
+                            <p class="card-subtitle">Kéo thả file PDF, Word (.docx), TXT hoặc dán trực tiếp nội dung</p>
+                        </div>
+                    </div>
+
+                    <div class="dropzone" id="fileDropzone" onclick="document.getElementById('planFileInput').click()">
+                        <input type="file" id="planFileInput" accept=".pdf,.docx,.txt,.md" style="display:none" onchange="handleFileUpload(event)">
+                        <div class="dropzone-icon">📄</div>
+                        <h3>Chọn hoặc kéo thả file kế hoạch vào đây</h3>
+                        <p>Tự động trích xuất ngày, giờ vô ca, trang điểm, lên live, phòng, tài khoản, MC, thứ tự team &amp; quy định trang phục.</p>
+                        <div class="file-tags">
+                            <span class="file-tag">.PDF</span>
+                            <span class="file-tag">.DOCX</span>
+                            <span class="file-tag">.TXT</span>
+                        </div>
+                    </div>
+
+                    <div class="field" style="margin-top: 14px;">
+                        <label>
+                            Hoặc dán nội dung văn bản kế hoạch
+                            <button type="button" class="btn btn-sm" onclick="parseFromRawTextarea()">⚡ Phân Tích Văn Bản</button>
+                        </label>
+                        <textarea id="rawPlanText" rows="7" placeholder="Dán toàn bộ nội dung file Kế hoạch thi đấu Guild vào đây rồi bấm Phân Tích..."></textarea>
+                    </div>
+
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px;">
+                        <button type="button" class="btn btn-sm" onclick="loadSample2712()">📌 Nạp Mẫu 27/12 (The Star of Christmas)</button>
+                        <button type="button" class="btn btn-sm btn-primary" onclick="saveCurrentPlanToCloud(true)">☁️ Lưu Kế Hoạch Vào Kho</button>
+                    </div>
+                </div>
+
+                <!-- Cột phải: Chỉnh sửa trực quan dữ liệu đã bóc tách -->
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2 class="card-title">🧩 Dữ Liệu Đã Trích Xuất Từ File</h2>
+                            <p class="card-subtitle">Mọi chỉnh sửa tại đây sẽ tự động cập nhật sang Timeline ở Bước 2</p>
+                        </div>
+                        <button type="button" class="btn btn-primary" onclick="switchStep(2)">Tiếp tục: Xem &amp; Xuất Timeline →</button>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label>Tên cuộc thi (trong file)</label>
+                            <input type="text" id="inCompName" oninput="onPlanFieldChanged()">
+                        </div>
+                        <div class="field">
+                            <label>Ngày thi đấu</label>
+                            <div class="picker-wrap">
+                                <button type="button" class="picker-trigger" id="eventDateTrigger" onclick="openDatePicker(this)">
+                                    <span id="eventDateDisplay">27/12/2026</span>
+                                    <span>📅</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-grid-3">
+                        <div class="field">
+                            <label>Giờ có mặt / Vô ca</label>
+                            <button type="button" class="picker-trigger" id="timeCheckinTrigger" onclick="openTimePicker(this, 'checkin')">
+                                <span id="timeCheckinDisplay">5:00</span>
+                                <span>🕒</span>
+                            </button>
+                        </div>
+                        <div class="field">
+                            <label>Kết thúc trang điểm</label>
+                            <button type="button" class="picker-trigger" id="timeMakeupEndTrigger" onclick="openTimePicker(this, 'makeupEnd')">
+                                <span id="timeMakeupEndDisplay">7:00</span>
+                                <span>💄</span>
+                            </button>
+                        </div>
+                        <div class="field">
+                            <label>Giờ bắt đầu (Lên live)</label>
+                            <button type="button" class="picker-trigger" id="timeLiveTrigger" onclick="openTimePicker(this, 'liveStart')">
+                                <span id="timeLiveDisplay">7:00</span>
+                                <span>🔴</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label>Phòng thi đấu</label>
+                            <input type="text" id="inRoomName" oninput="onPlanFieldChanged()" placeholder="Fashion - Tầng 4">
+                        </div>
+                        <div class="field">
+                            <label>Tài khoản thi đấu (ID)</label>
+                            <input type="text" id="inRoomAcc" oninput="onPlanFieldChanged()" placeholder="@pr_fashion.r">
+                        </div>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label>
+                                2 MC phòng chính
+                                <button type="button" class="btn btn-sm" style="padding:2px 7px;font-size:11px;" onclick="swapMcs()">⇄ Đảo thứ tự</button>
+                            </label>
+                            <input type="text" id="inMcNames" oninput="onPlanFieldChanged()" placeholder="Evy, Toby">
+                        </div>
+                        <div class="field">
+                            <label>Nhân sự vận hành khác <small>Kỹ thuật • Tính điểm • Bắn pháo</small></label>
+                            <input type="text" id="inOtherStaff" oninput="onPlanFieldChanged()" placeholder="Kỹ thuật: Khánh | Tính điểm: Randy | Pháo: Súp, Richard T">
+                        </div>
+                    </div>
+
+                    <div class="form-grid-2" style="margin-top: 4px;">
+                        <div class="field">
+                            <label>
+                                Thứ tự các nhóm thi đấu (kéo thả để đổi)
+                                <button type="button" class="btn btn-sm" style="padding:2px 8px;font-size:11px;" onclick="addTeamRow()">+ Thêm nhóm</button>
+                            </label>
+                            <div class="team-list-editor" id="teamListEditor"></div>
+                        </div>
+                        <div class="field">
+                            <label>Quy định trang phục (Mục 5.1) — mỗi dòng 1 ý</label>
+                            <textarea id="inCostumeRules" rows="4" oninput="onPlanFieldChanged()"></textarea>
+                            <label style="margin-top: 8px;">Yêu cầu chuẩn bị trang phục (Mục 5.6) — mỗi dòng 1 ý</label>
+                            <textarea id="inCostumePrep" rows="4" oninput="onPlanFieldChanged()"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================== BƯỚC 2: XUẤT TIMELINE THI ĐẤU ===================== -->
+        <section class="step-panel active" id="stepPanel-2">
+            <div class="sync-banner">
+                <div class="sync-banner-left">
+                    <strong>🚀 Kết Xuất &amp; Đồng Bộ Trực Tiếp Sang Trang Timeline Thi Đấu</strong>
+                    <span id="syncStatusSub">Dữ liệu đã tự tính theo quy tắc: 2 MC đầu bảng • Thứ tự 6 Team • Dance Teachers (+2h vô ca, +30p makeup) • Lưu ý quy định trang phục</span>
+                </div>
+                <div class="sync-actions">
+                    <button type="button" class="btn btn-success" id="btnSyncTimeline" onclick="syncToTimelinePage()">☁️ Đồng Bộ Sang Timeline.html</button>
+                    <a href="timeline.html?tab=event" target="_blank" class="btn btn-primary">↗️ Mở Timeline.html</a>
+                    <button type="button" class="btn" id="btnExportImg" onclick="exportTimelineImage()">📸 Xuất Ảnh HD</button>
+                    <button type="button" class="btn" id="btnCopyImg" onclick="copyTimelineImage()">📋 Copy Ảnh</button>
+                    <button type="button" class="btn" id="btnExportPdf" onclick="exportTimelinePDF()">📄 Xuất PDF</button>
+                </div>
+            </div>
+
+            <div class="timeline-workspace">
+                <!-- Cột trái: Cấu hình xuất Timeline -->
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2 class="card-title">⚙️ Cấu Hình Xuất Timeline</h2>
+                            <p class="card-subtitle">Chỉnh nhanh trước khi đẩy sang timeline.html</p>
+                        </div>
+                        <button type="button" class="btn btn-sm" onclick="rebuildTimelineFromPlan(true)">🔄 Tính Lại Từ File</button>
+                    </div>
+
+                    <div class="field">
+                        <label>Tiêu đề bảng thi đấu</label>
+                        <input type="text" id="tlTitleInput" oninput="updateTlMeta('eventTitle', this.value)">
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label>Ngày hiển thị</label>
+                            <button type="button" class="picker-trigger" id="tlDateTrigger" onclick="openDatePicker(this)">
+                                <span id="tlDateDisplay">NGÀY 27/12/2026</span>
+                                <span>📅</span>
+                            </button>
+                        </div>
+                        <div class="field">
+                            <label>Chế độ phòng trên Timeline</label>
+                            <div id="tlModeDropdownHost"></div>
+                        </div>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="field">
+                            <label>Tên phòng thi đấu</label>
+                            <input type="text" id="tlRoomNameInput" oninput="updateTlRoom('name', this.value)">
+                        </div>
+                        <div class="field">
+                            <label>ID tài khoản Live</label>
+                            <input type="text" id="tlRoomAccInput" oninput="updateTlRoom('acc', this.value)">
+                        </div>
+                    </div>
+
+                    <div class="form-grid-3">
+                        <div class="field">
+                            <label>Trừ cuối Makeup</label>
+                            <div id="mkpMinusDropdownHost"></div>
+                        </div>
+                        <div class="field">
+                            <label>GV Nhảy + giờ</label>
+                            <div id="dtOffsetDropdownHost"></div>
+                        </div>
+                        <div class="field">
+                            <label>Makeup GV Nhảy</label>
+                            <div id="dtMkpDurDropdownHost"></div>
+                        </div>
+                    </div>
+
+                    <div class="toggle-row">
+                        <div class="toggle-info">
+                            <strong>Hiển thị cột Phòng Makeup (Tầng G / Tầng 2)</strong>
+                            <small>Mặc định TẮT giống bảng mẫu 5 cột của bạn</small>
+                        </div>
+                        <button type="button" class="switch" id="toggleMakeupRoomCol" onclick="toggleMakeupRoomColumn()"></button>
+                    </div>
+
+                    <div class="field">
+                        <label>Chế độ Lưu ý chân bảng (Quy định trang phục)</label>
+                        <div id="footerModeDropdownHost"></div>
+                    </div>
+
+                    <div class="field">
+                        <label>
+                            Nội dung Lưu ý chân bảng
+                            <small>Sửa trực tiếp nếu cần rút gọn</small>
+                        </label>
+                        <textarea id="tlFooterInput" rows="5" oninput="updateTlMeta('footer', this.value)"></textarea>
+                    </div>
+
+                    <div style="display: flex; gap: 8px; margin-top: 10px;">
+                        <button type="button" class="btn btn-sm" style="flex:1;" onclick="openAddRowModal()">➕ Thêm dòng mới</button>
+                        <button type="button" class="btn btn-sm" style="flex:1;" onclick="switchStep(1)">✏️ Sửa dữ liệu file gốc</button>
+                    </div>
+                </div>
+
+                <!-- Cột phải: Xem trước trực quan chuẩn 100% timeline.html -->
+                <div class="timeline-preview-shell">
+                    <div id="capture-wrapper-guild">
+                        <div class="ps-timeline-frame">
+                            <div class="ps-head-title" id="outTlTitle">TIMELINE THI ĐẤU GUILD NGÀY 27 THÁNG 12</div>
+                            <div class="ps-head-date" id="outTlDate">NGÀY 27/12/2026</div>
+                            <div class="ps-drag-hint hide-on-capture">
+                                * Kéo thả trực tiếp tên Nhóm/Idol để đổi thứ tự • Bấm vào ô giờ (Đỏ / Vàng / Xanh) để chỉnh giờ riêng từng dòng
+                            </div>
+                            <div class="ps-room-header" id="outTlRoomHeader">
+                                Phòng: <span class="txt-blue">Fashion - Tầng 4</span> &nbsp;&bull;&nbsp; ID: <span class="txt-cyan">@pr_fashion.r</span>
+                            </div>
+                            <table class="ps-table">
+                                <thead id="outTlThead"></thead>
+                                <tbody id="outTlTbody"></tbody>
+                            </table>
+                            <div class="ps-footer-note" id="outTlFooter"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================== BƯỚC 3: KHO DỮ LIỆU CHO CÁC CÔNG ĐOẠN TIẾP THEO ===================== -->
+        <section class="step-panel" id="stepPanel-3">
+            <div class="sync-banner">
+                <div class="sync-banner-left">
+                    <strong>📦 Kho Dữ Liệu Kế Hoạch Đã Lưu Trữ (Sẵn Sàng Cho Các Công Đoạn Tiếp Theo)</strong>
+                    <span>Tất cả 7 phần của file kế hoạch đã được bóc tách và đồng bộ Cloud — chỉ cần bạn giao tiếp công đoạn 2, 3, 4 là gắn module chạy ngay.</span>
+                </div>
+                <div class="sync-actions">
+                    <button type="button" class="btn btn-primary" onclick="exportPlanJson()">⬇️ Tải File JSON</button>
+                    <button type="button" class="btn" onclick="copyPlanJson()">📋 Copy JSON</button>
+                    <button type="button" class="btn btn-success" onclick="saveCurrentPlanToCloud(true)">☁️ Lưu Lên Cloud</button>
+                </div>
+            </div>
+
+            <div class="vault-grid" id="vaultGrid"></div>
+        </section>
+    </main>
+
+    <!-- POPOVER LỊCH CHỌN NGÀY (CUSTOM DATE PICKER: T2 -> CN) -->
+    <div class="picker-popover" id="datePickerPopover">
+        <div class="cal-head">
+            <button type="button" class="cal-nav" onclick="shiftCalMonth(-1)">‹</button>
+            <span class="cal-month-label" id="calMonthLabel">Tháng 12 / 2026</span>
+            <button type="button" class="cal-nav" onclick="shiftCalMonth(1)">›</button>
+        </div>
+        <div class="cal-quick">
+            <button type="button" onclick="pickQuickDate('today')">Hôm nay</button>
+            <button type="button" onclick="pickQuickDate('tomorrow')">Ngày mai</button>
+            <button type="button" onclick="pickQuickDate('2026-12-27')">27/12/2026</button>
+        </div>
+        <div class="cal-weekdays">
+            <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
+        </div>
+        <div class="cal-days" id="calDaysGrid"></div>
+    </div>
+
+    <!-- POPOVER CHỌN GIỜ 24H (CUSTOM TIME PICKER) -->
+    <div class="picker-popover" id="timePickerPopover">
+        <div class="cal-head">
+            <span class="cal-month-label" id="timePickerTitle">Chọn giờ (24h)</span>
+            <strong id="timePickerPreview" style="color: var(--accent); font-size: 15px;">05:00</strong>
+        </div>
+        <div class="cal-quick" id="timeQuickRow">
+            <button type="button" onclick="applyQuickTime(5,0)">5:00</button>
+            <button type="button" onclick="applyQuickTime(6,55)">6:55</button>
+            <button type="button" onclick="applyQuickTime(7,0)">7:00</button>
+            <button type="button" onclick="applyQuickTime(7,30)">7:30</button>
+            <button type="button" onclick="applyQuickTime(9,0)">9:00</button>
+        </div>
+        <div class="time-cols">
+            <div>
+                <div class="time-col-label">Giờ (00–23)</div>
+                <div class="time-grid-h" id="timeHoursGrid"></div>
+            </div>
+            <div>
+                <div class="time-col-label">Phút (00–55)</div>
+                <div class="time-grid-m" id="timeMinutesGrid"></div>
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+            <button type="button" class="btn btn-sm" onclick="closeAllPopovers()">Đóng</button>
+            <button type="button" class="btn btn-sm btn-primary" onclick="confirmTimePicker()">Áp dụng</button>
+        </div>
+    </div>
+
+    <!-- MODAL SỬA / THÊM DÒNG TIMELINE -->
+    <div class="modal-overlay" id="rowEditModal">
+        <div class="modal-box">
+            <h3 id="rowModalTitle">Chỉnh sửa dòng Timeline</h3>
+            <div class="field">
+                <label>Tên Nhóm / Idol / Nhân sự</label>
+                <input type="text" id="mRowName" placeholder="VD: ROYEN:ONE">
+            </div>
+            <div class="form-grid-3">
+                <div class="field">
+                    <label>Vô ca</label>
+                    <button type="button" class="picker-trigger" id="mVocaBtn" onclick="openTimePicker(this, 'modalVoca')">
+                        <span id="mVocaText">5:00</span><span>🕒</span>
+                    </button>
+                </div>
+                <div class="field">
+                    <label>Makeup bắt đầu</label>
+                    <button type="button" class="picker-trigger" id="mMkpStartBtn" onclick="openTimePicker(this, 'modalMkpStart')">
+                        <span id="mMkpStartText">5:00</span><span>💄</span>
+                    </button>
+                </div>
+                <div class="field">
+                    <label>Makeup kết thúc</label>
+                    <button type="button" class="picker-trigger" id="mMkpEndBtn" onclick="openTimePicker(this, 'modalMkpEnd')">
+                        <span id="mMkpEndText">6:55</span><span>💄</span>
+                    </button>
+                </div>
+            </div>
+            <div class="form-grid-2">
+                <div class="field">
+                    <label>Lên live</label>
+                    <button type="button" class="picker-trigger" id="mLiveBtn" onclick="openTimePicker(this, 'modalLive')">
+                        <span id="mLiveText">7:00</span><span>🔴</span>
+                    </button>
+                </div>
+                <div class="field">
+                    <label>Phòng Makeup (khi bật cột)</label>
+                    <div id="mRoomFloorDropdownHost"></div>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-danger" id="mRowDeleteBtn" onclick="deleteEditingRow()" style="margin-right:auto;">🗑 Xóa dòng</button>
+                <button type="button" class="btn" onclick="closeRowModal()">Hủy</button>
+                <button type="button" class="btn btn-primary" onclick="saveEditingRow()">Lưu thay đổi</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. DỮ LIỆU MẪU CHUẨN 100% TỪ FILE KẾ HOẠCH NGÀY 27 THÁNG 12
+        // =========================================================================
+        const SAMPLE_PLAN_27_12 = {
+            id: "plan-2026-12-27-guild",
+            organization: "PASSION STAR",
+            competitionName: "THI ĐẤU GUILD NGÀY 27 THÁNG 12",
+            championTitle: "QUÁN QUÂN PASSION STAR II – ETERNAL PASSION",
+            eventDateIso: "2026-12-27",
+            checkinTime: "5:00",
+            makeupEndTime: "7:00",
+            liveStartTime: "7:00",
+            competitionEndTime: "14:31",
+            roomName: "Fashion - Tầng 4",
+            roomAccount: "@pr_fashion.r",
+            mcs: ["Evy", "Toby"],
+            otherStaff: "Kỹ thuật: Khánh | Tính điểm: Randy | Bắn pháo: Súp, Richard T | Gỡ chặn: Tino",
+            teams: ["ROYEN:ONE", "LULLABY", "MIRACLE", "ORION", "ARUMI", "FASHION"],
+            theme: {
+                name: "THE STAR OF CHRISTMAS",
+                taglineEn: "WHERE MAGIC MEETS THE STARS.",
+                taglineVn: "Giáng Sinh nhiệm màu – Nơi những ánh sao cùng tỏa sáng.",
+                description: "THE STAR OF CHRISTMAS lấy cảm hứng từ vẻ đẹp kỳ diệu của đêm Giáng Sinh, nơi bầu trời xanh thẫm được thắp sáng bởi những vì sao, tuyết trắng phủ kín những mái nhà và ánh đèn vàng tạo nên một không gian ấm áp giữa mùa đông.",
+                dresscodeStyle: "Luxury Christmas – Giáng Sinh Sang Trọng & Huyền Bí",
+                colors: [
+                    { name: "Midnight Blue (Xanh navy)", hex: "#1e3a8a", vibe: "Sang trọng, huyền bí" },
+                    { name: "Snow White (Trắng tuyết)", hex: "#f8fafc", vibe: "Tinh khôi, thanh lịch" },
+                    { name: "Silver (Bạc ánh kim)", hex: "#cbd5e1", vibe: "Lấp lánh, nổi bật" },
+                    { name: "Champagne Gold (Vàng champagne)", hex: "#e5c185", vibe: "Quý phái, đẳng cấp" },
+                    { name: "Christmas Red (Đỏ Giáng Sinh)", hex: "#b91c1c", vibe: "Ấm áp, quyến rũ" }
+                ],
+                materials: ["Nhung (Velvet)", "Satin", "Sequin (kim sa)", "Ren (Lace)", "Vải ánh kim (Metallic)", "Lông vũ / Lông nhân tạo (Faux Fur)"]
+            },
+            rounds: [
+                { name: "ROUND 1 – THE OPENING BATTLE", cut: "TOP 40 → TOP 22", time: "07:00 – 10:20 (200 phút)", desc: "Biểu diễn nhóm 3p • Kêu gọi 1p30s/Idol • Chasing lượt 3 Idol từ dưới lên vượt Top 22 • Chờ 10s" },
+                { name: "SPECIAL PERFORMANCE – DANCE TEACHERS", cut: "3 GV Vũ Đạo", time: "Chuyển tiếp V1 → V2 (3 phút)", desc: "03 giáo viên vũ đạo biểu diễn tiết mục nhóm trong thời gian chuyển tiếp giữa Vòng 1 và Vòng 2" },
+                { name: "ROUND 2 – THE SURVIVAL ROUND", cut: "TOP 22 → TOP 12", time: "10:20 – 11:20 (60 phút)", desc: "Kêu gọi điểm (không diễn) • Lượt 3 Idol • 1p30s + đếm ngược thủ công 10s • Vượt Top 12" },
+                { name: "ROUND 3 – THE PASSION SHOWDOWN", cut: "TOP 12 → TOP 6", time: "11:20 – 13:10 (110 phút)", desc: "Biểu diễn Solo 3p + Kêu gọi 2p/Idol (BXH V2 thấp → cao) • Chasing lượt 3 Idol vượt Top 6" },
+                { name: "ROUND 4 – THE ETERNAL CROWN", cut: "TOP 6 → TOP 1", time: "13:10 – 14:31 (81 phút)", desc: "Phần 1: Solo 3p + Kêu gọi 2p • Phần 2: Ghế Queen Top Chasing 3p/Idol + đếm ngược 10s tìm Quán quân" }
+            ],
+            regulations: {
+                costumeRules: [
+                    "Váy ngắn hoặc quần short phải có độ dài tối thiểu đến giữa đùi.",
+                    "Không mặc trang phục để lộ hoặc nhấn mạnh vùng nhạy cảm, trang phục quá bó làm nổi bật vùng nhạy cảm.",
+                    "Idol nam không được cởi cúc áo hoặc để lộ ngực."
+                ],
+                costumePrep: [
+                    "Mỗi team chuẩn bị ít nhất một bộ trang phục nhóm.",
+                    "Mỗi Idol chuẩn bị ít nhất một bộ trang phục Solo.",
+                    "Bắt buộc thay trang phục khi chuyển sang phần trình diễn Solo cá nhân."
+                ],
+                otherRules: [
+                    "Không chạm vào vùng nhạy cảm, kéo/vén trang phục hoặc để lộ quần bảo hộ; không thực hiện động tác mang tính chất tình dục.",
+                    "Nghiêm cấm sử dụng thắt lưng hoặc cà vạt siết quanh cổ; nghiêm cấm quỳ gối trong quá trình biểu diễn.",
+                    "Idol vi phạm bị cảnh cáo/xử phạt phải tự chịu trách nhiệm và thanh toán khoản phạt tương ứng.",
+                    "Idol luôn nhiệt tình, chủ động khi kêu gọi quà; MC bắt buộc chủ động phối hợp thúc đẩy tương tác."
+                ]
+            },
+            competitionNotes: {
+                ticket: "20K (chỉ Idol sở hữu vé mới có cơ hội vào vòng tiếp theo)",
+                revival: "10K/lần (1 cơ hội/Idol, không cộng vào điểm thi đấu, phải vượt điểm Idol cuối vòng)",
+                countdown: "Đếm ngược thủ công 10 giây (MC điều chỉnh tốc độ theo tình hình khán giả)",
+                confetti: [
+                    "Quà đơn từ 15K trở lên: 1 lần bắn pháo giấy",
+                    "TTU: 2 lần bắn pháo giấy",
+                    "Giá trị quà vượt 50K: 1 lần bắn pháo giấy"
+                ],
+                accountCheck: "Kiểm tra trước xem có bị pr_fashion.r chặn không — báo Tino hỗ trợ gỡ chặn",
+                rankUp: "Trong 3 vòng đầu tiên, mỗi lần thăng hạng đạt tối thiểu 1K điểm"
+            },
+            eliminatedRooms: [
+                { round: "Bị loại Vòng 1", room: "LULLABY", mc: "Kun", target: "Đạt 50K điểm cá nhân được kết thúc livestream; chưa đạt tiếp tục live đến khi xác định Quán quân." },
+                { round: "Bị loại Vòng 2", room: "ROYEN:ONE", mc: "Yumi", target: "Đạt 50K điểm cá nhân được kết thúc livestream; chưa đạt tiếp tục live đến khi xác định Quán quân." }
+            ]
+        };
+
+        const LS_HUB_STATE = "ps_guild_hub_state_v1";
+        const LS_TIMELINE_EVENT = "ps_timeline_event_data";
+        const LS_TIMELINE_TAB = "ps_timeline_active_tab";
+
+        // =========================================================================
+        // 2. TRẠNG THÁI ỨNG DỤNG
+        // =========================================================================
+        let currentPlan = JSON.parse(JSON.stringify(SAMPLE_PLAN_27_12));
+        let timelineConfig = {
+            eventTitle: "",
+            date: "",
+            mode: "1",
+            colWidth: "180",
+            showMakeupRoom: false,
+            makeupMinusMins: 5,
+            danceTeacherOffsetHours: 2,
+            danceTeacherMakeupMins: 30,
+            footerMode: "costume_51_56",
+            footer: "",
+            roomName: "",
+            roomAcc: "",
+            rows: []
+        };
+        let savedPlansList = [];
+        let editingRowIndex = -1;
+        let modalTempRow = { voca: "5:00", mkpStart: "5:00", mkpEnd: "6:55", live: "7:00", room: "G" };
+
+        // =========================================================================
+        // 3. HÀM TIỆN ÍCH THỜI GIAN & FORMAT CHUẨN
+        // =========================================================================
+        function parseTimeToMins(str) {
+            if (!str) return 300;
+            const m = String(str).trim().match(/(\d{1,2})\s*[:hH]\s*(\d{2})/);
+            if (!m) {
+                const hOnly = String(str).trim().match(/^(\d{1,2})$/);
+                return hOnly ? (parseInt(hOnly[1], 10) % 24) * 60 : 300;
+            }
+            return (parseInt(m[1], 10) % 24) * 60 + (parseInt(m[2], 10) % 60);
+        }
+
+        function formatMins(totalMins) {
+            const norm = ((totalMins % 1440) + 1440) % 1440;
+            const h = Math.floor(norm / 60);
+            const m = norm % 60;
+            return `${h}:${String(m).padStart(2, '0')}`;
+        }
+
+        function formatIsoToDisplayDate(iso) {
+            if (!iso) return "27/12/2026";
+            const [y, m, d] = iso.split('-');
+            if (!y || !m || !d) return iso;
+            return `${parseInt(d, 10)}/${parseInt(m, 10)}/${y}`;
+        }
+
+        function formatIsoToTimelineHeaderDate(iso) {
+            if (!iso) return "NGÀY 27/12/2026";
+            const [y, m, d] = iso.split('-');
+            return `NGÀY ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+        }
+
+        function buildTimelineTitle(compName) {
+            let clean = String(compName || "").trim().toUpperCase();
+            clean = clean.replace(/^KẾ\s*HOẠCH\s+/i, "").trim();
+            if (!clean) return "TIMELINE THI ĐẤU";
+            if (/^TIMELINE\s+/i.test(clean)) return clean;
+            if (/^THI\s*ĐẤU\s+/i.test(clean)) return `TIMELINE ${clean}`;
+            return `TIMELINE THI ĐẤU ${clean}`;
+        }
+
+        function normalizeRoomName(raw) {
+            let s = String(raw || "").trim();
+            if (!s) return "Fashion - Tầng 4";
+            s = s.replace(/\s*,\s*tầng\s*/i, " - Tầng ").replace(/\btầng\b/gi, "Tầng");
+            return s;
+        }
+
+        function normalizeAccount(raw) {
+            let s = String(raw || "").trim().replace(/\s+/g, "");
+            if (!s) return "@pr_fashion.r";
+            return s.startsWith("@") ? s : `@${s}`;
+        }
+
+        function normalizeTeamLabel(name) {
+            return String(name || "").trim().toUpperCase().replace(/\s*:\s*/g, ":");
+        }
+
+        function buildFooterByMode(plan, mode) {
+            const r51 = (plan.regulations?.costumeRules || []).filter(Boolean);
+            const r56 = (plan.regulations?.costumePrep || []).filter(Boolean);
+            if (mode === "costume_51_only") {
+                return ["LƯU Ý QUY ĐỊNH TRANG PHỤC:", ...r51.map(x => `• ${x}`)].join("\n");
+            }
+            if (mode === "costume_full") {
+                const colors = (plan.theme?.colors || []).map(c => c.name).join(", ");
+                const mats = (plan.theme?.materials || []).join(", ");
+                return [
+                    `LƯU Ý DRESSCODE & QUY ĐỊNH TRANG PHỤC (${plan.theme?.dresscodeStyle || ""}):`,
+                    colors ? `• Màu chủ đạo: ${colors}.` : "",
+                    mats ? `• Chất liệu khuyến khích: ${mats}.` : "",
+                    ...r51.map(x => `• ${x}`),
+                    ...r56.map(x => `• ${x}`)
+                ].filter(Boolean).join("\n");
+            }
+            // Mặc định: Mục 5.1 + Mục 5.6 (theo chốt của người dùng)
+            return [
+                "LƯU Ý QUY ĐỊNH TRANG PHỤC:",
+                ...r51.map(x => `• ${x}`),
+                ...r56.map(x => `• ${x}`)
+            ].join("\n");
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        // =========================================================================
+        // 4. BỘ PHÂN TÍCH FILE KẾ HOẠCH TIẾNG VIỆT (PDF / DOCX / TEXT)
+        // =========================================================================
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        }
+
+        async function extractTextFromPdf(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            const pages = [];
+            for (let p = 1; p <= pdf.numPages; p++) {
+                const page = await pdf.getPage(p);
+                const textContent = await page.getTextContent();
+                let lastY = null;
+                let line = "";
+                const pageLines = [];
+                for (const item of textContent.items) {
+                    const y = Math.round(item.transform[5]);
+                    if (lastY !== null && Math.abs(y - lastY) > 6) {
+                        pageLines.push(line.trim());
+                        line = "";
+                    }
+                    line += (line && !line.endsWith(" ") ? " " : "") + item.str;
+                    lastY = y;
+                }
+                if (line.trim()) pageLines.push(line.trim());
+                pages.push(pageLines.join("\n"));
+            }
+            return pages.join("\n\n");
+        }
+
+        async function handleFileUpload(ev) {
+            const file = ev.target.files?.[0];
+            if (!file) return;
+            const ext = (file.name.split('.').pop() || '').toLowerCase();
+            showToast(`Đang đọc file ${file.name}...`, "info");
+            try {
+                let text = "";
+                if (ext === "pdf") {
+                    text = await extractTextFromPdf(file);
+                } else if (ext === "docx") {
+                    const ab = await file.arrayBuffer();
+                    const res = await mammoth.extractRawText({ arrayBuffer: ab });
+                    text = res.value || "";
+                } else {
+                    text = await file.text();
+                }
+                document.getElementById("rawPlanText").value = text;
+                parsePlanText(text, file.name);
+            } catch (err) {
+                console.error(err);
+                showToast("Không thể đọc file này. Hãy thử dán trực tiếp nội dung văn bản!", "error");
+            }
+            ev.target.value = "";
+        }
+
+        function parseFromRawTextarea() {
+            const text = document.getElementById("rawPlanText").value.trim();
+            if (!text) {
+                showToast("Vui lòng dán nội dung kế hoạch vào ô văn bản trước!", "error");
+                return;
+            }
+            parsePlanText(text, "van-ban-dan");
+        }
+
+        function parsePlanText(rawText, sourceName = "") {
+            const text = rawText.replace(/\r/g, "");
+            const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+            const next = JSON.parse(JSON.stringify(currentPlan));
+            next.id = `plan-${Date.now()}`;
+
+            // 1. Tiêu đề cuộc thi
+            const titleLine = lines.find(l => /KẾ\s*HOẠCH\s+THI\s*ĐẤU|KẾ\s*HOẠCH\s+PK|THI\s*ĐẤU\s+GUILD/i.test(l));
+            if (titleLine) {
+                next.competitionName = titleLine.replace(/^KẾ\s*HOẠCH\s+/i, "").trim();
+            }
+
+            // 2. Ngày thi đấu
+            const nowYear = new Date().getFullYear();
+            const dateMatch1 = text.match(/Ngày\s*thi\s*đấu\s*[:\-]?\s*(\d{1,2})\s*tháng\s*(\d{1,2})(?:\s*năm\s*(\d{4}))?/i);
+            const dateMatch2 = text.match(/Ngày\s*(?:thi\s*đấu\s*[:\-]?\s*)?(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/i);
+            if (dateMatch1) {
+                const d = String(dateMatch1[1]).padStart(2, '0');
+                const m = String(dateMatch1[2]).padStart(2, '0');
+                const y = dateMatch1[3] || String(nowYear);
+                next.eventDateIso = `${y}-${m}-${d}`;
+            } else if (dateMatch2) {
+                const d = String(dateMatch2[1]).padStart(2, '0');
+                const m = String(dateMatch2[2]).padStart(2, '0');
+                const yRaw = dateMatch2[3] || String(nowYear);
+                const y = yRaw.length === 2 ? `20${yRaw}` : yRaw;
+                next.eventDateIso = `${y}-${m}-${d}`;
+            }
+
+            // 3. Thời gian có mặt / trang điểm / bắt đầu
+            const checkinM = text.match(/(?:đến\s*công\s*ty|có\s*mặt|vô\s*ca)[^\n]*?(\d{1,2}:\d{2})/i);
+            if (checkinM) next.checkinTime = formatMins(parseTimeToMins(checkinM[1]));
+
+            const mkpM = text.match(/trang\s*điểm\s*[:\-]?\s*(\d{1,2}:\d{2})\s*[–\-~đến]+\s*(\d{1,2}:\d{2})/i);
+            if (mkpM) {
+                if (!checkinM) next.checkinTime = formatMins(parseTimeToMins(mkpM[1]));
+                next.makeupEndTime = formatMins(parseTimeToMins(mkpM[2]));
+            }
+
+            const startM = text.match(/(?:chính\s*thức\s*bắt\s*đầu|cuộc\s*thi\s*bắt\s*đầu|lên\s*live)\s*(?:lúc)?\s*[:\-]?\s*(\d{1,2}:\d{2})/i);
+            if (startM) next.liveStartTime = formatMins(parseTimeToMins(startM[1]));
+
+            // 4. Phòng & Tài khoản
+            const roomM = text.match(/Phòng\s*thi\s*đấu\s*[:\-]\s*([^\n]+)/i);
+            if (roomM) next.roomName = normalizeRoomName(roomM[1]);
+
+            const accM = text.match(/Tài\s*khoản\s*thi\s*đấu\s*[:\-]\s*([^\n]+)/i);
+            if (accM) next.roomAccount = normalizeAccount(accM[1]);
+
+            // 5. MC & nhân sự
+            const mcM = text.match(/(?:^|\n)\s*[•\-*]?\s*MC\s*[:\-]\s*([^\n]+)/i);
+            if (mcM) {
+                const mcs = mcM[1].split(/[,&\/]+/).map(s => s.trim()).filter(Boolean);
+                if (mcs.length > 0) next.mcs = mcs;
+            }
+            const staffBits = [];
+            const techM = text.match(/Kỹ\s*Thuật\s*[:\-]\s*([^\n]+)/i);
+            if (techM) staffBits.push(`Kỹ thuật: ${techM[1].trim()}`);
+            const scoreM = text.match(/Tính\s*điểm\s*[:\-]\s*([^\n]+)/i);
+            if (scoreM) staffBits.push(`Tính điểm: ${scoreM[1].trim()}`);
+            const confM = text.match(/Bắn\s*pháo\s*[:\-]\s*([^\n]+)/i);
+            if (confM) staffBits.push(`Bắn pháo: ${confM[1].trim()}`);
+            if (staffBits.length) next.otherStaff = staffBits.join(" | ");
+
+            // 6. Thứ tự các nhóm (Mục 4. THỨ TỰ)
+            const orderSec = text.match(/4\.\s*THỨ\s*TỰ([\s\S]*?)(?:\n\s*5\.\s*QUY\s*ĐỊNH|$)/i);
+            if (orderSec) {
+                const extractedTeams = [];
+                orderSec[1].split("\n").forEach(line => {
+                    const tm = line.trim().match(/^\d+\.\s*(.+)$/);
+                    if (tm) extractedTeams.push(normalizeTeamLabel(tm[1]));
+                });
+                if (extractedTeams.length > 0) next.teams = extractedTeams;
+            }
+
+            // 7. Quy định trang phục (Mục 5.1 và 5.6)
+            const sec51 = text.match(/1\.\s*Quy\s*định\s*trang\s*phục([\s\S]*?)(?:\n\s*2\.\s*Quy\s*định\s*động\s*tác|$)/i);
+            if (sec51) {
+                const items = sec51[1].split("\n").map(s => s.replace(/^[•\-*]\s*/, "").trim()).filter(Boolean);
+                if (items.length) next.regulations.costumeRules = items;
+            }
+            const sec56 = text.match(/6\.\s*Yêu\s*cầu\s*chuẩn\s*bị\s*trang\s*phục([\s\S]*?)(?:\n\s*6\.\s*LƯU\s*Ý|$)/i);
+            if (sec56) {
+                const items = sec56[1].split("\n").map(s => s.replace(/^[•\-*]\s*/, "").trim()).filter(Boolean);
+                if (items.length) next.regulations.costumePrep = items;
+            }
+
+            currentPlan = next;
+            populatePlanForm();
+            rebuildTimelineFromPlan(false);
+            renderVault();
+            saveHubStateLocal();
+            showToast(`✅ Đã phân tích xong kế hoạch (${currentPlan.teams.length} nhóm)!`, "success");
+            switchStep(2);
+        }
+
+        // =========================================================================
+        // 5. TÍNH TOÁN TIMELINE TỰ ĐỘNG TỪ KẾ HOẠCH (THEO QUY TẮC ĐÃ CHỐT)
+        // =========================================================================
+        function rebuildTimelineFromPlan(notify = false) {
+            const vocaMins = parseTimeToMins(currentPlan.checkinTime || "5:00");
+            const mkpEndMins = parseTimeToMins(currentPlan.makeupEndTime || currentPlan.liveStartTime || "7:00");
+            const liveMins = parseTimeToMins(currentPlan.liveStartTime || "7:00");
+
+            const minus = Number(timelineConfig.makeupMinusMins ?? 5);
+            const dtOffsetH = Number(timelineConfig.danceTeacherOffsetHours ?? 2);
+            const dtMkpDur = Number(timelineConfig.danceTeacherMakeupMins ?? 30);
+
+            const grpVoca = formatMins(vocaMins);
+            const grpMkp = `${formatMins(vocaMins)}-${formatMins(mkpEndMins - minus)}`;
+            const grpLive = formatMins(liveMins);
+
+            const dtVocaMins = vocaMins + dtOffsetH * 60;
+            const dtVoca = formatMins(dtVocaMins);
+            const dtMkp = `${formatMins(dtVocaMins)}-${formatMins(dtVocaMins + dtMkpDur)}`;
+            const dtLive = grpLive;
+
+            const mcs = (currentPlan.mcs || []).filter(Boolean);
+            const mcLabel = `${mcs.length || 2} MC ${mcs.join(", ") || "Evy, Toby"}`;
+
+            const rows = [];
+            rows.push({ name: mcLabel, voca: grpVoca, mkp: grpMkp, live: grpLive, room: "G", role: "mc" });
+
+            (currentPlan.teams || []).forEach((teamName, idx) => {
+                rows.push({
+                    name: normalizeTeamLabel(teamName),
+                    voca: grpVoca,
+                    mkp: grpMkp,
+                    live: grpLive,
+                    room: idx % 2 === 0 ? "2" : "G",
+                    role: "team"
+                });
+            });
+
+            rows.push({ name: "DANCE TEACHERS", voca: dtVoca, mkp: dtMkp, live: dtLive, room: "2", role: "teacher" });
+
+            timelineConfig.eventTitle = buildTimelineTitle(currentPlan.competitionName);
+            timelineConfig.date = formatIsoToTimelineHeaderDate(currentPlan.eventDateIso);
+            timelineConfig.roomName = normalizeRoomName(currentPlan.roomName);
+            timelineConfig.roomAcc = normalizeAccount(currentPlan.roomAccount);
+            timelineConfig.rows = rows;
+            timelineConfig.footer = buildFooterByMode(currentPlan, timelineConfig.footerMode);
+
+            syncTimelineControlsUI();
+            renderTimelinePreview();
+            saveHubStateLocal();
+            if (notify) showToast("🔄 Đã tính lại toàn bộ bảng Timeline từ dữ liệu kế hoạch!", "info");
+        }
+
+        // =========================================================================
+        // 6. RENDER GIAO DIỆN BƯỚC 1, BƯỚC 2, BƯỚC 3
+        // =========================================================================
+        function populatePlanForm() {
+            document.getElementById("inCompName").value = currentPlan.competitionName || "";
+            document.getElementById("eventDateDisplay").textContent = formatIsoToDisplayDate(currentPlan.eventDateIso);
+            document.getElementById("timeCheckinDisplay").textContent = currentPlan.checkinTime || "5:00";
+            document.getElementById("timeMakeupEndDisplay").textContent = currentPlan.makeupEndTime || "7:00";
+            document.getElementById("timeLiveDisplay").textContent = currentPlan.liveStartTime || "7:00";
+            document.getElementById("inRoomName").value = currentPlan.roomName || "";
+            document.getElementById("inRoomAcc").value = currentPlan.roomAccount || "";
+            document.getElementById("inMcNames").value = (currentPlan.mcs || []).join(", ");
+            document.getElementById("inOtherStaff").value = currentPlan.otherStaff || "";
+            document.getElementById("inCostumeRules").value = (currentPlan.regulations?.costumeRules || []).join("\n");
+            document.getElementById("inCostumePrep").value = (currentPlan.regulations?.costumePrep || []).join("\n");
+            renderTeamListEditor();
+        }
+
+        let dragTeamIdx = null;
+        function renderTeamListEditor() {
+            const host = document.getElementById("teamListEditor");
+            host.innerHTML = "";
+            (currentPlan.teams || []).forEach((team, idx) => {
+                const row = document.createElement("div");
+                row.className = "team-chip-row";
+                row.draggable = true;
+                row.innerHTML = `
+                    <span class="drag-handle" title="Kéo để đổi thứ tự">⠿</span>
+                    <span class="idx">${idx + 1}</span>
+                    <input type="text" value="${escapeHtml(team)}" oninput="updateTeamAt(${idx}, this.value)">
+                    <button type="button" class="btn btn-sm btn-danger" onclick="removeTeamAt(${idx})" title="Xóa nhóm">✕</button>
+                `;
+                row.addEventListener("dragstart", () => { dragTeamIdx = idx; row.classList.add("dragging"); });
+                row.addEventListener("dragend", () => { dragTeamIdx = null; row.classList.remove("dragging"); });
+                row.addEventListener("dragover", e => e.preventDefault());
+                row.addEventListener("drop", e => {
+                    e.preventDefault();
+                    if (dragTeamIdx === null || dragTeamIdx === idx) return;
+                    const moved = currentPlan.teams.splice(dragTeamIdx, 1)[0];
+                    currentPlan.teams.splice(idx, 0, moved);
+                    renderTeamListEditor();
+                    rebuildTimelineFromPlan(false);
+                });
+                host.appendChild(row);
+            });
+        }
+
+        function updateTeamAt(idx, val) {
+            currentPlan.teams[idx] = val;
+            rebuildTimelineFromPlan(false);
+        }
+        function removeTeamAt(idx) {
+            currentPlan.teams.splice(idx, 1);
+            renderTeamListEditor();
+            rebuildTimelineFromPlan(false);
+        }
+        function addTeamRow() {
+            currentPlan.teams.push("NEW TEAM");
+            renderTeamListEditor();
+            rebuildTimelineFromPlan(false);
+        }
+        function swapMcs() {
+            if ((currentPlan.mcs || []).length >= 2) {
+                currentPlan.mcs = [currentPlan.mcs[1], currentPlan.mcs[0], ...currentPlan.mcs.slice(2)];
+                document.getElementById("inMcNames").value = currentPlan.mcs.join(", ");
+                rebuildTimelineFromPlan(false);
+                showToast(`Đã đổi thứ tự MC thành: ${currentPlan.mcs.join(", ")}`, "info");
+            }
+        }
+
+        function onPlanFieldChanged() {
+            currentPlan.competitionName = document.getElementById("inCompName").value.trim();
+            currentPlan.roomName = document.getElementById("inRoomName").value.trim();
+            currentPlan.roomAccount = document.getElementById("inRoomAcc").value.trim();
+            currentPlan.mcs = document.getElementById("inMcNames").value.split(/[,&]+/).map(s => s.trim()).filter(Boolean);
+            currentPlan.otherStaff = document.getElementById("inOtherStaff").value.trim();
+            currentPlan.regulations.costumeRules = document.getElementById("inCostumeRules").value.split("\n").map(s => s.trim()).filter(Boolean);
+            currentPlan.regulations.costumePrep = document.getElementById("inCostumePrep").value.split("\n").map(s => s.trim()).filter(Boolean);
+            rebuildTimelineFromPlan(false);
+            renderVault();
+        }
+
+        function syncTimelineControlsUI() {
+            document.getElementById("tlTitleInput").value = timelineConfig.eventTitle;
+            document.getElementById("tlDateDisplay").textContent = timelineConfig.date;
+            document.getElementById("tlRoomNameInput").value = timelineConfig.roomName;
+            document.getElementById("tlRoomAccInput").value = timelineConfig.roomAcc;
+            document.getElementById("tlFooterInput").value = timelineConfig.footer;
+            const sw = document.getElementById("toggleMakeupRoomCol");
+            sw.classList.toggle("on", Boolean(timelineConfig.showMakeupRoom));
+        }
+
+        let dragTlRowIdx = null;
+        function renderTimelinePreview() {
+            document.getElementById("outTlTitle").textContent = timelineConfig.eventTitle || "TIMELINE THI ĐẤU";
+            document.getElementById("outTlDate").textContent = timelineConfig.date || "NGÀY 27/12/2026";
+            document.getElementById("outTlRoomHeader").innerHTML = `Phòng: <span class="txt-blue">${escapeHtml(timelineConfig.roomName)}</span> &nbsp;&bull;&nbsp; ID: <span class="txt-cyan">${escapeHtml(timelineConfig.roomAcc)}</span>`;
+
+            const showRoom = Boolean(timelineConfig.showMakeupRoom);
+            document.getElementById("outTlThead").innerHTML = `
+                <tr>
+                    <th style="width:52px;">STT</th>
+                    <th style="text-align:left; padding-left:16px;">TÊN NHÓM / IDOL</th>
+                    ${showRoom ? '<th style="width:100px;">PHÒNG MKP</th>' : ''}
+                    <th style="width:125px;">VÔ CA</th>
+                    <th style="width:185px;">MAKEUP</th>
+                    <th style="width:125px;">LÊN LIVE</th>
+                </tr>
+            `;
+
+            const tbody = document.getElementById("outTlTbody");
+            tbody.innerHTML = "";
+            timelineConfig.rows.forEach((r, idx) => {
+                const tr = document.createElement("tr");
+                tr.draggable = true;
+                tr.innerHTML = `
+                    <td class="stt-cell">${idx + 1}</td>
+                    <td class="name-cell" onclick="openEditRowModal(${idx})" title="Bấm để sửa hoặc kéo để đổi thứ tự">${escapeHtml(r.name)}</td>
+                    ${showRoom ? `<td><button type="button" class="ps-badge ${r.room === '2' ? 'ps-badge-room-2' : 'ps-badge-room-g'}" onclick="toggleRowFloor(${idx})">${r.room === '2' ? 'TẦNG 2' : 'TẦNG G'}</button></td>` : ''}
+                    <td><button type="button" class="ps-badge ps-badge-voca" onclick="openEditRowModal(${idx})">${escapeHtml(r.voca)}</button></td>
+                    <td><button type="button" class="ps-badge ps-badge-mkp" onclick="openEditRowModal(${idx})">${escapeHtml(r.mkp)}</button></td>
+                    <td><button type="button" class="ps-badge ps-badge-live" onclick="openEditRowModal(${idx})">${escapeHtml(r.live)}</button></td>
+                `;
+                tr.addEventListener("dragstart", () => { dragTlRowIdx = idx; tr.classList.add("row-dragging"); });
+                tr.addEventListener("dragend", () => { dragTlRowIdx = null; tr.classList.remove("row-dragging"); document.querySelectorAll(".row-dragover").forEach(x => x.classList.remove("row-dragover")); });
+                tr.addEventListener("dragover", e => { e.preventDefault(); tr.classList.add("row-dragover"); });
+                tr.addEventListener("dragleave", () => tr.classList.remove("row-dragover"));
+                tr.addEventListener("drop", e => {
+                    e.preventDefault();
+                    tr.classList.remove("row-dragover");
+                    if (dragTlRowIdx === null || dragTlRowIdx === idx) return;
+                    const moved = timelineConfig.rows.splice(dragTlRowIdx, 1)[0];
+                    timelineConfig.rows.splice(idx, 0, moved);
+                    renderTimelinePreview();
+                    saveHubStateLocal();
+                });
+                tbody.appendChild(tr);
+            });
+
+            const foot = document.getElementById("outTlFooter");
+            foot.textContent = timelineConfig.footer || "";
+            foot.style.display = (timelineConfig.footer || "").trim() ? "block" : "none";
+            document.getElementById("step2Sub").textContent = `${timelineConfig.rows.length} dòng • ${timelineConfig.roomName} (${timelineConfig.roomAcc})`;
+        }
+
+        function updateTlMeta(key, val) {
+            timelineConfig[key] = val;
+            renderTimelinePreview();
+            saveHubStateLocal();
+        }
+        function updateTlRoom(key, val) {
+            if (key === "name") timelineConfig.roomName = val;
+            if (key === "acc") timelineConfig.roomAcc = val;
+            renderTimelinePreview();
+            saveHubStateLocal();
+        }
+        function toggleMakeupRoomColumn() {
+            timelineConfig.showMakeupRoom = !timelineConfig.showMakeupRoom;
+            syncTimelineControlsUI();
+            renderTimelinePreview();
+            saveHubStateLocal();
+        }
+        function toggleRowFloor(idx) {
+            const row = timelineConfig.rows[idx];
+            if (!row) return;
+            row.room = row.room === "2" ? "G" : "2";
+            renderTimelinePreview();
+            saveHubStateLocal();
+        }
+
+        // =========================================================================
+        // 7. RENDER BƯỚC 3: KHO DỮ LIỆU ĐẦY ĐỦ 7 PHẦN
+        // =========================================================================
+        function renderVault() {
+            const p = currentPlan;
+            const grid = document.getElementById("vaultGrid");
+            const swatches = (p.theme?.colors || []).map(c =>
+                `<span class="swatch"><i style="background:${c.hex || '#6366f1'}"></i>${escapeHtml(c.name)}</span>`
+            ).join("");
+            const roundsHtml = (p.rounds || []).map(r => `
+                <div class="round-item">
+                    <div class="round-item-top">
+                        <strong>${escapeHtml(r.name)}</strong>
+                        <span class="round-tag">${escapeHtml(r.cut)}</span>
+                    </div>
+                    <div style="font-size:11.5px;color:var(--accent);font-weight:700;margin-bottom:3px;">🕒 ${escapeHtml(r.time)}</div>
+                    <div style="font-size:12px;color:var(--text-muted);line-height:1.45;">${escapeHtml(r.desc)}</div>
+                </div>
+            `).join("");
+            const elimHtml = (p.eliminatedRooms || []).map(e => `
+                <div class="round-item">
+                    <div class="round-item-top">
+                        <strong>${escapeHtml(e.round)} → Phòng ${escapeHtml(e.room)}</strong>
+                        <span class="round-tag">MC: ${escapeHtml(e.mc)}</span>
+                    </div>
+                    <div style="font-size:12px;color:var(--text-muted);line-height:1.45;">${escapeHtml(e.target)}</div>
+                </div>
+            `).join("");
+
+            grid.innerHTML = `
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">🎨 Chủ Đề &amp; Dresscode</h3></div>
+                    <div style="font-size:16px;font-weight:900;color:var(--accent);">${escapeHtml(p.theme?.name || "")}</div>
+                    <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin:3px 0 8px;">${escapeHtml(p.theme?.taglineEn || "")} — ${escapeHtml(p.theme?.taglineVn || "")}</div>
+                    <p style="font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin:0 0 10px;">${escapeHtml(p.theme?.description || "")}</p>
+                    <div style="font-size:12px;font-weight:800;margin-bottom:4px;">Phong cách: ${escapeHtml(p.theme?.dresscodeStyle || "")}</div>
+                    <div class="swatch-row">${swatches}</div>
+                    <div style="font-size:12px;color:var(--text-muted);margin-top:10px;"><b>Chất liệu:</b> ${escapeHtml((p.theme?.materials || []).join(" • "))}</div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">🏆 Thể Lệ &amp; 4 Vòng Đấu</h3></div>
+                    ${roundsHtml}
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">🎆 Thông Số Luật &amp; Bắn Pháo</h3></div>
+                    <div class="kv-list">
+                        <div class="kv-row"><span>Vé vào vòng tiếp theo</span><strong>${escapeHtml(p.competitionNotes?.ticket || "")}</strong></div>
+                        <div class="kv-row"><span>Cơ hội hồi sinh</span><strong>${escapeHtml(p.competitionNotes?.revival || "")}</strong></div>
+                        <div class="kv-row"><span>Đếm ngược</span><strong>${escapeHtml(p.competitionNotes?.countdown || "")}</strong></div>
+                        <div class="kv-row"><span>Điều kiện thăng hạng</span><strong>${escapeHtml(p.competitionNotes?.rankUp || "")}</strong></div>
+                        <div class="kv-row"><span>Kiểm tra chặn</span><strong>${escapeHtml(p.competitionNotes?.accountCheck || "")}</strong></div>
+                    </div>
+                    <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border);">
+                        <div style="font-size:12px;font-weight:800;margin-bottom:6px;">🎉 Quy tắc bắn pháo giấy:</div>
+                        ${(p.competitionNotes?.confetti || []).map(x => `<div style="font-size:12px;color:var(--text-secondary);margin-bottom:3px;">• ${escapeHtml(x)}</div>`).join("")}
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">📺 Phân Phòng Idol Bị Loại &amp; Quy Định Chung</h3></div>
+                    ${elimHtml}
+                    <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border);">
+                        <div style="font-size:12px;font-weight:800;margin-bottom:6px;">⚠️ Quy định biểu diễn &amp; thái độ:</div>
+                        ${(p.regulations?.otherRules || []).map(x => `<div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;line-height:1.45;">• ${escapeHtml(x)}</div>`).join("")}
+                    </div>
+                </div>
+            `;
+        }
+
+        // =========================================================================
+        // 8. ĐỒNG BỘ TRỰC TIẾP SANG TIMELINE.HTML (FIREBASE CLOUD + LOCALSTORAGE)
+        // =========================================================================
+        async function syncToTimelinePage() {
+            const btn = document.getElementById("btnSyncTimeline");
+            const oldHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = "⏳ Đang đồng bộ...";
+
+            try {
+                // Giữ đủ 5 phòng đúng cấu trúc timeline.html (Phòng 1 = dữ liệu mới xuất, Phòng 2-5 giữ từ cache cũ hoặc mặc định)
+                let existingRooms = [
+                    { name: 'Phòng 1', acc: '@room_1', voca: '5:00', mkp: '5:00-6:55', live: '7:00', list: [] },
+                    { name: 'Phòng 2', acc: '@room_2', voca: '8:00', mkp: '8:00-8:55', live: '9:00', list: [] },
+                    { name: 'Phòng 3', acc: '@room_3', voca: '8:00', mkp: '8:00-8:55', live: '9:00', list: [] },
+                    { name: 'Phòng 4', acc: '@room_4', voca: '8:00', mkp: '8:00-8:55', live: '9:00', list: [] },
+                    { name: 'Phòng 5', acc: '@room_5', voca: '8:00', mkp: '8:00-8:55', live: '9:00', list: [] }
+                ];
+                try {
+                    const rawOld = localStorage.getItem(LS_TIMELINE_EVENT);
+                    if (rawOld) {
+                        const parsed = JSON.parse(rawOld);
+                        if (Array.isArray(parsed.roomsData) && parsed.roomsData.length >= 5) {
+                            existingRooms = parsed.roomsData;
+                        }
+                    }
+                } catch (_) {}
+
+                const defaultVoca = timelineConfig.rows[0]?.voca || currentPlan.checkinTime || "5:00";
+                const defaultMkp = timelineConfig.rows[0]?.mkp || "5:00-6:55";
+                const defaultLive = timelineConfig.rows[0]?.live || currentPlan.liveStartTime || "7:00";
+
+                existingRooms[0] = {
+                    name: timelineConfig.roomName || "Fashion - Tầng 4",
+                    acc: timelineConfig.roomAcc || "@pr_fashion.r",
+                    voca: defaultVoca,
+                    mkp: defaultMkp,
+                    live: defaultLive,
+                    list: timelineConfig.rows.map((r, idx) => ({
+                        name: r.name,
+                        voca: r.voca,
+                        mkp: r.mkp,
+                        live: r.live,
+                        room: r.room || (idx % 2 === 0 ? "G" : "2")
+                    }))
+                };
+
+                const nowIso = new Date().toISOString();
+                const payload = {
+                    eventTitle: timelineConfig.eventTitle || "TIMELINE THI ĐẤU",
+                    mode: timelineConfig.mode || "1",
+                    colWidth: timelineConfig.colWidth || "180",
+                    date: timelineConfig.date || formatIsoToTimelineHeaderDate(currentPlan.eventDateIso),
+                    footer: timelineConfig.footer || "",
+                    pdfOrientation: "auto",
+                    showMakeupRoom: Boolean(timelineConfig.showMakeupRoom),
+                    roomsData: existingRooms,
+                    lastUpdated: nowIso,
+                    syncedFrom: "guild-event-hub"
+                };
+
+                // 1) Lưu localStorage cùng origin -> mở timeline.html ăn ngay tức thì
+                localStorage.setItem(LS_TIMELINE_EVENT, JSON.stringify(payload));
+                localStorage.setItem(LS_TIMELINE_TAB, "event");
+
+                // 2) Lưu Cloud Firestore -> đồng bộ mọi máy tính & iPhone
+                if (window.db && window.fs) {
+                    const ref = window.fs.doc(window.db, "system_config", "timeline_event");
+                    await window.fs.setDoc(ref, payload, { merge: true });
+                    await saveCurrentPlanToCloud(false);
+                }
+
+                const t = new Date(nowIso);
+                const hhmmss = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}`;
+                document.getElementById("syncStatusSub").textContent = `✅ Đã đồng bộ sang timeline.html lúc ${hhmmss} (Cloud Firestore + Local)`;
+                document.getElementById("stepBtn-2").classList.add("done");
+                showToast("✅ Đã đồng bộ xong sang trang Timeline Thi Đấu! Mở timeline.html để xem ngay.", "success", 3200);
+            } catch (err) {
+                console.error("Lỗi đồng bộ timeline_event:", err);
+                showToast("❌ Lỗi đồng bộ Cloud (đã lưu Local). Kiểm tra kết nối mạng!", "error");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = oldHtml;
+            }
+        }
+
+        async function saveCurrentPlanToCloud(showNotify = true) {
+            saveHubStateLocal();
+            if (!window.db || !window.fs) {
+                if (showNotify) showToast("Đã lưu vào máy (Cloud chưa sẵn sàng).", "info");
+                return;
+            }
+            try {
+                const docId = currentPlan.id || `plan-${currentPlan.eventDateIso || Date.now()}`;
+                currentPlan.id = docId;
+                const payload = {
+                    plan: currentPlan,
+                    timelineConfig: timelineConfig,
+                    updatedAt: new Date().toISOString(),
+                    title: `${currentPlan.competitionName} (${formatIsoToDisplayDate(currentPlan.eventDateIso)})`
+                };
+                await window.fs.setDoc(window.fs.doc(window.db, "guild_event_plans", docId), payload, { merge: true });
+                await loadSavedPlansFromCloud();
+                if (showNotify) showToast("☁️ Đã lưu toàn bộ kế hoạch 7 phần lên Cloud!", "success");
+            } catch (err) {
+                console.warn("Lỗi lưu guild_event_plans:", err);
+                if (showNotify) showToast("Không lưu được lên Cloud, đã giữ bản lưu trên máy.", "error");
+            }
+        }
+
+        async function loadSavedPlansFromCloud() {
+            if (!window.db || !window.fs) return;
+            try {
+                const q = window.fs.query(window.fs.collection(window.db, "guild_event_plans"), window.fs.orderBy("updatedAt", "desc"), window.fs.limit(15));
+                const snap = await window.fs.getDocs(q);
+                savedPlansList = [];
+                snap.forEach(d => savedPlansList.push({ id: d.id, ...d.data() }));
+                renderSavedPlansDropdown();
+                document.getElementById("cloudStatusText").textContent = `Cloud sẵn sàng (${savedPlansList.length} kế hoạch)`;
+            } catch (err) {
+                console.warn("Chưa đọc được danh sách kế hoạch Cloud:", err);
+                document.getElementById("cloudStatusText").textContent = "Cloud đã kết nối";
+            }
+        }
+
+        // =========================================================================
+        // 9. XUẤT ẢNH HD / COPY ẢNH / XUẤT PDF TRỰC TIẾP
+        // =========================================================================
+        async function renderCanvasHD() {
+            const el = document.getElementById("capture-wrapper-guild");
+            el.classList.add("capturing");
+            await new Promise(r => setTimeout(r, 60));
+            try {
+                return await html2canvas(el, { scale: 2.5, backgroundColor: "#ffffff", useCORS: true });
+            } finally {
+                el.classList.remove("capturing");
+            }
+        }
+
+        async function exportTimelineImage() {
+            const btn = document.getElementById("btnExportImg");
+            btn.disabled = true; btn.textContent = "⏳ Đang xuất...";
+            try {
+                const canvas = await renderCanvasHD();
+                const link = document.createElement("a");
+                link.download = `Timeline_${currentPlan.eventDateIso || "Guild"}.png`;
+                link.href = canvas.toDataURL("image/png");
+                link.click();
+                showToast("📸 Đã tải ảnh Timeline HD!", "success");
+            } catch (e) {
+                showToast("Lỗi xuất ảnh HD!", "error");
+            } finally {
+                btn.disabled = false; btn.textContent = "📸 Xuất Ảnh HD";
+            }
+        }
+
+        async function copyTimelineImage() {
+            const btn = document.getElementById("btnCopyImg");
+            btn.disabled = true; btn.textContent = "⏳ Đang copy...";
+            try {
+                const canvas = await renderCanvasHD();
+                const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+                await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+                showToast("📋 Đã copy ảnh Timeline vào Clipboard!", "success");
+            } catch (e) {
+                showToast("Trình duyệt chưa hỗ trợ copy ảnh trực tiếp — hãy dùng nút Xuất Ảnh HD!", "error");
+            } finally {
+                btn.disabled = false; btn.textContent = "📋 Copy Ảnh";
+            }
+        }
+
+        async function exportTimelinePDF() {
+            const btn = document.getElementById("btnExportPdf");
+            btn.disabled = true; btn.textContent = "⏳ Tạo PDF...";
+            try {
+                const canvas = await renderCanvasHD();
+                const imgData = canvas.toDataURL("image/png");
+                const { jsPDF } = window.jspdf;
+                const landscape = canvas.width > canvas.height;
+                const pdf = new jsPDF({ orientation: landscape ? "l" : "p", unit: "mm", format: "a4" });
+                const pw = pdf.internal.pageSize.getWidth();
+                const ph = pdf.internal.pageSize.getHeight();
+                const margin = 8;
+                const ratio = Math.min((pw - margin * 2) / canvas.width, (ph - margin * 2) / canvas.height);
+                const w = canvas.width * ratio;
+                const h = canvas.height * ratio;
+                pdf.addImage(imgData, "PNG", (pw - w) / 2, margin, w, h);
+                pdf.save(`Timeline_${currentPlan.eventDateIso || "Guild"}.pdf`);
+                showToast("📄 Đã tải file PDF Timeline!", "success");
+            } catch (e) {
+                showToast("Lỗi xuất PDF!", "error");
+            } finally {
+                btn.disabled = false; btn.textContent = "📄 Xuất PDF";
+            }
+        }
+
+        // =========================================================================
+        // 10. CUSTOM DROPDOWN COMPONENT (0 <select> MẶC ĐỊNH)
+        // =========================================================================
+        function createCustomDropdown(hostId, options, currentVal, onSelect, placeholder = "Chọn...") {
+            const host = document.getElementById(hostId);
+            if (!host) return;
+            const current = options.find(o => String(o.value) === String(currentVal)) || options[0];
+            host.innerHTML = `
+                <div class="ps-dd" data-dd-id="${hostId}">
+                    <button type="button" class="ps-dd-trigger" onclick="toggleCustomDropdown('${hostId}')">
+                        <span class="ps-dd-val">
+                            ${current?.color ? `<span class="ps-dd-dot" style="background:${current.color}"></span>` : (current?.icon ? `<span>${current.icon}</span>` : '')}
+                            <span>${escapeHtml(current ? current.label : placeholder)}</span>
+                        </span>
+                        <span class="ps-dd-arrow">▼</span>
+                    </button>
+                    <div class="ps-dd-menu">
+                        ${options.map(opt => `
+                            <button type="button" class="ps-dd-item ${String(opt.value) === String(currentVal) ? 'selected' : ''}" data-val="${escapeHtml(opt.value)}">
+                                <span class="ps-dd-item-left">
+                                    ${opt.color ? `<span class="ps-dd-dot" style="background:${opt.color}"></span>` : (opt.icon ? `<span>${opt.icon}</span>` : '')}
+                                    <span>${escapeHtml(opt.label)}</span>
+                                </span>
+                                <span class="ps-dd-check">✓</span>
+                            </button>
+                        `).join("")}
+                    </div>
+                </div>
+            `;
+            host.querySelectorAll(".ps-dd-item").forEach(btn => {
+                btn.onclick = () => {
+                    const v = btn.getAttribute("data-val");
+                    closeAllPopovers();
+                    onSelect(v);
+                };
+            });
+        }
+
+        function toggleCustomDropdown(hostId) {
+            const dd = document.querySelector(`.ps-dd[data-dd-id="${hostId}"]`);
+            if (!dd) return;
+            const wasOpen = dd.classList.contains("open");
+            closeAllPopovers();
+            if (!wasOpen) {
+                dd.classList.add("open");
+                if (window.innerWidth <= 720) document.body.classList.add("sheet-open");
+            }
+        }
+
+        function initAllDropdowns() {
+            createCustomDropdown("tlModeDropdownHost", [
+                { value: "1", label: "1 Phòng Thi (Chuẩn)", color: "#4f46e5" },
+                { value: "1_split", label: "1 Phòng (Chia 2 cột ngang)", color: "#0ea5e9" },
+                { value: "2", label: "2 Phòng Thi (Song song)", color: "#10b981" }
+            ], timelineConfig.mode, val => {
+                timelineConfig.mode = val;
+                initAllDropdowns();
+                saveHubStateLocal();
+            });
+
+            createCustomDropdown("mkpMinusDropdownHost", [
+                { value: "5", label: "Trừ 5 phút (6:55)", color: "#f59e0b" },
+                { value: "10", label: "Trừ 10 phút (6:50)", color: "#d97706" },
+                { value: "15", label: "Trừ 15 phút (6:45)", color: "#b45309" },
+                { value: "0", label: "Giữ nguyên (7:00)", color: "#64748b" }
+            ], String(timelineConfig.makeupMinusMins), val => {
+                timelineConfig.makeupMinusMins = parseInt(val, 10);
+                initAllDropdowns();
+                rebuildTimelineFromPlan(false);
+            });
+
+            createCustomDropdown("dtOffsetDropdownHost", [
+                { value: "2", label: "+2 tiếng (Chuẩn)", color: "#10b981" },
+                { value: "1", label: "+1 tiếng", color: "#0ea5e9" },
+                { value: "3", label: "+3 tiếng", color: "#8b5cf6" },
+                { value: "0", label: "Cùng giờ nhóm", color: "#64748b" }
+            ], String(timelineConfig.danceTeacherOffsetHours), val => {
+                timelineConfig.danceTeacherOffsetHours = parseInt(val, 10);
+                initAllDropdowns();
+                rebuildTimelineFromPlan(false);
+            });
+
+            createCustomDropdown("dtMkpDurDropdownHost", [
+                { value: "30", label: "30 phút (7:00-7:30)", color: "#f59e0b" },
+                { value: "45", label: "45 phút", color: "#d97706" },
+                { value: "60", label: "60 phút", color: "#ef4444" }
+            ], String(timelineConfig.danceTeacherMakeupMins), val => {
+                timelineConfig.danceTeacherMakeupMins = parseInt(val, 10);
+                initAllDropdowns();
+                rebuildTimelineFromPlan(false);
+            });
+
+            createCustomDropdown("footerModeDropdownHost", [
+                { value: "costume_51_56", label: "Quy định + Chuẩn bị trang phục (Mục 5.1 + 5.6)", icon: "👗" },
+                { value: "costume_51_only", label: "Chỉ Quy định trang phục (Mục 5.1)", icon: "📋" },
+                { value: "costume_full", label: "Đầy đủ Dresscode + Màu sắc + Quy định", icon: "✨" }
+            ], timelineConfig.footerMode, val => {
+                timelineConfig.footerMode = val;
+                timelineConfig.footer = buildFooterByMode(currentPlan, val);
+                initAllDropdowns();
+                syncTimelineControlsUI();
+                renderTimelinePreview();
+                saveHubStateLocal();
+            });
+
+            renderSavedPlansDropdown();
+        }
+
+        function renderSavedPlansDropdown() {
+            const opts = [
+                { value: "__sample_2712", label: "Mẫu gốc: Guild 27/12", icon: "📌" },
+                ...savedPlansList.map(item => ({
+                    value: item.id,
+                    label: item.title || item.id,
+                    icon: "☁️"
+                }))
+            ];
+            createCustomDropdown("savedPlansDropdownHost", opts, currentPlan.id || "__sample_2712", val => {
+                if (val === "__sample_2712") {
+                    loadSample2712();
+                    return;
+                }
+                const found = savedPlansList.find(x => x.id === val);
+                if (found && found.plan) {
+                    currentPlan = JSON.parse(JSON.stringify(found.plan));
+                    if (found.timelineConfig) {
+                        timelineConfig = Object.assign({}, timelineConfig, found.timelineConfig);
+                    }
+                    populatePlanForm();
+                    syncTimelineControlsUI();
+                    initAllDropdowns();
+                    renderTimelinePreview();
+                    renderVault();
+                    saveHubStateLocal();
+                    showToast(`☁️ Đã nạp kế hoạch: ${found.title}`, "success");
+                }
+            }, "Kho kế hoạch Cloud");
+        }
+
+        // =========================================================================
+        // 11. CUSTOM DATE PICKER (TUẦN T2 -> CN) & CUSTOM TIME PICKER (24H)
+        // =========================================================================
+        let calYear = 2026, calMonth = 11; // 0-indexed (11 = Tháng 12)
+        let activeTimeTarget = null;
+        let tpHour = 5, tpMin = 0;
+
+        function positionPopover(popover, triggerEl) {
+            if (window.innerWidth <= 720) return;
+            const rect = triggerEl.getBoundingClientRect();
+            const pw = 320, ph = 350;
+            let left = rect.left;
+            if (left + pw > window.innerWidth - 12) left = window.innerWidth - pw - 12;
+            if (left < 12) left = 12;
+            let top = rect.bottom + 8;
+            if (top + ph > window.innerHeight - 12) top = Math.max(12, rect.top - ph - 8);
+            popover.style.left = `${left}px`;
+            popover.style.top = `${top}px`;
+        }
+
+        let lastDateTrigger = null;
+        function openDatePicker(triggerEl) {
+            const pop = document.getElementById("datePickerPopover");
+            const wasOpenHere = pop.classList.contains("show") && lastDateTrigger === triggerEl;
+            closeAllPopovers();
+            if (wasOpenHere) { lastDateTrigger = null; return; }
+            lastDateTrigger = triggerEl;
+            const [y, m] = (currentPlan.eventDateIso || "2026-12-27").split("-").map(Number);
+            calYear = y || 2026;
+            calMonth = (m ? m - 1 : 11);
+            renderCalendarGrid();
+            positionPopover(pop, triggerEl);
+            pop.classList.add("show");
+            if (window.innerWidth <= 720) document.body.classList.add("sheet-open");
+        }
+
+        function shiftCalMonth(delta) {
+            calMonth += delta;
+            if (calMonth < 0) { calMonth = 11; calYear--; }
+            if (calMonth > 11) { calMonth = 0; calYear++; }
+            renderCalendarGrid();
+        }
+
+        function pickQuickDate(type) {
+            const now = new Date();
+            let iso = type;
+            if (type === "today") {
+                iso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+            } else if (type === "tomorrow") {
+                now.setDate(now.getDate() + 1);
+                iso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+            }
+            applyPickedDate(iso);
+        }
+
+        function applyPickedDate(iso) {
+            currentPlan.eventDateIso = iso;
+            document.getElementById("eventDateDisplay").textContent = formatIsoToDisplayDate(iso);
+            timelineConfig.date = formatIsoToTimelineHeaderDate(iso);
+            syncTimelineControlsUI();
+            renderTimelinePreview();
+            saveHubStateLocal();
+            closeAllPopovers();
+        }
+
+        function renderCalendarGrid() {
+            document.getElementById("calMonthLabel").textContent = `Tháng ${calMonth + 1} / ${calYear}`;
+            const grid = document.getElementById("calDaysGrid");
+            grid.innerHTML = "";
+
+            const firstDay = new Date(calYear, calMonth, 1);
+            // Tuần T2 (0) -> CN (6)
+            const startOffset = (firstDay.getDay() + 6) % 7;
+            const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+            const daysInPrev = new Date(calYear, calMonth, 0).getDate();
+            const today = new Date();
+            const todayIso = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+
+            for (let i = 0; i < 42; i++) {
+                let d, m = calMonth, y = calYear, isOther = false;
+                if (i < startOffset) {
+                    d = daysInPrev - startOffset + i + 1;
+                    m = calMonth - 1;
+                    if (m < 0) { m = 11; y--; }
+                    isOther = true;
+                } else if (i >= startOffset + daysInMonth) {
+                    d = i - startOffset - daysInMonth + 1;
+                    m = calMonth + 1;
+                    if (m > 11) { m = 0; y++; }
+                    isOther = true;
+                } else {
+                    d = i - startOffset + 1;
+                }
+                const iso = `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "cal-day" + (isOther ? " other" : "") + (iso === todayIso ? " today" : "") + (iso === currentPlan.eventDateIso ? " selected" : "");
+                btn.textContent = d;
+                btn.onclick = () => applyPickedDate(iso);
+                grid.appendChild(btn);
+            }
+        }
+
+        function openTimePicker(triggerEl, targetKey) {
+            closeAllPopovers();
+            activeTimeTarget = targetKey;
+            let curStr = "5:00";
+            if (targetKey === "checkin") curStr = currentPlan.checkinTime;
+            else if (targetKey === "makeupEnd") curStr = currentPlan.makeupEndTime;
+            else if (targetKey === "liveStart") curStr = currentPlan.liveStartTime;
+            else if (targetKey === "modalVoca") curStr = modalTempRow.voca;
+            else if (targetKey === "modalMkpStart") curStr = modalTempRow.mkpStart;
+            else if (targetKey === "modalMkpEnd") curStr = modalTempRow.mkpEnd;
+            else if (targetKey === "modalLive") curStr = modalTempRow.live;
+
+            const mins = parseTimeToMins(curStr);
+            tpHour = Math.floor(mins / 60);
+            tpMin = mins % 60;
+            renderTimePickerGrids();
+            const pop = document.getElementById("timePickerPopover");
+            positionPopover(pop, triggerEl);
+            pop.classList.add("show");
+            if (window.innerWidth <= 720) document.body.classList.add("sheet-open");
+        }
+
+        function renderTimePickerGrids() {
+            document.getElementById("timePickerPreview").textContent = `${tpHour}:${String(tpMin).padStart(2,'0')}`;
+            const hGrid = document.getElementById("timeHoursGrid");
+            hGrid.innerHTML = "";
+            for (let h = 0; h < 24; h++) {
+                const b = document.createElement("button");
+                b.type = "button";
+                b.className = "time-btn" + (h === tpHour ? " selected" : "");
+                b.textContent = String(h).padStart(2, '0');
+                b.onclick = () => { tpHour = h; renderTimePickerGrids(); };
+                hGrid.appendChild(b);
+            }
+            const mGrid = document.getElementById("timeMinutesGrid");
+            mGrid.innerHTML = "";
+            for (let m = 0; m < 60; m += 5) {
+                const b = document.createElement("button");
+                b.type = "button";
+                b.className = "time-btn" + (m === tpMin ? " selected" : "");
+                b.textContent = String(m).padStart(2, '0');
+                b.onclick = () => { tpMin = m; renderTimePickerGrids(); };
+                mGrid.appendChild(b);
+            }
+        }
+
+        function applyQuickTime(h, m) {
+            tpHour = h; tpMin = m;
+            confirmTimePicker();
+        }
+
+        function confirmTimePicker() {
+            const formatted = `${tpHour}:${String(tpMin).padStart(2, '0')}`;
+            if (activeTimeTarget === "checkin") {
+                currentPlan.checkinTime = formatted;
+                document.getElementById("timeCheckinDisplay").textContent = formatted;
+                rebuildTimelineFromPlan(false);
+            } else if (activeTimeTarget === "makeupEnd") {
+                currentPlan.makeupEndTime = formatted;
+                document.getElementById("timeMakeupEndDisplay").textContent = formatted;
+                rebuildTimelineFromPlan(false);
+            } else if (activeTimeTarget === "liveStart") {
+                currentPlan.liveStartTime = formatted;
+                document.getElementById("timeLiveDisplay").textContent = formatted;
+                rebuildTimelineFromPlan(false);
+            } else if (activeTimeTarget === "modalVoca") {
+                modalTempRow.voca = formatted;
+                document.getElementById("mVocaText").textContent = formatted;
+            } else if (activeTimeTarget === "modalMkpStart") {
+                modalTempRow.mkpStart = formatted;
+                document.getElementById("mMkpStartText").textContent = formatted;
+            } else if (activeTimeTarget === "modalMkpEnd") {
+                modalTempRow.mkpEnd = formatted;
+                document.getElementById("mMkpEndText").textContent = formatted;
+            } else if (activeTimeTarget === "modalLive") {
+                modalTempRow.live = formatted;
+                document.getElementById("mLiveText").textContent = formatted;
+            }
+            closeAllPopovers();
+        }
+
+        function closeAllPopovers() {
+            document.querySelectorAll(".ps-dd.open").forEach(el => el.classList.remove("open"));
+            document.getElementById("datePickerPopover")?.classList.remove("show");
+            document.getElementById("timePickerPopover")?.classList.remove("show");
+            document.body.classList.remove("sheet-open");
+            lastDateTrigger = null;
+        }
+
+        document.addEventListener("keydown", e => {
+            if (e.key === "Escape") {
+                closeAllPopovers();
+                closeRowModal();
+            }
+        });
+
+        document.addEventListener("click", e => {
+            if (!e.target.closest(".ps-dd") && !e.target.closest(".picker-popover") && !e.target.closest(".picker-trigger")) {
+                closeAllPopovers();
+            }
+        });
+
+        // =========================================================================
+        // 12. MODAL CHỈNH SỬA / THÊM DÒNG TIMELINE
+        // =========================================================================
+        function openEditRowModal(idx) {
+            editingRowIndex = idx;
+            const r = timelineConfig.rows[idx];
+            if (!r) return;
+            const [mStart, mEnd] = String(r.mkp || "5:00-6:55").split("-").map(s => s.trim());
+            modalTempRow = { voca: r.voca || "5:00", mkpStart: mStart || "5:00", mkpEnd: mEnd || "6:55", live: r.live || "7:00", room: r.room || "G" };
+            document.getElementById("rowModalTitle").textContent = `Chỉnh sửa dòng #${idx + 1}`;
+            document.getElementById("mRowName").value = r.name || "";
+            document.getElementById("mVocaText").textContent = modalTempRow.voca;
+            document.getElementById("mMkpStartText").textContent = modalTempRow.mkpStart;
+            document.getElementById("mMkpEndText").textContent = modalTempRow.mkpEnd;
+            document.getElementById("mLiveText").textContent = modalTempRow.live;
+            document.getElementById("mRowDeleteBtn").style.display = "inline-flex";
+            renderModalRoomDropdown();
+            document.getElementById("rowEditModal").classList.add("show");
+        }
+
+        function openAddRowModal() {
+            editingRowIndex = -1;
+            const defV = timelineConfig.rows[0]?.voca || "5:00";
+            const [mS, mE] = (timelineConfig.rows[0]?.mkp || "5:00-6:55").split("-");
+            const defL = timelineConfig.rows[0]?.live || "7:00";
+            modalTempRow = { voca: defV, mkpStart: mS || "5:00", mkpEnd: mE || "6:55", live: defL, room: "G" };
+            document.getElementById("rowModalTitle").textContent = "Thêm dòng mới vào Timeline";
+            document.getElementById("mRowName").value = "";
+            document.getElementById("mVocaText").textContent = modalTempRow.voca;
+            document.getElementById("mMkpStartText").textContent = modalTempRow.mkpStart;
+            document.getElementById("mMkpEndText").textContent = modalTempRow.mkpEnd;
+            document.getElementById("mLiveText").textContent = modalTempRow.live;
+            document.getElementById("mRowDeleteBtn").style.display = "none";
+            renderModalRoomDropdown();
+            document.getElementById("rowEditModal").classList.add("show");
+        }
+
+        function renderModalRoomDropdown() {
+            createCustomDropdown("mRoomFloorDropdownHost", [
+                { value: "G", label: "TẦNG G", color: "#0ea5e9" },
+                { value: "2", label: "TẦNG 2", color: "#8b5cf6" }
+            ], modalTempRow.room, val => {
+                modalTempRow.room = val;
+                renderModalRoomDropdown();
+            });
+        }
+
+        function saveEditingRow() {
+            const name = document.getElementById("mRowName").value.trim();
+            if (!name) { showToast("Vui lòng nhập tên Nhóm / Idol!", "error"); return; }
+            const rowObj = {
+                name,
+                voca: modalTempRow.voca,
+                mkp: `${modalTempRow.mkpStart}-${modalTempRow.mkpEnd}`,
+                live: modalTempRow.live,
+                room: modalTempRow.room
+            };
+            if (editingRowIndex >= 0) timelineConfig.rows[editingRowIndex] = rowObj;
+            else timelineConfig.rows.push(rowObj);
+            closeRowModal();
+            renderTimelinePreview();
+            saveHubStateLocal();
+            showToast("✅ Đã cập nhật dòng Timeline!", "success");
+        }
+
+        function deleteEditingRow() {
+            if (editingRowIndex >= 0) {
+                timelineConfig.rows.splice(editingRowIndex, 1);
+                closeRowModal();
+                renderTimelinePreview();
+                saveHubStateLocal();
+                showToast("🗑 Đã xóa dòng khỏi Timeline.", "info");
+            }
+        }
+
+        function closeRowModal() {
+            closeAllPopovers();
+            document.getElementById("rowEditModal").classList.remove("show");
+        }
+
+        // =========================================================================
+        // 13. TIỆN ÍCH CHUNG: CHUYỂN STEP, THEME, LƯU LOCAL, EXPORT JSON, TOAST
+        // =========================================================================
+        function switchStep(num) {
+            [1, 2, 3].forEach(n => {
+                document.getElementById(`stepBtn-${n}`).classList.toggle("active", n === num);
+                document.getElementById(`stepPanel-${n}`).classList.toggle("active", n === num);
+            });
+            closeAllPopovers();
+        }
+
+        function toggleTheme() {
+            const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+            document.documentElement.setAttribute("data-theme", cur);
+            localStorage.setItem("ps_guild_hub_theme", cur);
+            document.getElementById("themeToggleBtn").textContent = cur === "dark" ? "☀️" : "🌙";
+        }
+
+        function saveHubStateLocal() {
+            try {
+                localStorage.setItem(LS_HUB_STATE, JSON.stringify({ currentPlan, timelineConfig }));
+            } catch (_) {}
+        }
+
+        function loadSample2712() {
+            currentPlan = JSON.parse(JSON.stringify(SAMPLE_PLAN_27_12));
+            timelineConfig.makeupMinusMins = 5;
+            timelineConfig.danceTeacherOffsetHours = 2;
+            timelineConfig.danceTeacherMakeupMins = 30;
+            timelineConfig.showMakeupRoom = false;
+            timelineConfig.footerMode = "costume_51_56";
+            timelineConfig.mode = "1";
+            populatePlanForm();
+            rebuildTimelineFromPlan(false);
+            initAllDropdowns();
+            renderVault();
+            showToast("📌 Đã nạp mẫu chuẩn Kế Hoạch Guild 27/12!", "success");
+        }
+
+        function exportPlanJson() {
+            const blob = new Blob([JSON.stringify({ plan: currentPlan, timelineConfig }, null, 2)], { type: "application/json" });
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = `guild_plan_${currentPlan.eventDateIso || "export"}.json`;
+            a.click();
+            showToast("⬇️ Đã tải file JSON dữ liệu kế hoạch!", "success");
+        }
+
+        async function copyPlanJson() {
+            try {
+                await navigator.clipboard.writeText(JSON.stringify({ plan: currentPlan, timelineConfig }, null, 2));
+                showToast("📋 Đã copy JSON vào Clipboard!", "success");
+            } catch (_) {
+                showToast("Không copy được JSON!", "error");
+            }
+        }
+
+        function showToast(msg, type = "info", duration = 2400) {
+            const box = document.getElementById("toast-box");
+            const el = document.createElement("div");
+            el.className = `toast-item ${type}`;
+            el.textContent = msg;
+            box.appendChild(el);
+            setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity 0.22s"; setTimeout(() => el.remove(), 220); }, duration);
+        }
+
+        // Kéo thả file vào Dropzone
+        const dz = document.getElementById("fileDropzone");
+        dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("dragover"); });
+        dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+        dz.addEventListener("drop", e => {
+            e.preventDefault(); dz.classList.remove("dragover");
+            const f = e.dataTransfer.files?.[0];
+            if (f) handleFileUpload({ target: { files: [f], value: "" } });
+        });
+
+        // =========================================================================
+        // 14. KHỞI ĐỘNG ỨNG DỤNG
+        // =========================================================================
+        (function initApp() {
+            const savedTheme = localStorage.getItem("ps_guild_hub_theme") || "light";
+            document.documentElement.setAttribute("data-theme", savedTheme);
+            document.getElementById("themeToggleBtn").textContent = savedTheme === "dark" ? "☀️" : "🌙";
+
+            let restored = false;
+            try {
+                const raw = localStorage.getItem(LS_HUB_STATE);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed.currentPlan && parsed.timelineConfig && Array.isArray(parsed.timelineConfig.rows) && parsed.timelineConfig.rows.length > 0) {
+                        currentPlan = parsed.currentPlan;
+                        timelineConfig = Object.assign({}, timelineConfig, parsed.timelineConfig);
+                        restored = true;
+                    }
+                }
+            } catch (_) {}
+
+            populatePlanForm();
+            if (!restored) {
+                rebuildTimelineFromPlan(false);
+            } else {
+                syncTimelineControlsUI();
+                renderTimelinePreview();
+            }
+            initAllDropdowns();
+            renderVault();
+
+            window.addEventListener("ps-firebase-ready", () => {
+                loadSavedPlansFromCloud();
+            });
+            if (window.db && window.fs) loadSavedPlansFromCloud();
+        })();
+    </script>
+</body>
+</html>
