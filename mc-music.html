@@ -292,6 +292,30 @@
             font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
             background: var(--accent-soft); color: var(--accent); white-space: nowrap;
         }
+        .rank-badge {
+            font-size: 11px; font-weight: 900; padding: 3px 8px; border-radius: 7px;
+            background: var(--bg-surface); border: 1px solid var(--border); color: var(--text-secondary);
+            white-space: nowrap; flex-shrink: 0;
+        }
+        .rank-badge.r1 { background: #fde68a; color: #92400e; border-color: #f59e0b; }
+        .rank-badge.r2 { background: #e2e8f0; color: #1e293b; border-color: #94a3b8; }
+        .rank-badge.r3 { background: #fed7aa; color: #9a3412; border-color: #f97316; }
+        .team-mini-tag {
+            font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+            white-space: nowrap;
+        }
+        .coin-chip {
+            font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 7px;
+            background: rgba(245, 158, 11, 0.14); color: #f59e0b;
+            border: 1px solid rgba(245, 158, 11, 0.3); white-space: nowrap;
+        }
+        .coin-live-pill {
+            font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+            background: rgba(124, 58, 237, 0.16); color: #a78bfa;
+            border: 1px solid rgba(139, 92, 246, 0.38);
+            display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+        }
+        html:not([data-theme="dark"]) .coin-live-pill { color: #6d28d9; background: rgba(124, 58, 237, 0.1); }
 
         /* BIG LAUNCH BUTTONS + EDIT */
         .cue-btns { display: flex; flex-direction: column; gap: 8px; }
@@ -414,6 +438,7 @@
             </div>
         </div>
         <div class="top-actions">
+            <span class="coin-live-pill" id="idolCoinLivePill">🏆 Đang kết nối Idol Coin...</span>
             <span class="sync-pill" id="sheetSyncStatusPill">⚙️ Chưa gắn Apps Script</span>
             <button type="button" class="btn btn-success" id="btnPushAllSheet" onclick="pushAllOverridesToSheet()" style="display:none;">⬆️ Đồng bộ lên Sheet</button>
             <button type="button" class="btn" onclick="openAppsScriptModal()">⚙️ Kết nối ghi Sheet</button>
@@ -430,6 +455,7 @@
         <section class="deck">
             <div class="deck-row">
                 <div class="round-tabs" id="roundTabs"></div>
+                <button type="button" class="btn btn-sm" id="btnSortDir" onclick="toggleRankSortDir()" title="Đổi chiều sắp xếp theo Bảng 2 Idol Coin (Cao→Thấp hoặc Thấp→Cao)">🏆 BXH: Cao → Thấp</button>
             </div>
             <div class="deck-row">
                 <div class="team-pills" id="teamPills"></div>
@@ -585,6 +611,16 @@
         let activeTeam = "all";
         let lastPlayedKey = "";
         let activeEditTarget = null;
+        let rankSortDir = "desc"; // 'desc': Cao -> Thấp (Bảng 2) | 'asc': Thấp -> Cao (thứ tự diễn Solo)
+        let idolCoinState = {
+            loaded: false,
+            contestName: "",
+            activeMap: new Map(), // normName -> { rank, coin, name, group }
+            eliminatedSet: new Set(),
+            inBoardSet: new Set(),
+            activeCount: 0,
+            eliminatedCount: 0
+        };
         let ytTitleCache = {};
         const ytTitleInFlight = new Set();
         try { ytTitleCache = JSON.parse(localStorage.getItem(LS_YT_TITLE_CACHE) || "{}") || {}; } catch (_) {}
@@ -598,6 +634,97 @@
 
         function normKey(s) {
             return String(s || "").trim().toUpperCase().replace(/[\s:_\-.\(\)\/]+/g, "");
+        }
+
+        function fmtCoin(n) {
+            return (Number(n) || 0).toLocaleString("vi-VN");
+        }
+
+        // === XỬ LÝ DỮ LIỆU REALTIME TỪ BẢNG 2 IDOL-COIN.HTML ===
+        function applyIdolCoinBoardData(data) {
+            if (!data || !Array.isArray(data.contests) || !data.contests.length) return;
+            const curContest = data.contests.find(c => c.id === data.cur) || data.contests[0];
+            if (!curContest || !Array.isArray(curContest.rows) || !curContest.rows.length) return;
+
+            const activeRows = curContest.rows
+                .filter(r => !r.eliminated)
+                .sort((a, b) => ((Number(b.coin) || 0) - (Number(a.coin) || 0)) || String(a.name || "").localeCompare(String(b.name || "")));
+            const elimRows = curContest.rows.filter(r => r.eliminated);
+
+            const activeMap = new Map();
+            activeRows.forEach((r, idx) => {
+                const k = normKey(r.name);
+                if (k && !activeMap.has(k)) {
+                    activeMap.set(k, { rank: idx + 1, coin: Number(r.coin) || 0, name: r.name, group: r.group || "" });
+                }
+            });
+            const eliminatedSet = new Set(elimRows.map(r => normKey(r.name)).filter(Boolean));
+            const inBoardSet = new Set(curContest.rows.map(r => normKey(r.name)).filter(Boolean));
+
+            idolCoinState = {
+                loaded: true,
+                contestName: curContest.name || "",
+                activeMap,
+                eliminatedSet,
+                inBoardSet,
+                activeCount: activeRows.length,
+                eliminatedCount: elimRows.length
+            };
+
+            const pill = document.getElementById("idolCoinLivePill");
+            if (pill) {
+                pill.textContent = `🏆 Idol Coin Live • Còn ${activeRows.length}${elimRows.length ? ` (Loại ${elimRows.length})` : ""}`;
+                pill.title = `Đang đồng bộ Realtime Bảng 2: ${curContest.name || "Idol Score Board"}`;
+            }
+
+            if (parsedSheet) {
+                renderDashboard();
+                renderRoundTabs();
+                renderStageBoard();
+            }
+        }
+
+        function isMemberEliminatedInCoin(memberName) {
+            if (!idolCoinState.loaded) return false;
+            const k = normKey(memberName);
+            if (!k) return false;
+            if (idolCoinState.eliminatedSet.has(k)) return true;
+            if (!idolCoinState.inBoardSet.has(k)) return true;
+            return false;
+        }
+
+        function getMemberRankInfo(memberName) {
+            if (!idolCoinState.loaded) return null;
+            return idolCoinState.activeMap.get(normKey(memberName)) || null;
+        }
+
+        function sortMembersByCoinRank(items, getMemberName) {
+            if (!idolCoinState.loaded) return items;
+            return [...items].sort((a, b) => {
+                const ra = getMemberRankInfo(getMemberName(a));
+                const rb = getMemberRankInfo(getMemberName(b));
+                const rankA = ra ? ra.rank : 9999;
+                const rankB = rb ? rb.rank : 9999;
+                return rankSortDir === "asc" ? (rankB - rankA) : (rankA - rankB);
+            });
+        }
+
+        function toggleRankSortDir() {
+            rankSortDir = rankSortDir === "desc" ? "asc" : "desc";
+            const btn = document.getElementById("btnSortDir");
+            if (btn) {
+                btn.textContent = rankSortDir === "desc" ? "🏆 BXH: Cao → Thấp" : "📈 BXH: Thấp → Cao";
+            }
+            renderStageBoard();
+            showToast(rankSortDir === "desc" ? "Sắp xếp Solo theo BXH: Top 1 → cuối" : "Sắp xếp Solo theo BXH: Điểm thấp → cao (diễn Solo)", "info", 1800);
+        }
+
+        function renderRankBadgeHtml(rankInfo, fallbackIdx) {
+            if (!rankInfo) return `<span class="cue-idx">${fallbackIdx + 1}</span>`;
+            const r = rankInfo.rank;
+            const cls = r === 1 ? "r1" : (r === 2 ? "r2" : (r === 3 ? "r3" : ""));
+            const label = r <= 3 ? `TOP ${r}` : `#${r}`;
+            return `<span class="rank-badge ${cls}">${label}</span>`;
         }
 
         function parseSheetUrl(raw) {
@@ -952,7 +1079,11 @@
 
             const allMembers = [];
             parsedSheet.teams.forEach(t => {
-                t.members.forEach(m => allMembers.push({ team: t.name, member: m }));
+                t.members.forEach(m => {
+                    if (!isMemberEliminatedInCoin(m.name)) {
+                        allMembers.push({ team: t.name, member: m });
+                    }
+                });
             });
             const totalMembers = allMembers.length;
 
@@ -973,8 +1104,8 @@
             const soloHtml = `
                 <div class="dash-card">
                     <div class="dash-head">
-                        <div class="dash-title"><span>📊 Thống Kê Link Solo (Tham khảo)</span></div>
-                        <span class="dash-badge">${totalMembers} Idol</span>
+                        <div class="dash-title"><span>📊 Thống Kê Link Solo (Theo BXH Còn Lại)</span></div>
+                        <span class="dash-badge">${totalMembers} Idol còn thi${idolCoinState.eliminatedCount ? ` • Đã loại ${idolCoinState.eliminatedCount}` : ""}</span>
                     </div>
                     <div class="solo-stat-list">
                         ${soloStats.map(st => `
@@ -1028,6 +1159,7 @@
                 const tk = normKey(t.name);
                 if (getEffectiveMusicLink(`music__r1__${tk}`, t.r1Music).url) r1++;
                 t.members.forEach(m => {
+                    if (isMemberEliminatedInCoin(m.name)) return;
                     const mk = normKey(m.name);
                     m.rounds.forEach((rd, idx) => {
                         if (getEffectiveMusicLink(`music__solo_${idx}__${tk}__${mk}`, rd.music).url) solo[idx]++;
@@ -1197,69 +1329,109 @@
                 }
             }
 
-            // 3. SOLO HOẶC TẤT CẢ
-            if (activeRound === "all" || activeRound.startsWith("solo_")) {
-                const soloIdx = activeRound.startsWith("solo_") ? parseInt(activeRound.split("_")[1], 10) : -1;
+            // 3A. CHẾ ĐỘ XEM RIÊNG TỪNG VÒNG SOLO (ROUND 2 / ROUND 3 / ROUND 4)
+            // -> Xếp hạng liên tục 100% theo Bảng 2 Idol Coin & tự ẩn hoàn toàn Idol đã bị loại (out)
+            if (activeRound.startsWith("solo_")) {
+                const soloIdx = parseInt(activeRound.split("_")[1], 10);
+                const sc = parsedSheet.soloCols[soloIdx];
+                if (sc) {
+                    let flatSolo = [];
+                    filteredTeams.forEach(team => {
+                        const teamMatchesQ = !q || team.name.toLowerCase().includes(q);
+                        team.members.forEach(m => {
+                            if (isMemberEliminatedInCoin(m.name)) return; // Ai out bỏ hẳn khỏi danh sách Solo
+                            if (!teamMatchesQ && !m.name.toLowerCase().includes(q)) return;
+                            flatSolo.push({ team, member: m });
+                        });
+                    });
 
+                    flatSolo = sortMembersByCoinRank(flatSolo, x => x.member.name);
+
+                    const dirNote = idolCoinState.loaded
+                        ? (rankSortDir === "desc" ? "Xếp theo Bảng 2 Idol Coin (Cao → Thấp)" : "Xếp theo Bảng 2 Idol Coin (Thấp → Cao)")
+                        : "Đang chờ kết nối Bảng 2 Idol Coin";
+
+                    html += `
+                        <section class="stage-section">
+                            <div class="stage-sec-head">
+                                <div class="stage-sec-title">
+                                    <span class="team-dot" style="background:#7c3aed;"></span>
+                                    <span>🎤 ${escapeHtml(sc.label)} — ${flatSolo.length} IDOL CÒN THI</span>
+                                </div>
+                                <span class="sec-sub">${escapeHtml(dirNote)}${idolCoinState.eliminatedCount ? ` • Đã ẩn ${idolCoinState.eliminatedCount} Idol out` : ""}</span>
+                            </div>
+                            <div class="stage-body">
+                                ${flatSolo.length ? `
+                                    <div class="cue-grid">
+                                        ${flatSolo.map((item, idx) => {
+                                            const t = item.team, m = item.member;
+                                            const color = TEAM_COLORS[normKey(t.name)] || "#6366f1";
+                                            const rk = getMemberRankInfo(m.name);
+                                            const rd = m.rounds[soloIdx] || { music: {} };
+                                            const key = `music__solo_${soloIdx}__${normKey(t.name)}__${normKey(m.name)}`;
+                                            return `
+                                                <div class="cue-card ${lastPlayedKey === key ? 'is-playing' : ''}">
+                                                    <div class="cue-top">
+                                                        <div class="cue-name-wrap">
+                                                            ${renderRankBadgeHtml(rk, idx)}
+                                                            <span class="cue-name">${escapeHtml(m.name)}</span>
+                                                            <span class="team-mini-tag" style="background:${color}22;color:${color};border:1px solid ${color}44;">${escapeHtml(t.name)}</span>
+                                                        </div>
+                                                        ${rk ? `<span class="coin-chip">🪙 ${fmtCoin(rk.coin)}</span>` : ""}
+                                                    </div>
+                                                    <div class="cue-btns">
+                                                        ${buildMusicButtonHtml(key, rd.music, { kind: "solo", teamName: t.name, memberName: m.name, soloIdx, roundLabel: sc.label, label: `${m.name} (${t.name}) — ${sc.label} Link Nhạc` })}
+                                                    </div>
+                                                </div>
+                                            `;
+                                        }).join("")}
+                                    </div>
+                                ` : `<div class="status-card"><h2>🚫 Không còn Idol nào trong bộ lọc này</h2><p>Các Idol bị loại bên Idol Coin đã được ẩn tự động. Khi khôi phục bên Idol Coin sẽ hiện lại ngay!</p></div>`}
+                            </div>
+                        </section>
+                    `;
+                }
+            }
+
+            // 3B. CHẾ ĐỘ XEM TẤT CẢ VÒNG (Giữ nhóm Round 1 + Lọc bỏ Idol đã out & xếp theo BXH ở phần Solo)
+            if (activeRound === "all") {
                 filteredTeams.forEach((team, tIdx) => {
                     const color = TEAM_COLORS[normKey(team.name)] || "#6366f1";
                     const teamMatchesQ = !q || team.name.toLowerCase().includes(q);
-                    const visibleMembers = team.members.filter(m => teamMatchesQ || m.name.toLowerCase().includes(q));
+                    const activeTeamMembers = team.members.filter(m => !isMemberEliminatedInCoin(m.name));
+                    const visibleMembers = sortMembersByCoinRank(
+                        activeTeamMembers.filter(m => teamMatchesQ || m.name.toLowerCase().includes(q)),
+                        m => m.name
+                    );
                     if (!teamMatchesQ && visibleMembers.length === 0) return;
 
-                    let groupBlockHtml = "";
-                    if (activeRound === "all") {
-                        const r1Key = `music__r1__${normKey(team.name)}`;
-                        groupBlockHtml = `
-                            <div class="cue-card ${lastPlayedKey === r1Key ? 'is-playing' : ''}" style="margin-bottom:12px; border-color: color-mix(in srgb, ${color} 45%, var(--border));">
-                                <div class="cue-top">
-                                    <div class="cue-name-wrap">
-                                        <span class="cue-round-badge">👥 ${escapeHtml(parsedSheet.r1Label)}</span>
-                                        <span class="cue-name">${escapeHtml(team.name)} (NHÓM)</span>
-                                    </div>
-                                </div>
-                                <div class="cue-btns">
-                                    ${buildMusicButtonHtml(r1Key, team.r1Music, { kind: "r1", teamName: team.name, label: `${team.name} — ${parsedSheet.r1Label} Link Nhạc` })}
+                    const r1Key = `music__r1__${normKey(team.name)}`;
+                    const groupBlockHtml = `
+                        <div class="cue-card ${lastPlayedKey === r1Key ? 'is-playing' : ''}" style="margin-bottom:12px; border-color: color-mix(in srgb, ${color} 45%, var(--border));">
+                            <div class="cue-top">
+                                <div class="cue-name-wrap">
+                                    <span class="cue-round-badge">👥 ${escapeHtml(parsedSheet.r1Label)}</span>
+                                    <span class="cue-name">${escapeHtml(team.name)} (NHÓM)</span>
                                 </div>
                             </div>
-                        `;
-                    }
+                            <div class="cue-btns">
+                                ${buildMusicButtonHtml(r1Key, team.r1Music, { kind: "r1", teamName: team.name, label: `${team.name} — ${parsedSheet.r1Label} Link Nhạc` })}
+                            </div>
+                        </div>
+                    `;
 
-                    let membersHtml = "";
-                    if (soloIdx >= 0) {
-                        const sc = parsedSheet.soloCols[soloIdx];
-                        membersHtml = `
-                            <div class="cue-grid">
-                                ${visibleMembers.map((m, mIdx) => {
-                                    const rd = m.rounds[soloIdx] || { music: {} };
-                                    const key = `music__solo_${soloIdx}__${normKey(team.name)}__${normKey(m.name)}`;
-                                    return `
-                                        <div class="cue-card ${lastPlayedKey === key ? 'is-playing' : ''}">
-                                            <div class="cue-top">
-                                                <div class="cue-name-wrap">
-                                                    <span class="cue-idx">${mIdx + 1}</span>
-                                                    <span class="cue-name">${escapeHtml(m.name)}</span>
-                                                    <span class="cue-round-badge">${escapeHtml(sc.label)}</span>
-                                                </div>
-                                            </div>
-                                            <div class="cue-btns">
-                                                ${buildMusicButtonHtml(key, rd.music, { kind: "solo", teamName: team.name, memberName: m.name, soloIdx, roundLabel: sc.label, label: `${m.name} (${team.name}) — ${sc.label} Link Nhạc` })}
-                                            </div>
-                                        </div>
-                                    `;
-                                }).join("")}
-                            </div>
-                        `;
-                    } else {
-                        membersHtml = `
-                            <div style="display:flex; flex-direction:column; gap:10px;">
-                                ${visibleMembers.map((m, mIdx) => `
+                    const membersHtml = visibleMembers.length ? `
+                        <div style="display:flex; flex-direction:column; gap:10px;">
+                            ${visibleMembers.map((m, mIdx) => {
+                                const rk = getMemberRankInfo(m.name);
+                                return `
                                     <div class="cue-card">
                                         <div class="cue-top">
                                             <div class="cue-name-wrap">
-                                                <span class="cue-idx">${mIdx + 1}</span>
+                                                ${renderRankBadgeHtml(rk, mIdx)}
                                                 <span class="cue-name">${escapeHtml(m.name)}</span>
                                             </div>
+                                            ${rk ? `<span class="coin-chip">🪙 ${fmtCoin(rk.coin)}</span>` : ""}
                                         </div>
                                         <div class="solo-round-strip">
                                             ${parsedSheet.soloCols.map((sc, rIdx) => {
@@ -1274,10 +1446,10 @@
                                             }).join("")}
                                         </div>
                                     </div>
-                                `).join("")}
-                            </div>
-                        `;
-                    }
+                                `;
+                            }).join("")}
+                        </div>
+                    ` : `<div style="font-size:12px; color:var(--text-muted); font-weight:700; padding:6px 4px;">🚫 Các thành viên Solo của nhóm này đều đã bị loại trên Idol Coin.</div>`;
 
                     html += `
                         <section class="stage-section">
@@ -1286,7 +1458,7 @@
                                     <span class="team-dot" style="background:${color};"></span>
                                     <span>${tIdx + 1}. ${escapeHtml(team.name)}</span>
                                 </div>
-                                <span class="sec-sub">${visibleMembers.length} thành viên</span>
+                                <span class="sec-sub">Còn ${visibleMembers.length}/${team.members.length} thành viên</span>
                             </div>
                             <div class="stage-body">
                                 ${groupBlockHtml}
@@ -1541,6 +1713,12 @@
                         resolveMissingYoutubeTitles();
                     }
                 }
+            }, () => {});
+
+            // Lắng nghe liên tục Bảng 2 xếp hạng cá nhân & trạng thái loại/khôi phục từ idol-coin.html
+            window.fs.onSnapshot(window.fs.doc(window.db, "system_config", "idol_coin_board"), snap => {
+                if (!snap.exists()) return;
+                applyIdolCoinBoardData(snap.data());
             }, () => {});
         }
 
