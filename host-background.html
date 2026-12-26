@@ -554,7 +554,7 @@
             "FASHION": "#7c3aed"
         };
 
-        // Mã nguồn Google Apps Script dùng chung cho MỌI Google Sheet theo sheetId + gid
+        // Mã nguồn Google Apps Script 2-trong-1 (dùng chung cho cả MC Music & Host Background, mọi Sheet theo sheetId + gid)
         const APPS_SCRIPT_TEMPLATE = `function doPost(e) {
   try {
     var payload = JSON.parse(e.postData.contents);
@@ -564,6 +564,10 @@
     var data = sheet.getDataRange().getDisplayValues();
 
     function norm(s) { return String(s || "").trim().toUpperCase().replace(/[\\s:_\\-.\\/]+/g, ""); }
+    function matchField(label, field) {
+      var s = String(label || "");
+      return field === "music" ? (/NHẠC|NHAC/i.test(s) && !/BACKGROUND/i.test(s)) : /BACKGROUND/i.test(s);
+    }
 
     var headerRow = -1;
     for (var r = 0; r < Math.min(data.length, 10); r++) {
@@ -574,17 +578,18 @@
 
     var written = [];
     (payload.updates || []).forEach(function(u) {
+      var field = u.field || "bg";
       var targetRow = -1, targetCol = -1;
       if (u.kind === "dt") {
         for (var r = headerRow + 1; r < Math.min(data.length, headerRow + 6); r++) {
-          if (/BACKGROUND/i.test(String(data[r][2] || ""))) { targetRow = r + 1; targetCol = 4; break; }
+          if (matchField(data[r][2], field)) { targetRow = r + 1; targetCol = 4; break; }
         }
       } else if (u.kind === "r1") {
         var inTeam = false;
         for (var r = headerRow + 1; r < data.length; r++) {
           var c0 = String(data[r][0] || "").trim();
           if (c0) inTeam = (norm(c0) === norm(u.teamName));
-          if (inTeam && /BACKGROUND/i.test(String(data[r][1] || ""))) { targetRow = r + 1; targetCol = 3; break; }
+          if (inTeam && matchField(data[r][1], field)) { targetRow = r + 1; targetCol = 3; break; }
         }
       } else if (u.kind === "solo") {
         var soloCol = 6 + (Number(u.soloIdx) || 0);
@@ -597,13 +602,13 @@
           var c3 = String(data[r][3] || "").trim();
           if (c0) { inTeam = (norm(c0) === norm(u.teamName)); inMember = false; }
           if (inTeam && c3) inMember = (norm(c3) === norm(u.memberName));
-          if (inTeam && inMember && /BACKGROUND/i.test(String(data[r][4] || ""))) { targetRow = r + 1; targetCol = soloCol; break; }
+          if (inTeam && inMember && matchField(data[r][4], field)) { targetRow = r + 1; targetCol = soloCol; break; }
         }
       }
 
       if (targetRow > 0 && targetCol > 0) {
         sheet.getRange(targetRow, targetCol).setValue(u.value || "");
-        written.push({ key: u.key, row: targetRow, col: targetCol });
+        written.push({ key: u.key, field: field, row: targetRow, col: targetCol });
       }
     });
 
@@ -1436,6 +1441,7 @@
                 if (boardConfig.appsScriptUrl) {
                     const syncRes = await writeUpdatesToGoogleSheet([{
                         key: cellKey,
+                        field: "bg",
                         kind: meta.kind,
                         teamName: meta.teamName || "",
                         memberName: meta.memberName || "",
@@ -1479,6 +1485,7 @@
             try {
                 const updates = pendingEntries.map(([key, v]) => ({
                     key,
+                    field: "bg",
                     kind: v.meta.kind,
                     teamName: v.meta.teamName || "",
                     memberName: v.meta.memberName || "",
