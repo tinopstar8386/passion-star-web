@@ -1,5 +1,7 @@
-// Vercel Serverless API: Đọc dữ liệu Google Sheets (giữ nguyên cả URL thuần lẫn Hyperlink Ctrl+K)
-// Endpoint: /api/sheet-links?sheetId=...&gid=...
+// Vercel Serverless API: Đọc dữ liệu Google Sheets
+// - Ưu tiên đọc trực tiếp qua Google Apps Script Web App (?scriptUrl=...) để KHÔNG BỊ CACHE (tức thì 1-2s)
+// - Tự động fallback về gviz/tq + htmlview nếu chưa gắn Apps Script hoặc gặp lỗi
+// Endpoint: /api/sheet-links?sheetId=...&gid=...&scriptUrl=...
 
 function parseSheetUrlParams(rawUrl, qSheetId, qGid) {
   let sheetId = (qSheetId || "").trim();
@@ -40,6 +42,39 @@ function extractUrlFromText(text) {
   return m ? m[0].replace(/[),.;]+$/, "") : "";
 }
 
+async function fetchViaAppsScript(scriptUrl, sheetId, gid) {
+  const cleanUrl = String(scriptUrl || "").trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/i.test(cleanUrl)) {
+    return null;
+  }
+  try {
+    const sep = cleanUrl.includes("?") ? "&" : "?";
+    const target = `${cleanUrl}${sep}sheetId=${encodeURIComponent(sheetId)}&gid=${encodeURIComponent(gid)}&_ts=${Date.now()}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const r = await fetch(target, {
+      method: "GET",
+      redirect: "follow",
+      headers: { "User-Agent": "Mozilla/5.0" },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const text = await r.text();
+    const data = JSON.parse(text);
+    if (data && data.ok && Array.isArray(data.rows)) {
+      return data.rows.map(row =>
+        (Array.isArray(row) ? row : []).map(cell => {
+          const txt = String(cell?.text ?? "").trim();
+          const url = String(cell?.url ?? "").trim() || extractUrlFromText(txt);
+          return { text: txt, url };
+        })
+      );
+    }
+  } catch (_) {}
+  return null;
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
@@ -47,13 +82,30 @@ module.exports = async function handler(req, res) {
   if (req.method === "OPTIONS") return res.status(200).end();
 
   const { sheetId, gid } = parseSheetUrlParams(req.query.url, req.query.sheetId, req.query.gid);
+  const scriptUrl = String(req.query.scriptUrl || "").trim();
+
   if (!sheetId || !/^[a-zA-Z0-9-_]+$/.test(sheetId)) {
     return res.status(400).json({ ok: false, error: "Link hoặc Sheet ID không hợp lệ." });
   }
 
   try {
-    // 1. Lấy dữ liệu bảng chuẩn qua gviz/tq (nhanh, chuẩn cấu trúc cột/dòng)
-    const gvizUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&gid=${encodeURIComponent(gid)}`;
+    // 0. Ưu tiên đọc trực tiếp qua Apps Script Web App (Zero-Cache, dữ liệu mới nhất tức thì 1-2s)
+    if (scriptUrl) {
+      const liveRows = await fetchViaAppsScript(scriptUrl, sheetId, gid);
+      if (liveRows) {
+        return res.status(200).json({
+          ok: true,
+          source: "apps-script",
+          sheetId,
+          gid,
+          fetchedAt: new Date().toISOString(),
+          rows: liveRows
+        });
+      }
+    }
+
+    // 1. Fallback: Lấy dữ liệu bảng chuẩn qua gviz/tq
+    const gvizUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&gid=${encodeURIComponent(gid)}&_ts=${Date.now()}`;
     const gvizRes = await fetch(gvizUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
     if (!gvizRes.ok) {
       return res.status(gvizRes.status).json({
@@ -80,14 +132,13 @@ module.exports = async function handler(req, res) {
       });
     });
 
-    // 2. Bổ sung hyperlink ẩn (trường hợp dùng Ctrl+K gán link vào chữ) bằng htmlview nếu lấy được
+    // 2. Bổ sung hyperlink ẩn (trường hợp dùng Ctrl+K gán link vào chữ) bằng htmlview
     try {
       const htmlUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/htmlview/sheet?headers=false&gid=${encodeURIComponent(gid)}`;
       const hRes = await fetch(htmlUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
       if (hRes.ok) {
         const html = await hRes.text();
         const trMatches = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || [];
-        // Tìm tất cả cặp text -> href trong bảng để bổ sung vào những ô chưa có url trần
         const linkByText = new Map();
         const anchorRegex = /<a\s+[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
         for (const tr of trMatches) {
@@ -114,6 +165,7 @@ module.exports = async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
+      source: "gviz",
       sheetId,
       gid,
       fetchedAt: new Date().toISOString(),

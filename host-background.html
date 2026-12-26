@@ -704,19 +704,25 @@
         </div>
     </div>
 
-    <!-- MODAL KẾT NỐI APPS SCRIPT GHI NGƯỢC LÊN GOOGLE SHEETS (2-TRONG-1 CHO CẢ NHẠC & BACKGROUND) -->
+    <!-- MODAL KẾT NỐI APPS SCRIPT 3-TRONG-1 ĐỒNG BỘ TỨC THÌ 2 CHIỀU GOOGLE SHEETS -->
     <div class="modal-overlay" id="appsScriptModal">
         <div class="modal-box">
-            <h3>⚙️ Kết Nối Đồng Bộ Ghi Ngược Lên Google Sheets</h3>
+            <h3>⚡ Kết Nối Đồng Bộ Tức Thì 2 Chiều Google Sheets</h3>
             <p>
-                Chỉ cần tạo <b>1 Google Apps Script duy nhất</b> trong tài khoản Google của bạn — hỗ trợ ghi cả <b>LINK NHẠC</b> lẫn <b>LINK BACKGROUND</b>, và từ các kỳ thi đấu sau khi đổi link Google Sheet mới vẫn <b>tự động ghi vào Sheet mới</b> mà không cần cài lại!
+                Chỉ cần cài <b>1 Google Apps Script 3-trong-1</b> ngay trong Google Sheet Link Nhạc: vừa <b>đọc không cache</b>, vừa <b>ghi ngược Link Nhạc &amp; Background</b> từ Web lên Sheet, vừa <b>tự động báo tức thì (~1–2 giây)</b> khi ai đó điền/sửa trên Google Sheet sang cả <b>MC Music</b> &amp; <b>Host Background</b> mà không cần bấm Làm mới!
             </p>
+            <div style="font-size:12px; line-height:1.55; color:var(--text-secondary); background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:10px;">
+                <b>3 bước cài 1 lần duy nhất:</b><br>
+                1. Mở Google Sheet → <b>Tiện ích mở rộng → Apps Script</b> → dán toàn bộ mã bên dưới → bấm <b>Lưu</b>.<br>
+                2. Bấm <b>Triển khai → Lần triển khai mới → Ứng dụng web</b> (Quyền truy cập: <b>Bất kỳ ai</b>) → copy URL <code>/exec</code> dán vào ô dưới.<br>
+                3. Trên thanh công cụ Apps Script chọn hàm <b><code>setupRealtimeTrigger</code></b> → bấm <b>Chạy</b> (cấp quyền 1 lần) để bật tự động cập nhật ngay khi gõ trên Sheet!
+            </div>
             <div class="m-field">
                 <label>URL Google Apps Script Web App (kết thúc bằng <code>/exec</code>)</label>
                 <input type="text" id="appsScriptUrlInput" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
             </div>
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px;">
-                <span style="font-size:12px; font-weight:800; color:var(--text-secondary);">📋 Mã nguồn Apps Script 2-trong-1 (script.google.com → Triển khai Web App → Quyền: Bất kỳ ai)</span>
+                <span style="font-size:12px; font-weight:800; color:var(--text-secondary);">📋 Mã Apps Script 3-trong-1 (Đọc không cache + Ghi 2 chiều + Báo tức thì)</span>
                 <button type="button" class="btn btn-sm btn-primary" onclick="copyAppsScriptCode()">📋 Copy Mã</button>
             </div>
             <div class="code-box" id="appsScriptCodePreview"></div>
@@ -743,8 +749,65 @@
             "FASHION": "#7c3aed"
         };
 
-        // Mã nguồn Google Apps Script 2-trong-1 (dùng chung cho cả MC Music & Host Background, mọi Sheet theo sheetId + gid)
-        const APPS_SCRIPT_TEMPLATE = `function doPost(e) {
+        // Mã nguồn Google Apps Script 3-trong-1 (dùng chung cho cả MC Music & Host Background)
+        const APPS_SCRIPT_TEMPLATE = `var FIREBASE_PROJECT_ID = "passionstar-2014d";
+
+function extractFirstRichLink_(richVal) {
+  if (!richVal) return "";
+  try {
+    var direct = richVal.getLinkUrl();
+    if (direct) return String(direct).trim();
+    var runs = richVal.getRuns() || [];
+    for (var i = 0; i < runs.length; i++) {
+      var u = runs[i].getLinkUrl();
+      if (u) return String(u).trim();
+    }
+  } catch (_) {}
+  return "";
+}
+
+function extractUrlFromText_(text) {
+  var m = String(text || "").match(/https?:\\/\\/[^\\s<>"']+/i);
+  return m ? m[0].replace(/[),.;]+$/, "") : "";
+}
+
+function doGet(e) {
+  try {
+    var p = (e && e.parameter) ? e.parameter : {};
+    var sheetId = String(p.sheetId || "").trim();
+    var gid = String(p.gid || "0").trim();
+    var ss = sheetId ? SpreadsheetApp.openById(sheetId) : SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheets().filter(function(s) { return String(s.getSheetId()) === gid; })[0] || ss.getSheets()[0];
+
+    var range = sheet.getDataRange();
+    var values = range.getDisplayValues();
+    var richVals = range.getRichTextValues();
+    var rows = [];
+
+    for (var r = 0; r < values.length; r++) {
+      var rowOut = [];
+      for (var c = 0; c < values[r].length; c++) {
+        var txt = String(values[r][c] || "").trim();
+        var url = extractFirstRichLink_(richVals[r] && richVals[r][c]) || extractUrlFromText_(txt);
+        rowOut.push({ text: txt, url: url });
+      }
+      rows.push(rowOut);
+    }
+
+    return ContentService.createTextOutput(JSON.stringify({
+      ok: true,
+      sheetId: ss.getId(),
+      gid: String(sheet.getSheetId()),
+      fetchedAt: new Date().toISOString(),
+      rows: rows
+    })).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doPost(e) {
   try {
     var payload = JSON.parse(e.postData.contents);
     var ss = SpreadsheetApp.openById(payload.sheetId);
@@ -807,6 +870,57 @@
     return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
       .setMimeType(ContentService.MimeType.JSON);
   }
+}
+
+function pingFirebaseSheetChanged_(sheetId, gid) {
+  var sig = String(sheetId || "") + "__" + String(gid || "0");
+  var url = "https://firestore.googleapis.com/v1/projects/" + FIREBASE_PROJECT_ID
+    + "/databases/(default)/documents/system_config/guild_music_board"
+    + "?updateMask.fieldPaths=sheetChangedAt&updateMask.fieldPaths=sheetChangedSig";
+
+  var body = {
+    fields: {
+      sheetChangedAt: { integerValue: String(Date.now()) },
+      sheetChangedSig: { stringValue: sig }
+    }
+  };
+
+  UrlFetchApp.fetch(url, {
+    method: "patch",
+    contentType: "application/json",
+    payload: JSON.stringify(body),
+    muteHttpExceptions: true
+  });
+}
+
+function onSheetEditNotify(e) {
+  try {
+    var sheet = (e && e.range) ? e.range.getSheet() : SpreadsheetApp.getActiveSheet();
+    var ss = sheet ? sheet.getParent() : SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss || !sheet) return;
+
+    var cache = CacheService.getScriptCache();
+    var lockKey = "ps_ping_" + ss.getId() + "_" + sheet.getSheetId();
+    if (cache.get(lockKey)) return;
+    cache.put(lockKey, "1", 1);
+
+    pingFirebaseSheetChanged_(ss.getId(), sheet.getSheetId());
+  } catch (err) {
+    Logger.log("onSheetEditNotify error: " + err);
+  }
+}
+
+function setupRealtimeTrigger() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error("Hãy mở Apps Script từ trong file Google Sheet (Tiện ích mở rộng -> Apps Script).");
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === "onSheetEditNotify") {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger("onSheetEditNotify").forSpreadsheet(ss).onEdit().create();
+  pingFirebaseSheetChanged_(ss.getId(), ss.getActiveSheet().getSheetId());
 }`;
 
         let boardConfig = {
@@ -817,6 +931,14 @@
         let musicOverrides = {}; // { [cellKey]: { rawText, updatedAt, syncedToSheet, meta } }
         let bgOverrides = {};    // { [cellKey]: { rawText, updatedAt, syncedToSheet, meta } }
         let parsedSheet = null;
+        let lastSheetChangedAt = 0;
+        let hasBoardSnapInit = false;
+        let lastGridHash = "";
+        let lastSheetFetchAt = 0;
+        let lastFetchSource = "";
+        let isLoadingSheet = false;
+        let pendingReloadOpts = null;
+        let autoSyncStarted = false;
         let displayMode = "both"; // 'both' | 'music' | 'bg'
         let activeRound = "all";
         let activeTeam = "all";
@@ -1001,6 +1123,16 @@
             const store = field === "music" ? musicOverrides : bgOverrides;
             const ov = store[cellKey];
             if (ov && typeof ov.rawText === "string") {
+                const ovMs = Date.parse(ov.updatedAt || "") || 0;
+                // Nếu ô đã đồng bộ lên Sheet trước đó, mà Google Sheet vừa được chỉnh sửa mới hơn hoặc đang đọc trực tiếp không cache -> ưu tiên dữ liệu mới nhất trên Sheet (0 Write Firebase)
+                if (ov.syncedToSheet) {
+                    if (lastSheetChangedAt > 0 && ovMs < lastSheetChangedAt) {
+                        return { ...(sheetLinkObj || extractUrlAndNote("")), isOverridden: false, syncedToSheet: true };
+                    }
+                    if (lastFetchSource === "apps-script" && ovMs > 0 && (Date.now() - ovMs) > 4000) {
+                        return { ...(sheetLinkObj || extractUrlAndNote("")), isOverridden: false, syncedToSheet: true };
+                    }
+                }
                 const parsed = extractUrlAndNote(ov.rawText);
                 return { ...parsed, isOverridden: true, syncedToSheet: Boolean(ov.syncedToSheet) };
             }
@@ -1100,13 +1232,37 @@
         async function fetchSheetGrid(sheetUrl) {
             const { sheetId, gid } = parseSheetUrl(sheetUrl);
             if (!sheetId) throw new Error("Đường dẫn Google Sheet không hợp lệ.");
+            const scriptUrl = (boardConfig.appsScriptUrl || "").trim();
+            const qs = `sheetId=${encodeURIComponent(sheetId)}&gid=${encodeURIComponent(gid)}`
+                + (scriptUrl ? `&scriptUrl=${encodeURIComponent(scriptUrl)}` : "")
+                + `&_ts=${Date.now()}`;
             try {
-                const apiRes = await fetch(`/api/sheet-links?sheetId=${encodeURIComponent(sheetId)}&gid=${encodeURIComponent(gid)}&_ts=${Date.now()}`, { cache: "no-store" });
+                const apiRes = await fetch(`/api/sheet-links?${qs}`, { cache: "no-store" });
                 if (apiRes.ok) {
                     const json = await apiRes.json();
-                    if (json && json.ok && Array.isArray(json.rows)) return json.rows;
+                    if (json && json.ok && Array.isArray(json.rows)) {
+                        lastFetchSource = json.source || "api";
+                        return json.rows;
+                    }
                 }
             } catch (_) {}
+
+            // Fallback trực tiếp Apps Script Web App không cache (khi mở local không có Vercel /api)
+            if (scriptUrl && /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/i.test(scriptUrl)) {
+                try {
+                    const sep = scriptUrl.includes("?") ? "&" : "?";
+                    const directRes = await fetch(`${scriptUrl}${sep}sheetId=${encodeURIComponent(sheetId)}&gid=${encodeURIComponent(gid)}&_ts=${Date.now()}`, { cache: "no-store" });
+                    if (directRes.ok) {
+                        const json = await directRes.json();
+                        if (json && json.ok && Array.isArray(json.rows)) {
+                            lastFetchSource = "apps-script";
+                            return json.rows;
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            lastFetchSource = "gviz-jsonp";
             return await fetchGvizJsonp(sheetId, gid);
         }
 
@@ -1241,22 +1397,44 @@
         // =====================================================================
         // 3. TẢI SHEET & RENDER DASHBOARD + BẢNG NHẠC & BACKGROUND
         // =====================================================================
-        async function loadCurrentSheet(showNotify = false) {
+        async function loadCurrentSheet(showNotify = false, opts = {}) {
+            const silent = Boolean(opts && opts.silent);
+            const fromSheetEdit = Boolean(opts && opts.fromSheetEdit);
+            if (isLoadingSheet) {
+                pendingReloadOpts = {
+                    showNotify: Boolean(showNotify) || Boolean(pendingReloadOpts?.showNotify),
+                    silent: pendingReloadOpts ? (pendingReloadOpts.silent && silent) : silent,
+                    fromSheetEdit: Boolean(fromSheetEdit) || Boolean(pendingReloadOpts?.fromSheetEdit)
+                };
+                return;
+            }
+
+            isLoadingSheet = true;
             const btn = document.getElementById("btnRefreshSheet");
-            const oldTxt = btn.textContent;
-            btn.disabled = true; btn.textContent = "⏳ Đang tải...";
+            const oldTxt = btn ? btn.textContent : "";
+            if (!silent && btn) { btn.disabled = true; btn.textContent = "⏳ Đang tải..."; }
             updateSheetLinkUi();
 
             try {
                 const grid = await fetchSheetGrid(boardConfig.sheetUrl);
+                lastSheetFetchAt = Date.now();
+                const gridHash = JSON.stringify(grid);
+                const hasChanged = gridHash !== lastGridHash;
+
+                if (silent && !hasChanged && parsedSheet && !fromSheetEdit) {
+                    return;
+                }
+
+                lastGridHash = gridHash;
                 parsedSheet = parseMusicGrid(grid);
                 document.getElementById("stageTitle").textContent = parsedSheet.title || "HOST BACKGROUND & ADMIN NHẠC";
 
                 const now = new Date();
                 const hhmmss = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
                 const totalMembers = parsedSheet.teams.reduce((s, t) => s + t.members.length, 0);
+                const srcTag = lastFetchSource === "apps-script" ? " • ⚡ Live trực tiếp" : "";
                 document.getElementById("stageSub").textContent =
-                    `${parsedSheet.subtitle ? parsedSheet.subtitle + " • " : ""}${parsedSheet.teams.length} nhóm • ${totalMembers} Idol • Cập nhật lúc ${hhmmss}`;
+                    `${parsedSheet.subtitle ? parsedSheet.subtitle + " • " : ""}${parsedSheet.teams.length} nhóm • ${totalMembers} Idol • Cập nhật lúc ${hhmmss}${srcTag}`;
 
                 updateSyncStatusPill();
                 renderDashboard();
@@ -1264,24 +1442,36 @@
                 renderTeamPills();
                 renderStageBoard();
                 resolveMissingYoutubeTitles();
-                if (showNotify) showToast("🔄 Đã tải dữ liệu mới nhất từ Google Sheet!", "success");
+                if (showNotify) {
+                    showToast("🔄 Đã tải dữ liệu mới nhất từ Google Sheet!", "success");
+                } else if (fromSheetEdit && hasChanged) {
+                    showToast("⚡ Google Sheet vừa cập nhật link mới!", "success", 2600);
+                }
             } catch (err) {
                 console.error(err);
-                document.getElementById("stageSub").textContent = "⚠️ Không thể tải dữ liệu từ Google Sheet hiện tại";
-                document.getElementById("stageContainer").innerHTML = `
-                    <div class="status-card">
-                        <h2>⚠️ Không đọc được Google Sheet</h2>
-                        <p>${escapeHtml(err.message || "Vui lòng kiểm tra quyền chia sẻ công khai của Google Sheet hoặc đổi sang Link Sheet khác.")}</p>
-                        <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
-                            <button type="button" class="btn btn-primary" onclick="loadCurrentSheet(true)">🔄 Thử tải lại</button>
-                            <button type="button" class="btn" onclick="openSheetConfigModal()">🔗 Đổi Link Google Sheet</button>
-                            <a href="${escapeHtml(boardConfig.sheetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sheet">📊 Mở Sheet Nhạc</a>
+                if (!silent || !parsedSheet) {
+                    document.getElementById("stageSub").textContent = "⚠️ Không thể tải dữ liệu từ Google Sheet hiện tại";
+                    document.getElementById("stageContainer").innerHTML = `
+                        <div class="status-card">
+                            <h2>⚠️ Không đọc được Google Sheet</h2>
+                            <p>${escapeHtml(err.message || "Vui lòng kiểm tra quyền chia sẻ công khai của Google Sheet hoặc đổi sang Link Sheet khác.")}</p>
+                            <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+                                <button type="button" class="btn btn-primary" onclick="loadCurrentSheet(true)">🔄 Thử tải lại</button>
+                                <button type="button" class="btn" onclick="openSheetConfigModal()">🔗 Đổi Link Google Sheet</button>
+                                <a href="${escapeHtml(boardConfig.sheetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sheet">📊 Mở Sheet Nhạc</a>
+                            </div>
                         </div>
-                    </div>
-                `;
+                    `;
+                }
                 if (showNotify) showToast("❌ Lỗi đọc Google Sheet!", "error");
             } finally {
-                btn.disabled = false; btn.textContent = oldTxt;
+                if (!silent && btn) { btn.disabled = false; btn.textContent = oldTxt; }
+                isLoadingSheet = false;
+                if (pendingReloadOpts) {
+                    const next = pendingReloadOpts;
+                    pendingReloadOpts = null;
+                    loadCurrentSheet(next.showNotify, { silent: next.silent, fromSheetEdit: next.fromSheetEdit });
+                }
             }
         }
 
@@ -1299,12 +1489,12 @@
                     pushBtn.style.display = "inline-flex";
                 } else {
                     pill.className = "sync-pill connected";
-                    pill.textContent = "✅ Đã kết nối ghi Google Sheet";
+                    pill.textContent = "⚡ Live 2 chiều Google Sheet";
                     pushBtn.style.display = "none";
                 }
             } else {
                 pill.className = "sync-pill pending";
-                pill.textContent = pendingCount > 0 ? `☁️ Đã lưu Cloud (${pendingCount} ô chưa đẩy Sheet)` : "⚙️ Chưa gắn Apps Script ghi Sheet";
+                pill.textContent = pendingCount > 0 ? `☁️ Đã lưu Cloud (${pendingCount} ô chưa đẩy Sheet)` : "⚙️ Chưa gắn Apps Script 2 chiều";
                 pushBtn.style.display = "none";
             }
         }
@@ -2167,11 +2357,13 @@
                 }
                 closeAppsScriptModal();
                 updateSyncStatusPill();
-                showToast(url ? "✅ Đã lưu kết nối ghi Google Sheet lên Cloud!" : "Đã gỡ URL Apps Script.", "success");
+                showToast(url ? "⚡ Đã lưu kết nối đồng bộ 2 chiều Google Sheet lên Cloud!" : "Đã gỡ URL Apps Script.", "success");
+                if (url) loadCurrentSheet(false, { silent: true });
             } catch (err) {
                 showToast("Đã lưu trên máy (lỗi đồng bộ Cloud).", "info");
                 closeAppsScriptModal();
                 updateSyncStatusPill();
+                if (url) loadCurrentSheet(false, { silent: true });
             } finally {
                 btn.disabled = false; btn.textContent = "☁️ Lưu Kết Nối Cloud";
             }
@@ -2182,19 +2374,44 @@
             window.fs.onSnapshot(window.fs.doc(window.db, "system_config", "guild_music_board"), snap => {
                 if (!snap.exists()) return;
                 const d = snap.data();
+                const isFirstSnap = !hasBoardSnapInit;
+                hasBoardSnapInit = true;
+
                 let needReload = false;
+                let reloadSilent = false;
+                let fromSheetEdit = false;
+
                 if (d?.sheetUrl && d.sheetUrl !== boardConfig.sheetUrl) {
                     boardConfig.sheetUrl = d.sheetUrl;
+                    lastGridHash = "";
                     loadLocalOverridesForCurrentSheet();
                     updateSheetLinkUi();
                     needReload = true;
                 }
                 if (typeof d?.appsScriptUrl === "string" && d.appsScriptUrl !== boardConfig.appsScriptUrl) {
                     boardConfig.appsScriptUrl = d.appsScriptUrl;
+                    if (d.appsScriptUrl && lastFetchSource !== "apps-script") {
+                        needReload = true;
+                        reloadSilent = true;
+                    }
                 }
+
+                const incomingChangedAt = Number(d?.sheetChangedAt || 0);
+                const incomingChangedSig = String(d?.sheetChangedSig || "");
+                if (incomingChangedAt > lastSheetChangedAt) {
+                    lastSheetChangedAt = incomingChangedAt;
+                    if (!isFirstSnap && (!incomingChangedSig || incomingChangedSig === getCurrentSheetSignature())) {
+                        needReload = true;
+                        reloadSilent = true;
+                        fromSheetEdit = true;
+                    }
+                }
+
                 try { localStorage.setItem(LS_MUSIC_BOARD, JSON.stringify(boardConfig)); } catch (_) {}
                 updateSyncStatusPill();
-                if (needReload) loadCurrentSheet(false);
+                if (needReload) {
+                    loadCurrentSheet(false, { silent: reloadSilent, fromSheetEdit });
+                }
             }, () => {});
 
             // Lắng nghe realtime overrides LINK NHẠC (dùng chung với mc-music.html)
@@ -2292,6 +2509,27 @@
             if (e.key === "Escape") { closeEditLinkModal(); closeSheetConfigModal(); closeAppsScriptModal(); }
         });
 
+        function isAnyModalOpen() {
+            return Boolean(document.querySelector(".modal-overlay.show"));
+        }
+
+        function startAutoSyncScheduler() {
+            if (autoSyncStarted) return;
+            autoSyncStarted = true;
+            // Dự phòng tự đồng bộ ngầm mỗi 20s (0 Read Firebase — chỉ đọc Sheet, không giật trang)
+            setInterval(() => {
+                if (document.hidden || isAnyModalOpen() || isLoadingSheet) return;
+                if ((Date.now() - lastSheetFetchAt) >= 18000) {
+                    loadCurrentSheet(false, { silent: true });
+                }
+            }, 20000);
+            document.addEventListener("visibilitychange", () => {
+                if (!document.hidden && !isAnyModalOpen() && !isLoadingSheet && (Date.now() - lastSheetFetchAt) >= 8000) {
+                    loadCurrentSheet(false, { silent: true });
+                }
+            });
+        }
+
         // =====================================================================
         // 7. KHỞI ĐỘNG
         // =====================================================================
@@ -2314,6 +2552,7 @@
             updateSyncStatusPill();
             window.addEventListener("ps-bg-fb-ready", bindCloudRealtime);
             if (window.db && window.fs) bindCloudRealtime();
+            startAutoSyncScheduler();
             loadCurrentSheet(false);
         })();
     </script>
