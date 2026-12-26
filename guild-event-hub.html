@@ -18,19 +18,20 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap&subset=vietnamese" rel="stylesheet">
 
-    <!-- Xuất ảnh / PDF -->
+    <!-- Xuất ảnh / PDF / Excel (.xlsx giữ màu & merge cells) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <!-- Đọc file PDF & DOCX trực tiếp trên trình duyệt -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
 
-    <!-- Firebase Firestore (dùng chung project passionstar-2014d với timeline.html) -->
+    <!-- Firebase Firestore (dùng chung project passionstar-2014d với timeline.html & roster-manager.html) -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
         import {
             initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
-            collection, getDocs, getDoc, doc, setDoc, deleteDoc, query, orderBy, limit
+            collection, getDocs, getDoc, doc, setDoc, deleteDoc, onSnapshot, query, orderBy, limit
         } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
         const firebaseConfig = {
@@ -45,7 +46,7 @@
         window.db = window.PSOffCloudV2
             ? window.PSOffCloudV2.initFirestoreDb(app, { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager })
             : getFirestore(app);
-        window.fs = { collection, getDocs, getDoc, doc, setDoc, deleteDoc, query, orderBy, limit };
+        window.fs = { collection, getDocs, getDoc, doc, setDoc, deleteDoc, onSnapshot, query, orderBy, limit };
         window.dispatchEvent(new CustomEvent('ps-firebase-ready'));
     </script>
 
@@ -178,7 +179,7 @@
             max-width: 1460px; margin: 16px auto 0; padding: 0 20px;
         }
         .stepper-track {
-            display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+            display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
             background: var(--bg-surface); border: 1px solid var(--border);
             border-radius: var(--radius); padding: 8px; box-shadow: var(--shadow-sm);
         }
@@ -248,11 +249,12 @@
         }
 
         /* === FORMS === */
-        .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-        .form-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-        .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+        .form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+        .form-grid-2 > *, .form-grid-3 > *, .timeline-workspace > *, .upload-grid > * { min-width: 0; }
+        .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; min-width: 0; }
         .field:last-child { margin-bottom: 0; }
-        .field label { font-size: 12px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+        .field label { font-size: 12px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
         .field label small { font-weight: 600; color: var(--text-muted); font-size: 11px; }
         input[type="text"], input[type="number"], textarea {
             width: 100%; padding: 9px 12px; border-radius: var(--radius-sm);
@@ -286,18 +288,19 @@
         .switch.on { background: var(--accent); }
         .switch.on::after { transform: translateX(18px); }
 
-        /* === CUSTOM DROPDOWN POPOVER (TUÂN THỦ AGENTS.MD - KHÔNG DÙNG <select>) === */
-        .ps-dd { position: relative; width: 100%; }
+        /* === CUSTOM DROPDOWN POPOVER (TUÂN THỦ AGENTS.MD - KHÔNG DÙNG NATIVE SELECT) === */
+        .ps-dd { position: relative; width: 100%; min-width: 0; }
         .ps-dd-trigger {
-            width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-            padding: 9px 12px; border-radius: var(--radius-sm);
+            width: 100%; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+            padding: 9px 10px; border-radius: var(--radius-sm);
             border: 1.5px solid var(--border); background: var(--bg-input); color: var(--text-main);
-            font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+            font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
             transition: all 0.18s ease; text-align: left;
         }
         .ps-dd-trigger:hover { border-color: var(--accent); }
         .ps-dd.open .ps-dd-trigger { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-        .ps-dd-val { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ps-dd-val { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow: hidden; }
+        .ps-dd-val > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .ps-dd-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
         .ps-dd-arrow { font-size: 10px; color: var(--text-muted); transition: transform 0.2s ease; flex-shrink: 0; }
         .ps-dd.open .ps-dd-arrow { transform: rotate(180deg); color: var(--accent); }
@@ -408,10 +411,10 @@
 
         /* === STEP 2: TIMELINE WORKSPACE (CHUẨN 100% GIAO DIỆN TIMELINE.HTML) === */
         .timeline-workspace {
-            display: grid; grid-template-columns: 390px 1fr; gap: 20px; align-items: start;
+            display: grid; grid-template-columns: 410px minmax(0, 1fr); gap: 20px; align-items: start;
         }
         .timeline-preview-shell {
-            overflow-x: auto; padding-bottom: 10px;
+            overflow-x: auto; padding-bottom: 10px; min-width: 0;
         }
         #capture-wrapper-guild {
             display: inline-block; min-width: 100%; background: #ffffff;
@@ -489,6 +492,127 @@
             background: #f8fafc; color: #334155;
             font-size: 14.5px; font-weight: 600; line-height: 1.6;
             white-space: pre-line; text-align: left;
+        }
+
+        /* === STEP 3: BẢNG LINK NHẠC (GIỐNG Y HỆT 100% GOOGLE SHEET MẪU) === */
+        .music-controls-bar {
+            display: grid; grid-template-columns: 1.35fr 1fr 1fr auto; gap: 12px; align-items: end;
+            background: var(--bg-surface); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px;
+            box-shadow: var(--shadow-sm);
+        }
+        .music-controls-bar > * { min-width: 0; }
+        .music-meta-strip {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            flex-wrap: wrap; margin-bottom: 12px;
+        }
+        .roster-pill {
+            display: inline-flex; align-items: center; gap: 8px;
+            padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+            background: var(--bg-surface); border: 1px solid var(--border); color: var(--text-secondary);
+        }
+        .music-sheet-scroll {
+            overflow-x: auto; border-radius: 12px;
+            border: 1.5px solid var(--border-strong); background: #ffffff;
+            box-shadow: var(--shadow-md);
+        }
+        #capture-wrapper-music {
+            display: inline-block; min-width: 100%; background: #ffffff; color: #000000;
+        }
+        .gs-music-table {
+            width: 100%; border-collapse: collapse; table-layout: fixed;
+            min-width: 1120px; background: #ffffff; color: #000000;
+            font-family: Arial, 'Inter', sans-serif;
+        }
+        .gs-music-table th, .gs-music-table td {
+            border: 1px solid #000000; padding: 6px 8px;
+            text-align: center; vertical-align: middle;
+            font-size: 13px; color: #000000; word-break: break-word;
+        }
+        .gs-title-row td {
+            background: #FFF2CC !important;
+            font-family: 'Times New Roman', Georgia, serif;
+            font-size: 26px; font-weight: 700; letter-spacing: 0.3px;
+            padding: 10px 16px; color: #000000;
+        }
+        .gs-sub-row td {
+            background: #F1F5F9 !important;
+            font-family: 'Inter', Arial, sans-serif;
+            font-size: 15px; font-weight: 800; padding: 8px 16px; color: #0f172a;
+        }
+        .gs-head-row th {
+            background: #F4CCCC !important;
+            font-size: 13px; font-weight: 800; padding: 8px 6px; line-height: 1.3;
+            color: #000000;
+        }
+        .gs-dt-name {
+            background: #F4CCCC !important;
+            font-weight: 800; font-size: 13.5px; letter-spacing: 0.2px;
+        }
+        .gs-team-cell {
+            background: #FFFFFF !important;
+            font-weight: 800; font-size: 14px; letter-spacing: 0.2px;
+        }
+        .gs-member-cell {
+            background: #FFFFFF !important;
+            font-weight: 800; font-size: 13px;
+        }
+        .gs-label-music {
+            background: #FFFFFF !important;
+            font-weight: 600; font-size: 12px; color: #111827;
+        }
+        .gs-label-bg {
+            background: #E8F0FE !important;
+            font-weight: 600; font-size: 12px; color: #111827; line-height: 1.2;
+        }
+        .gs-group-label {
+            background: #FFFFFF !important;
+            font-weight: 600; font-size: 12.5px; color: #111827;
+        }
+        .gs-input-cell {
+            padding: 3px 6px !important; text-align: left !important; position: relative;
+            background: #FFFFFF;
+        }
+        .gs-input-cell.bg-tint { background: #E8F0FE !important; }
+        .gs-link-wrap {
+            display: flex; align-items: center; gap: 4px; width: 100%; min-height: 24px;
+        }
+        .gs-link-input {
+            width: 100%; min-width: 0; border: none !important; background: transparent !important;
+            box-shadow: none !important; padding: 3px 4px !important; margin: 0;
+            font-family: Arial, 'Inter', sans-serif; font-size: 12.5px !important; font-weight: 500 !important;
+            color: #111827 !important; outline: none;
+        }
+        .gs-link-input.has-url { color: #1d4ed8 !important; text-decoration: underline; }
+        .gs-link-input::placeholder { color: #94a3b8; font-size: 11px; opacity: 0.55; }
+        .gs-link-input:focus {
+            background: rgba(79, 70, 229, 0.08) !important; border-radius: 4px;
+        }
+        .gs-open-btn {
+            flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+            width: 22px; height: 22px; border-radius: 5px;
+            background: rgba(37, 99, 235, 0.12); color: #1d4ed8;
+            text-decoration: none; font-size: 11px; font-weight: 800;
+        }
+        .gs-open-btn:hover { background: #2563eb; color: #ffffff; }
+        .gs-group-end td { border-bottom: 2px solid #000000 !important; }
+        .gs-member-actions {
+            display: inline-flex; gap: 3px; margin-top: 3px; opacity: 0; transition: opacity 0.15s;
+        }
+        .gs-team-cell:hover .gs-member-actions, .gs-member-cell:hover .gs-member-actions { opacity: 1; }
+        .gs-mini-btn {
+            border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
+            border-radius: 4px; font-size: 10px; font-weight: 800; padding: 1px 5px; cursor: pointer;
+        }
+        .gs-mini-btn:hover { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+        .gs-mini-btn.del:hover { background: #ef4444; color: #fff; border-color: #ef4444; }
+        .capturing .gs-open-btn, .capturing .gs-member-actions { display: none !important; }
+        .capturing .gs-link-input::placeholder { color: transparent !important; }
+        @media (max-width: 1080px) {
+            .music-controls-bar { grid-template-columns: 1fr 1fr; }
+        }
+        @media (max-width: 720px) {
+            .music-controls-bar { grid-template-columns: 1fr; }
         }
 
         /* === ACTION BAR === */
@@ -619,21 +743,28 @@
                 <span class="step-num">1</span>
                 <span class="step-meta">
                     <strong>Nạp &amp; Phân Tích Kế Hoạch</strong>
-                    <small id="step1Sub">PDF / DOCX / Text → 7 khối dữ liệu chuẩn</small>
+                    <small id="step1Sub">PDF / DOCX / Text → 7 khối dữ liệu</small>
                 </span>
             </button>
             <button type="button" class="step-tab active" id="stepBtn-2" onclick="switchStep(2)">
                 <span class="step-num">2</span>
                 <span class="step-meta">
-                    <strong>Timeline Thi Đấu (timeline.html)</strong>
-                    <small id="step2Sub">MC + Thứ tự Team + Dance Teachers + Quy định trang phục</small>
+                    <strong>Timeline Thi Đấu</strong>
+                    <small id="step2Sub">MC + Team + Dance Teachers</small>
                 </span>
             </button>
             <button type="button" class="step-tab" id="stepBtn-3" onclick="switchStep(3)">
                 <span class="step-num">3</span>
                 <span class="step-meta">
-                    <strong>Kho Dữ Liệu &amp; Bước Tiếp Theo</strong>
-                    <small>Chủ đề, 4 Vòng đấu, Pháo giấy, Phòng bị loại</small>
+                    <strong>Link Nhạc &amp; Background</strong>
+                    <small id="step3Sub">Dance Teachers + R1 Group + Solo R2/R3/R4</small>
+                </span>
+            </button>
+            <button type="button" class="step-tab" id="stepBtn-4" onclick="switchStep(4)">
+                <span class="step-num">4</span>
+                <span class="step-meta">
+                    <strong>Kho Dữ Liệu 7 Phần</strong>
+                    <small>Chủ đề, 4 Vòng, Pháo giấy, Phòng bị loại</small>
                 </span>
             </button>
         </div>
@@ -829,19 +960,20 @@
                         </div>
                     </div>
 
-                    <div class="form-grid-3">
+                    <div class="form-grid-2">
                         <div class="field">
                             <label>Trừ cuối Makeup</label>
                             <div id="mkpMinusDropdownHost"></div>
                         </div>
                         <div class="field">
-                            <label>GV Nhảy + giờ</label>
+                            <label>GV Nhảy + giờ vô ca</label>
                             <div id="dtOffsetDropdownHost"></div>
                         </div>
-                        <div class="field">
-                            <label>Makeup GV Nhảy</label>
-                            <div id="dtMkpDurDropdownHost"></div>
-                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label>Thời lượng Makeup GV Nhảy</label>
+                        <div id="dtMkpDurDropdownHost"></div>
                     </div>
 
                     <div class="toggle-row">
@@ -894,12 +1026,63 @@
             </div>
         </section>
 
-        <!-- ===================== BƯỚC 3: KHO DỮ LIỆU CHO CÁC CÔNG ĐOẠN TIẾP THEO ===================== -->
+        <!-- ===================== BƯỚC 3: BẢNG LINK NHẠC & BACKGROUND (GIỐNG Y HỆT GOOGLE SHEET) ===================== -->
         <section class="step-panel" id="stepPanel-3">
             <div class="sync-banner">
                 <div class="sync-banner-left">
+                    <strong>🎵 Bảng Quản Lý Link Nhạc &amp; Link Background (Liên Kết Roster Manager)</strong>
+                    <span id="musicStatusSub">Tự động lấy danh sách thành viên từng nhóm từ Roster Manager • Dance Teachers ở đầu bảng • Round 1 Group • Solo Round 2, 3, 4</span>
+                </div>
+                <div class="sync-actions">
+                    <button type="button" class="btn btn-success" id="btnSaveMusicCloud" onclick="saveMusicSheetToCloud(true)">☁️ Lưu Link Lên Cloud</button>
+                    <button type="button" class="btn btn-primary" id="btnCopyMusicGS" onclick="copyMusicForGoogleSheets()">📋 Copy Dán Google Sheets</button>
+                    <button type="button" class="btn btn-amber" id="btnExportMusicXlsx" onclick="exportMusicExcelXlsx()">📊 Xuất Excel (.xlsx)</button>
+                    <button type="button" class="btn" id="btnExportMusicImg" onclick="exportMusicImage()">📸 Xuất Ảnh HD</button>
+                </div>
+            </div>
+
+            <div class="music-controls-bar">
+                <div class="field" style="margin:0;">
+                    <label>Tiêu đề bảng Link Nhạc</label>
+                    <input type="text" id="musicTitleInput" oninput="updateMusicMeta('title', this.value)" placeholder="LINK NHẠC CÔNG HỘI 27/12">
+                </div>
+                <div class="field" style="margin:0;">
+                    <label>Các vòng Solo (cách nhau dấu phẩy)</label>
+                    <input type="text" id="musicSoloRoundsInput" oninput="updateMusicSoloRounds(this.value)" placeholder="ROUND 2, ROUND 3, ROUND 4">
+                </div>
+                <div class="field" style="margin:0;">
+                    <label>Hiển thị Dance Teachers đầu bảng</label>
+                    <div id="musicDtDropdownHost"></div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn" onclick="syncMembersFromRoster(true)" title="Cập nhật danh sách thành viên mới nhất từ Roster Manager">🔄 Đồng Bộ Roster</button>
+                    <a href="roster-manager.html" target="_blank" class="btn">👥 Roster Manager</a>
+                </div>
+            </div>
+
+            <div class="music-meta-strip">
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <span class="roster-pill" id="musicRosterSummary">👥 Đang tải Roster Manager...</span>
+                    <span class="roster-pill" id="musicProgressPill">🎵 Đã điền: 0 / 0 ô link</span>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm" onclick="clearAllMusicLinksConfirm()">🧹 Xóa trắng link (giữ cấu trúc)</button>
+                </div>
+            </div>
+
+            <div class="music-sheet-scroll">
+                <div id="capture-wrapper-music">
+                    <table class="gs-music-table" id="musicSheetTable"></table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================== BƯỚC 4: KHO DỮ LIỆU CHO CÁC CÔNG ĐOẠN TIẾP THEO ===================== -->
+        <section class="step-panel" id="stepPanel-4">
+            <div class="sync-banner">
+                <div class="sync-banner-left">
                     <strong>📦 Kho Dữ Liệu Kế Hoạch Đã Lưu Trữ (Sẵn Sàng Cho Các Công Đoạn Tiếp Theo)</strong>
-                    <span>Tất cả 7 phần của file kế hoạch đã được bóc tách và đồng bộ Cloud — chỉ cần bạn giao tiếp công đoạn 2, 3, 4 là gắn module chạy ngay.</span>
+                    <span>Tất cả 7 phần của file kế hoạch đã được bóc tách và đồng bộ Cloud — chỉ cần bạn giao tiếp các công đoạn kế tiếp là gắn module chạy ngay.</span>
                 </div>
                 <div class="sync-actions">
                     <button type="button" class="btn btn-primary" onclick="exportPlanJson()">⬇️ Tải File JSON</button>
@@ -1007,6 +1190,33 @@
         </div>
     </div>
 
+    <!-- MODAL THÊM THÀNH VIÊN VÀO BẢNG LINK NHẠC -->
+    <div class="modal-overlay" id="addMemberModal">
+        <div class="modal-box">
+            <h3 id="addMemberTeamTitle">Thêm thành viên</h3>
+            <div class="field">
+                <label>Tên Idol / Thành viên</label>
+                <input type="text" id="addMemberNameInput" placeholder="VD: HINAA" onkeydown="if(event.key==='Enter') confirmAddMemberModal()">
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn" onclick="document.getElementById('addMemberModal').classList.remove('show')">Hủy</button>
+                <button type="button" class="btn btn-primary" onclick="confirmAddMemberModal()">+ Thêm thành viên</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL XÁC NHẬN CUSTOM GLASSMORPHISM -->
+    <div class="modal-overlay" id="confirmModalOverlay">
+        <div class="modal-box">
+            <h3 id="confirmModalTitle">Xác nhận</h3>
+            <p id="confirmModalMsg" style="margin:0; font-size:13px; color:var(--text-muted); line-height:1.55;"></p>
+            <div class="modal-foot">
+                <button type="button" class="btn" onclick="closeCustomConfirm()">Hủy bỏ</button>
+                <button type="button" class="btn btn-danger" onclick="runCustomConfirm()">Đồng ý</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // =========================================================================
         // 1. DỮ LIỆU MẪU CHUẨN 100% TỪ FILE KẾ HOẠCH NGÀY 27 THÁNG 12
@@ -1110,6 +1320,16 @@
         let savedPlansList = [];
         let editingRowIndex = -1;
         let modalTempRow = { voca: "5:00", mkpStart: "5:00", mkpEnd: "6:55", live: "7:00", room: "G" };
+        let musicSheetConfig = {
+            title: "LINK NHẠC CÔNG HỘI 27/12",
+            showDanceTeachers: true,
+            soloRounds: ["ROUND 2", "ROUND 3", "ROUND 4"],
+            customMembers: {},
+            links: {}
+        };
+        let rosterSyncedFromCloud = false;
+        let activeConfirmCallback = null;
+        let activeAddMemberTeamKey = null;
 
         // =========================================================================
         // 3. HÀM TIỆN ÍCH THỜI GIAN & FORMAT CHUẨN
@@ -1355,6 +1575,8 @@
             currentPlan = next;
             populatePlanForm();
             rebuildTimelineFromPlan(false);
+            syncMusicDefaultsFromPlan(false);
+            renderMusicSheet();
             renderVault();
             saveHubStateLocal();
             showToast(`✅ Đã phân tích xong kế hoạch (${currentPlan.teams.length} nhóm)!`, "success");
@@ -1410,6 +1632,8 @@
 
             syncTimelineControlsUI();
             renderTimelinePreview();
+            syncMusicDefaultsFromPlan(false);
+            renderMusicSheet();
             saveHubStateLocal();
             if (notify) showToast("🔄 Đã tính lại toàn bộ bảng Timeline từ dữ liệu kế hoạch!", "info");
         }
@@ -1568,6 +1792,7 @@
             if (key === "name") timelineConfig.roomName = val;
             if (key === "acc") timelineConfig.roomAcc = val;
             renderTimelinePreview();
+            renderMusicSheet();
             saveHubStateLocal();
         }
         function toggleMakeupRoomColumn() {
@@ -1753,6 +1978,7 @@
                 const payload = {
                     plan: currentPlan,
                     timelineConfig: timelineConfig,
+                    musicSheetConfig: musicSheetConfig,
                     updatedAt: new Date().toISOString(),
                     title: `${currentPlan.competitionName} (${formatIsoToDisplayDate(currentPlan.eventDateIso)})`
                 };
@@ -1956,6 +2182,16 @@
                 saveHubStateLocal();
             });
 
+            createCustomDropdown("musicDtDropdownHost", [
+                { value: "yes", label: "Có — Đặt DANCE TEACHERS đầu bảng", color: "#db2777" },
+                { value: "no", label: "Ẩn dòng DANCE TEACHERS", color: "#64748b" }
+            ], musicSheetConfig.showDanceTeachers ? "yes" : "no", val => {
+                musicSheetConfig.showDanceTeachers = (val === "yes");
+                initAllDropdowns();
+                renderMusicSheet();
+                saveHubStateLocal();
+            });
+
             renderSavedPlansDropdown();
         }
 
@@ -1979,10 +2215,21 @@
                     if (found.timelineConfig) {
                         timelineConfig = Object.assign({}, timelineConfig, found.timelineConfig);
                     }
+                    if (found.musicSheetConfig) {
+                        musicSheetConfig = Object.assign({
+                            title: buildDefaultMusicTitle(currentPlan.eventDateIso),
+                            showDanceTeachers: true,
+                            soloRounds: ["ROUND 2", "ROUND 3", "ROUND 4"],
+                            customMembers: {},
+                            links: {}
+                        }, found.musicSheetConfig);
+                    }
                     populatePlanForm();
                     syncTimelineControlsUI();
+                    syncMusicControlsUI();
                     initAllDropdowns();
                     renderTimelinePreview();
+                    renderMusicSheet();
                     renderVault();
                     saveHubStateLocal();
                     showToast(`☁️ Đã nạp kế hoạch: ${found.title}`, "success");
@@ -2049,8 +2296,11 @@
             currentPlan.eventDateIso = iso;
             document.getElementById("eventDateDisplay").textContent = formatIsoToDisplayDate(iso);
             timelineConfig.date = formatIsoToTimelineHeaderDate(iso);
+            musicSheetConfig.title = buildDefaultMusicTitle(iso);
             syncTimelineControlsUI();
+            syncMusicControlsUI();
             renderTimelinePreview();
+            renderMusicSheet();
             saveHubStateLocal();
             closeAllPopovers();
         }
@@ -2276,13 +2526,654 @@
         }
 
         // =========================================================================
+        // 12.5. BƯỚC 3: MODULE BẢNG LINK NHẠC & LINK BACKGROUND (ROSTER + SHEETS)
+        // =========================================================================
+        function buildDefaultMusicTitle(iso) {
+            if (!iso) return "LINK NHẠC CÔNG HỘI 27/12";
+            const [, m, d] = iso.split("-");
+            if (!m || !d) return "LINK NHẠC CÔNG HỘI";
+            return `LINK NHẠC CÔNG HỘI ${parseInt(d, 10)}/${parseInt(m, 10)}`;
+        }
+
+        function syncMusicDefaultsFromPlan(forceTitle = false) {
+            if (forceTitle || !musicSheetConfig.title) {
+                musicSheetConfig.title = buildDefaultMusicTitle(currentPlan.eventDateIso);
+            }
+            if (!Array.isArray(musicSheetConfig.soloRounds) || musicSheetConfig.soloRounds.length === 0) {
+                musicSheetConfig.soloRounds = ["ROUND 2", "ROUND 3", "ROUND 4"];
+            }
+            syncMusicControlsUI();
+        }
+
+        function syncMusicControlsUI() {
+            const tEl = document.getElementById("musicTitleInput");
+            if (tEl) tEl.value = musicSheetConfig.title || buildDefaultMusicTitle(currentPlan.eventDateIso);
+            const rEl = document.getElementById("musicSoloRoundsInput");
+            if (rEl) rEl.value = (musicSheetConfig.soloRounds || ["ROUND 2", "ROUND 3", "ROUND 4"]).join(", ");
+        }
+
+        function normKeySafe(str) {
+            if (window.PSRoster && typeof window.PSRoster.normKey === "function") {
+                return window.PSRoster.normKey(str);
+            }
+            return String(str || "").trim().toUpperCase().replace(/[\s:_\-.\(\)\/]+/g, "");
+        }
+
+        function getRosterMembersForTeam(teamName) {
+            const k = normKeySafe(teamName);
+            if (musicSheetConfig.customMembers && Array.isArray(musicSheetConfig.customMembers[k]) && musicSheetConfig.customMembers[k].length > 0) {
+                return musicSheetConfig.customMembers[k];
+            }
+            const groups = window.PSRoster ? window.PSRoster.getGroups() : [];
+            const found = groups.find(g => normKeySafe(g.name) === k || normKeySafe(g.displayName) === k)
+                || groups.find(g => (g.aliases || []).some(a => normKeySafe(a) === k));
+            if (found) {
+                const mems = (found.displayMembers && found.displayMembers.length ? found.displayMembers : found.members) || [];
+                if (mems.length > 0) return mems.map(m => String(m).trim().toUpperCase());
+            }
+            return ["THÀNH VIÊN 1", "THÀNH VIÊN 2"];
+        }
+
+        function getMusicTeamList() {
+            // Lấy đúng thứ tự nhóm từ File Kế Hoạch (bỏ MC & Dance Teachers)
+            const list = (currentPlan.teams || []).map(t => normalizeTeamLabel(t)).filter(Boolean);
+            return list.length ? list : ["ROYEN:ONE", "LULLABY", "MIRACLE", "ORION", "ARUMI", "FASHION"];
+        }
+
+        function updateMusicMeta(key, val) {
+            musicSheetConfig[key] = val;
+            renderMusicSheet();
+            saveHubStateLocal();
+        }
+
+        function updateMusicSoloRounds(val) {
+            const arr = String(val || "").split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
+            musicSheetConfig.soloRounds = arr.length ? arr : ["ROUND 2", "ROUND 3", "ROUND 4"];
+            renderMusicSheet();
+            saveHubStateLocal();
+        }
+
+        function isHttpUrl(v) {
+            return /^https?:\/\/\S+/i.test(String(v || "").trim());
+        }
+
+        function onMusicLinkChange(linkKey, inputEl) {
+            const val = inputEl.value.trim();
+            if (!musicSheetConfig.links) musicSheetConfig.links = {};
+            if (val) musicSheetConfig.links[linkKey] = val;
+            else delete musicSheetConfig.links[linkKey];
+
+            inputEl.classList.toggle("has-url", isHttpUrl(val));
+            const wrap = inputEl.parentElement;
+            let openBtn = wrap ? wrap.querySelector(".gs-open-btn") : null;
+            if (isHttpUrl(val)) {
+                if (!openBtn && wrap) {
+                    openBtn = document.createElement("a");
+                    openBtn.className = "gs-open-btn";
+                    openBtn.target = "_blank";
+                    openBtn.rel = "noopener noreferrer";
+                    openBtn.title = "Mở link trong tab mới";
+                    openBtn.textContent = "↗";
+                    wrap.appendChild(openBtn);
+                }
+                if (openBtn) openBtn.href = val;
+            } else if (openBtn) {
+                openBtn.remove();
+            }
+            updateMusicProgressPill();
+            saveHubStateLocal();
+        }
+
+        function buildLinkCellHtml(linkKey, isBgTint = false, extraAttrs = "") {
+            const val = (musicSheetConfig.links && musicSheetConfig.links[linkKey]) || "";
+            const hasUrl = isHttpUrl(val);
+            const openBtn = hasUrl
+                ? `<a class="gs-open-btn" href="${escapeHtml(val)}" target="_blank" rel="noopener noreferrer" title="Mở link trong tab mới">↗</a>`
+                : "";
+            return `
+                <td class="gs-input-cell ${isBgTint ? 'bg-tint' : ''}" ${extraAttrs}>
+                    <div class="gs-link-wrap">
+                        <input type="text" class="gs-link-input ${hasUrl ? 'has-url' : ''}"
+                            value="${escapeHtml(val)}"
+                            placeholder="Dán link..."
+                            oninput="onMusicLinkChange('${escapeHtml(linkKey)}', this)">
+                        ${openBtn}
+                    </div>
+                </td>
+            `;
+        }
+
+        function renderMusicSheet() {
+            const table = document.getElementById("musicSheetTable");
+            if (!table) return;
+
+            const soloRounds = (musicSheetConfig.soloRounds && musicSheetConfig.soloRounds.length)
+                ? musicSheetConfig.soloRounds
+                : ["ROUND 2", "ROUND 3", "ROUND 4"];
+            const totalCols = 5 + soloRounds.length; // A:NHÓM, B:TIÊU ĐỀ, C:ROUND 1 GROUP, D:Tên, E:TIÊU ĐỀ, F..:SOLO ROUNDS
+            const titleText = musicSheetConfig.title || buildDefaultMusicTitle(currentPlan.eventDateIso);
+            const roomLine = `Phòng: ${timelineConfig.roomName || currentPlan.roomName || "Fashion - Tầng 4"}  •  ID: ${timelineConfig.roomAcc || currentPlan.roomAccount || "@pr_fashion.r"}`;
+
+            let colgroup = `<colgroup>
+                <col style="width:118px;">
+                <col style="width:104px;">
+                <col style="width:180px;">
+                <col style="width:106px;">
+                <col style="width:108px;">
+                ${soloRounds.map(() => `<col style="width:185px;">`).join("")}
+            </colgroup>`;
+
+            let html = colgroup + `<tbody>`;
+            // Dòng 1: Banner vàng kem (#FFF2CC)
+            html += `<tr class="gs-title-row"><td colspan="${totalCols}">${escapeHtml(titleText)}</td></tr>`;
+            // Dòng 2: Phòng & ID (#F1F5F9)
+            html += `<tr class="gs-sub-row"><td colspan="${totalCols}">${escapeHtml(roomLine)}</td></tr>`;
+            // Dòng 3: Header hồng pastel (#F4CCCC)
+            html += `<tr class="gs-head-row">
+                <th>NHÓM</th>
+                <th>TIÊU ĐỀ</th>
+                <th>ROUND 1<br>GROUP</th>
+                <th>Tên</th>
+                <th>TIÊU ĐỀ</th>
+                ${soloRounds.map(r => `<th>${escapeHtml(r)}<br>SOLO</th>`).join("")}
+            </tr>`;
+
+            // Dòng 4-5: DANCE TEACHERS ở đầu bảng (đúng y hệt Google Sheet mẫu)
+            if (musicSheetConfig.showDanceTeachers) {
+                const dtSpanCols = totalCols - 3; // Cột D -> H (colspan = 5 với 3 vòng solo)
+                html += `<tr>
+                    <td class="gs-dt-name" colspan="2" rowspan="2">DANCE TEACHERS</td>
+                    <td class="gs-label-music">LINK NHẠC</td>
+                    ${buildLinkCellHtml("dt__music", false, `colspan="${dtSpanCols}"`)}
+                </tr>`;
+                html += `<tr class="gs-group-end">
+                    <td class="gs-label-bg">LINK BACKGROUND</td>
+                    ${buildLinkCellHtml("dt__bg", true, `colspan="${dtSpanCols}"`)}
+                </tr>`;
+            }
+
+            // Các khối Nhóm theo đúng thứ tự trong file Kế Hoạch + Thành viên từ Roster Manager
+            const teams = getMusicTeamList();
+            let totalMembers = 0;
+
+            teams.forEach(teamName => {
+                const tKey = normKeySafe(teamName);
+                const members = getRosterMembersForTeam(teamName);
+                totalMembers += members.length;
+                const totalRows = members.length * 2;
+                const topSpan = Math.ceil(members.length / 2) * 2;
+                const botSpan = Math.max(2, totalRows - topSpan);
+
+                members.forEach((memName, mIdx) => {
+                    const rowIndexInTeam = mIdx * 2; // 0, 2, 4, ...
+                    const mKey = normKeySafe(memName);
+                    const isLastMember = (mIdx === members.length - 1);
+
+                    // --- Dòng 1 của thành viên: LINK NHẠC (nền trắng) ---
+                    html += `<tr>`;
+                    if (rowIndexInTeam === 0) {
+                        html += `<td class="gs-team-cell" rowspan="${totalRows}">
+                            <div>${escapeHtml(teamName)}</div>
+                            <div class="gs-member-actions">
+                                <button type="button" class="gs-mini-btn" onclick="openAddMemberModal('${escapeHtml(tKey)}', '${escapeHtml(teamName)}')" title="Thêm thành viên vào nhóm này">+ TV</button>
+                            </div>
+                        </td>`;
+                        html += `<td class="gs-group-label" rowspan="${topSpan}">LINK NHẠC</td>`;
+                        html += buildLinkCellHtml(`team__${tKey}__r1_music`, false, `rowspan="${topSpan}"`);
+                    } else if (rowIndexInTeam === topSpan) {
+                        html += `<td class="gs-group-label" rowspan="${botSpan}">LINK BACKGROUND</td>`;
+                        html += buildLinkCellHtml(`team__${tKey}__r1_bg`, false, `rowspan="${botSpan}"`);
+                    }
+
+                    html += `<td class="gs-member-cell" rowspan="2">
+                        <div>${escapeHtml(memName)}</div>
+                        <div class="gs-member-actions">
+                            <button type="button" class="gs-mini-btn del" onclick="removeMemberFromMusicTeam('${escapeHtml(tKey)}', ${mIdx})" title="Bỏ thành viên này khỏi bảng Link Nhạc">✕</button>
+                        </div>
+                    </td>`;
+                    html += `<td class="gs-label-music">LINK NHẠC</td>`;
+                    soloRounds.forEach((_, rIdx) => {
+                        html += buildLinkCellHtml(`solo__${tKey}__${mKey}__${rIdx}__music`, false);
+                    });
+                    html += `</tr>`;
+
+                    // --- Dòng 2 của thành viên: LINK BACKGROUND (nền xanh nhạt #E8F0FE) ---
+                    html += `<tr class="${isLastMember ? 'gs-group-end' : ''}">`;
+                    html += `<td class="gs-label-bg">LINK<br>BACKGROUND</td>`;
+                    soloRounds.forEach((_, rIdx) => {
+                        html += buildLinkCellHtml(`solo__${tKey}__${mKey}__${rIdx}__bg`, true);
+                    });
+                    html += `</tr>`;
+                });
+            });
+
+            html += `</tbody>`;
+            table.innerHTML = html;
+
+            const rosterEl = document.getElementById("musicRosterSummary");
+            if (rosterEl) {
+                rosterEl.textContent = `👥 Roster Manager: ${teams.length} nhóm • ${totalMembers} thành viên${rosterSyncedFromCloud ? ' (Cloud Live)' : ''}`;
+            }
+            document.getElementById("step3Sub").textContent = `${teams.length} nhóm • ${totalMembers} thành viên • R1 Group + ${soloRounds.join("/")}`;
+            updateMusicProgressPill();
+        }
+
+        function updateMusicProgressPill() {
+            const inputs = document.querySelectorAll("#musicSheetTable .gs-link-input");
+            let filled = 0;
+            inputs.forEach(i => { if (i.value.trim()) filled++; });
+            const el = document.getElementById("musicProgressPill");
+            if (el) el.textContent = `🎵 Đã điền: ${filled} / ${inputs.length} ô link`;
+        }
+
+        async function syncMembersFromRoster(notify = true) {
+            if (window.PSRoster && typeof window.PSRoster.fetchCloudRoster === "function") {
+                try {
+                    await window.PSRoster.fetchCloudRoster();
+                    rosterSyncedFromCloud = true;
+                } catch (_) {}
+            }
+            musicSheetConfig.customMembers = {};
+            renderMusicSheet();
+            saveHubStateLocal();
+            if (notify) showToast("🔄 Đã đồng bộ danh sách thành viên mới nhất từ Roster Manager!", "success");
+        }
+
+        function removeMemberFromMusicTeam(tKey, memIdx) {
+            const teamName = getMusicTeamList().find(t => normKeySafe(t) === tKey) || tKey;
+            const list = [...getRosterMembersForTeam(teamName)];
+            if (list.length <= 1) {
+                showToast("Mỗi nhóm cần ít nhất 1 thành viên!", "error");
+                return;
+            }
+            list.splice(memIdx, 1);
+            if (!musicSheetConfig.customMembers) musicSheetConfig.customMembers = {};
+            musicSheetConfig.customMembers[tKey] = list;
+            renderMusicSheet();
+            saveHubStateLocal();
+        }
+
+        function openAddMemberModal(tKey, teamName) {
+            activeAddMemberTeamKey = tKey;
+            document.getElementById("addMemberTeamTitle").textContent = `Thêm thành viên vào nhóm ${teamName}`;
+            document.getElementById("addMemberNameInput").value = "";
+            document.getElementById("addMemberModal").classList.add("show");
+            setTimeout(() => document.getElementById("addMemberNameInput").focus(), 60);
+        }
+
+        function confirmAddMemberModal() {
+            const name = document.getElementById("addMemberNameInput").value.trim().toUpperCase();
+            if (!name || !activeAddMemberTeamKey) {
+                showToast("Vui lòng nhập tên thành viên!", "error");
+                return;
+            }
+            const teamName = getMusicTeamList().find(t => normKeySafe(t) === activeAddMemberTeamKey) || activeAddMemberTeamKey;
+            const list = [...getRosterMembersForTeam(teamName), name];
+            if (!musicSheetConfig.customMembers) musicSheetConfig.customMembers = {};
+            musicSheetConfig.customMembers[activeAddMemberTeamKey] = list;
+            document.getElementById("addMemberModal").classList.remove("show");
+            renderMusicSheet();
+            saveHubStateLocal();
+            showToast(`✅ Đã thêm ${name} vào bảng Link Nhạc!`, "success");
+        }
+
+        function showCustomConfirm(title, message, onOk) {
+            activeConfirmCallback = onOk;
+            document.getElementById("confirmModalTitle").textContent = title;
+            document.getElementById("confirmModalMsg").textContent = message;
+            document.getElementById("confirmModalOverlay").classList.add("show");
+        }
+        function closeCustomConfirm() {
+            activeConfirmCallback = null;
+            document.getElementById("confirmModalOverlay").classList.remove("show");
+        }
+        function runCustomConfirm() {
+            const fn = activeConfirmCallback;
+            closeCustomConfirm();
+            if (typeof fn === "function") fn();
+        }
+
+        function clearAllMusicLinksConfirm() {
+            showCustomConfirm(
+                "Xóa trắng toàn bộ link nhạc?",
+                "Tất cả đường dẫn đã điền trong bảng sẽ bị xóa, nhưng giữ nguyên cấu trúc nhóm và danh sách thành viên.",
+                () => {
+                    musicSheetConfig.links = {};
+                    renderMusicSheet();
+                    saveHubStateLocal();
+                    showToast("🧹 Đã xóa trắng tất cả link nhạc!", "info");
+                }
+            );
+        }
+
+        async function saveMusicSheetToCloud(notify = true) {
+            saveHubStateLocal();
+            const btn = document.getElementById("btnSaveMusicCloud");
+            if (btn) { btn.disabled = true; btn.textContent = "⏳ Đang lưu..."; }
+            try {
+                if (window.db && window.fs) {
+                    const nowIso = new Date().toISOString();
+                    await window.fs.setDoc(window.fs.doc(window.db, "system_config", "guild_music_links"), {
+                        planId: currentPlan.id || "plan-default",
+                        musicSheetConfig: musicSheetConfig,
+                        teams: getMusicTeamList(),
+                        roomName: timelineConfig.roomName || currentPlan.roomName,
+                        roomAcc: timelineConfig.roomAcc || currentPlan.roomAccount,
+                        updatedAt: nowIso
+                    }, { merge: true });
+                    await saveCurrentPlanToCloud(false);
+                    const t = new Date(nowIso);
+                    const hhmmss = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}`;
+                    document.getElementById("musicStatusSub").textContent = `✅ Đã lưu bảng Link Nhạc lên Cloud lúc ${hhmmss}`;
+                    document.getElementById("stepBtn-3").classList.add("done");
+                }
+                if (notify) showToast("☁️ Đã lưu bảng Link Nhạc & Background lên Cloud!", "success");
+            } catch (err) {
+                console.error("Lỗi lưu bảng Link Nhạc:", err);
+                if (notify) showToast("❌ Không lưu được lên Cloud, đã giữ trên máy!", "error");
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = "☁️ Lưu Link Lên Cloud"; }
+            }
+        }
+
+        async function loadMusicSheetFromCloud() {
+            if (!window.db || !window.fs) return;
+            try {
+                const snap = await window.fs.getDoc(window.fs.doc(window.db, "system_config", "guild_music_links"));
+                if (snap.exists()) {
+                    const data = snap.data();
+                    if (data && data.musicSheetConfig && Object.keys(data.musicSheetConfig.links || {}).length > 0 && Object.keys(musicSheetConfig.links || {}).length === 0) {
+                        musicSheetConfig = Object.assign({}, musicSheetConfig, data.musicSheetConfig);
+                        syncMusicControlsUI();
+                        initAllDropdowns();
+                        renderMusicSheet();
+                    }
+                }
+            } catch (_) {}
+        }
+
+        // --- COPY DÁN THẲNG GOOGLE SHEETS (GIỮ 100% MÀU SẮC, VIỀN, MERGE CELLS) ---
+        async function copyMusicForGoogleSheets() {
+            const soloRounds = (musicSheetConfig.soloRounds && musicSheetConfig.soloRounds.length)
+                ? musicSheetConfig.soloRounds
+                : ["ROUND 2", "ROUND 3", "ROUND 4"];
+            const totalCols = 5 + soloRounds.length;
+            const titleText = musicSheetConfig.title || buildDefaultMusicTitle(currentPlan.eventDateIso);
+            const roomLine = `Phòng: ${timelineConfig.roomName || currentPlan.roomName || "Fashion - Tầng 4"}  •  ID: ${timelineConfig.roomAcc || currentPlan.roomAccount || "@pr_fashion.r"}`;
+            const valOf = k => escapeHtml((musicSheetConfig.links && musicSheetConfig.links[k]) || "");
+            const tdBase = "border:1px solid #000000;text-align:center;vertical-align:middle;font-family:Arial,sans-serif;font-size:10pt;color:#000000;";
+
+            let html = `<table cellspacing="0" cellpadding="4" style="border-collapse:collapse;">`;
+            html += `<tr><td colspan="${totalCols}" style="${tdBase}background-color:#FFF2CC;font-family:'Times New Roman',serif;font-size:18pt;font-weight:bold;">${escapeHtml(titleText)}</td></tr>`;
+            html += `<tr><td colspan="${totalCols}" style="${tdBase}background-color:#F1F5F9;font-size:11pt;font-weight:bold;">${escapeHtml(roomLine)}</td></tr>`;
+            html += `<tr>
+                <td style="${tdBase}background-color:#F4CCCC;font-weight:bold;">NHÓM</td>
+                <td style="${tdBase}background-color:#F4CCCC;font-weight:bold;">TIÊU ĐỀ</td>
+                <td style="${tdBase}background-color:#F4CCCC;font-weight:bold;">ROUND 1<br>GROUP</td>
+                <td style="${tdBase}background-color:#F4CCCC;font-weight:bold;">Tên</td>
+                <td style="${tdBase}background-color:#F4CCCC;font-weight:bold;">TIÊU ĐỀ</td>
+                ${soloRounds.map(r => `<td style="${tdBase}background-color:#F4CCCC;font-weight:bold;">${escapeHtml(r)}<br>SOLO</td>`).join("")}
+            </tr>`;
+
+            if (musicSheetConfig.showDanceTeachers) {
+                const dtSpan = totalCols - 3;
+                html += `<tr>
+                    <td colspan="2" rowspan="2" style="${tdBase}background-color:#F4CCCC;font-weight:bold;">DANCE TEACHERS</td>
+                    <td style="${tdBase}background-color:#FFFFFF;">LINK NHẠC</td>
+                    <td colspan="${dtSpan}" style="${tdBase}background-color:#FFFFFF;text-align:left;">${valOf("dt__music")}</td>
+                </tr>`;
+                html += `<tr>
+                    <td style="${tdBase}background-color:#E8F0FE;">LINK BACKGROUND</td>
+                    <td colspan="${dtSpan}" style="${tdBase}background-color:#E8F0FE;text-align:left;">${valOf("dt__bg")}</td>
+                </tr>`;
+            }
+
+            getMusicTeamList().forEach(teamName => {
+                const tKey = normKeySafe(teamName);
+                const members = getRosterMembersForTeam(teamName);
+                const totalRows = members.length * 2;
+                const topSpan = Math.ceil(members.length / 2) * 2;
+                const botSpan = Math.max(2, totalRows - topSpan);
+
+                members.forEach((memName, mIdx) => {
+                    const rowPos = mIdx * 2;
+                    const mKey = normKeySafe(memName);
+                    html += `<tr>`;
+                    if (rowPos === 0) {
+                        html += `<td rowspan="${totalRows}" style="${tdBase}background-color:#FFFFFF;font-weight:bold;">${escapeHtml(teamName)}</td>`;
+                        html += `<td rowspan="${topSpan}" style="${tdBase}background-color:#FFFFFF;">LINK NHẠC</td>`;
+                        html += `<td rowspan="${topSpan}" style="${tdBase}background-color:#FFFFFF;text-align:left;">${valOf(`team__${tKey}__r1_music`)}</td>`;
+                    } else if (rowPos === topSpan) {
+                        html += `<td rowspan="${botSpan}" style="${tdBase}background-color:#FFFFFF;">LINK BACKGROUND</td>`;
+                        html += `<td rowspan="${botSpan}" style="${tdBase}background-color:#FFFFFF;text-align:left;">${valOf(`team__${tKey}__r1_bg`)}</td>`;
+                    }
+                    html += `<td rowspan="2" style="${tdBase}background-color:#FFFFFF;font-weight:bold;">${escapeHtml(memName)}</td>`;
+                    html += `<td style="${tdBase}background-color:#FFFFFF;">LINK NHẠC</td>`;
+                    soloRounds.forEach((_, rIdx) => {
+                        html += `<td style="${tdBase}background-color:#FFFFFF;text-align:left;">${valOf(`solo__${tKey}__${mKey}__${rIdx}__music`)}</td>`;
+                    });
+                    html += `</tr>`;
+
+                    html += `<tr>`;
+                    html += `<td style="${tdBase}background-color:#E8F0FE;">LINK BACKGROUND</td>`;
+                    soloRounds.forEach((_, rIdx) => {
+                        html += `<td style="${tdBase}background-color:#E8F0FE;text-align:left;">${valOf(`solo__${tKey}__${mKey}__${rIdx}__bg`)}</td>`;
+                    });
+                    html += `</tr>`;
+                });
+            });
+            html += `</table>`;
+
+            try {
+                const htmlBlob = new Blob([html], { type: "text/html" });
+                const textBlob = new Blob([titleText], { type: "text/plain" });
+                await navigator.clipboard.write([new ClipboardItem({ "text/html": htmlBlob, "text/plain": textBlob })]);
+                showToast("📋 Đã copy bảng chuẩn định dạng! Mở Google Sheets và bấm Ctrl+V ngay.", "success", 3200);
+            } catch (err) {
+                showToast("Trình duyệt chặn Clipboard HTML — hãy dùng nút Xuất Excel (.xlsx)!", "error");
+            }
+        }
+
+        // --- XUẤT FILE EXCEL (.XLSX) GIỐNG Y HỆT GOOGLE SHEET MẪU ---
+        async function exportMusicExcelXlsx() {
+            if (!window.ExcelJS) {
+                showToast("Thư viện ExcelJS đang tải, thử lại sau 2 giây!", "error");
+                return;
+            }
+            const btn = document.getElementById("btnExportMusicXlsx");
+            btn.disabled = true; btn.textContent = "⏳ Đang tạo XLSX...";
+            try {
+                const soloRounds = (musicSheetConfig.soloRounds && musicSheetConfig.soloRounds.length)
+                    ? musicSheetConfig.soloRounds
+                    : ["ROUND 2", "ROUND 3", "ROUND 4"];
+                const totalCols = 5 + soloRounds.length;
+                const titleText = musicSheetConfig.title || buildDefaultMusicTitle(currentPlan.eventDateIso);
+                const roomLine = `Phòng: ${timelineConfig.roomName || currentPlan.roomName || "Fashion - Tầng 4"}  •  ID: ${timelineConfig.roomAcc || currentPlan.roomAccount || "@pr_fashion.r"}`;
+                const valOf = k => (musicSheetConfig.links && musicSheetConfig.links[k]) || "";
+
+                const wb = new ExcelJS.Workbook();
+                const ws = wb.addWorksheet("Link nhạc");
+
+                ws.columns = [
+                    { width: 16 }, { width: 17 }, { width: 28 }, { width: 14 }, { width: 18 },
+                    ...soloRounds.map(() => ({ width: 28 }))
+                ];
+
+                const thinBorder = {
+                    top: { style: "thin", color: { argb: "FF000000" } },
+                    left: { style: "thin", color: { argb: "FF000000" } },
+                    bottom: { style: "thin", color: { argb: "FF000000" } },
+                    right: { style: "thin", color: { argb: "FF000000" } }
+                };
+                const styleCell = (cell, fillHex, opts = {}) => {
+                    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fillHex } };
+                    cell.border = thinBorder;
+                    cell.alignment = {
+                        horizontal: opts.align || "center",
+                        vertical: "middle",
+                        wrapText: true
+                    };
+                    cell.font = {
+                        name: opts.fontName || "Arial",
+                        size: opts.size || 10,
+                        bold: Boolean(opts.bold),
+                        color: { argb: opts.color || "FF000000" }
+                    };
+                };
+
+                // Row 1: Title (#FFF2CC)
+                ws.mergeCells(1, 1, 1, totalCols);
+                ws.getRow(1).height = 36;
+                ws.getCell(1, 1).value = titleText;
+                for (let c = 1; c <= totalCols; c++) styleCell(ws.getCell(1, c), "FFFFF2CC", { fontName: "Times New Roman", size: 20, bold: true });
+
+                // Row 2: Room & ID (#F1F5F9)
+                ws.mergeCells(2, 1, 2, totalCols);
+                ws.getRow(2).height = 26;
+                ws.getCell(2, 1).value = roomLine;
+                for (let c = 1; c <= totalCols; c++) styleCell(ws.getCell(2, c), "FFF1F5F9", { size: 12, bold: true });
+
+                // Row 3: Header (#F4CCCC)
+                ws.getRow(3).height = 34;
+                const headers = ["NHÓM", "TIÊU ĐỀ", "ROUND 1\nGROUP", "Tên", "TIÊU ĐỀ", ...soloRounds.map(r => `${r}\nSOLO`)];
+                headers.forEach((h, i) => {
+                    const cell = ws.getCell(3, i + 1);
+                    cell.value = h;
+                    styleCell(cell, "FFF4CCCC", { size: 10, bold: true });
+                });
+
+                let curRow = 4;
+
+                // Dance Teachers
+                if (musicSheetConfig.showDanceTeachers) {
+                    ws.getRow(curRow).height = 24;
+                    ws.getRow(curRow + 1).height = 24;
+                    ws.mergeCells(curRow, 1, curRow + 1, 2);
+                    ws.mergeCells(curRow, 4, curRow, totalCols);
+                    ws.mergeCells(curRow + 1, 4, curRow + 1, totalCols);
+
+                    ws.getCell(curRow, 1).value = "DANCE TEACHERS";
+                    ws.getCell(curRow, 3).value = "LINK NHẠC";
+                    ws.getCell(curRow, 4).value = valOf("dt__music");
+                    ws.getCell(curRow + 1, 3).value = "LINK BACKGROUND";
+                    ws.getCell(curRow + 1, 4).value = valOf("dt__bg");
+
+                    for (let r = curRow; r <= curRow + 1; r++) {
+                        for (let c = 1; c <= 2; c++) styleCell(ws.getCell(r, c), "FFF4CCCC", { bold: true });
+                    }
+                    styleCell(ws.getCell(curRow, 3), "FFFFFFFF", {});
+                    styleCell(ws.getCell(curRow + 1, 3), "FFE8F0FE", {});
+                    for (let c = 4; c <= totalCols; c++) {
+                        styleCell(ws.getCell(curRow, c), "FFFFFFFF", { align: "left" });
+                        styleCell(ws.getCell(curRow + 1, c), "FFE8F0FE", { align: "left" });
+                    }
+                    curRow += 2;
+                }
+
+                // Teams
+                getMusicTeamList().forEach(teamName => {
+                    const tKey = normKeySafe(teamName);
+                    const members = getRosterMembersForTeam(teamName);
+                    const totalRows = members.length * 2;
+                    const topSpan = Math.ceil(members.length / 2) * 2;
+                    const startRow = curRow;
+                    const endRow = startRow + totalRows - 1;
+                    const midEnd = startRow + topSpan - 1;
+
+                    ws.mergeCells(startRow, 1, endRow, 1);
+                    ws.mergeCells(startRow, 2, midEnd, 2);
+                    ws.mergeCells(startRow, 3, midEnd, 3);
+                    if (midEnd + 1 <= endRow) {
+                        ws.mergeCells(midEnd + 1, 2, endRow, 2);
+                        ws.mergeCells(midEnd + 1, 3, endRow, 3);
+                    }
+
+                    ws.getCell(startRow, 1).value = teamName;
+                    ws.getCell(startRow, 2).value = "LINK NHẠC";
+                    ws.getCell(startRow, 3).value = valOf(`team__${tKey}__r1_music`);
+                    if (midEnd + 1 <= endRow) {
+                        ws.getCell(midEnd + 1, 2).value = "LINK BACKGROUND";
+                        ws.getCell(midEnd + 1, 3).value = valOf(`team__${tKey}__r1_bg`);
+                    }
+
+                    for (let r = startRow; r <= endRow; r++) {
+                        ws.getRow(r).height = 24;
+                        styleCell(ws.getCell(r, 1), "FFFFFFFF", { bold: true, size: 11 });
+                        styleCell(ws.getCell(r, 2), "FFFFFFFF", { size: 10 });
+                        styleCell(ws.getCell(r, 3), "FFFFFFFF", { align: "left", size: 10 });
+                    }
+
+                    members.forEach((memName, mIdx) => {
+                        const r1 = startRow + mIdx * 2;
+                        const r2 = r1 + 1;
+                        const mKey = normKeySafe(memName);
+                        ws.mergeCells(r1, 4, r2, 4);
+                        ws.getCell(r1, 4).value = memName;
+                        styleCell(ws.getCell(r1, 4), "FFFFFFFF", { bold: true });
+                        styleCell(ws.getCell(r2, 4), "FFFFFFFF", { bold: true });
+
+                        ws.getCell(r1, 5).value = "LINK NHẠC";
+                        ws.getCell(r2, 5).value = "LINK BACKGROUND";
+                        styleCell(ws.getCell(r1, 5), "FFFFFFFF", {});
+                        styleCell(ws.getCell(r2, 5), "FFE8F0FE", {});
+
+                        soloRounds.forEach((_, rIdx) => {
+                            const col = 6 + rIdx;
+                            ws.getCell(r1, col).value = valOf(`solo__${tKey}__${mKey}__${rIdx}__music`);
+                            ws.getCell(r2, col).value = valOf(`solo__${tKey}__${mKey}__${rIdx}__bg`);
+                            styleCell(ws.getCell(r1, col), "FFFFFFFF", { align: "left" });
+                            styleCell(ws.getCell(r2, col), "FFE8F0FE", { align: "left" });
+                        });
+                    });
+
+                    curRow = endRow + 1;
+                });
+
+                const buffer = await wb.xlsx.writeBuffer();
+                const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = `Link_Nhac_${currentPlan.eventDateIso || "Guild"}.xlsx`;
+                a.click();
+                showToast("📊 Đã xuất file Excel (.xlsx) giữ nguyên màu sắc & merge cells!", "success", 3000);
+            } catch (err) {
+                console.error(err);
+                showToast("❌ Lỗi xuất file Excel!", "error");
+            } finally {
+                btn.disabled = false; btn.textContent = "📊 Xuất Excel (.xlsx)";
+            }
+        }
+
+        async function exportMusicImage() {
+            const btn = document.getElementById("btnExportMusicImg");
+            btn.disabled = true; btn.textContent = "⏳ Đang xuất...";
+            const el = document.getElementById("capture-wrapper-music");
+            el.classList.add("capturing");
+            await new Promise(r => setTimeout(r, 60));
+            try {
+                const canvas = await html2canvas(el, { scale: 2, backgroundColor: "#ffffff", useCORS: true });
+                const a = document.createElement("a");
+                a.download = `Link_Nhac_${currentPlan.eventDateIso || "Guild"}.png`;
+                a.href = canvas.toDataURL("image/png");
+                a.click();
+                showToast("📸 Đã tải ảnh bảng Link Nhạc HD!", "success");
+            } catch (e) {
+                showToast("Lỗi xuất ảnh bảng Link Nhạc!", "error");
+            } finally {
+                el.classList.remove("capturing");
+                btn.disabled = false; btn.textContent = "📸 Xuất Ảnh HD";
+            }
+        }
+
+        // =========================================================================
         // 13. TIỆN ÍCH CHUNG: CHUYỂN STEP, THEME, LƯU LOCAL, EXPORT JSON, TOAST
         // =========================================================================
         function switchStep(num) {
-            [1, 2, 3].forEach(n => {
-                document.getElementById(`stepBtn-${n}`).classList.toggle("active", n === num);
-                document.getElementById(`stepPanel-${n}`).classList.toggle("active", n === num);
+            [1, 2, 3, 4].forEach(n => {
+                document.getElementById(`stepBtn-${n}`)?.classList.toggle("active", n === num);
+                document.getElementById(`stepPanel-${n}`)?.classList.toggle("active", n === num);
             });
+            if (num === 3) renderMusicSheet();
             closeAllPopovers();
         }
 
@@ -2295,7 +3186,7 @@
 
         function saveHubStateLocal() {
             try {
-                localStorage.setItem(LS_HUB_STATE, JSON.stringify({ currentPlan, timelineConfig }));
+                localStorage.setItem(LS_HUB_STATE, JSON.stringify({ currentPlan, timelineConfig, musicSheetConfig }));
             } catch (_) {}
         }
 
@@ -2307,15 +3198,24 @@
             timelineConfig.showMakeupRoom = false;
             timelineConfig.footerMode = "costume_51_56";
             timelineConfig.mode = "1";
+            musicSheetConfig = {
+                title: buildDefaultMusicTitle(currentPlan.eventDateIso),
+                showDanceTeachers: true,
+                soloRounds: ["ROUND 2", "ROUND 3", "ROUND 4"],
+                customMembers: {},
+                links: {}
+            };
             populatePlanForm();
             rebuildTimelineFromPlan(false);
+            syncMusicControlsUI();
             initAllDropdowns();
+            renderMusicSheet();
             renderVault();
             showToast("📌 Đã nạp mẫu chuẩn Kế Hoạch Guild 27/12!", "success");
         }
 
         function exportPlanJson() {
-            const blob = new Blob([JSON.stringify({ plan: currentPlan, timelineConfig }, null, 2)], { type: "application/json" });
+            const blob = new Blob([JSON.stringify({ plan: currentPlan, timelineConfig, musicSheetConfig }, null, 2)], { type: "application/json" });
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
             a.download = `guild_plan_${currentPlan.eventDateIso || "export"}.json`;
@@ -2325,7 +3225,7 @@
 
         async function copyPlanJson() {
             try {
-                await navigator.clipboard.writeText(JSON.stringify({ plan: currentPlan, timelineConfig }, null, 2));
+                await navigator.clipboard.writeText(JSON.stringify({ plan: currentPlan, timelineConfig, musicSheetConfig }, null, 2));
                 showToast("📋 Đã copy JSON vào Clipboard!", "success");
             } catch (_) {
                 showToast("Không copy được JSON!", "error");
@@ -2367,6 +3267,9 @@
                     if (parsed.currentPlan && parsed.timelineConfig && Array.isArray(parsed.timelineConfig.rows) && parsed.timelineConfig.rows.length > 0) {
                         currentPlan = parsed.currentPlan;
                         timelineConfig = Object.assign({}, timelineConfig, parsed.timelineConfig);
+                        if (parsed.musicSheetConfig) {
+                            musicSheetConfig = Object.assign({}, musicSheetConfig, parsed.musicSheetConfig);
+                        }
                         restored = true;
                     }
                 }
@@ -2379,13 +3282,34 @@
                 syncTimelineControlsUI();
                 renderTimelinePreview();
             }
+            syncMusicDefaultsFromPlan(false);
             initAllDropdowns();
+            renderMusicSheet();
             renderVault();
 
-            window.addEventListener("ps-firebase-ready", () => {
+            // Tự động tải danh sách thành viên mới nhất từ Roster Manager (Cloud Firestore)
+            if (window.PSRoster) {
+                window.PSRoster.onChange(() => {
+                    rosterSyncedFromCloud = true;
+                    renderMusicSheet();
+                });
+                if (typeof window.PSRoster.fetchCloudRoster === "function") {
+                    window.PSRoster.fetchCloudRoster().then(() => {
+                        rosterSyncedFromCloud = true;
+                        renderMusicSheet();
+                    }).catch(() => {});
+                }
+            }
+
+            const bindCloudServices = () => {
                 loadSavedPlansFromCloud();
-            });
-            if (window.db && window.fs) loadSavedPlansFromCloud();
+                loadMusicSheetFromCloud();
+                if (window.PSRoster && typeof window.PSRoster.bindFirestore === "function" && window.db && window.fs) {
+                    window.PSRoster.bindFirestore(window.db, window.fs);
+                }
+            };
+            window.addEventListener("ps-firebase-ready", bindCloudServices);
+            if (window.db && window.fs) bindCloudServices();
         })();
     </script>
 </body>
