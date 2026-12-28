@@ -16,6 +16,12 @@ const TOKEN_SECRET =
     process.env.PASSION_2FA_TOKEN_SECRET ||
     crypto.createHash('sha256').update(`passion-vault-v2:${SERVER_AUTH_HASH}`).digest('hex');
 
+// Khóa mã hóa AES-256-GCM cho bộ nhớ đệm (chỉ cấp cho client sau khi xác thực thành công)
+const VAULT_CACHE_KEY_B64 = crypto
+    .createHmac('sha256', TOKEN_SECRET)
+    .update('passion-vault-encrypted-cache-v1')
+    .digest('base64');
+
 const TOKEN_TTL_MS = 30 * 60 * 1000; // Phiên làm việc 30 phút (tự gia hạn khi thao tác)
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 5;
@@ -434,6 +440,7 @@ export default async function handler(req, res) {
                     token: issued.token,
                     expiresAt: issued.expiresAt,
                     ttlMs: issued.ttlMs,
+                    cacheKey: VAULT_CACHE_KEY_B64,
                     serverTime: Date.now()
                 }
             });
@@ -465,7 +472,8 @@ export default async function handler(req, res) {
                 data: {
                     token: issued.token,
                     expiresAt: issued.expiresAt,
-                    ttlMs: issued.ttlMs
+                    ttlMs: issued.ttlMs,
+                    cacheKey: VAULT_CACHE_KEY_B64
                 }
             });
         }
@@ -556,6 +564,7 @@ export default async function handler(req, res) {
                     token: issued.token,
                     expiresAt: issued.expiresAt,
                     ttlMs: issued.ttlMs,
+                    cacheKey: VAULT_CACHE_KEY_B64,
                     serverTime: Date.now()
                 }
             });

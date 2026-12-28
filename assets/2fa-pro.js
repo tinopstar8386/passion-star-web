@@ -119,7 +119,8 @@
         CLIENT_ID: 'passion_vault_client_id',
         PASSKEY_DEVICE: 'passion_2fa_pro_passkey_v1',
         STEALTH_DEVICE: 'passion_2fa_pro_stealth_v1',
-        TIKTOK_OVERRIDES: 'passion_2fa_pro_tiktok_overrides_v1'
+        TIKTOK_OVERRIDES: 'passion_2fa_pro_tiktok_overrides_v1',
+        ENCRYPTED_CACHE: 'passion_2fa_pro_enc_cache_v1'
     };
 
     const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -131,6 +132,10 @@
     // =========================================================================
     let vaultSessionToken = '';
     let vaultTokenExpiresAt = 0;
+    let vaultCacheKeyB64 = '';
+    let vaultCryptoKey = null;
+    let lastAppliedSnapshotHash = '';
+    let lastFirestoreSavedHash = '';
     let lastActivityAt = Date.now();
     let lockoutUntilMs = 0;
     let lockoutTimerId = null;
@@ -189,6 +194,8 @@
         sheetCounts: {},
         configDevices: [...DEFAULT_DEVICES],
         lastSyncedAt: 0,
+        loadedFromCache: false,
+        isBackgroundSyncing: false,
         isLoading: false,
         syncErrors: {},
 
@@ -841,6 +848,8 @@
             const authRes = await callProxy('vaultAuth', { hash }, { noAuth: true, timeoutMs: 15000 });
             vaultSessionToken = authRes.token;
             vaultTokenExpiresAt = authRes.expiresAt || Date.now() + 30 * 60 * 1000;
+            vaultCacheKeyB64 = authRes.cacheKey || '';
+            vaultCryptoKey = null;
             lastActivityAt = Date.now();
 
             if (input) {
@@ -1094,6 +1103,8 @@
             );
             vaultSessionToken = authRes.token;
             vaultTokenExpiresAt = authRes.expiresAt || Date.now() + 30 * 60 * 1000;
+            vaultCacheKeyB64 = authRes.cacheKey || '';
+            vaultCryptoKey = null;
             lastActivityAt = Date.now();
             addAuditLog('LOGIN_OK', 'Mở khóa bằng Face ID thành công', 'Thiết bị tin cậy');
             openAuthenticatedWorkspace();
@@ -1170,6 +1181,8 @@
             );
             vaultSessionToken = authRes.token;
             vaultTokenExpiresAt = authRes.expiresAt || Date.now() + 30 * 60 * 1000;
+            vaultCacheKeyB64 = authRes.cacheKey || '';
+            vaultCryptoKey = null;
             lastActivityAt = Date.now();
             addAuditLog('LOGIN_OK', 'Mở khóa nhanh 1 chạm thành công', 'Máy tính tin cậy');
             openAuthenticatedWorkspace();
@@ -1219,16 +1232,46 @@
         startBackgroundTimers();
         loadForwardCacheFromStorage();
         loadTempAlarmsFromStorage();
-        // Đồng bộ Firestore temp_device_alarms + tiktok_id_overrides TRƯỚC khi tải dữ liệu để tính chính xác mốc quá hạn
-        Promise.all([syncTempAlarmsFromFirestore(true), syncTiktokOverridesFromFirestore()]).finally(() => {
-            bootstrapVaultData(true);
-        });
+
+        // Mở tức thì (< 0.2s) từ bộ nhớ đệm mã hóa AES-GCM (localStorage -> dự phòng Firestore), đồng thời đồng bộ ngầm Google Sheets
+        (async () => {
+            const cacheLoaded = await hydrateVaultFromEncryptedCache();
+            if (!vaultSessionToken) return;
+
+            const auxSync = Promise.all([
+                syncTempAlarmsFromFirestore(true),
+                syncTiktokOverridesFromFirestore()
+            ]).then(() => {
+                if (!vaultSessionToken) return;
+                if (state.accounts.length > 0) {
+                    applyTiktokOverridesToLoadedAccounts();
+                    reconcileTempAlarmsWithAccounts();
+                    renderUrgentBanner();
+                    renderMetrics();
+                }
+            });
+
+            if (cacheLoaded) {
+                // Đã có dữ liệu tức thì trên màn hình -> đồng bộ ngầm Google Sheets không chặn thao tác
+                bootstrapVaultData(false, { silent: true });
+            } else {
+                // Chưa có cache (máy mới lần đầu mở) -> hiện skeleton và tải đầy đủ rồi lưu cache
+                auxSync.finally(() => {
+                    if (vaultSessionToken) bootstrapVaultData(true, { silent: false });
+                });
+            }
+        })();
     }
 
     function lockVault(reason = 'Đã khóa kho xác thực.', showWarning = false) {
         const oldToken = vaultSessionToken;
         vaultSessionToken = '';
         vaultTokenExpiresAt = 0;
+        vaultCacheKeyB64 = '';
+        vaultCryptoKey = null;
+        lastAppliedSnapshotHash = '';
+        state.loadedFromCache = false;
+        state.isBackgroundSyncing = false;
         forceShowPasswordFallback = false;
         document.getElementById('authFallbackPassBtn')?.classList.add('hidden');
 
@@ -1382,12 +1425,365 @@
         };
     }
 
-    async function bootstrapVaultData(showLoadingSkeleton = true) {
+    // =========================================================================
+    // 10A. BỘ NHỚ ĐỆM MÃ HÓA AES-GCM (LOCALSTORAGE + FIRESTORE) — MỞ TỨC THÌ
+    // =========================================================================
+    function bytesToBase64Chunked(bytes) {
+        let bin = '';
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+        }
+        return btoa(bin);
+    }
+
+    function base64ToBytes(b64) {
+        const bin = atob(String(b64 || ''));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+    }
+
+    function computeFastHash(str) {
+        const s = String(str || '');
+        let h1 = 0x811c9dc5;
+        let h2 = 0x01000193;
+        for (let i = 0; i < s.length; i++) {
+            const c = s.charCodeAt(i);
+            h1 ^= c;
+            h1 = Math.imul(h1, 0x01000193) >>> 0;
+            h2 ^= c + i;
+            h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+        }
+        return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}_${s.length}`;
+    }
+
+    async function getVaultCacheCryptoKey() {
+        if (vaultCryptoKey) return vaultCryptoKey;
+        if (!vaultCacheKeyB64 || !window.crypto || !window.crypto.subtle) return null;
+        try {
+            const rawBytes = base64ToBytes(vaultCacheKeyB64);
+            if (rawBytes.length !== 32) return null;
+            vaultCryptoKey = await window.crypto.subtle.importKey(
+                'raw',
+                rawBytes,
+                { name: 'AES-GCM' },
+                false,
+                ['encrypt', 'decrypt']
+            );
+            return vaultCryptoKey;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function computeAccountsFingerprint(accountsList, devicesList) {
+        return computeFastHash(
+            JSON.stringify({
+                accounts: (accountsList || []).map((a) => [
+                    a._sheet,
+                    a.team,
+                    a.email,
+                    a.passEmail,
+                    a.passTiktok,
+                    a.tenIdol,
+                    a.tiktokId,
+                    a.thietBiIdol,
+                    a.thietBiTroLi,
+                    a.daiLi,
+                    a.key2fa
+                ]),
+                devices: devicesList || []
+            })
+        );
+    }
+
+    async function encryptVaultSnapshot(snapshotObj, contentHash = '') {
+        const key = await getVaultCacheCryptoKey();
+        if (!key) return null;
+        try {
+            const jsonStr = JSON.stringify(snapshotObj);
+            const iv = window.crypto.getRandomValues(new Uint8Array(12));
+            const plainBytes = new TextEncoder().encode(jsonStr);
+            const cipherBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
+            return {
+                v: 1,
+                iv: bytesToBase64Chunked(iv),
+                ct: bytesToBase64Chunked(new Uint8Array(cipherBuf)),
+                hash: contentHash || computeFastHash(JSON.stringify({ sheets: snapshotObj.sheets, devices: snapshotObj.devices })),
+                updatedAt: snapshotObj.updatedAt || Date.now()
+            };
+        } catch (_) {
+            return null;
+        }
+    }
+
+    async function decryptVaultSnapshot(envelope) {
+        if (!envelope || envelope.v !== 1 || !envelope.iv || !envelope.ct) return null;
+        const key = await getVaultCacheCryptoKey();
+        if (!key) return null;
+        try {
+            const iv = base64ToBytes(envelope.iv);
+            const ct = base64ToBytes(envelope.ct);
+            const plainBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+            const jsonStr = new TextDecoder().decode(plainBuf);
+            const parsed = JSON.parse(jsonStr);
+            if (!parsed || typeof parsed !== 'object' || !parsed.sheets) return null;
+            return {
+                ...parsed,
+                hash: envelope.hash || computeFastHash(jsonStr),
+                updatedAt: envelope.updatedAt || parsed.updatedAt || 0
+            };
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function buildSheetsMapFromCurrentState() {
+        const sheetsMap = {};
+        SHEET_NAMES_ONLY.forEach((s) => {
+            sheetsMap[s] = [];
+        });
+        state.accounts.forEach((acc) => {
+            if (!sheetsMap[acc._sheet]) sheetsMap[acc._sheet] = [];
+            sheetsMap[acc._sheet].push({
+                team: acc.team,
+                email: acc.email,
+                passEmail: acc.passEmail,
+                passTiktok: acc.passTiktok,
+                tenIdol: acc.tenIdol,
+                tiktokId: acc.tiktokId,
+                thietBiIdol: acc.thietBiIdol,
+                thietBiTroLi: acc.thietBiTroLi,
+                daiLi: acc.daiLi,
+                key2fa: acc.key2fa
+            });
+        });
+        return sheetsMap;
+    }
+
+    async function writeEncryptedVaultCache(sheetsMap, devices, { syncFirestore = true } = {}) {
+        if (!vaultSessionToken || !sheetsMap) return;
+        const totalItems = SHEET_NAMES_ONLY.reduce(
+            (sum, s) => sum + (Array.isArray(sheetsMap[s]) ? sheetsMap[s].length : 0),
+            0
+        );
+        if (totalItems === 0) return;
+
+        const snapshotObj = {
+            sheets: sheetsMap,
+            devices: Array.isArray(devices) ? devices : state.configDevices,
+            updatedAt: Date.now()
+        };
+        const contentHash = lastAppliedSnapshotHash || computeFastHash(JSON.stringify({ sheets: snapshotObj.sheets, devices: snapshotObj.devices }));
+        const envelope = await encryptVaultSnapshot(snapshotObj, contentHash);
+        if (!envelope) return;
+
+        try {
+            localStorage.setItem(STORAGE_KEYS.ENCRYPTED_CACHE, JSON.stringify(envelope));
+        } catch (_) {}
+
+        if (syncFirestore && window.db && window.fs && envelope.hash !== lastFirestoreSavedHash) {
+            lastFirestoreSavedHash = envelope.hash;
+            window.fs
+                .setDoc(window.fs.doc(window.db, '2fa_cache', 'vault_encrypted_snapshot'), envelope)
+                .catch(() => {});
+        }
+    }
+
+    function persistCurrentStateToEncryptedCache() {
+        if (!vaultSessionToken || !state.accounts.length) return;
+        const sheetsMap = buildSheetsMapFromCurrentState();
+        lastAppliedSnapshotHash = computeAccountsFingerprint(state.accounts, state.configDevices);
+        writeEncryptedVaultCache(sheetsMap, state.configDevices, { syncFirestore: true }).catch(() => {});
+    }
+
+    async function hydrateVaultFromEncryptedCache() {
+        if (!vaultSessionToken) return false;
+        // 1. Tầng nhanh nhất (~10ms): đọc bản mã hóa AES-GCM từ localStorage
+        try {
+            const rawLocal = localStorage.getItem(STORAGE_KEYS.ENCRYPTED_CACHE);
+            if (rawLocal) {
+                const env = JSON.parse(rawLocal);
+                const snap = await decryptVaultSnapshot(env);
+                if (snap && snap.sheets && vaultSessionToken) {
+                    if (env.hash) lastFirestoreSavedHash = env.hash;
+                    const count = applyVaultDataPayload(snap.sheets, snap.devices, {
+                        syncedAt: snap.updatedAt || Date.now(),
+                        fromCache: true,
+                        silent: true
+                    });
+                    if (count > 0) return true;
+                }
+            }
+        } catch (_) {}
+
+        // 2. Tầng dự phòng đa thiết bị (~200ms): máy mới chưa có localStorage -> nạp bản mã hóa từ Firestore
+        if (window.db && window.fs) {
+            try {
+                const docSnap = await window.fs.getDoc(
+                    window.fs.doc(window.db, '2fa_cache', 'vault_encrypted_snapshot')
+                );
+                if (docSnap.exists() && vaultSessionToken) {
+                    const env = docSnap.data();
+                    const snap = await decryptVaultSnapshot(env);
+                    if (snap && snap.sheets && vaultSessionToken) {
+                        lastFirestoreSavedHash = env.hash || snap.hash || '';
+                        try {
+                            localStorage.setItem(STORAGE_KEYS.ENCRYPTED_CACHE, JSON.stringify(env));
+                        } catch (_) {}
+                        const count = applyVaultDataPayload(snap.sheets, snap.devices, {
+                            syncedAt: snap.updatedAt || Date.now(),
+                            fromCache: true,
+                            silent: true
+                        });
+                        if (count > 0) return true;
+                    }
+                }
+            } catch (_) {}
+        }
+
+        return false;
+    }
+
+    function applyTiktokOverridesToLoadedAccounts() {
+        const tiktokOverrides = loadTiktokOverrides();
+        let changed = false;
+        state.accounts.forEach((acc) => {
+            const ovKey = getTiktokOverrideKey(acc._sheet, acc.email, acc.tenIdol);
+            if (tiktokOverrides[ovKey] !== undefined) {
+                const nextTt = String(tiktokOverrides[ovKey] || '').trim();
+                if (nextTt !== acc.tiktokId) {
+                    acc.tiktokId = nextTt;
+                    acc._search = removeVietnameseTones(
+                        [acc._sheet, acc.team, acc.tenIdol, acc.tiktokId, acc.email, acc.daiLi, acc._devices.join(' ')].join(' ')
+                    );
+                    changed = true;
+                }
+            }
+        });
+        if (changed) renderDataRegion();
+    }
+
+    function applyVaultDataPayload(sheetsMap, devices, { errors = {}, syncedAt = Date.now(), fromCache = false, silent = false } = {}) {
+        const prevInspectedAcc = state.inspectedId
+            ? state.accounts.find((a) => a._id === state.inspectedId) || null
+            : null;
+        const inspectorWasOpen = state.activeDrawer === 'inspector' && Boolean(prevInspectedAcc);
+        const inspectorWasDirty = inspectorWasOpen && isInspectorDirty();
+
+        const merged = [];
+        const counts = { ALL: 0 };
+        const tiktokOverrides = loadTiktokOverrides();
+
+        SHEET_NAMES_ONLY.forEach((sheetName) => {
+            const rawList = Array.isArray(sheetsMap[sheetName]) ? sheetsMap[sheetName] : [];
+            let sheetValid = 0;
+            rawList.forEach((raw, idx) => {
+                const clean = sanitizeRawAccount(raw, sheetName, idx);
+                if (clean) {
+                    const ovKey = getTiktokOverrideKey(clean._sheet, clean.email, clean.tenIdol);
+                    if (tiktokOverrides[ovKey] !== undefined) {
+                        clean.tiktokId = String(tiktokOverrides[ovKey] || '').trim();
+                        clean._search = removeVietnameseTones(
+                            [clean._sheet, clean.team, clean.tenIdol, clean.tiktokId, clean.email, clean.daiLi, clean._devices.join(' ')].join(' ')
+                        );
+                    }
+                    merged.push(clean);
+                    sheetValid += 1;
+                }
+            });
+            counts[sheetName] = sheetValid;
+            counts.ALL += sheetValid;
+        });
+
+        if (merged.length === 0 && state.accounts.length > 0 && fromCache) {
+            return 0;
+        }
+
+        const nextDevices =
+            Array.isArray(devices) && devices.length > 0
+                ? Array.from(new Set([...devices, ...DEFAULT_DEVICES]))
+                : state.configDevices;
+
+        const nextHash = computeAccountsFingerprint(merged, nextDevices);
+
+        const unchanged = !fromCache && Boolean(lastAppliedSnapshotHash) && nextHash === lastAppliedSnapshotHash;
+
+        state.syncErrors = errors || {};
+        state.lastSyncedAt = syncedAt;
+        state.loadedFromCache = Boolean(fromCache);
+
+        if (unchanged) {
+            // Dữ liệu mới từ Google Sheets khớp 100% với bản cache đang hiển thị -> chỉ cập nhật trạng thái đồng bộ, 0 giật UI!
+            renderMetrics();
+            return merged.length;
+        }
+
+        lastAppliedSnapshotHash = nextHash;
+        state.accounts = merged;
+        state.sheetCounts = counts;
+        state.configDevices = nextDevices;
+
+        // Áp quyền tối cao từ Roster Manager (system_config/idol_roster) cho Team & TikTok ID của các Idol hoạt động
+        applyRosterAuthorityToAccounts();
+
+        // Học thiết bị thực tế theo tên nhân sự từ toàn bộ 6 bảng
+        rebuildLearnedStaffDeviceMap();
+
+        // Khớp chính xác cảnh báo thiết bị [TẠM] từ Firestore/2fa.html & phát hiện thiết bị tồn đọng quá hạn
+        reconcileTempAlarmsWithAccounts();
+
+        // Khôi phục lại ID đang xem trong Inspector nếu thứ tự dòng thay đổi, giữ nguyên draft nếu người dùng đang gõ dở
+        if (inspectorWasOpen && prevInspectedAcc) {
+            const matched = merged.find(
+                (a) =>
+                    a._sheet === prevInspectedAcc._sheet &&
+                    ((prevInspectedAcc.email && a.email.toLowerCase() === prevInspectedAcc.email.toLowerCase()) ||
+                        a.tenIdol.toLowerCase() === prevInspectedAcc.tenIdol.toLowerCase())
+            );
+            if (matched) {
+                state.inspectedId = matched._id;
+                if (!inspectorWasDirty) {
+                    state.inspectedDraftDevices = matched._devices.map((d) => splitDeviceRoleAndName(d));
+                    state.inspectedOriginalDevicesStr = state.inspectedDraftDevices
+                        .map(formatDeviceEntry)
+                        .filter(Boolean)
+                        .join(', ');
+                    state.inspectedDraftTiktokId = String(matched.tiktokId || '').trim().replace(/^@+/, '');
+                    state.inspectedOriginalTiktokId = state.inspectedDraftTiktokId;
+                }
+            }
+        }
+
+        if (inspectorWasDirty) {
+            // Không vẽ đè lại Inspector để tránh mất nội dung đang nhập dở
+            renderSidebarNav();
+            renderMobileSheetStrip();
+            renderUrgentBanner();
+            renderMetrics();
+            renderFilterButtons();
+            renderDataRegion();
+            updateBatchBar();
+        } else {
+            renderAll();
+        }
+
+        return merged.length;
+    }
+
+    async function bootstrapVaultData(showLoadingSkeleton = true, { silent = false } = {}) {
         if (!vaultSessionToken) return;
-        state.isLoading = true;
+        const hasVisibleData = state.accounts.length > 0;
+        state.isLoading = !hasVisibleData;
+        state.isBackgroundSyncing = hasVisibleData;
         const refreshIcon = document.getElementById('refreshAllIcon');
         if (refreshIcon) refreshIcon.classList.add('ico-spin');
-        if (showLoadingSkeleton) renderSkeletonView();
+        if (showLoadingSkeleton && !hasVisibleData) {
+            renderSkeletonView();
+        } else if (hasVisibleData) {
+            renderMetrics();
+        }
 
         try {
             const res = await callProxy(
@@ -1395,6 +1791,7 @@
                 { sheets: SHEET_NAMES_ONLY, includeDevices: true },
                 { timeoutMs: 32000 }
             );
+            if (!vaultSessionToken) return;
 
             if (res && res.refreshedToken && res.refreshedToken.token) {
                 vaultSessionToken = res.refreshedToken.token;
@@ -1402,71 +1799,59 @@
             }
 
             const sheetsMap = (res && res.sheets) || {};
-            state.syncErrors = (res && res.errors) || {};
+            const syncErrors = (res && res.errors) || {};
+            const prevHashBeforeSync = lastAppliedSnapshotHash;
 
-            const merged = [];
-            const counts = { ALL: 0 };
-
-            const tiktokOverrides = loadTiktokOverrides();
-            SHEET_NAMES_ONLY.forEach((sheetName) => {
-                const rawList = Array.isArray(sheetsMap[sheetName]) ? sheetsMap[sheetName] : [];
-                let sheetValid = 0;
-                rawList.forEach((raw, idx) => {
-                    const clean = sanitizeRawAccount(raw, sheetName, idx);
-                    if (clean) {
-                        const ovKey = getTiktokOverrideKey(clean._sheet, clean.email, clean.tenIdol);
-                        if (tiktokOverrides[ovKey] !== undefined) {
-                            clean.tiktokId = String(tiktokOverrides[ovKey] || '').trim();
-                            clean._search = removeVietnameseTones(
-                                [clean._sheet, clean.team, clean.tenIdol, clean.tiktokId, clean.email, clean.daiLi, clean._devices.join(' ')].join(' ')
-                            );
-                        }
-                        merged.push(clean);
-                        sheetValid += 1;
-                    }
-                });
-                counts[sheetName] = sheetValid;
-                counts.ALL += sheetValid;
+            state.isBackgroundSyncing = false;
+            const totalLoaded = applyVaultDataPayload(sheetsMap, res && res.devices, {
+                errors: syncErrors,
+                syncedAt: Date.now(),
+                fromCache: false,
+                silent
             });
 
-            state.accounts = merged;
-            state.sheetCounts = counts;
-            state.lastSyncedAt = Date.now();
-
-            // Áp quyền tối cao từ Roster Manager (system_config/idol_roster) cho Team & TikTok ID của các Idol hoạt động
-            applyRosterAuthorityToAccounts();
-
-            if (res && Array.isArray(res.devices) && res.devices.length > 0) {
-                const devSet = new Set([...res.devices, ...DEFAULT_DEVICES]);
-                state.configDevices = Array.from(devSet);
+            // Lưu lại bản cache mã hóa AES-GCM (localStorage + Firestore nếu có thay đổi) để lần mở sau lên tức thì
+            if (totalLoaded > 0) {
+                writeEncryptedVaultCache(sheetsMap, res && res.devices, { syncFirestore: true }).catch(() => {});
             }
-
-            // Học thiết bị thực tế theo tên nhân sự từ toàn bộ 6 bảng
-            rebuildLearnedStaffDeviceMap();
-
-            // Khớp chính xác cảnh báo thiết bị [TẠM] từ Firestore/2fa.html & phát hiện thiết bị tồn đọng quá hạn
-            reconcileTempAlarmsWithAccounts();
-            renderAll();
 
             const overdueList = getOverdueAlarms();
-            const errCount = Object.keys(state.syncErrors).length;
-            if (errCount > 0) {
-                showToast(`Đã tải ${merged.length} tài khoản (${errCount} bảng gặp lỗi kết nối).`, 'warning', 2000);
-            } else {
-                showToast(`Đồng bộ thành công ${merged.length} tài khoản trên 6 bảng.`, 'success', 2000);
+            const errCount = Object.keys(syncErrors).length;
+            const dataChanged = Boolean(prevHashBeforeSync && prevHashBeforeSync !== lastAppliedSnapshotHash);
+
+            if (!silent) {
+                if (errCount > 0) {
+                    showToast(`Đã tải ${totalLoaded} tài khoản (${errCount} bảng gặp lỗi kết nối).`, 'warning', 2000);
+                } else {
+                    showToast(`Đồng bộ thành công ${totalLoaded} tài khoản trên 6 bảng.`, 'success', 2000);
+                }
+            } else if (dataChanged) {
+                showToast(`Đã cập nhật dữ liệu mới nhất (${totalLoaded} tài khoản).`, 'info', 1800);
             }
-            if (overdueList.length > 0) {
+
+            if (overdueList.length > 0 && (!silent || !hasVisibleData)) {
                 setTimeout(() => {
                     showToast(`Cảnh báo: ${overdueList.length} thiết bị [TẠM] quá hạn cần đăng xuất!`, 'error', 2000);
                 }, 450);
             }
         } catch (err) {
             state.isLoading = false;
-            renderErrorState(err.message || 'Không thể đồng bộ dữ liệu từ máy chủ.');
-            showToast(err.message || 'Lỗi đồng bộ dữ liệu.', 'error', 2000);
+            state.isBackgroundSyncing = false;
+            if (state.accounts.length > 0) {
+                // Giữ nguyên dữ liệu cache đang xem, không xóa màn hình khi mất mạng
+                renderMetrics();
+                if (!silent) {
+                    showToast(err.message || 'Lỗi đồng bộ — đang giữ bản lưu gần nhất.', 'warning', 2200);
+                }
+            } else {
+                renderErrorState(err.message || 'Không thể đồng bộ dữ liệu từ máy chủ.');
+                showToast(err.message || 'Lỗi đồng bộ dữ liệu.', 'error', 2000);
+            }
         } finally {
             state.isLoading = false;
+            state.isBackgroundSyncing = false;
             if (refreshIcon) refreshIcon.classList.remove('ico-spin');
+            if (state.accounts.length > 0) renderMetrics();
         }
     }
 
@@ -1604,6 +1989,7 @@
             'success',
             2000
         );
+        persistCurrentStateToEncryptedCache();
         renderAll();
         return true;
     }
@@ -2285,7 +2671,14 @@
 
         setTxt('metricTotal', String(total));
         setTxt('metricScopeLabel', sheetMeta ? sheetMeta.short : state.activeSheet);
-        setTxt('metricSyncSub', state.lastSyncedAt ? `Đồng bộ lúc ${formatClockTime(state.lastSyncedAt)}` : 'Đang đồng bộ...');
+        const syncSubText = state.isBackgroundSyncing
+            ? 'Đang đồng bộ ngầm...'
+            : state.lastSyncedAt
+              ? state.loadedFromCache
+                  ? `Bản lưu lúc ${formatClockTime(state.lastSyncedAt)}`
+                  : `Đồng bộ lúc ${formatClockTime(state.lastSyncedAt)}`
+              : 'Đang đồng bộ...';
+        setTxt('metricSyncSub', syncSubText);
 
         setTxt('metric2FACount', String(with2fa));
         const m2Miss = document.getElementById('metric2FAMissing');
@@ -3938,6 +4331,7 @@
             }).catch(() => {});
 
             updateTempAlarmsAfterDeviceChange(acc, oldDevices, formattedList);
+            persistCurrentStateToEncryptedCache();
 
             addAuditLog('UPDATE_DEVICE', `Cập nhật thiết bị cho ${acc.tenIdol}`, newDeviceString || 'Không có thiết bị');
             showToast('Đã lưu thiết bị lên Google Sheet!', 'success', 2000);
@@ -4534,6 +4928,7 @@
             }).catch(() => {});
 
             updateTempAlarmsAfterDeviceChange(acc, oldDevices, nextDevices);
+            persistCurrentStateToEncryptedCache();
 
             // Đánh dấu email vừa tách thiết bị này đã được nhập -> 15 phút tới không quét lại email này nữa!
             const srcRes = loginDeviceModalState.result || {};
