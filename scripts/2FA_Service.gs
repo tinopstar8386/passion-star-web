@@ -1236,49 +1236,68 @@ function extractLoginDeviceFromEmail(subject, plainBody) {
 /**
  * Kiểm tra chặt chẽ 1 tin nhắn Gmail cụ thể có THỰC SỰ thuộc về targetEmail / targetTiktok hay không
  * (Chống tuyệt đối lỗi Gmail gộp chung nhiều tài khoản cùng tiêu đề "Security alert: New login detected" vào 1 thread!)
+ * Tối ưu tốc độ: ưu tiên kiểm tra body/header nhẹ trước, chỉ gọi getRawContent() khi các bước nhẹ đều không khớp.
  */
 function doesMessageBelongToAccount(msg, cleanEmail, cleanTiktok, plainBody, mentionedAccount) {
-  const toStr = (msg.getTo() || "").toLowerCase();
-  const ccStr = (msg.getCc() || "").toLowerCase();
-  const fromStr = (msg.getFrom() || "").toLowerCase();
-  const bodyLow = (plainBody || "").toLowerCase();
-
-  let rawHead = "";
-  try {
-    // Đọc phần header thô (~5000 ký tự đầu) chứa X-Forwarded-To, Delivered-To, To, Received...
-    rawHead = (msg.getRawContent() || "").substring(0, 5000).toLowerCase();
-  } catch (e) {}
-
-  const emailMatched = Boolean(
-    cleanEmail &&
-    (toStr.indexOf(cleanEmail) !== -1 ||
-      ccStr.indexOf(cleanEmail) !== -1 ||
-      fromStr.indexOf(cleanEmail) !== -1 ||
-      bodyLow.indexOf(cleanEmail) !== -1 ||
-      rawHead.indexOf(cleanEmail) !== -1)
-  );
-
-  const tiktokMatched = Boolean(
-    cleanTiktok &&
-    ((mentionedAccount && mentionedAccount === cleanTiktok) ||
-      bodyLow.indexOf("@" + cleanTiktok) !== -1)
-  );
-
   // Chặn tuyệt đối nếu nội dung email ghi rõ thuộc 1 tài khoản @khác hoàn toàn (VD: Fashion quét dính @ps.lullaby)
   if (cleanTiktok && mentionedAccount && mentionedAccount !== cleanTiktok) {
     return false;
   }
 
-  // Nếu có targetEmail mà không khớp cả email lẫn tiktokId -> bỏ qua (là tin nhắn của acc khác nằm chung thread!)
-  if (cleanEmail) {
-    return emailMatched || tiktokMatched;
+  const bodyLow = (plainBody || "").toLowerCase();
+
+  // 1. Khớp nhanh theo @tiktokId trong nội dung (không tốn thêm RPC Gmail)
+  if (
+    cleanTiktok &&
+    ((mentionedAccount && mentionedAccount === cleanTiktok) ||
+      bodyLow.indexOf("@" + cleanTiktok) !== -1)
+  ) {
+    return true;
   }
-  return tiktokMatched;
+
+  if (!cleanEmail) return false;
+
+  // 2. Khớp nhanh theo email xuất hiện trực tiếp trong nội dung
+  if (bodyLow.indexOf(cleanEmail) !== -1) return true;
+
+  // 3. Khớp nhanh theo To / From / Cc
+  const toStr = (msg.getTo() || "").toLowerCase();
+  if (toStr.indexOf(cleanEmail) !== -1) return true;
+
+  const fromStr = (msg.getFrom() || "").toLowerCase();
+  if (fromStr.indexOf(cleanEmail) !== -1) return true;
+
+  const ccStr = (msg.getCc() || "").toLowerCase();
+  if (ccStr.indexOf(cleanEmail) !== -1) return true;
+
+  // 4. Kiểm tra các header chuyển tiếp nhẹ bằng getHeader() trước khi dùng getRawContent()
+  try {
+    const fwdHeaders = [
+      msg.getHeader("X-Forwarded-To"),
+      msg.getHeader("Delivered-To"),
+      msg.getHeader("X-Original-To"),
+      msg.getHeader("Resent-From"),
+      msg.getHeader("Return-Path")
+    ];
+    for (let h = 0; h < fwdHeaders.length; h++) {
+      if (fwdHeaders[h] && fwdHeaders[h].toLowerCase().indexOf(cleanEmail) !== -1) {
+        return true;
+      }
+    }
+  } catch (e) {}
+
+  // 5. Fallback cuối cùng: đọc 5000 ký tự đầu của raw header (chỉ chạy khi mọi bước nhẹ đều chưa khớp)
+  try {
+    const rawHead = (msg.getRawContent() || "").substring(0, 5000).toLowerCase();
+    if (rawHead.indexOf(cleanEmail) !== -1) return true;
+  } catch (e) {}
+
+  return false;
 }
 
 /**
  * Quét hộp thư tino.hohr@gmail.com tìm email thông báo thiết bị vừa đăng nhập MỚI NHẤT trong vòng 15 phút
- * (Bỏ qua tuyệt đối email quá 15 phút và các email đã lấy/đã nhập trước đó)
+ * (Tối ưu tốc độ cao: dùng truy vấn gộp + lọc after:<epoch>, kiểm tra ngày trước khi đọc body/header, dừng sớm khi gặp mail cũ)
  */
 function getLatestLoginDevice(targetEmail, targetTiktok, targetName, maxAgeMinutes, afterTimestamp, excludeMsgIds) {
   if (!targetEmail && !targetTiktok) {
@@ -1297,15 +1316,17 @@ function getLatestLoginDevice(targetEmail, targetTiktok, targetName, maxAgeMinut
     }
   }
   const nowMs = Date.now();
+  const cutoffMs = nowMs - maxAgeMs;
+  // Lùi thêm 5 phút ở mức Gmail search để tránh trễ index/forward, sau đó vẫn kiểm tra chặt <= maxAgeMs
+  const searchAfterEpoch = Math.floor((cutoffMs - 5 * 60 * 1000) / 1000);
 
-  const searchQueries = [];
+  const orTerms = [];
   if (clean) {
-    searchQueries.push('to:' + clean);
-    searchQueries.push('"' + clean + '"');
-    searchQueries.push(clean);
+    orTerms.push('to:' + clean);
+    orTerms.push('"' + clean + '"');
   }
   if (cleanTiktok && cleanTiktok.length >= 3) {
-    searchQueries.push('"@' + cleanTiktok + '"');
+    orTerms.push('"@' + cleanTiktok + '"');
   }
 
   const loginKeywordRe = /đăng\s*nhập\s*mới|thiết\s*bị\s*mới|cảnh\s*báo\s*bảo\s*mật|vừa\s*đăng\s*nhập|new\s*login|new\s*device|logged\s*in|signed\s*in|security\s*alert|login\s*detected|device\s*type\s*:|device\s*:/i;
@@ -1313,39 +1334,84 @@ function getLatestLoginDevice(targetEmail, targetTiktok, targetName, maxAgeMinut
   let bestFreshLoginHit = null;
   let bestFreshAnyHit = null;
   let latestIgnoredUsed = null;
-  let latestStaleMail = null;
   const seenMsgIds = {};
 
-  for (let qi = 0; qi < searchQueries.length; qi++) {
-    try {
-      const threads = GmailApp.search(searchQueries[qi], 0, 10);
-      if (!threads || threads.length === 0) continue;
+  function scanFreshThreads(threads) {
+    if (!threads || threads.length === 0) return;
+    for (let ti = 0; ti < threads.length; ti++) {
+      const thread = threads[ti];
+      // Bỏ qua ngay toàn bộ thread nếu tin nhắn cuối cùng đã cũ hơn 15 phút (không tốn getMessages)
+      try {
+        const lastDate = thread.getLastMessageDate();
+        if (lastDate && lastDate.getTime() < cutoffMs) {
+          continue;
+        }
+      } catch (e) {}
 
-      for (let ti = 0; ti < threads.length; ti++) {
-        const msgs = threads[ti].getMessages();
-        for (let mi = msgs.length - 1; mi >= 0; mi--) {
-          const msg = msgs[mi];
-          const mid = msg.getId();
-          if (seenMsgIds[mid]) continue;
-          seenMsgIds[mid] = true;
+      const msgs = thread.getMessages();
+      // Duyệt từ tin mới nhất ngược về cũ nhất -> gặp tin cũ hơn 15 phút là break ngay!
+      for (let mi = msgs.length - 1; mi >= 0; mi--) {
+        const msg = msgs[mi];
+        const msgDate = msg.getDate();
+        const msgTs = msgDate ? msgDate.getTime() : 0;
+        const ageMs = msgTs > 0 ? (nowMs - msgTs) : 999999999;
 
-          const subject = msg.getSubject() || "";
-          const plainBody = msg.getPlainBody() || "";
-          const parsed = extractLoginDeviceFromEmail(subject, plainBody);
+        // Tin nhắn trong thread xếp tăng dần theo thời gian -> cũ hơn 15 phút thì mọi tin trước đó cũng cũ hơn -> dừng ngay!
+        if (ageMs > maxAgeMs) break;
+        if (ageMs < -60000) continue;
 
-          // BẮT BUỘC xác minh từng tin nhắn bên trong thread thuộc ĐÚNG tài khoản này (tránh Gmail gộp thread!)
-          if (!doesMessageBelongToAccount(msg, clean, cleanTiktok, plainBody, parsed.mentionedAccount)) {
-            continue;
+        const mid = msg.getId();
+        if (seenMsgIds[mid]) continue;
+        seenMsgIds[mid] = true;
+
+        // Nếu tin này nằm trong danh sách đã dùng thì bỏ qua luôn, không cần đọc plainBody/rawContent
+        if (excludeMap[mid]) {
+          if (!latestIgnoredUsed || msgTs > latestIgnoredUsed.ts) {
+            latestIgnoredUsed = {
+              msgId: mid,
+              subject: msg.getSubject() || "",
+              date: msgDate ? msgDate.toISOString() : "",
+              ts: msgTs,
+              mentionedAccount: ""
+            };
           }
+          continue;
+        }
 
-          const msgDate = msg.getDate();
-          const msgTs = msgDate ? msgDate.getTime() : 0;
-          const ageMs = msgTs > 0 ? (nowMs - msgTs) : 999999999;
+        // Nếu đã vượt xuống mốc cũ hơn hoặc bằng email đã nhập gần nhất -> không cần đọc tin cũ hơn nữa
+        if (afterTs > 0 && msgTs <= afterTs) {
+          if (!latestIgnoredUsed) {
+            const subUsed = msg.getSubject() || "";
+            const bodyUsed = msg.getPlainBody() || "";
+            const parsedUsed = extractLoginDeviceFromEmail(subUsed, bodyUsed);
+            if (doesMessageBelongToAccount(msg, clean, cleanTiktok, bodyUsed, parsedUsed.mentionedAccount)) {
+              latestIgnoredUsed = {
+                msgId: mid,
+                subject: subUsed,
+                date: msgDate ? msgDate.toISOString() : "",
+                ts: msgTs,
+                mentionedAccount: parsedUsed.mentionedAccount
+              };
+            }
+          }
+          break;
+        }
+
+        // Chỉ đọc subject & body cho các tin nhắn THỰC SỰ MỚI trong 15 phút
+        const subject = msg.getSubject() || "";
+        const plainBody = msg.getPlainBody() || "";
+        const parsed = extractLoginDeviceFromEmail(subject, plainBody);
+
+        // BẮT BUỘC xác minh từng tin nhắn bên trong thread thuộc ĐÚNG tài khoản này (tránh Gmail gộp thread!)
+        if (!doesMessageBelongToAccount(msg, clean, cleanTiktok, plainBody, parsed.mentionedAccount)) {
+          continue;
+        }
+
+        if (parsed.device) {
           const combined = subject + "\n" + plainBody;
           const isLoginMail = loginKeywordRe.test(combined);
-
           const record = {
-            found: Boolean(parsed.device),
+            found: true,
             hasMail: true,
             msgId: mid,
             device: parsed.device,
@@ -1360,29 +1426,29 @@ function getLatestLoginDevice(targetEmail, targetTiktok, targetName, maxAgeMinut
             isLoginMail: isLoginMail
           };
 
-          // 1. Bỏ qua email cũ hơn 15 phút
-          if (ageMs < -60000 || ageMs > maxAgeMs) {
-            if (!latestStaleMail || msgTs > latestStaleMail.ts) latestStaleMail = record;
-            continue;
+          if (isLoginMail && (!bestFreshLoginHit || msgTs > bestFreshLoginHit.ts)) {
+            bestFreshLoginHit = record;
           }
-
-          // 2. Bỏ qua email đã từng lấy/đã nhập thiết bị trước đó
-          if (excludeMap[mid] || (afterTs > 0 && msgTs <= afterTs)) {
-            if (!latestIgnoredUsed || msgTs > latestIgnoredUsed.ts) latestIgnoredUsed = record;
-            continue;
-          }
-
-          if (parsed.device) {
-            if (isLoginMail && (!bestFreshLoginHit || msgTs > bestFreshLoginHit.ts)) {
-              bestFreshLoginHit = record;
-            }
-            if (!bestFreshAnyHit || msgTs > bestFreshAnyHit.ts) {
-              bestFreshAnyHit = record;
-            }
+          if (!bestFreshAnyHit || msgTs > bestFreshAnyHit.ts) {
+            bestFreshAnyHit = record;
           }
         }
       }
-      if (bestFreshLoginHit) break;
+    }
+  }
+
+  // Bước 1: 1 truy vấn Gmail gộp duy nhất có lọc after:<epoch> (cực nhanh, chỉ lấy tối đa 8 thread mới)
+  if (orTerms.length > 0) {
+    try {
+      const fastQuery = 'after:' + searchAfterEpoch + ' (' + orTerms.join(' OR ') + ')';
+      scanFreshThreads(GmailApp.search(fastQuery, 0, 8));
+    } catch (e) {}
+  }
+
+  // Bước 2: Fallback siêu nhẹ nếu email forward mới tới vài giây chưa kịp index theo địa chỉ gốc
+  if (!bestFreshLoginHit && !bestFreshAnyHit) {
+    try {
+      scanFreshThreads(GmailApp.search('after:' + searchAfterEpoch, 0, 8));
     } catch (e) {}
   }
 
@@ -1409,21 +1475,31 @@ function getLatestLoginDevice(targetEmail, targetTiktok, targetName, maxAgeMinut
     };
   }
 
-  if (latestStaleMail) {
-    const minsAgo = Math.max(16, Math.floor((nowMs - latestStaleMail.ts) / 60000));
-    return {
-      found: false,
-      stale: true,
-      alreadyUsed: false,
-      hasMail: true,
-      msgId: latestStaleMail.msgId,
-      device: "",
-      subject: latestStaleMail.subject,
-      date: latestStaleMail.date,
-      ts: latestStaleMail.ts,
-      mentionedAccount: latestStaleMail.mentionedAccount,
-      message: "Email đăng nhập gần nhất đã cũ (" + (minsAgo >= 60 ? Math.floor(minsAgo / 60) + " giờ" : minsAgo + " phút") + " trước) — chỉ lấy trong vòng 15 phút gần đây."
-    };
+  // Bước 3: Kiểm tra siêu nhẹ xem có email cũ hơn 15 phút không (chỉ lấy đúng 1 thread, không đọc rawContent)
+  if (orTerms.length > 0) {
+    try {
+      const staleThreads = GmailApp.search('(' + orTerms.join(' OR ') + ')', 0, 1);
+      if (staleThreads && staleThreads.length > 0) {
+        const lastDate = staleThreads[0].getLastMessageDate();
+        const lastTs = lastDate ? lastDate.getTime() : 0;
+        if (lastTs > 0 && (nowMs - lastTs) > maxAgeMs) {
+          const minsAgo = Math.max(16, Math.floor((nowMs - lastTs) / 60000));
+          return {
+            found: false,
+            stale: true,
+            alreadyUsed: false,
+            hasMail: true,
+            msgId: "",
+            device: "",
+            subject: staleThreads[0].getFirstMessageSubject() || "",
+            date: lastDate.toISOString(),
+            ts: lastTs,
+            mentionedAccount: "",
+            message: "Email đăng nhập gần nhất đã cũ (" + (minsAgo >= 60 ? Math.floor(minsAgo / 60) + " giờ" : minsAgo + " phút") + " trước) — chỉ lấy trong vòng 15 phút gần đây."
+          };
+        }
+      }
+    } catch (e) {}
   }
 
   return {

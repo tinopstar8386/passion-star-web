@@ -232,8 +232,11 @@ async function callGas(action, payload) {
             if (getData && !getData.proxyNetworkError && (getData.status === 'success' || getData.status === 'error')) {
                 return getData;
             }
-        } catch (_) {
-            // Dự phòng bằng POST bên dưới
+        } catch (err) {
+            if (err && err.name === 'AbortError') {
+                throw err;
+            }
+            // Chỉ dự phòng bằng POST khi GET gặp lỗi kết nối/parsing, tránh lặp lại thêm 18s nếu đã timeout
         }
     }
 
