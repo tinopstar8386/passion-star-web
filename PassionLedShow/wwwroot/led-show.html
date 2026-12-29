@@ -2325,17 +2325,30 @@
       background: transparent;
       display: none;
     }
+    .slides-dim-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+      background: transparent;
+      display: none;
+    }
 
-    /* Dừng mọi animation & GPU layer cho các thanh ticker đang ẩn */
+    /* Dừng mọi animation & GPU layer cho các thanh ticker / pane đang ẩn hoặc khi đang chiếu BXH */
     .ticker-dock.hidden,
     .ticker-dock.hidden .ticker-track,
-    .ticker-dock.hidden * {
+    .ticker-dock.hidden *,
+    .ticker-dock:not(.show-special) .pane-special .ticker-track,
+    .ticker-dock:not(.show-special) .pane-special .special-pill::after,
+    .ticker-dock.show-special .pane-kpi .ticker-track,
+    #slideScene:not(.active) .ticker-track,
+    #slideScene:not(.active) .special-pill::after {
       animation: none !important;
       will-change: auto !important;
     }
 
     /* Giải phóng VRAM texture của các slide không chiếu */
-    .slide-item:not(.current):not(.prev) {
+    .slide-item:not(.current):not(.leaving) {
       visibility: hidden;
       will-change: auto !important;
     }
@@ -2426,8 +2439,15 @@
     }
     body.lite-mode .sp-card-shimmer,
     body.lite-mode .sp-sparkle-star,
-    body.lite-mode .podium-optical {
+    body.lite-mode .podium-optical,
+    body.lite-mode .special-pill::after,
+    body.lite-mode .lb-tier-shimmer {
       display: none !important;
+      animation: none !important;
+    }
+    body.lite-mode .ticker-viewport {
+      -webkit-mask-image: none !important;
+      mask-image: none !important;
     }
     body.lite-mode .hof-header-flare,
     body.lite-mode .hof-ambient {
@@ -2478,6 +2498,11 @@
     body.ultra-lite-mode .slide-item {
       transition: opacity 0.45s linear !important;
       clip-path: none !important;
+      will-change: auto !important;
+    }
+    body.ultra-lite-mode .scene-layer,
+    body.ultra-lite-mode .layer-pane {
+      will-change: auto !important;
     }
   </style>
 </head>
@@ -3075,6 +3100,7 @@
         <!-- CẢNH 1: SLIDE ẢNH GỐC + HIỆU ỨNG ĐIỆN ẢNH & LUNG LINH + LAYER CHẠY CHỮ -->
         <div id="slideScene" class="scene-layer active">
           <div id="slidesContainer"></div>
+          <div id="slidesDimOverlay" class="slides-dim-overlay" aria-hidden="true"></div>
           <canvas id="sparkleCanvas" width="864" height="1152"></canvas>
           <div id="slideDotsBar" class="slide-dots-bar"></div>
 
@@ -3680,6 +3706,7 @@
                 urlLiteOverride = (msg.value === "ultra") ? "2" : (msg.value === "lite" ? "1" : "0");
                 state.perfMode = msg.value;
                 applyPerfModeClasses();
+                applyLedColorFilter();
                 initParticlesForMode(resolveCurrentVfx());
                 initHofParticles();
               }
@@ -4143,19 +4170,20 @@
         var c = Math.max(50, Math.min(140, Math.round(Number(state.ledContrast) || 100)));
         var s = Math.max(30, Math.min(140, Math.round(Number(state.ledSaturate) || 100)));
         var sc = (state.ledColorScope === "slides") ? "slides" : "all";
+        var pm = getEffectivePerfMode();
         var stage = document.getElementById("showStage");
         var slidesCont = document.getElementById("slidesContainer");
         var rankScene = document.getElementById("rankingScene");
         var dimEl = document.getElementById("ledDimOverlay");
+        var slidesDimEl = document.getElementById("slidesDimOverlay");
 
-        // TUYỆT ĐỐI KHÔNG gắn CSS filter lên nguyên #showStage 1920x2560 (gây tạo offscreen render target 20MB/frame làm đen Chrome!).
+        // TUYỆT ĐỐI KHÔNG gắn CSS filter lên nguyên #showStage 1920x2560 (gây tạo offscreen render target 20MB/frame làm chớp/đen màn hình!).
         if (stage && stage.style.filter) stage.style.filter = "";
 
-        // 1. Giảm độ sáng (b < 100) dùng lớp phủ đen bán trong suốt (0% shader, 0MB VRAM offscreen!)
-        var useDimLayer = (b < 100 && sc === "all");
+        // 1. Giảm độ sáng (b < 100) LUÔN dùng lớp phủ đen bán trong suốt cho CẢ "all" lẫn "slides" (0% shader, 0MB VRAM offscreen!)
+        var dimAlpha = b < 100 ? Math.max(0, Math.min(0.75, (100 - b) / 100)) : 0;
         if (dimEl) {
-          if (useDimLayer) {
-            var dimAlpha = Math.max(0, Math.min(0.75, (100 - b) / 100));
+          if (dimAlpha > 0 && sc === "all") {
             dimEl.style.display = "block";
             dimEl.style.background = "rgba(0, 0, 0, " + dimAlpha.toFixed(3) + ")";
           } else {
@@ -4163,12 +4191,23 @@
             dimEl.style.background = "transparent";
           }
         }
+        if (slidesDimEl) {
+          if (dimAlpha > 0 && sc === "slides") {
+            slidesDimEl.style.display = "block";
+            slidesDimEl.style.background = "rgba(0, 0, 0, " + dimAlpha.toFixed(3) + ")";
+          } else {
+            slidesDimEl.style.display = "none";
+            slidesDimEl.style.background = "transparent";
+          }
+        }
 
-        // 2. Chỉ dùng filter nhẹ trên ảnh/cảnh khi thực sự tăng sáng > 100% hoặc chỉnh tương phản/bão hòa (hoặc chế độ chỉ chỉnh ảnh Slide)
+        // 2. Ở chế độ Siêu nhẹ (ultra): KHÔNG dùng CSS filter offscreen trên khung 1920x2560 để triệt tiêu 100% chớp đen trên máy bảng LED / iGPU yếu!
         var parts = [];
-        if ((!useDimLayer) && b !== 100) parts.push("brightness(" + (b / 100).toFixed(2) + ")");
-        if (c !== 100) parts.push("contrast(" + (c / 100).toFixed(2) + ")");
-        if (s !== 100) parts.push("saturate(" + (s / 100).toFixed(2) + ")");
+        if (pm !== "ultra") {
+          if (b > 100) parts.push("brightness(" + (b / 100).toFixed(2) + ")");
+          if (Math.abs(c - 100) >= 2) parts.push("contrast(" + (c / 100).toFixed(2) + ")");
+          if (Math.abs(s - 100) >= 2) parts.push("saturate(" + (s / 100).toFixed(2) + ")");
+        }
         var filterStr = parts.join(" ");
 
         if (slidesCont) slidesCont.style.filter = filterStr;
@@ -7014,6 +7053,7 @@
               state.perfMode = nextVal;
               urlLiteOverride = "";
               applyPerfModeClasses();
+              applyLedColorFilter();
               initParticlesForMode(resolveCurrentVfx());
               initHofParticles();
               syncPerfModeDropdownUi();

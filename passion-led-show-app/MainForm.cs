@@ -41,6 +41,8 @@ public sealed class MainForm : Form
     private bool _isFullscreen;
     private bool _isInitializingUi = true;
     private bool _isClosingCleanly;
+    private int _gpuFailCount;
+    private DateTime _lastGpuFailUtc = DateTime.MinValue;
 
     public MainForm(
         LanServer server,
@@ -271,7 +273,7 @@ public sealed class MainForm : Form
             var userDataFolder = Path.Combine(_dataDir, "webview2-profile");
             Directory.CreateDirectory(userDataFolder);
 
-            // Cờ Chromium tối ưu tối đa VRAM, RAM & chống crash GPU (màn hình đen) cho máy All-in-One / iGPU
+            // Cờ Chromium tối ưu tối đa VRAM, RAM & chống chớp MPO / crash GPU trên máy All-in-One nối bộ phát LED
             var flags = new List<string>
             {
                 "--disable-background-networking",
@@ -280,7 +282,8 @@ public sealed class MainForm : Form
                 "--disable-default-apps",
                 "--disable-component-update",
                 "--disable-domain-reliability",
-                "--disable-features=Translate,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion",
+                "--disable-features=Translate,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion,DirectCompositionUseNV12DecodeSwapChain",
+                "--disable-direct-composition-video-overlays",
                 "--disable-renderer-backgrounding",
                 "--disable-background-timer-throttling",
                 "--disable-smooth-scrolling",
@@ -294,6 +297,7 @@ public sealed class MainForm : Form
             {
                 flags.Add("--disable-gpu");
                 flags.Add("--disable-gpu-compositing");
+                flags.Add("--disable-direct-composition");
             }
 
             var envOpts = new CoreWebView2EnvironmentOptions(string.Join(" ", flags));
@@ -309,11 +313,35 @@ public sealed class MainForm : Form
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             core.IsMuted = true;
 
-            // Watchdog tự hồi phục nếu tiến trình dựng hình bị treo trên máy yếu
-            core.ProcessFailed += (_, _) => SafeUi(async () =>
+            // Watchdog tự hồi phục thông minh: KHÔNG reload khi GpuProcessExited (tránh vòng lặp chớp đen liên tục mỗi 1.8s trên máy bảng LED!)
+            core.ProcessFailed += (_, args) => SafeUi(async () =>
             {
-                await Task.Delay(1800);
-                if (!IsDisposed) LoadPlayerUrl();
+                if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.GpuProcessExited)
+                {
+                    var now = DateTime.UtcNow;
+                    if ((now - _lastGpuFailUtc).TotalSeconds > 45) _gpuFailCount = 0;
+                    _lastGpuFailUtc = now;
+                    _gpuFailCount++;
+
+                    // Nếu GPU crash lặp lại trên máy bảng LED -> tự tắt HardwareAcceleration cho lần mở sau để hết chớp vĩnh viễn
+                    if (_gpuFailCount >= 2 && _settings.HardwareAcceleration)
+                    {
+                        _settings.HardwareAcceleration = false;
+                        _settings.Save(_dataDir);
+                        ShowTrayBalloon(
+                            "Đã tự bật chế độ Chống chớp LED",
+                            "Phát hiện GPU bị xung đột với màn hình LED. Hãy tắt và mở lại PassionLedShow để hết chớp 100%!");
+                    }
+                    return;
+                }
+
+                if (args.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited
+                    or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
+                    or CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                {
+                    await Task.Delay(1800);
+                    if (!IsDisposed) LoadPlayerUrl();
+                }
             });
 
             LoadPlayerUrl();
