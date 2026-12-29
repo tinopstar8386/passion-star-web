@@ -1029,6 +1029,11 @@
           <span>Báo Cáo</span>
         </a>
 
+        <button type="button" class="btn btn-sm btn-amber" onclick="openQuickReportModal()" title="Copy báo cáo KPI, cảnh báo & xuất lịch ngày đã live / không live">
+          <i class="fa-solid fa-clipboard-list"></i>
+          <span>Copy Báo Cáo</span>
+        </button>
+
         <button type="button" class="btn btn-sm btn-emerald admin-only" onclick="exportExcel()">
           <i class="fa-solid fa-file-excel"></i>
           <span>Excel</span>
@@ -1555,6 +1560,85 @@
           <button type="button" class="btn btn-ghost" onclick="closeModal('backstageModal')">Đóng</button>
           <button type="button" class="btn btn-emerald" id="bsConfirmApplyBtn" style="display:none;" onclick="confirmApplyBackstagePlan()">
             <i class="fa-solid fa-check"></i> <span id="bsConfirmApplyLabel">Xác nhận nhập</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: COPY REPORT & EXPORT LIVE SCHEDULE -->
+  <div class="modal-backdrop" id="quickReportModal" onclick="if(event.target===this)closeModal('quickReportModal')">
+    <div class="modal-box" style="max-width:720px;">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title"><i class="fa-solid fa-clipboard-list" style="color:var(--accent-indigo);margin-right:7px;"></i>Copy Báo Cáo KPI &amp; Xuất Lịch Live</div>
+          <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;" id="qrModalSub">Tổng hợp số ngày đã live, còn thiếu, cảnh báo và lịch ngày đã live / không live</div>
+        </div>
+        <button type="button" class="icon-mini-btn" onclick="closeModal('quickReportModal')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body" style="gap:11px;">
+        <div class="field-group">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span class="field-label">Phạm vi tài khoản</span>
+            <div class="bs-tabs" id="qrStyleTabs">
+              <button type="button" class="bs-tab-btn active" data-style="compact" onclick="setQuickReportStyle('compact')">
+                <i class="fa-solid fa-align-left"></i> Gọn (gửi Chat/Zalo)
+              </button>
+              <button type="button" class="bs-tab-btn" data-style="detailed" onclick="setQuickReportStyle('detailed')">
+                <i class="fa-solid fa-calendar-day"></i> Chi tiết từng ngày
+              </button>
+            </div>
+          </div>
+          <div class="bs-acc-grid" id="qrAccountChips"></div>
+        </div>
+
+        <div class="bs-opt-box" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:7px 14px;">
+          <label class="bs-opt-item">
+            <input type="checkbox" id="qrOptKpi" checked onchange="refreshQuickReportPreview()">
+            <span>Tiến độ KPI (đã live, còn thiếu, ngày còn lại)</span>
+          </label>
+          <label class="bs-opt-item">
+            <input type="checkbox" id="qrOptAlerts" checked onchange="refreshQuickReportPreview()">
+            <span>Cảnh báo &amp; chia lịch bù ngày</span>
+          </label>
+          <label class="bs-opt-item">
+            <input type="checkbox" id="qrOptLivedDays" checked onchange="refreshQuickReportPreview()">
+            <span>Lịch ngày ĐÃ LIVE (đủ giờ &amp; thiếu giờ)</span>
+          </label>
+          <label class="bs-opt-item">
+            <input type="checkbox" id="qrOptNotLivedDays" checked onchange="refreshQuickReportPreview()">
+            <span>Lịch ngày KHÔNG LIVE / Vắng</span>
+          </label>
+          <label class="bs-opt-item">
+            <input type="checkbox" id="qrOptUpcoming" checked onchange="refreshQuickReportPreview()">
+            <span>Kèm lịch đã xếp sắp tới</span>
+          </label>
+        </div>
+
+        <div class="field-group">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span class="field-label">Xem trước nội dung báo cáo (có thể chỉnh sửa nhanh trước khi copy)</span>
+            <span id="qrStatsBadge" style="font-size:0.7rem;color:var(--text-muted);font-family:var(--font-mono);"></span>
+          </div>
+          <textarea id="qrPreviewText" class="bs-textarea" style="min-height:240px;font-family:var(--font-sans);font-size:0.8rem;line-height:1.52;"></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-emerald" onclick="exportLiveScheduleExcel()" title="Xuất file Excel gồm sheet Báo cáo KPI + Cảnh báo và sheet Lịch đã live / không live từng ngày">
+            <i class="fa-solid fa-file-excel"></i>
+            <span>Xuất Lịch (.xlsx)</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-sky" onclick="exportQuickReportTxt()" title="Tải nội dung báo cáo & lịch dạng file .txt">
+            <i class="fa-solid fa-file-arrow-down"></i>
+            <span>Tải .txt</span>
+          </button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('quickReportModal')">Đóng</button>
+          <button type="button" class="btn btn-primary" onclick="copyQuickReportText()">
+            <i class="fa-solid fa-copy"></i>
+            <span>Copy Báo Cáo</span>
           </button>
         </div>
       </div>
@@ -2393,10 +2477,16 @@
               ${previewChips}
               ${!alertsExpanded && allItems.length > 3 ? `<span style="font-size:0.71rem;color:var(--text-muted);">+${allItems.length - 3} nhóm</span>` : ''}
             </div>
-            <button type="button" class="btn btn-xs btn-ghost" onclick="toggleAlertsExpand()">
-              <span>${alertsExpanded ? 'Thu gọn' : `Xem tính toán đủ ${mTarget} ngày`}</span>
-              <i class="fa-solid fa-chevron-${alertsExpanded ? 'up' : 'down'}"></i>
-            </button>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-xs btn-amber" onclick="openQuickReportModal()" title="Copy báo cáo tiến độ KPI, cảnh báo & lịch live">
+                <i class="fa-solid fa-copy"></i>
+                <span>Copy báo cáo</span>
+              </button>
+              <button type="button" class="btn btn-xs btn-ghost" onclick="toggleAlertsExpand()">
+                <span>${alertsExpanded ? 'Thu gọn' : `Xem tính toán đủ ${mTarget} ngày`}</span>
+                <i class="fa-solid fa-chevron-${alertsExpanded ? 'up' : 'down'}"></i>
+              </button>
+            </div>
           </div>
           ${rowsHtml}
         </div>`;
@@ -2664,6 +2754,7 @@
                   <span>${escHtml(dispName)}</span>
                 </button>
                 <div class="acc-actions admin-only">
+                  <button type="button" class="icon-mini-btn" onclick="openQuickReportModal('${acc.id}')" title="Copy báo cáo & lịch live tài khoản này"><i class="fa-regular fa-copy"></i></button>
                   <button type="button" class="icon-mini-btn" onclick="openBatchScheduleFor('${acc.id}')" title="Xếp lịch nhanh"><i class="fa-solid fa-calendar-plus"></i></button>
                   <button type="button" class="icon-mini-btn" onclick="openEditAccountModal('${acc.id}')" title="Sửa"><i class="fa-solid fa-pen"></i></button>
                   <button type="button" class="icon-mini-btn del" onclick="confirmDeleteAccount('${acc.id}')" title="Xoá"><i class="fa-solid fa-trash"></i></button>
@@ -2715,7 +2806,10 @@
                 <strong>${escHtml(getDisplayName(acc))}</strong>
                 <div style="font-size:0.72rem;color:var(--text-muted);">${escHtml(acc.accountName)}</div>
               </div>
-              <div style="text-align:right;font-family:var(--font-mono);font-weight:800;">${st.qualifiedDays}/${mTarget} (${st.totalMinutes}p)</div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn btn-xs btn-amber" onclick="openQuickReportModal('${acc.id}')" title="Copy báo cáo & lịch live"><i class="fa-regular fa-copy"></i></button>
+                <div style="text-align:right;font-family:var(--font-mono);font-weight:800;">${st.qualifiedDays}/${mTarget} (${st.totalMinutes}p)</div>
+              </div>
             </div>
             ${mSub ? `<div style="font-size:0.72rem;margin-top:4px;">${mSub}</div>` : ''}
             <div class="m-day-grid">${dayBtns}</div>
@@ -3428,6 +3522,420 @@
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([historyHeaders, ...historyRows]), 'LichSu_Live');
       XLSX.writeFile(wb, `TikTok_Live_KPI_${currentYear}-${pad2(currentMonth + 1)}.xlsx`);
       showToast('Đã xuất file Excel thành công', 'ok');
+    }
+
+    // ==================== COPY BÁO CÁO KPI & XUẤT LỊCH ĐÃ LIVE / KHÔNG LIVE ====================
+    let qrSelectedAccountId = 'ALL';
+    let qrReportStyle = 'compact'; // 'compact' | 'detailed'
+
+    function getAccountScheduleBreakdown(acc, ms) {
+      const ctx = getMonthTimeContext(ms);
+      const livedQualDays = [];
+      const livedShortDays = [];
+      const notLivedDays = [];
+      const upcomingSchedDays = [];
+      const futureMissedDays = [];
+      const timeline = [];
+
+      ms.days.forEach(d => {
+        const rec = state.records[`${acc.id}__${d.iso}`];
+        const ddmm = `${pad2(d.day)}/${pad2(currentMonth + 1)}`;
+        const wd = WEEKDAY_VI[d.monIdx];
+        const isPastOrToday = ctx.isPastMonth || (!ctx.isFutureMonth && d.iso <= ctx.tIso);
+        const isToday = !ctx.isPastMonth && !ctx.isFutureMonth && d.iso === ctx.tIso;
+
+        if (rec && rec.status === 'live') {
+          const mins = Number(rec.minutes) || 0;
+          const qual = isDayQualified(rec);
+          const item = { d, ddmm, wd, rec, minutes: mins, host: (rec.hostName || '').trim(), qual };
+          if (qual) {
+            livedQualDays.push(item);
+            timeline.push({ ...item, kind: 'live_pass', label: `Đã live (${mins}p)` });
+          } else {
+            livedShortDays.push(item);
+            timeline.push({ ...item, kind: 'live_short', label: `Thiếu giờ (${mins}p)` });
+          }
+          return;
+        }
+
+        if (rec && rec.status === 'scheduled') {
+          const host = (rec.hostName || '').trim();
+          const time = rec.plannedTime || '20:00';
+          if (ctx.isPastMonth || (!ctx.isFutureMonth && d.iso < ctx.tIso)) {
+            // Đã qua ngày nhưng không ghi nhận lên live -> tính là Không live
+            const item = { d, ddmm, wd, rec, reason: 'quá lịch chưa live', host, time };
+            notLivedDays.push(item);
+            timeline.push({ ...item, kind: 'not_lived', label: 'Không live (quá lịch)' });
+          } else {
+            const item = { d, ddmm, wd, rec, host, time, isToday };
+            upcomingSchedDays.push(item);
+            timeline.push({ ...item, kind: 'scheduled', label: `Lịch ${time}${host ? ' - ' + host : ''}` });
+          }
+          return;
+        }
+
+        if (rec && rec.status === 'missed') {
+          const note = (rec.note || '').trim();
+          const item = { d, ddmm, wd, rec, reason: note || 'Vắng', isMissed: true };
+          if (isPastOrToday) {
+            notLivedDays.push(item);
+            timeline.push({ ...item, kind: 'missed', label: `Vắng${note ? ' (' + note + ')' : ''}` });
+          } else {
+            futureMissedDays.push(item);
+            timeline.push({ ...item, kind: 'future_missed', label: `Báo vắng${note ? ' (' + note + ')' : ''}` });
+          }
+          return;
+        }
+
+        // Ô trống (chưa có dữ liệu)
+        if (isPastOrToday) {
+          const reason = isToday ? 'hôm nay chưa live' : '';
+          const item = { d, ddmm, wd, rec: null, reason, isToday };
+          notLivedDays.push(item);
+          timeline.push({ ...item, kind: 'not_lived', label: isToday ? 'Chưa live (hôm nay)' : 'Không live' });
+        } else {
+          timeline.push({ d, ddmm, wd, rec: null, kind: 'future', label: 'Chưa tới' });
+        }
+      });
+
+      return { ctx, livedQualDays, livedShortDays, notLivedDays, upcomingSchedDays, futureMissedDays, timeline };
+    }
+
+    function getQuickReportTargetAccounts() {
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const scoped = isOperatorMode() ? getScopedAccounts() : getFilteredAccounts(ms);
+      const list = scoped.length > 0 ? scoped : getScopedAccounts();
+      if (qrSelectedAccountId && qrSelectedAccountId !== 'ALL') {
+        const one = list.find(a => a.id === qrSelectedAccountId) || state.accounts.find(a => a.id === qrSelectedAccountId);
+        return one ? [one] : list;
+      }
+      return list;
+    }
+
+    function buildQuickReportText() {
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const ctx = getMonthTimeContext(ms);
+      const mTarget = Number(state.settings.monthlyTarget) || 20;
+      const wTarget = Number(state.settings.weeklyTarget) || 5;
+      const limit = Number(state.settings.minMinutes) || 30;
+      const op = state.settings.strictGreater ? '>' : '≥';
+      const targets = getQuickReportTargetAccounts();
+
+      const incKpi = document.getElementById('qrOptKpi')?.checked !== false;
+      const incAlerts = document.getElementById('qrOptAlerts')?.checked !== false;
+      const incLived = document.getElementById('qrOptLivedDays')?.checked !== false;
+      const incNotLived = document.getElementById('qrOptNotLivedDays')?.checked !== false;
+      const incUpcoming = document.getElementById('qrOptUpcoming')?.checked !== false;
+
+      const todayParts = ctx.tIso.split('-');
+      const todayVNStr = `${todayParts[2]}/${todayParts[1]}/${todayParts[0]}`;
+      const monthStr = `${pad2(currentMonth + 1)}/${currentYear}`;
+
+      const lines = [];
+      lines.push(`📊 BÁO CÁO KPI & LỊCH LIVE TIKTOK — THÁNG ${monthStr}`);
+      if (ctx.isPastMonth) {
+        lines.push(`• Kỳ tổng kết: Trọn tháng ${monthStr} (${ms.daysInMonth} ngày) • Mục tiêu: ${mTarget} ngày/tháng (${op}${limit}p/ngày)`);
+      } else if (ctx.isFutureMonth) {
+        lines.push(`• Tháng sắp tới: ${monthStr} (${ms.daysInMonth} ngày) • Mục tiêu: ${mTarget} ngày/tháng, ${wTarget} ngày/tuần (${op}${limit}p/ngày)`);
+      } else {
+        lines.push(`• Cập nhật đến: ${todayVNStr} • Còn ${ctx.remainingCalendarDays}/${ms.daysInMonth} ngày trong tháng • Mục tiêu: ${mTarget}d/tháng, ${wTarget}d/tuần (${op}${limit}p/ngày)`);
+      }
+      lines.push('━━━━━━━━━━━━━━━━━━━━');
+
+      targets.forEach((acc, idx) => {
+        const st = computeAccountMonthStats(acc, ms);
+        const alertInfo = computeAccountAlerts(acc, ms);
+        const p = alertInfo.plan;
+        const sch = getAccountScheduleBreakdown(acc, ms);
+        const dispName = getDisplayName(acc);
+        const handleClean = String(acc.accountName || '').trim().replace(/^@+/, '');
+        const titleLine = dispName.toLowerCase() !== handleClean.toLowerCase() && handleClean
+          ? `${dispName} (@${handleClean})`
+          : dispName;
+
+        lines.push('');
+        lines.push(`${targets.length > 1 ? `${idx + 1}. ` : ''}${titleLine}`);
+
+        if (incKpi) {
+          const missText = p.neededDays > 0 ? `còn thiếu ${p.neededDays} ngày` : 'ĐÃ ĐẠT KPI THÁNG ✅';
+          let kpiLine = `• Tiến độ KPI: Đã live ${st.qualifiedDays}/${mTarget} ngày (${missText}) • Tổng ${st.totalMinutes} phút`;
+          if (st.shortDays > 0) kpiLine += ` • ${st.shortDays} ngày thiếu giờ (<${limit}p)`;
+          lines.push(kpiLine);
+
+          if (!ctx.isPastMonth) {
+            if (p.riskLevel === 'done') {
+              lines.push(`• Trạng thái: ✅ Hoàn thành đủ ${mTarget} ngày/tháng`);
+            } else if (p.riskLevel === 'impossible') {
+              lines.push(`• Trạng thái: 🚨 THIẾU CHẮC ${p.shortfallDays} NGÀY (còn ${p.usableCount} ngày có thể live, tối đa ${p.maxPossible}/${mTarget})`);
+            } else if (p.riskLevel === 'exact') {
+              lines.push(`• Trạng thái: 🔥 VỪA KHÍT (còn đúng ${p.usableCount} ngày = cần ${p.neededDays} ngày, KHÔNG ĐƯỢC NGHỈ thêm!)`);
+            } else if (p.riskLevel === 'tight') {
+              lines.push(`• Trạng thái: ⚠️ RẤT SÁT (còn ${p.usableCount} ngày • chỉ được nghỉ tối đa ${p.bufferDays} ngày)`);
+            } else {
+              lines.push(`• Trạng thái: Còn ${p.usableCount} ngày có thể live • Được nghỉ tối đa ${p.bufferDays} ngày`);
+            }
+          }
+        }
+
+        if (incAlerts) {
+          const warnItems = alertInfo.alerts.map(a => a.text);
+          if (p.neededDays > 0 && p.weekBreakdown.length > 0) {
+            const wkPlanTxt = p.weekBreakdown.map(w => `${w.shortLabel}: +${w.needMore}d${w.isTightWeek ? ' (kín)' : ''}`).join(' | ');
+            warnItems.push(`📅 Gợi ý chia lịch: ${wkPlanTxt}`);
+          }
+          if (warnItems.length > 0) {
+            lines.push('• Cảnh báo & Kế hoạch:');
+            warnItems.forEach(w => lines.push(`  - ${w}`));
+          } else if (p.riskLevel === 'done') {
+            lines.push('• Cảnh báo: Không có cảnh báo (đã hoàn thành KPI)');
+          } else {
+            lines.push('• Cảnh báo: Tiến độ ổn định, chưa có cảnh báo rủi ro');
+          }
+        }
+
+        if (qrReportStyle === 'compact') {
+          if (incLived) {
+            const passList = sch.livedQualDays.map(x => `${x.ddmm}(${x.minutes}p)`).join(', ');
+            lines.push(`• ✅ Đã live đạt (${sch.livedQualDays.length} ngày): ${passList || 'Chưa có'}`);
+            if (sch.livedShortDays.length > 0) {
+              const shortList = sch.livedShortDays.map(x => `${x.ddmm}(${x.minutes}p)`).join(', ');
+              lines.push(`• ⏱️ Live thiếu giờ <${limit}p (${sch.livedShortDays.length} ngày): ${shortList}`);
+            }
+          }
+          if (incNotLived) {
+            const nlList = sch.notLivedDays.map(x => {
+              if (x.isMissed) return `${x.ddmm}(Vắng)`;
+              if (x.isToday) return `${x.ddmm}(hôm nay chưa live)`;
+              return x.ddmm;
+            }).join(', ');
+            const scopeNote = ctx.isCurrentMonth ? ' tính đến hôm nay' : '';
+            lines.push(`• ❌ Không live / Vắng (${sch.notLivedDays.length} ngày${scopeNote}): ${nlList || 'Không có'}`);
+          }
+          if (incUpcoming && (sch.upcomingSchedDays.length > 0 || sch.futureMissedDays.length > 0)) {
+            if (sch.upcomingSchedDays.length > 0) {
+              const upList = sch.upcomingSchedDays.map(x => `${x.ddmm} ${x.time}${x.host ? ' (' + x.host + ')' : ''}`).join(', ');
+              lines.push(`• 📅 Lịch đã xếp sắp tới (${sch.upcomingSchedDays.length} ngày): ${upList}`);
+            }
+            if (sch.futureMissedDays.length > 0) {
+              const fmList = sch.futureMissedDays.map(x => `${x.ddmm}(${x.reason})`).join(', ');
+              lines.push(`• 🚫 Báo vắng sắp tới (${sch.futureMissedDays.length} ngày): ${fmList}`);
+            }
+          }
+        } else {
+          // Chế độ chi tiết từng ngày
+          const filteredTimeline = sch.timeline.filter(t => {
+            if (t.kind === 'live_pass' || t.kind === 'live_short') return incLived;
+            if (t.kind === 'not_lived' || t.kind === 'missed') return incNotLived;
+            if (t.kind === 'scheduled' || t.kind === 'future_missed') return incUpcoming;
+            return false;
+          });
+          if (filteredTimeline.length > 0) {
+            lines.push('• Chi tiết lịch từng ngày:');
+            filteredTimeline.forEach(t => {
+              const icon = t.kind === 'live_pass' ? '✅'
+                : (t.kind === 'live_short' ? '⏱️'
+                : (t.kind === 'scheduled' ? '📅'
+                : (t.kind === 'missed' || t.kind === 'future_missed' ? '🚫' : '❌')));
+              const hostSuffix = (t.kind === 'live_pass' || t.kind === 'live_short') && t.host ? ` • ${t.host}` : '';
+              lines.push(`  - ${t.ddmm} (${t.wd}): ${icon} ${t.label}${hostSuffix}`);
+            });
+          }
+        }
+      });
+
+      return lines.join('\n');
+    }
+
+    function renderQuickReportAccountChips() {
+      const box = document.getElementById('qrAccountChips');
+      if (!box) return;
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const scoped = isOperatorMode() ? getScopedAccounts() : getFilteredAccounts(ms);
+      const list = scoped.length > 0 ? scoped : getScopedAccounts();
+
+      const chips = [];
+      if (!isOperatorMode() && list.length > 1) {
+        chips.push(`
+          <button type="button" class="bs-acc-chip ${qrSelectedAccountId === 'ALL' ? 'selected' : ''}" onclick="selectQuickReportAccount('ALL')">
+            <i class="fa-solid fa-layer-group"></i>
+            <span>Tất cả (${list.length} nhóm)</span>
+          </button>`);
+      }
+      list.forEach(acc => {
+        const st = computeAccountMonthStats(acc, ms);
+        const mTarget = Number(state.settings.monthlyTarget) || 20;
+        const active = qrSelectedAccountId === acc.id;
+        chips.push(`
+          <button type="button" class="bs-acc-chip ${active ? 'selected' : ''}" onclick="selectQuickReportAccount('${acc.id}')">
+            <span>${escHtml(getDisplayName(acc))}</span>
+            <span style="font-family:var(--font-mono);font-size:0.68rem;opacity:0.8;">${st.qualifiedDays}/${mTarget}</span>
+          </button>`);
+      });
+      box.innerHTML = chips.join('');
+    }
+
+    function openQuickReportModal(accId = null) {
+      if (isOperatorMode()) {
+        qrSelectedAccountId = activeOperatorAccountId || 'ALL';
+      } else {
+        qrSelectedAccountId = accId || 'ALL';
+      }
+      const sub = document.getElementById('qrModalSub');
+      if (sub) {
+        sub.textContent = `Tháng ${pad2(currentMonth + 1)}/${currentYear} • Tổng hợp ngày đã live, thiếu ngày, cảnh báo & lịch từng ngày`;
+      }
+      renderQuickReportAccountChips();
+      document.querySelectorAll('#qrStyleTabs .bs-tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.style === qrReportStyle);
+      });
+      refreshQuickReportPreview();
+      openModal('quickReportModal');
+    }
+
+    function selectQuickReportAccount(accId) {
+      qrSelectedAccountId = accId || 'ALL';
+      renderQuickReportAccountChips();
+      refreshQuickReportPreview();
+    }
+
+    function setQuickReportStyle(style) {
+      qrReportStyle = style === 'detailed' ? 'detailed' : 'compact';
+      document.querySelectorAll('#qrStyleTabs .bs-tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.style === qrReportStyle);
+      });
+      refreshQuickReportPreview();
+    }
+
+    function refreshQuickReportPreview() {
+      const ta = document.getElementById('qrPreviewText');
+      const badge = document.getElementById('qrStatsBadge');
+      if (!ta) return;
+      const txt = buildQuickReportText();
+      ta.value = txt;
+      if (badge) {
+        const targets = getQuickReportTargetAccounts();
+        badge.textContent = `${targets.length} tài khoản • ${txt.split('\n').length} dòng`;
+      }
+    }
+
+    async function copyQuickReportText() {
+      const ta = document.getElementById('qrPreviewText');
+      const text = ta ? ta.value : buildQuickReportText();
+      if (!text.trim()) { showToast('Không có nội dung để copy', 'warn'); return; }
+      let ok = false;
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        } catch (_) {}
+      }
+      if (!ok && ta) {
+        try {
+          ta.focus();
+          ta.select();
+          ok = document.execCommand('copy');
+        } catch (_) {}
+      }
+      if (ok) {
+        showToast('Đã copy báo cáo & lịch live vào bộ nhớ tạm!', 'ok');
+      } else {
+        showToast('Trình duyệt chặn copy tự động — hãy bấm Ctrl+C trong ô xem trước', 'warn');
+      }
+    }
+
+    function exportQuickReportTxt() {
+      const ta = document.getElementById('qrPreviewText');
+      const text = ta ? ta.value : buildQuickReportText();
+      const targets = getQuickReportTargetAccounts();
+      const suffix = targets.length === 1
+        ? `_${getDisplayName(targets[0]).replace(/[^a-zA-Z0-9_-]+/g, '_')}`
+        : '';
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `BaoCao_LichLive_${currentYear}-${pad2(currentMonth + 1)}${suffix}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Đã tải file báo cáo .txt thành công', 'ok');
+    }
+
+    function exportLiveScheduleExcel() {
+      if (typeof XLSX === 'undefined') { showToast('SheetJS chưa sẵn sàng', 'warn'); return; }
+      const ms = getMonthStructure(currentYear, currentMonth);
+      const mTarget = Number(state.settings.monthlyTarget) || 20;
+      const limit = Number(state.settings.minMinutes) || 30;
+      const targets = getQuickReportTargetAccounts();
+
+      const riskLabelMap = {
+        done: 'Đạt KPI',
+        safe: 'Ổn định',
+        tight: 'Sát nút (dư ≤2d)',
+        exact: 'Vừa khít (không được nghỉ)',
+        impossible: 'Báo động thiếu ngày',
+        past_miss: 'Chưa đạt KPI tháng'
+      };
+
+      // Sheet 1: Báo cáo KPI, thiếu ngày, cảnh báo & danh sách ngày đã live / không live
+      const summaryHeaders = [
+        'STT', 'Tên Tài Khoản', 'ID TikTok',
+        `Đã Live Đủ KPI (/${mTarget})`, 'Thiếu (ngày)', `Thiếu Giờ (<${limit}p)`,
+        'Không Live / Vắng (đến nay)', 'Ngày Có Thể Live Còn Lại', 'Được Nghỉ Tối Đa',
+        'Tổng Phút', 'Mức Độ', 'Cảnh Báo & Kế Hoạch',
+        'Ngày ĐÃ LIVE (Đủ KPI)', 'Ngày Live Thiếu Giờ', 'Ngày KHÔNG LIVE / Vắng', 'Lịch Đã Xếp Sắp Tới'
+      ];
+
+      const summaryRows = targets.map((acc, idx) => {
+        const st = computeAccountMonthStats(acc, ms);
+        const alertInfo = computeAccountAlerts(acc, ms);
+        const p = alertInfo.plan;
+        const sch = getAccountScheduleBreakdown(acc, ms);
+
+        const warnParts = alertInfo.alerts.map(a => a.text);
+        if (p.neededDays > 0 && p.weekBreakdown.length > 0) {
+          warnParts.push('Chia lịch: ' + p.weekBreakdown.map(w => `${w.shortLabel}: +${w.needMore}d`).join(', '));
+        }
+
+        return [
+          idx + 1,
+          getDisplayName(acc),
+          acc.accountName || '',
+          st.qualifiedDays,
+          p.neededDays,
+          sch.livedShortDays.length,
+          sch.notLivedDays.length,
+          p.usableCount,
+          p.isPastMonth ? 0 : Math.max(0, p.bufferDays),
+          st.totalMinutes,
+          riskLabelMap[p.riskLevel] || 'Ổn định',
+          warnParts.join(' | ') || 'Không có cảnh báo',
+          sch.livedQualDays.map(x => `${x.ddmm} (${x.minutes}p)`).join(', '),
+          sch.livedShortDays.map(x => `${x.ddmm} (${x.minutes}p)`).join(', '),
+          sch.notLivedDays.map(x => x.isMissed ? `${x.ddmm} (Vắng)` : x.ddmm).join(', '),
+          sch.upcomingSchedDays.map(x => `${x.ddmm} ${x.time}${x.host ? ' - ' + x.host : ''}`).join(', ')
+        ];
+      });
+
+      // Sheet 2: Ma trận lịch từng ngày rõ ràng ĐÃ LIVE / KHÔNG LIVE
+      const calHeaders = [
+        'STT', 'Tên Tài Khoản', 'Đã Live', 'Không Live',
+        ...ms.days.map(d => `${pad2(d.day)}/${pad2(currentMonth + 1)} (${WEEKDAY_VI[d.monIdx]})`)
+      ];
+      const calRows = targets.map((acc, idx) => {
+        const sch = getAccountScheduleBreakdown(acc, ms);
+        const cells = sch.timeline.map(t => t.label);
+        return [idx + 1, getDisplayName(acc), sch.livedQualDays.length, sch.notLivedDays.length, ...cells];
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([summaryHeaders, ...summaryRows]), 'BaoCao_KPI_CanhBao');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([calHeaders, ...calRows]), 'Lich_Live_Theo_Ngay');
+
+      const suffix = targets.length === 1
+        ? `_${getDisplayName(targets[0]).replace(/[^a-zA-Z0-9_-]+/g, '_')}`
+        : '';
+      XLSX.writeFile(wb, `Lich_BaoCao_Live_${currentYear}-${pad2(currentMonth + 1)}${suffix}.xlsx`);
+      showToast('Đã xuất file Excel báo cáo & lịch live thành công!', 'ok');
     }
 
     function exportBackupJSON() {
@@ -5416,7 +5924,7 @@
         const mp = document.getElementById('monthPickerPopover');
         if (tp && tp.classList.contains('open')) { closeTimePicker(false); return; }
         if (mp && mp.classList.contains('open')) { closeMonthPicker(); return; }
-        const modalIds = ['sessionModal', 'accountModal', 'batchModal', 'groupLinksModal', 'backupModal', 'backstageModal', 'settingsModal'];
+        const modalIds = ['quickReportModal', 'sessionModal', 'accountModal', 'batchModal', 'groupLinksModal', 'backupModal', 'backstageModal', 'settingsModal'];
         for (const id of modalIds) {
           const m = document.getElementById(id);
           if (m && m.classList.contains('open')) { closeModal(id); return; }
