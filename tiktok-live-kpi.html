@@ -8,7 +8,7 @@
   <title>Theo Dõi KPI Live TikTok • Quản Lý Lịch & Lịch Sử Live</title>
   <link rel="icon" href="./icon/tiktok-live-kpi.svg" type="image/svg+xml">
   <script src="./animate-kit/firebase-meter.js"></script>
-  <script src="./shared/roster-config.js?v=20261226"></script>
+  <script src="./shared/roster-config.js?v=20261230"></script>
 
   <script>
     (function () {
@@ -1958,6 +1958,7 @@
       let scheduledUsableCount = 0;
 
       futureOrTodayDays.forEach(d => {
+        if (isAccountDeletedOnDate(acc, d.iso)) return;
         const rec = state.records[`${acc.id}__${d.iso}`];
         if (rec && isDayQualified(rec)) return;
         if (rec && rec.status === 'missed') {
@@ -2294,11 +2295,41 @@
       }
     }
 
+    function isAccountDeletedOnDate(acc, dateISO) {
+      if (!acc || !dateISO || !/^\d{4}-\d{2}-\d{2}$/.test(dateISO)) return false;
+      const mode = acc.deletedMode || '';
+      const from = acc.deletedFrom || '';
+      if (!mode || !from || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return false;
+      if (mode === 'from_date' || mode === 'from_month') return dateISO >= from;
+      if (mode === 'range') {
+        const to = (acc.deletedTo && /^\d{4}-\d{2}-\d{2}$/.test(acc.deletedTo)) ? acc.deletedTo : from;
+        return dateISO >= from && dateISO <= to;
+      }
+      return false;
+    }
+
+    function isAccountActiveInMonth(acc, year = currentYear, month = currentMonth) {
+      if (!acc) return false;
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const monthStart = `${year}-${pad2(month + 1)}-01`;
+      const monthEnd = `${year}-${pad2(month + 1)}-${pad2(daysInMonth)}`;
+      const mode = acc.deletedMode || '';
+      const from = acc.deletedFrom || '';
+      if (mode && from && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
+        if ((mode === 'from_date' || mode === 'from_month') && monthStart >= from) return false;
+        if (mode === 'range') {
+          const to = (acc.deletedTo && /^\d{4}-\d{2}-\d{2}$/.test(acc.deletedTo)) ? acc.deletedTo : from;
+          if (monthStart >= from && monthEnd <= to) return false;
+        }
+      }
+      return true;
+    }
+
     function getScopedAccounts() {
       if (isOperatorMode()) {
-        return activeOperatorAccountId ? state.accounts.filter(a => a.id === activeOperatorAccountId) : [];
+        return activeOperatorAccountId ? state.accounts.filter(a => a.id === activeOperatorAccountId && isAccountActiveInMonth(a, currentYear, currentMonth)) : [];
       }
-      return state.accounts;
+      return state.accounts.filter(a => isAccountActiveInMonth(a, currentYear, currentMonth));
     }
 
     function openPlannerDetails() {
@@ -2686,9 +2717,12 @@
         const cellsHtml = ms.days.map((d, idx) => {
           const isWeekStart = idx > 0 && d.weekIdx !== ms.days[idx - 1].weekIdx;
           const rec = state.records[`${acc.id}__${d.iso}`];
+          const isDelDay = isAccountDeletedOnDate(acc, d.iso);
           const tdCls = ['day-cell', isWeekStart ? 'week-start-border' : '', d.iso === tIso ? 'is-today' : ''].filter(Boolean).join(' ');
 
-          let inner = `<div class="cell-badge empty">+</div>`;
+          let inner = isDelDay
+            ? `<div class="cell-badge empty" style="opacity:0.32;text-decoration:line-through;" title="Tài khoản ngừng hiệu lực (${escHtml(acc.deletedFrom || '')}${acc.deletedTo ? ' → ' + escHtml(acc.deletedTo) : ''})">—</div>`
+            : `<div class="cell-badge empty">+</div>`;
           if (rec) {
             if (rec.status === 'live') {
               const qual = isDayQualified(rec);

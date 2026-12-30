@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./icon/png/idol_tracker.png">
   <title>Passion Tracker Carbon — Quản Trị KPI & Media TikTok Chuyên Nghiệp</title>
   <script src="./animate-kit/firebase-meter.js"></script>
-  <script src="./shared/roster-config.js?v=20261226"></script>
+  <script src="./shared/roster-config.js?v=20261230"></script>
 
   <script>
     // Khởi tạo giao diện Carbon / Light tức thì (0ms) không nháy nền
@@ -3907,7 +3907,12 @@
     function isAccountActiveInWeek(acc, weekMon = selectedWeekMonday) {
       if (!acc) return false;
       const startW = inferAccountStartWeek(acc);
-      if (startW && /^\d{4}-\d{2}-\d{2}$/.test(startW)) return weekMon >= startW;
+      if (startW && /^\d{4}-\d{2}-\d{2}$/.test(startW) && weekMon < startW) return false;
+      if (acc.deletedMode === 'range' && acc.deletedFromWeek && /^\d{4}-\d{2}-\d{2}$/.test(acc.deletedFromWeek)) {
+        const toW = (acc.deletedToWeek && /^\d{4}-\d{2}-\d{2}$/.test(acc.deletedToWeek)) ? acc.deletedToWeek : acc.deletedFromWeek;
+        if (weekMon >= acc.deletedFromWeek && weekMon <= toW) return false;
+      }
+      if (acc.endWeek && /^\d{4}-\d{2}-\d{2}$/.test(acc.endWeek) && weekMon >= acc.endWeek) return false;
       return true;
     }
 
@@ -5395,6 +5400,9 @@
         const st = getGroupStyle(g);
         const safeId = escapeJsAttr(a.id);
         const startW = inferAccountStartWeek(a);
+        const delNote = a.deletedMode === 'range' && a.deletedFromWeek
+          ? ` • Tạm ẩn ${formatShortDateVN(a.deletedFromWeek)}→${formatShortDateVN(a.deletedToWeek || a.deletedFromWeek)}`
+          : (a.endWeek ? ` • Ngừng từ tuần ${formatShortDateVN(a.endWeek)}` : '');
         const subs = getAccountSubHandles(a);
         return `
           <tr>
@@ -5410,7 +5418,7 @@
                 <button type="button" class="sub-add-mini-btn" onclick="openAccountEditorModal('${safeId}', '', '${a.role}', true)" title="Thêm tài khoản phụ (+)"><i class="fa-solid fa-plus"></i><span>Phụ</span></button>
               </div>
             </td>
-            <td style="font-size:0.72rem;color:var(--text-muted);">${startW ? `Từ tuần ${formatShortDateVN(startW)}` : 'Tất cả các tuần'} ${a.isPrivate ? '• 🔒 Riêng tư' : ''}</td>
+            <td style="font-size:0.72rem;color:var(--text-muted);">${startW ? `Từ tuần ${formatShortDateVN(startW)}` : 'Tất cả các tuần'}${delNote ? `<span style="color:#f43f5e;font-weight:700;">${escapeHtml(delNote)}</span>` : ''} ${a.isPrivate ? '• 🔒 Riêng tư' : ''}</td>
             <td style="text-align:right;white-space:nowrap;">
               <button type="button" class="c-btn c-btn-xs" onclick="openAccountEditorModal('${safeId}')">Sửa / Chuyển nhóm</button>
               <button type="button" class="c-btn c-btn-xs c-btn-rose" onclick="deleteAccountItem('${safeId}')"><i class="fa-solid fa-trash-can"></i></button>

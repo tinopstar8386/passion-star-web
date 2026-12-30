@@ -6,7 +6,7 @@
   <title>Báo Cáo KPI Live TikTok • TikTok 直播 KPI 报告</title>
   <link rel="icon" href="./icon/tiktok-live-kpi.svg" type="image/svg+xml">
   <script src="./animate-kit/firebase-meter.js"></script>
-  <script src="./shared/roster-config.js"></script>
+  <script src="./shared/roster-config.js?v=20261230"></script>
 
   <!-- Fonts & Icons -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1626,10 +1626,32 @@
       renderReport();
     }
 
+    function isAccountActiveInMonth(acc, year = currentYear, month = currentMonth) {
+      if (!acc) return false;
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const monthStart = `${year}-${pad2(month + 1)}-01`;
+      const monthEnd = `${year}-${pad2(month + 1)}-${pad2(daysInMonth)}`;
+      const mode = acc.deletedMode || '';
+      const from = acc.deletedFrom || '';
+      if (mode && from && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
+        if ((mode === 'from_date' || mode === 'from_month') && monthStart >= from) return false;
+        if (mode === 'range') {
+          const to = (acc.deletedTo && /^\d{4}-\d{2}-\d{2}$/.test(acc.deletedTo)) ? acc.deletedTo : from;
+          if (monthStart >= from && monthEnd <= to) return false;
+        }
+      }
+      return true;
+    }
+
+    function getActiveAccountsForMonth() {
+      return (dataState.accounts || []).filter(a => isAccountActiveInMonth(a, currentYear, currentMonth));
+    }
+
     function getFilteredAccounts() {
+      const activeList = getActiveAccountsForMonth();
       const sel = document.getElementById('filterAccountSelect').value;
-      if (sel === 'all') return dataState.accounts;
-      return dataState.accounts.filter(a => a.id === sel);
+      if (sel === 'all') return activeList;
+      return activeList.filter(a => a.id === sel);
     }
 
     function renderReport() {
@@ -1651,9 +1673,10 @@
       // Update account filter dropdown preserving selection
       const accSel = document.getElementById('filterAccountSelect');
       const prevVal = accSel.value || 'all';
+      const activeMonthAccs = getActiveAccountsForMonth();
       accSel.innerHTML = `<option value="all">${t.allAcc}</option>` +
-        dataState.accounts.map(a => `<option value="${a.id}">${escHtml(getReportDisplayName(a))}</option>`).join('');
-      accSel.value = dataState.accounts.some(a => a.id === prevVal) ? prevVal : 'all';
+        activeMonthAccs.map(a => `<option value="${a.id}">${escHtml(getReportDisplayName(a))}</option>`).join('');
+      accSel.value = activeMonthAccs.some(a => a.id === prevVal) ? prevVal : 'all';
 
       document.getElementById('sec1Title').textContent = t.sec1;
       document.getElementById('sec2Title').textContent = calViewMode === 'matrix' ? t.sec2Matrix : t.sec2Calendar;

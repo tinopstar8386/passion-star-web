@@ -469,16 +469,188 @@
     return JSON.parse(JSON.stringify(v));
   }
 
+  function getLocalTodayISO() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function normalizeDeletionEntry(raw, idx) {
+    if (!raw || typeof raw !== "object") return null;
+    const targetType = raw.targetType === "team" ? "team" : "idol";
+    const scope = ["all", "pr", "ps"].includes(raw.scope) ? raw.scope : "all";
+    const effectiveMode = ["all", "from_date", "from_month", "range"].includes(raw.effectiveMode) ? raw.effectiveMode : "from_date";
+    const effectiveFrom = effectiveMode === "all"
+      ? ""
+      : (/^\d{4}-\d{2}-\d{2}$/.test(String(raw.effectiveFrom || "").trim()) ? String(raw.effectiveFrom).trim() : "");
+    const effectiveTo = effectiveMode === "range"
+      ? (/^\d{4}-\d{2}-\d{2}$/.test(String(raw.effectiveTo || "").trim()) ? String(raw.effectiveTo).trim() : effectiveFrom)
+      : "";
+    const groupId = String(raw.groupId || "").trim().toLowerCase();
+    const groupName = String(raw.groupName || "").trim();
+    const memberKey = targetType === "idol" ? String(raw.memberKey || raw.displayName || "").trim().toUpperCase() : "";
+    const displayName = String(raw.displayName || memberKey || groupName || "").trim();
+    if (!displayName && !groupId && !memberKey) return null;
+
+    const id = String(raw.id || `del_${targetType}_${slugId(groupId || groupName)}_${slugId(memberKey || "team")}_${idx}`).trim();
+    const prHandle = formatHandleAt(raw.prHandle || "");
+    const psHandle = formatHandleAt(raw.psHandle || "");
+    const subHandle = formatHandleAt(raw.subHandle || "");
+    const reason = String(raw.reason || "").trim();
+    const membersSnapshot = Array.isArray(raw.membersSnapshot) ? deepClone(raw.membersSnapshot) : [];
+    const groupSnapshot = raw.groupSnapshot && typeof raw.groupSnapshot === "object" ? deepClone(raw.groupSnapshot) : null;
+    const memberSnapshot = raw.memberSnapshot && typeof raw.memberSnapshot === "object" ? deepClone(raw.memberSnapshot) : null;
+
+    return {
+      id,
+      targetType,
+      scope,
+      groupId,
+      groupName,
+      memberKey,
+      displayName,
+      ...(prHandle ? { prHandle } : {}),
+      ...(psHandle ? { psHandle } : {}),
+      ...(subHandle ? { subHandle } : {}),
+      effectiveMode,
+      ...(effectiveFrom ? { effectiveFrom } : {}),
+      ...(effectiveTo ? { effectiveTo } : {}),
+      ...(reason ? { reason } : {}),
+      ...(membersSnapshot.length ? { membersSnapshot } : {}),
+      ...(groupSnapshot ? { groupSnapshot } : {}),
+      ...(memberSnapshot ? { memberSnapshot } : {}),
+      createdAt: String(raw.createdAt || new Date().toISOString()),
+      updatedAt: String(raw.updatedAt || raw.createdAt || new Date().toISOString())
+    };
+  }
+
+  function normalizeDeletions(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    list.forEach((item, idx) => {
+      const norm = normalizeDeletionEntry(item, idx);
+      if (!norm || seen.has(norm.id)) return;
+      seen.add(norm.id);
+      out.push(norm);
+    });
+    return out;
+  }
+
+  function isDeletionEffectiveOnDate(del, dateIso) {
+    if (!del || typeof del !== "object") return false;
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(dateIso || "").trim()) ? String(dateIso).trim() : getLocalTodayISO();
+    const mode = del.effectiveMode || "all";
+    if (mode === "all") return true;
+    if (mode === "from_date" || mode === "from_month") {
+      return Boolean(del.effectiveFrom && d >= del.effectiveFrom);
+    }
+    if (mode === "range") {
+      if (!del.effectiveFrom) return false;
+      const to = del.effectiveTo || del.effectiveFrom;
+      return d >= del.effectiveFrom && d <= to;
+    }
+    return false;
+  }
+
+  function filterGroupsAtDate(rawGroups, deletions, dateIso) {
+    const groups = deepClone(Array.isArray(rawGroups) ? rawGroups : []);
+    const activeDels = (Array.isArray(deletions) ? deletions : []).filter(d => isDeletionEffectiveOnDate(d, dateIso));
+    if (!activeDels.length) return groups;
+
+    const removeGroupIds = new Set();
+    const removeGroupNames = new Set();
+    const stripTeamPrIds = new Set();
+    const stripTeamPsIds = new Set();
+    const idolDels = [];
+
+    activeDels.forEach(del => {
+      if (del.targetType === "team") {
+        if (del.scope === "all") {
+          if (del.groupId) removeGroupIds.add(del.groupId);
+          if (del.groupName) removeGroupNames.add(normKey(del.groupName));
+        } else if (del.scope === "pr") {
+          if (del.groupId) stripTeamPrIds.add(del.groupId);
+        } else if (del.scope === "ps") {
+          if (del.groupId) stripTeamPsIds.add(del.groupId);
+        }
+      } else {
+        idolDels.push(del);
+      }
+    });
+
+    const filtered = [];
+    groups.forEach(g => {
+      if (removeGroupIds.has(g.id) || removeGroupNames.has(normKey(g.displayName || g.name))) {
+        return;
+      }
+      if (stripTeamPrIds.has(g.id)) {
+        g.tiktokHandle = "";
+        g.tiktokHandles = [];
+      }
+      if (stripTeamPsIds.has(g.id)) {
+        g.psTiktokHandle = "";
+      }
+      if (idolDels.length && Array.isArray(g.members)) {
+        const nextMembers = [];
+        const nextDisplay = [];
+        const nextMeta = { ...(g.memberMeta || {}) };
+        g.members.forEach((mUp, mi) => {
+          const mk = normKey(mUp);
+          const disp = (g.displayMembers && g.displayMembers[mi]) || mUp;
+          const matching = idolDels.filter(d => {
+            const sameMember = normKey(d.memberKey || d.displayName) === mk;
+            if (!sameMember) return false;
+            if (!d.groupId) return true;
+            return d.groupId === g.id || normKey(d.groupName) === normKey(g.displayName || g.name);
+          });
+          if (matching.some(d => d.scope === "all")) {
+            delete nextMeta[mUp];
+            return;
+          }
+          if (matching.length && nextMeta[mUp]) {
+            const copyMeta = { ...nextMeta[mUp] };
+            if (matching.some(d => d.scope === "pr")) {
+              delete copyMeta.handle;
+              delete copyMeta.subHandle;
+            }
+            if (matching.some(d => d.scope === "ps")) {
+              delete copyMeta.psHandle;
+            }
+            nextMeta[mUp] = copyMeta;
+          }
+          nextMembers.push(mUp);
+          nextDisplay.push(disp);
+        });
+        g.members = nextMembers;
+        g.displayMembers = nextDisplay;
+        g.memberMeta = nextMeta;
+      }
+      filtered.push(g);
+    });
+    return filtered;
+  }
+
   // ===========================================================================
   // RUNTIME STATE + CACHE LOCALSTORAGE
   // ===========================================================================
   let _state = {
     schemaVersion: MASTER_SCHEMA_VERSION,
     groups: normalizeGroups(MASTER_TEAMS),
+    accountDeletions: [],
     updatedAt: CONFIG_UPDATED_AT,
     updatedBy: "config",
     source: "config"
   };
+
+  function getActiveGroupsList() {
+    if (!Array.isArray(_state.accountDeletions) || _state.accountDeletions.length === 0) {
+      return _state.groups;
+    }
+    return filterGroupsAtDate(_state.groups, _state.accountDeletions, getLocalTodayISO());
+  }
 
   const _listeners = new Set();
   const _boundDbs = new WeakSet();
@@ -498,6 +670,7 @@
           _state = {
             schemaVersion: Number(parsed.schemaVersion) || MASTER_SCHEMA_VERSION,
             groups: normalizeGroups(parsed.groups),
+            accountDeletions: normalizeDeletions(parsed.accountDeletions),
             updatedAt: Number(parsed.updatedAt) || CONFIG_UPDATED_AT,
             updatedBy: String(parsed.updatedBy || "cache"),
             source: "cache"
@@ -515,13 +688,14 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         schemaVersion: st.schemaVersion || MASTER_SCHEMA_VERSION,
         groups: st.groups,
+        accountDeletions: Array.isArray(st.accountDeletions) ? st.accountDeletions : [],
         updatedAt: st.updatedAt,
         updatedBy: st.updatedBy || ""
       }));
       // Đồng bộ luôn sang key cũ của idol-coin để không bao giờ hiện danh sách lỗi thời
       localStorage.setItem(LEGACY_COIN_STORAGE_KEY, JSON.stringify({
         schemaVersion: st.schemaVersion || MASTER_SCHEMA_VERSION,
-        groups: st.groups,
+        groups: filterGroupsAtDate(st.groups, st.accountDeletions, getLocalTodayISO()),
         updatedAt: st.updatedAt,
         updatedBy: st.updatedBy || ""
       }));
@@ -547,6 +721,7 @@
             _state = {
               schemaVersion: Number(parsed.schemaVersion) || MASTER_SCHEMA_VERSION,
               groups: normalizeGroups(parsed.groups),
+              accountDeletions: normalizeDeletions(parsed.accountDeletions),
               updatedAt: Number(parsed.updatedAt) || Date.now(),
               updatedBy: String(parsed.updatedBy || "storage"),
               source: "storage"
@@ -564,7 +739,9 @@
   function getState() {
     return {
       schemaVersion: _state.schemaVersion,
-      groups: deepClone(_state.groups),
+      groups: deepClone(getActiveGroupsList()),
+      rawGroups: deepClone(_state.groups),
+      accountDeletions: deepClone(_state.accountDeletions || []),
       updatedAt: _state.updatedAt,
       updatedBy: _state.updatedBy,
       source: _state.source
@@ -572,11 +749,23 @@
   }
 
   function getGroups() {
+    return deepClone(getActiveGroupsList());
+  }
+
+  function getRawGroups() {
     return deepClone(_state.groups);
   }
 
+  function getGroupsAtDate(dateIso) {
+    return filterGroupsAtDate(_state.groups, _state.accountDeletions, dateIso);
+  }
+
+  function getAccountDeletions() {
+    return deepClone(_state.accountDeletions || []);
+  }
+
   function getGroupsRef() {
-    return _state.groups;
+    return getActiveGroupsList();
   }
 
   function getDefaultGroups() {
@@ -584,7 +773,7 @@
   }
 
   function getPreferredOrderIds() {
-    return _state.groups.map(g => g.id);
+    return getActiveGroupsList().map(g => g.id);
   }
 
   function resolveGroup(rawInput) {
@@ -655,7 +844,7 @@
   }
 
   function getTrafficGroups() {
-    return _state.groups.filter(g => g.isTraffic).map(g => g.name);
+    return getActiveGroupsList().filter(g => g.isTraffic).map(g => g.name);
   }
 
   function getKnownLiveSubs() {
@@ -698,7 +887,7 @@
 
   function getPsKpiAccountsMap() {
     const out = [];
-    _state.groups.forEach(g => {
+    getActiveGroupsList().forEach(g => {
       if (g.psTiktokHandle) {
         out.push({
           type: "GROUP",
@@ -760,7 +949,7 @@
   }
 
   function getDailyTimelineTeams() {
-    return _state.groups.map((g, idx) => ({
+    return getActiveGroupsList().map((g, idx) => ({
       name: g.displayName,
       shift: (g.timeline && g.timeline.shift) || "08:00",
       duration: (g.timeline && Number(g.timeline.duration)) || 40,
@@ -778,7 +967,7 @@
     const RAW_IDOLS = [];
     const DEFAULT_GROUP_CODES = {};
 
-    _state.groups.forEach(g => {
+    getActiveGroupsList().forEach(g => {
       GROUP_PRESETS[g.displayName] = { icon: g.emoji || "⭐", color: g.color || "#6366f1" };
       DEFAULT_GROUP_CODES[g.displayName] = g.trackerCode || (normKey(g.name) + "88");
 
@@ -861,7 +1050,7 @@
   }
 
   function getFilterOptions() {
-    return _state.groups.map(g => ({
+    return getActiveGroupsList().map(g => ({
       value: g.id,
       key: g.name,
       label: g.displayName,
@@ -894,7 +1083,7 @@
 
   function getAllMembersFlat() {
     const list = [];
-    _state.groups.forEach(g => {
+    getActiveGroupsList().forEach(g => {
       g.members.forEach((mUpper, mi) => {
         const meta = (g.memberMeta && g.memberMeta[mUpper]) || {};
         list.push({
@@ -964,11 +1153,15 @@
     }
 
     const normalized = normalizeGroups(rawGroups);
-    const prevSig = JSON.stringify(_state.groups);
-    const nextSig = JSON.stringify(normalized);
+    const normalizedDeletions = meta.accountDeletions !== undefined
+      ? normalizeDeletions(meta.accountDeletions)
+      : (_state.accountDeletions || []);
+    const prevSig = JSON.stringify({ groups: _state.groups, accountDeletions: _state.accountDeletions || [] });
+    const nextSig = JSON.stringify({ groups: normalized, accountDeletions: normalizedDeletions });
     _state = {
       schemaVersion: Math.max(cloudSchema, MASTER_SCHEMA_VERSION),
       groups: normalized,
+      accountDeletions: normalizedDeletions,
       updatedAt: cloudUpdatedAt || Date.now(),
       updatedBy: String(meta.updatedBy || "cloud"),
       source: String(meta.source || "cloud")
@@ -980,12 +1173,16 @@
     return true;
   }
 
-  function buildFirestorePayload(groups, updatedBy = "web") {
+  function buildFirestorePayload(groups, updatedBy = "web", opts = {}) {
     const normalized = normalizeGroups(groups);
+    const deletions = opts && opts.accountDeletions !== undefined
+      ? normalizeDeletions(opts.accountDeletions)
+      : normalizeDeletions(_state.accountDeletions);
     const now = Date.now();
     return {
       schemaVersion: MASTER_SCHEMA_VERSION,
       groups: normalized,
+      accountDeletions: deletions,
       updatedAt: now,
       updatedBy: String(updatedBy || "web"),
       lastUpdatedISO: new Date(now).toISOString()
@@ -996,10 +1193,11 @@
     if (!db || !fs || typeof fs.doc !== "function" || typeof fs.setDoc !== "function") {
       throw new Error("Thiếu kết nối Firestore SDK");
     }
-    const payload = buildFirestorePayload(groups, opts.updatedBy || "roster_manager");
+    const payload = buildFirestorePayload(groups, opts.updatedBy || "roster_manager", opts);
     await fs.setDoc(fs.doc(db, "system_config", "idol_roster"), payload, { merge: false });
     applyCloudGroups(payload.groups, {
       schemaVersion: payload.schemaVersion,
+      accountDeletions: payload.accountDeletions,
       updatedAt: payload.updatedAt,
       updatedBy: payload.updatedBy,
       source: "local_save",
@@ -1025,19 +1223,24 @@
           const data = snap.data() || {};
           const applied = applyCloudGroups(data.groups, {
             schemaVersion: data.schemaVersion,
+            accountDeletions: Array.isArray(data.accountDeletions) ? data.accountDeletions : [],
             updatedAt: data.updatedAt,
             updatedBy: data.updatedBy,
             source: "firebase"
           });
           // Nếu Cloud đang giữ danh sách cũ hơn bản chuẩn mới trong code & trang cho phép tự nâng cấp
           if (!applied && opts.autoUpgradeStale && typeof fs.setDoc === "function") {
-            const payload = buildFirestorePayload(_state.groups, opts.updatedBy || "auto_upgrade_v2");
+            const payload = buildFirestorePayload(_state.groups, opts.updatedBy || "auto_upgrade_v2", {
+              accountDeletions: _state.accountDeletions
+            });
             fs.setDoc(ref, payload).catch(err => console.warn("[PSRoster] Auto-upgrade error:", err));
           }
           if (typeof opts.onSync === "function") opts.onSync(getState(), { existed: true, applied });
         } else {
           if (opts.autoSeed && typeof fs.setDoc === "function") {
-            const payload = buildFirestorePayload(_state.groups, opts.updatedBy || "auto_seed_v2");
+            const payload = buildFirestorePayload(_state.groups, opts.updatedBy || "auto_seed_v2", {
+              accountDeletions: _state.accountDeletions
+            });
             fs.setDoc(ref, payload).catch(err => console.warn("[PSRoster] Auto-seed error:", err));
           }
           if (typeof opts.onSync === "function") opts.onSync(getState(), { existed: false, applied: false });
@@ -1084,6 +1287,7 @@
       if (decoded && Array.isArray(decoded.groups)) {
         applyCloudGroups(decoded.groups, {
           schemaVersion: decoded.schemaVersion,
+          accountDeletions: Array.isArray(decoded.accountDeletions) ? decoded.accountDeletions : [],
           updatedAt: decoded.updatedAt,
           updatedBy: decoded.updatedBy,
           source: "firebase_rest"
@@ -1150,9 +1354,17 @@
     extractShortTeamText,
     normalizeGroup,
     normalizeGroups,
+    normalizeDeletionEntry,
+    normalizeDeletions,
+    getLocalTodayISO,
+    isDeletionEffectiveOnDate,
+    filterGroupsAtDate,
     // State & Getters
     getState,
     getGroups,
+    getRawGroups,
+    getGroupsAtDate,
+    getAccountDeletions,
     getGroupsRef,
     getDefaultGroups,
     getPreferredOrderIds,
