@@ -1391,7 +1391,9 @@
                 if (state.accounts.length > 0) {
                     applyTiktokOverridesToLoadedAccounts();
                     applyDevicePatchesToStateAccounts(latestDevicePatches, {
-                        onlyNewerThan: state.lastSyncedAt ? state.lastSyncedAt - 10000 : 0,
+                        onlyNewerThan: hasFreshSheetSync
+                            ? Number(state.lastSyncedAt) || 0
+                            : Math.max(0, (Number(state.lastSyncedAt) || 0) - 5000),
                         silent: true
                     });
                     // Chỉ tạo mới & đẩy alarm lên Firestore khi đã có dữ liệu tươi từ Google Sheets (KHÔNG đẩy từ cache cũ!)
@@ -1849,7 +1851,8 @@
     // =========================================================================
     // 10B. ĐỒNG BỘ THIẾT BỊ REALTIME THEO TỪNG TÀI KHOẢN (AES-GCM, ATOMIC MERGE)
     // =========================================================================
-    const DEVICE_PATCH_TTL_MS = 12 * 60 * 60 * 1000; // Giữ patch thiết bị 12 giờ để phủ mọi độ trễ cache
+    // Chỉ giữ patch ngắn hạn (2 phút) cho đồng bộ tức thì giữa máy đang mở; Google Sheet luôn là nguồn sự thật gốc!
+    const DEVICE_PATCH_TTL_MS = 2 * 60 * 1000;
 
     function buildAccountPatchKey(sheetName, email, tenIdol) {
         const s = normalizeAlarmSheetName(sheetName).toLowerCase();
@@ -2050,8 +2053,12 @@
 
         if (!vaultSessionToken || !state.accounts.length) return false;
         const hasRemoteFromOtherClient = Object.values(freshPatches).some((p) => p && p.clientId !== CLIENT_ID);
+        // TUYỆT ĐỐI không dùng onlyNewerThan = 0! Mọi patch cũ hơn lần đồng bộ Google Sheet gần nhất đều bị bỏ qua.
+        const minAllowedTs = hasFreshSheetSync
+            ? Math.max(0, Number(state.lastSyncedAt) || 0)
+            : Math.max(0, (Number(state.lastSyncedAt) || 0) - 5000);
         return applyDevicePatchesToStateAccounts(freshPatches, {
-            onlyNewerThan: fromRealtime ? 0 : state.lastSyncedAt ? state.lastSyncedAt - 10000 : 0,
+            onlyNewerThan: minAllowedTs,
             silent: !fromRealtime || !hasRemoteFromOtherClient
         });
     }
@@ -2077,12 +2084,16 @@
 
     function subscribeDevicePatchesRealtime() {
         if (devicePatchesUnsub || !window.db || !window.fs || typeof window.fs.onSnapshot !== 'function') return;
+        let isInitialSnapshot = true;
         try {
             devicePatchesUnsub = window.fs.onSnapshot(
                 window.fs.doc(window.db, '2fa_cache', 'vault_device_patches'),
                 (snap) => {
+                    const first = isInitialSnapshot;
+                    isInitialSnapshot = false;
                     if (!vaultSessionToken || !snap.exists()) return;
-                    ingestRawDevicePatchesDoc(snap.data() || {}, { fromRealtime: true }).catch(() => {});
+                    // Lần bắn đầu tiên của onSnapshot không phải sự kiện realtime mới -> không hiện toast & chỉ nhận patch mới hơn lastSyncedAt
+                    ingestRawDevicePatchesDoc(snap.data() || {}, { fromRealtime: !first }).catch(() => {});
                 },
                 () => {}
             );
@@ -2128,7 +2139,8 @@
         const merged = [];
         const counts = { ALL: 0 };
         const tiktokOverrides = loadTiktokOverrides();
-        const patchCutoffTs = fetchStartedAt > 0 ? fetchStartedAt - 8000 : syncedAt - 8000;
+        // Khi tải dữ liệu tươi từ Google Sheet, CHỈ bảo toàn patch nào phát sinh SAU lúc bắt đầu tải Sheet (đang gửi song song)
+        const patchCutoffTs = !fromCache && fetchStartedAt > 0 ? fetchStartedAt : syncedAt;
 
         SHEET_NAMES_ONLY.forEach((sheetName) => {
             const rawList = Array.isArray(sheetsMap[sheetName]) ? sheetsMap[sheetName] : [];
@@ -2152,7 +2164,11 @@
                     if (tiktokOverrides[ovKey] !== undefined) {
                         clean.tiktokId = String(tiktokOverrides[ovKey] || '').trim();
                     }
-                    // Bảo toàn các patch thiết bị mới hơn mốc tải Google Sheet (tránh ghi đè bằng bản Sheet vừa lỗi nhịp vài giây)
+                    // Gán mốc thời gian dữ liệu tươi từ Google Sheet để chặn mọi patch Firestore cũ hơn đè ngược lại!
+                    if (!fromCache) {
+                        clean._deviceUpdatedAt = fetchStartedAt || syncedAt;
+                    }
+                    // Chỉ giữ patch nếu nó thực sự được tạo SAU mốc fetchStartedAt (trong lúc request tải Sheet đang đi trên mạng)
                     const pKey = buildAccountPatchKey(clean._sheet, clean.email, clean.tenIdol);
                     const patch = latestDevicePatches[pKey];
                     if (patch && Array.isArray(patch.devices) && Number(patch.updatedAt) > patchCutoffTs) {
@@ -2853,6 +2869,7 @@
         const nowMs = Date.now();
         const todayVN = getTodayVN(nowMs);
         let addedFreshTracking = false;
+        let removedStaleFromSheet = false;
 
         state.accounts.forEach((acc) => {
             const sheetErrored = Boolean(state.syncErrors && state.syncErrors[acc._sheet]);
@@ -2904,9 +2921,32 @@
             });
         });
 
+        // Khi đã có dữ liệu tươi từ Google Sheet (và không lỗi), dọn sạch các alarm mồ côi trên Firestore nếu thiết bị đó đã bị gỡ trên Sheet
+        if (allowCreateAndSync && tempAlarmsCloudSynced && hasFreshSheetSync) {
+            knownAlarms.forEach((oldAlarm) => {
+                if (!oldAlarm || !oldAlarm.id) return;
+                const oldSheetNorm = normalizeAlarmSheetName(oldAlarm.sheetName);
+                const sheetErrored = Boolean(state.syncErrors && state.syncErrors[oldSheetNorm]);
+                if (sheetErrored) return;
+                const oldKey = buildTempAlarmDeviceKey(oldAlarm.sheetName, oldAlarm.account, oldAlarm.device, oldAlarm.email);
+                if (!seenKeys.has(oldKey)) {
+                    [
+                        oldAlarm.id,
+                        buildTempAlarmId(oldAlarm.sheetName, oldAlarm.account, oldAlarm.device, oldAlarm.email),
+                        buildLegacyTempAlarmId(oldAlarm.sheetName, oldAlarm.account, oldAlarm.device),
+                        oldKey
+                    ].forEach((k) => {
+                        if (k) deletedIds[k] = nowMs;
+                    });
+                    removedStaleFromSheet = true;
+                }
+            });
+        }
+
+        const shouldPushCloud = allowCreateAndSync && (addedFreshTracking || removedStaleFromSheet);
         saveTempAlarms(activeAlarms, {
-            syncFirestore: allowCreateAndSync && addedFreshTracking,
-            mergeRemoteBeforeWrite: allowCreateAndSync && addedFreshTracking,
+            syncFirestore: shouldPushCloud,
+            mergeRemoteBeforeWrite: shouldPushCloud,
             deletedIds
         });
     }
@@ -6237,28 +6277,48 @@
         quickHandlingAlarmId = alarm.id;
         renderUtilityDrawer();
 
-        const targetClean = removeVietnameseTones(stripTempPrefix(alarm.device));
+        const targetNormClean = removeVietnameseTones(stripTempPrefix(replaceAppleHardwareIdsInText(alarm.device)));
+        const targetRawClean = removeVietnameseTones(stripTempPrefix(alarm.device));
+        const targetParsed = splitDeviceRoleAndName(replaceAppleHardwareIdsInText(alarm.device));
+        const targetRoleNorm = removeVietnameseTones(targetParsed.role);
+
         const oldDevices = [...(acc._devices || [])];
+        const tempDevicesInAcc = oldDevices.filter(isTempDeviceText);
         const nextDevicesRaw = [];
         let matched = false;
 
         oldDevices.forEach((raw) => {
+            if (!isTempDeviceText(raw)) {
+                nextDevicesRaw.push(raw);
+                return;
+            }
+            const rawNormClean = removeVietnameseTones(stripTempPrefix(replaceAppleHardwareIdsInText(raw)));
+            const rawParsed = splitDeviceRoleAndName(replaceAppleHardwareIdsInText(raw));
+            const rawRoleNorm = removeVietnameseTones(rawParsed.role);
             const isTarget =
-                isTempDeviceText(raw) &&
-                (removeVietnameseTones(stripTempPrefix(raw)) === targetClean ||
-                    normalizeDeviceText(raw).toLowerCase() === normalizeDeviceText(alarm.device).toLowerCase());
+                rawNormClean === targetNormClean ||
+                rawNormClean === targetRawClean ||
+                normalizeDeviceText(raw).toLowerCase() === normalizeDeviceText(alarm.device).toLowerCase() ||
+                (targetRoleNorm && rawRoleNorm === targetRoleNorm && tempDevicesInAcc.length === 1) ||
+                (!matched && tempDevicesInAcc.length === 1 && (rawNormClean.includes(targetRawClean) || targetNormClean.includes(rawNormClean)));
             if (!isTarget) {
                 nextDevicesRaw.push(raw);
                 return;
             }
             matched = true;
             if (mode === 'permanent') {
-                const parsed = splitDeviceRoleAndName(raw);
-                const permStr = formatDeviceEntry({ role: parsed.role, device: parsed.device, isTemp: false });
+                const permStr = formatDeviceEntry({ role: rawParsed.role, device: rawParsed.device, isTemp: false });
                 if (permStr) nextDevicesRaw.push(permStr);
             }
             // mode === 'remove' -> loại bỏ khỏi danh sách
         });
+
+        if (!matched && tempDevicesInAcc.length > 0) {
+            quickHandlingAlarmId = '';
+            renderUtilityDrawer();
+            showToast('Không khớp chính xác tên thiết bị [TẠM] trên dòng này — hãy bấm "Xử lý" để gỡ trực tiếp.', 'warning', 3200);
+            return;
+        }
 
         const nextDevices = deduplicateFormattedDevices(nextDevicesRaw);
         const newDeviceString = nextDevices.join(', ');
