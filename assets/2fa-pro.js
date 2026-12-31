@@ -821,11 +821,11 @@
                 throw err;
             }
 
-            if (!resp.ok || data.status === 'error') {
-                const err = new Error(data.message || 'Lỗi xử lý từ máy chủ.');
-                err.code = data.code || 'SERVER_ERROR';
-                err.retryAfterSec = data.retryAfterSec || 0;
-                err.remainingAttempts = data.remainingAttempts;
+            if (!resp.ok || !data || data.status !== 'success') {
+                const err = new Error((data && data.message) || 'Lỗi xử lý từ máy chủ.');
+                err.code = (data && data.code) || 'SERVER_ERROR';
+                err.retryAfterSec = (data && data.retryAfterSec) || 0;
+                err.remainingAttempts = data && data.remainingAttempts;
                 throw err;
             }
 
@@ -5102,13 +5102,16 @@
         updateInspectorFooterButton();
 
         try {
-            await callProxy('updateDeviceToMasterSheet', {
+            const saveRes = await callProxy('updateDeviceToMasterSheet', {
                 targetEmail: acc.email,
                 targetTiktok: acc.tiktokId,
                 targetName: acc.tenIdol,
                 newDeviceString,
                 sheetName: acc._sheet
             });
+            if (!saveRes || saveRes.success !== true) {
+                throw new Error('Google Sheet chưa xác nhận đã lưu thiết bị. Vui lòng thử lại.');
+            }
 
             const savedAt = Date.now();
             // Cập nhật dữ liệu cục bộ ngay lập tức
@@ -5731,13 +5734,16 @@
         const newDeviceString = nextDevices.join(', ');
 
         try {
-            await callProxy('updateDeviceToMasterSheet', {
+            const saveRes = await callProxy('updateDeviceToMasterSheet', {
                 targetEmail: acc.email,
                 targetTiktok: acc.tiktokId,
                 targetName: acc.tenIdol,
                 newDeviceString,
                 sheetName: acc._sheet
             });
+            if (!saveRes || saveRes.success !== true) {
+                throw new Error('Google Sheet chưa xác nhận đã lưu thiết bị. Vui lòng thử lại.');
+            }
 
             const savedAt = Date.now();
             acc.thietBiIdol = newDeviceString;
@@ -6259,13 +6265,16 @@
 
         try {
             if (matched) {
-                await callProxy('updateDeviceToMasterSheet', {
+                const saveRes = await callProxy('updateDeviceToMasterSheet', {
                     targetEmail: acc.email,
                     targetTiktok: acc.tiktokId,
                     targetName: acc.tenIdol,
                     newDeviceString,
                     sheetName: acc._sheet
                 });
+                if (!saveRes || saveRes.success !== true) {
+                    throw new Error('Google Sheet chưa xác nhận đã cập nhật thiết bị. Vui lòng thử lại.');
+                }
             }
 
             const savedAt = Date.now();

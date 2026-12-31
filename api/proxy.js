@@ -213,7 +213,14 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 18000) {
 function parseGasResponse(text) {
     try {
         const parsed = JSON.parse(text);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object' && (parsed.status === 'success' || parsed.status === 'error')) {
+            return parsed;
+        }
+        return {
+            status: 'error',
+            proxyNetworkError: true,
+            message: 'Google Apps Script trả về định dạng không hợp lệ (không xác nhận xử lý).'
+        };
     } catch (_) {}
     return {
         status: 'error',
@@ -222,24 +229,17 @@ function parseGasResponse(text) {
     };
 }
 
-const WRITE_GAS_ACTIONS = new Set([
-    'updateDeviceToMasterSheet',
-    'updateTiktokIdToMasterSheet',
-    'logDeviceAction',
-    'saveColumnWidths'
-]);
-
 async function callGas(action, payload) {
     const requestBody = JSON.stringify({ action, payload });
     const encodedReq = encodeURIComponent(requestBody);
-    const isWriteAction = WRITE_GAS_ACTIONS.has(action);
 
-    // Các lệnh ghi dữ liệu luôn ưu tiên POST để tránh cache GET trên mạng di động và tránh ghi lặp 2 lần
-    if (!isWriteAction && encodedReq.length <= 3500) {
+    // Luôn ưu tiên GET ?req=...&_t=... vì doGet của GAS Web App xử lý đầy đủ toàn bộ action (doPost trên bản live có thể là webhook trả {"ok":true})
+    if (encodedReq.length <= 7500) {
         try {
+            const cacheBuster = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
             const getResp = await fetchWithTimeout(
-                `${TARGET_GAS_URL}?req=${encodedReq}`,
-                { method: 'GET', redirect: 'follow' },
+                `${TARGET_GAS_URL}?req=${encodedReq}&_t=${cacheBuster}`,
+                { method: 'GET', redirect: 'follow', cache: 'no-store' },
                 18000
             );
             const getData = parseGasResponse(await getResp.text());
@@ -250,7 +250,6 @@ async function callGas(action, payload) {
             if (err && err.name === 'AbortError') {
                 throw err;
             }
-            // Chỉ dự phòng bằng POST khi GET gặp lỗi kết nối/parsing, tránh lặp lại thêm 18s nếu đã timeout
         }
     }
 
@@ -1043,6 +1042,17 @@ export default async function handler(req, res) {
             const gasData = await callGas(action, payload);
             if (gasData && gasData.proxyNetworkError) {
                 return res.status(502).json(gasData);
+            }
+            if (
+                (action === 'updateDeviceToMasterSheet' || action === 'updateTiktokIdToMasterSheet') &&
+                gasData &&
+                gasData.status === 'success' &&
+                (!gasData.data || gasData.data.success !== true)
+            ) {
+                return res.status(502).json({
+                    status: 'error',
+                    message: 'Google Sheet chưa xác nhận đã ghi dữ liệu. Vui lòng thử lại.'
+                });
             }
             return res.status(200).json(gasData);
         }
