@@ -222,12 +222,20 @@ function parseGasResponse(text) {
     };
 }
 
+const WRITE_GAS_ACTIONS = new Set([
+    'updateDeviceToMasterSheet',
+    'updateTiktokIdToMasterSheet',
+    'logDeviceAction',
+    'saveColumnWidths'
+]);
+
 async function callGas(action, payload) {
     const requestBody = JSON.stringify({ action, payload });
     const encodedReq = encodeURIComponent(requestBody);
+    const isWriteAction = WRITE_GAS_ACTIONS.has(action);
 
-    // Ưu tiên GET ?req=... vì doGet của GAS Web App xử lý đầy đủ toàn bộ action
-    if (encodedReq.length <= 3500) {
+    // Các lệnh ghi dữ liệu luôn ưu tiên POST để tránh cache GET trên mạng di động và tránh ghi lặp 2 lần
+    if (!isWriteAction && encodedReq.length <= 3500) {
         try {
             const getResp = await fetchWithTimeout(
                 `${TARGET_GAS_URL}?req=${encodedReq}`,
