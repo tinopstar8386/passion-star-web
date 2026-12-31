@@ -1092,6 +1092,13 @@
       background: rgba(255, 255, 255, 0.1); color: #e2e8f0; border: 1px solid rgba(255, 255, 255, 0.12);
     }
     .di-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); color: #fff; }
+    .di-btn-danger {
+      background: rgba(244, 63, 94, 0.22); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.5);
+    }
+    .di-btn-danger:hover:not(:disabled) {
+      background: linear-gradient(135deg, #ef4444, #dc2626); color: #ffffff; border-color: #dc2626;
+      box-shadow: 0 6px 16px rgba(239, 68, 68, 0.42);
+    }
     .di-btn-save {
       padding: 7px 16px; border-radius: var(--radius-pill); font-size: 0.78rem; font-weight: 800;
       background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; box-shadow: 0 6px 16px rgba(16, 185, 129, 0.45);
@@ -1131,7 +1138,7 @@
 
     /* POPOVER, MODALS & PIN */
     .floating-popover {
-      position: fixed; z-index: 930; min-width: 232px; max-width: 292px;
+      position: fixed; z-index: 1250; min-width: 232px; max-width: 292px;
       max-height: calc(100dvh - 20px); overflow-y: auto;
       background: var(--bg-panel-solid); border: 1px solid var(--border-strong); border-radius: 14px;
       box-shadow: var(--shadow-popover); padding: 6px; opacity: 0; visibility: hidden; pointer-events: none;
@@ -1164,6 +1171,7 @@
     #exportPreviewModal { z-index: 1300; }
     #leaveTypeModal, #leaveNoteModal { z-index: 1350; }
     #deleteEmpModal { z-index: 1400; }
+    #rejectReasonModal { z-index: 1450; }
     #confirmActionModal { z-index: 1600; }
     #shortcutsHelpModal { z-index: 1650; }
     .c-modal-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; }
@@ -2082,6 +2090,7 @@
       <button type="button" class="di-btn" id="btnUndoDraft" onclick="undoDraftAction()" title="Hoàn tác (Ctrl+Z)">↶ Hoàn tác</button>
       <button type="button" class="di-btn" id="btnRedoDraft" onclick="redoDraftAction()" style="display:none;" title="Làm lại (Ctrl+Y)">↷</button>
       <button type="button" class="di-btn" onclick="discardAllDrafts()">✕ Hủy</button>
+      <button type="button" class="di-btn di-btn-danger" id="btnRejectDraftPending" style="display:none;" onclick="openRejectSelectedPendingDraftsModal()">🚫 Không duyệt</button>
       <button type="button" class="di-btn-save" id="btnCommitDrafts" onclick="saveBulkChanges()">💾 Lưu Lên Cloud</button>
     </div>
   </div>
@@ -2149,8 +2158,9 @@
         <button type="button" class="brush-btn pcal-brush-btn" style="flex:1; justify-content:center;" data-mode="ANNUAL" onclick="setBrushMode('ANNUAL')">🌿 Phép năm</button>
       </div>
       <div id="pcalBodyAnim"><div class="pcal-grid" id="pcalGrid"></div></div>
-      <div id="pcalDraftBar" style="display:none; margin-top:12px; padding-top:10px; border-top:1px solid var(--border-hairline); gap:8px;">
+      <div id="pcalDraftBar" style="display:none; margin-top:12px; padding-top:10px; border-top:1px solid var(--border-hairline); gap:8px; flex-wrap:wrap;">
         <button type="button" class="c-btn" style="flex:1;" onclick="discardAllDrafts()">✕ Hủy nháp</button>
+        <button type="button" class="c-btn c-btn-rose" id="btnPcalRejectDrafts" style="display:none; flex:1.3;" onclick="openRejectSelectedPendingDraftsModal()">🚫 Không duyệt</button>
         <button type="button" class="c-btn c-btn-emerald" style="flex:2;" onclick="saveBulkChanges()">💾 Lưu Ngay (<span id="pcalDraftCount">0</span>)</button>
       </div>
       <div class="c-modal-footer" style="justify-content:space-between;">
@@ -2220,8 +2230,9 @@
       </div>
       <div class="c-modal-footer" style="justify-content:space-between; flex-wrap:wrap;">
         <button type="button" class="c-btn" id="btnDeleteLeaveNote" style="color:#fb7185;" onclick="saveLeaveNoteModal(true)">🗑️ Xóa Note</button>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-left:auto;">
           <button type="button" class="c-btn" onclick="closeModalById('leaveNoteModal')">Đóng</button>
+          <button type="button" class="c-btn c-btn-rose" id="btnRejectFromNoteModal" style="display:none;" onclick="rejectFromLeaveNoteModal()">🚫 Không duyệt</button>
           <button type="button" class="c-btn c-btn-emerald" id="btnSaveLeaveNotePrimary" onclick="saveLeaveNoteModal(false)">💾 Lưu Ghi Chú</button>
         </div>
       </div>
@@ -2687,7 +2698,7 @@
     <div class="c-modal-dialog" style="max-width:460px;">
       <div class="c-modal-header">
         <div>
-          <h3 class="c-modal-title" style="color:#fb7185;">🚫 Từ Chối Đơn Xin OFF</h3>
+          <h3 class="c-modal-title" style="color:#fb7185;">🚫 Không Duyệt Đơn Xin OFF</h3>
           <p class="c-modal-sub" id="rejectReasonTargetSub">Nhân sự: <b>--</b></p>
         </div>
         <button type="button" class="c-modal-close" onclick="closeModalById('rejectReasonModal')">✕</button>
@@ -2695,17 +2706,17 @@
       <input type="hidden" id="rejectEmpInput">
       <input type="hidden" id="rejectDateInput">
       <div class="c-field">
-        <label class="c-label">Chọn nhanh hoặc nhập lý do từ chối (lưu vào Lịch sử &amp; báo nhân sự):</label>
+        <label class="c-label">Chọn nhanh hoặc nhập lý do không duyệt (lưu vào Lịch sử &amp; báo nhân sự):</label>
         <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
           <button type="button" class="micro-btn" onclick="document.getElementById('rejectReasonInput').value='Thiếu quân số (<5 Idol đi làm)'">Thiếu quân số (&lt;5 Idol)</button>
           <button type="button" class="micro-btn" onclick="document.getElementById('rejectReasonInput').value='Trùng lịch nhóm / Thiếu lý do T7-CN'">Thiếu lý do T7/CN</button>
           <button type="button" class="micro-btn" onclick="document.getElementById('rejectReasonInput').value='Vượt định mức Quota tháng'">Vượt Quota tháng</button>
         </div>
-        <input type="text" id="rejectReasonInput" class="c-input" placeholder="Nhập lý do từ chối (tùy chọn)..." onkeydown="if(event.key==='Enter'){event.preventDefault();confirmRejectReasonModal();}">
+        <input type="text" id="rejectReasonInput" class="c-input" placeholder="Nhập lý do không duyệt (tùy chọn)..." onkeydown="if(event.key==='Enter'){event.preventDefault();confirmRejectReasonModal();}">
       </div>
       <div class="c-modal-footer">
         <button type="button" class="c-btn" onclick="closeModalById('rejectReasonModal')">Hủy</button>
-        <button type="button" class="c-btn" style="background:#e11d48;color:#fff;border:none;" onclick="confirmRejectReasonModal()">🚫 Xác Nhận Từ Chối</button>
+        <button type="button" class="c-btn" id="btnConfirmRejectReason" style="background:#e11d48;color:#fff;border:none;" onclick="confirmRejectReasonModal()">🚫 Xác Nhận Không Duyệt</button>
       </div>
     </div>
   </div>
@@ -4914,6 +4925,9 @@
       if (document.getElementById("auditLogModal")?.classList.contains("open")) {
         renderAuditLogList();
       }
+      if (document.getElementById("rejectedArchiveModal")?.classList.contains("open")) {
+        renderRejectedArchiveList();
+      }
     }
 
     function updateMonthHeaderLabels() {
@@ -5327,8 +5341,9 @@
             })() : ""}
             ${underInfo ? renderTrafficRotationHintHtml(emp.name, dateStr) : ""}
           </div>
-          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
             <span style="padding:4px 9px;border-radius:999px;background:${statusBg};color:${statusCol};font-size:0.71rem;font-weight:800;">${statusTxt}</span>
+            ${isAdminUnlocked() && lv.status === "Pending" ? `<button type="button" class="c-btn c-btn-emerald" style="padding:4px 8px;font-size:0.7rem;" onclick="decideSinglePending('${escJsStr(emp.name)}','${dateStr}', true)">✅ Duyệt</button><button type="button" class="c-btn c-btn-rose" style="padding:4px 8px;font-size:0.7rem;" onclick="openRejectReasonModal('${escJsStr(emp.name)}','${dateStr}')">🚫 Không duyệt</button>` : ""}
             <button type="button" class="micro-btn" onclick="closeModalById('dailyOffModal'); openLeaveNoteModal('${escJsStr(emp.name)}','${dateStr}')" title="Thêm / Sửa ghi chú duyệt">📝 Note</button>
           </div>
         </div>`;
@@ -6208,6 +6223,7 @@
       const summaryEl = document.getElementById("draftStatusSummary");
       const dotEl = document.getElementById("draftIslandDot");
       const saveBtn = document.getElementById("btnCommitDrafts");
+      const rejectDraftBtn = document.getElementById("btnRejectDraftPending");
       const redoBtn = document.getElementById("btnRedoDraft");
 
       if (summaryEl) {
@@ -6223,6 +6239,10 @@
         dotEl.style.background = approveCnt > 0 && approveCnt === cnt ? "#10b981" : "#f59e0b";
         dotEl.style.boxShadow = approveCnt > 0 && approveCnt === cnt ? "0 0 10px #10b981" : "0 0 10px #f59e0b";
       }
+      if (rejectDraftBtn) {
+        rejectDraftBtn.style.display = approveCnt > 0 ? "inline-flex" : "none";
+        rejectDraftBtn.textContent = approveCnt > 1 ? `🚫 Không duyệt (${approveCnt})` : "🚫 Không duyệt";
+      }
       if (saveBtn && !isSavingBatch) {
         saveBtn.textContent = approveCnt > 0 && approveCnt === cnt
           ? "✅ Duyệt & Lưu Lên Cloud"
@@ -6235,8 +6255,13 @@
 
       const pcalBar = document.getElementById("pcalDraftBar");
       const pcalCnt = document.getElementById("pcalDraftCount");
+      const pcalRejectBtn = document.getElementById("btnPcalRejectDrafts");
       if (pcalBar) pcalBar.style.display = cnt > 0 ? "flex" : "none";
       if (pcalCnt) pcalCnt.textContent = cnt;
+      if (pcalRejectBtn) {
+        pcalRejectBtn.style.display = approveCnt > 0 ? "inline-flex" : "none";
+        pcalRejectBtn.textContent = approveCnt > 1 ? `🚫 Không duyệt (${approveCnt})` : "🚫 Không duyệt";
+      }
     }
 
     function undoDraftAction() {
@@ -6536,6 +6561,8 @@
       const pop = document.getElementById("quickPopover");
       if (!pop) return;
       const lv = getEffectiveCellLeave(empName, dateStr);
+      const cloudLv = leavesByKey.get(cellMapKey(empName, dateStr)) || null;
+      const isPendingOrder = Boolean((lv && lv.status === "Pending") || (cloudLv && cloudLv.status === "Pending"));
 
       let html = `<div class="fp-head">
         <div>${escHtml(empName)}</div>
@@ -6549,9 +6576,10 @@
 
       if (lv) {
         html += `<div class="cm-sep"></div>`;
-        if (lv.status === "Pending") {
+        if (isPendingOrder) {
           html += `<button type="button" class="fp-item emerald" onclick="closeAllMenus(); decideSinglePending('${escJsStr(empName)}','${dateStr}', true)">✅ Duyệt Nhanh Lên Cloud</button>`;
           html += `<button type="button" class="fp-item emerald" onclick="closeAllMenus(); openApproveWithNoteModal('${escJsStr(empName)}','${dateStr}')">📝 Duyệt & Kèm Ghi Chú...</button>`;
+          html += `<button type="button" class="fp-item danger" onclick="closeAllMenus(); openRejectReasonModal('${escJsStr(empName)}','${dateStr}')">🚫 Không Duyệt (Từ chối)...</button>`;
         } else {
           html += `<button type="button" class="fp-item amber" onclick="quickSetCellFromPopover('${escJsStr(empName)}','${dateStr}','${lv.offType}','Pending')">⏳ Chuyển Về Chờ Duyệt</button>`;
         }
@@ -7359,8 +7387,11 @@
       const titleEl = document.getElementById("leaveNoteModalTitle");
       const saveBtn = document.getElementById("btnSaveLeaveNotePrimary");
       const delBtn = document.getElementById("btnDeleteLeaveNote");
+      const rejectBtn = document.getElementById("btnRejectFromNoteModal");
       const underBox = document.getElementById("leaveNoteUnderstaffedAlert");
       const origBox = document.getElementById("leaveNoteEmpOrigBox");
+      const cloudLv = leavesByKey.get(cellMapKey(empName, dateStr)) || null;
+      const isPendingTarget = Boolean((cloudLv && cloudLv.status === "Pending") || (lv && lv.status === "Pending"));
 
       if (titleEl) {
         titleEl.textContent = noteModalApproveImmediate
@@ -7374,6 +7405,9 @@
       }
       if (delBtn) {
         delBtn.style.display = noteModalApproveImmediate ? "none" : "inline-flex";
+      }
+      if (rejectBtn) {
+        rejectBtn.style.display = isPendingTarget ? "inline-flex" : "none";
       }
 
       document.getElementById("leaveNoteMetaSub").textContent = `${empName} (${meta.shortGroup}) • Ngày ${formatHumanDate(dateStr)} (${getDowShortVi(dow)})`;
@@ -7419,6 +7453,18 @@
       const ta = document.getElementById("leaveNoteTextarea");
       const cur = ta.value.trim();
       ta.value = cur ? `${cur} — ${txt}` : txt;
+    }
+
+    function rejectFromLeaveNoteModal() {
+      if (!noteModalTarget) return;
+      const { empName, dateStr } = noteModalTarget;
+      const lv = leavesByKey.get(cellMapKey(empName, dateStr)) || getEffectiveCellLeave(empName, dateStr);
+      const empOrigReason = cleanSpecificReasonOffPro(lv?.reason || lv?.note);
+      const typedTxt = (document.getElementById("leaveNoteTextarea")?.value || "").trim();
+      const prefillReject = (typedTxt && typedTxt !== empOrigReason) ? typedTxt : "";
+      noteModalApproveImmediate = false;
+      closeModalById("leaveNoteModal");
+      openRejectReasonModal(empName, dateStr, prefillReject);
     }
 
     async function saveLeaveNoteModal(clearNote = false) {
@@ -7543,7 +7589,7 @@
         const pcalTip = pcalUnder
           ? `${emp.name} • ${formatHumanDate(dateStr)} — 🚨 Dưới 5 Idol đi làm (${pcalUnder.workingIdols}/${pcalUnder.totalIdols})`
           : `${emp.name} • ${formatHumanDate(dateStr)}`;
-        html += `<div class="${cls}" title="${escHtml(pcalTip)}" onclick="handleCellPrimaryTap('${escJsStr(emp.name)}', '${dateStr}')">
+        html += `<div class="${cls}" title="${escHtml(pcalTip)}" onclick="handleCellPrimaryTap('${escJsStr(emp.name)}', '${dateStr}')" oncontextmenu="if(isAdminUnlocked()){event.preventDefault();openCellQuickPopover('${escJsStr(emp.name)}','${dateStr}',event.clientX,event.clientY);}">
           <span class="pcal-num">${pad2(d)}</span>
           ${subTag}
         </div>`;
@@ -7600,7 +7646,7 @@
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <button type="button" class="c-btn c-btn-emerald" style="padding:6px 10px;" onclick="decideSinglePending('${escJsStr(lv.name)}','${lv.date}', true)">✅ Duyệt</button>
             <button type="button" class="c-btn" style="padding:6px 9px;" onclick="openApproveWithNoteModal('${escJsStr(lv.name)}','${lv.date}')" title="Duyệt kèm ghi chú lý do">📝 Note</button>
-            <button type="button" class="c-btn" style="padding:6px 10px;color:#fb7185;" onclick="openRejectReasonModal('${escJsStr(lv.name)}','${lv.date}')">✕ Từ chối</button>
+            <button type="button" class="c-btn c-btn-rose" style="padding:6px 10px;" onclick="openRejectReasonModal('${escJsStr(lv.name)}','${lv.date}')">🚫 Không duyệt</button>
           </div>
         </div>`;
       }
@@ -8034,35 +8080,88 @@
     }
 
     /* ----- REJECT REASON & REJECTED ARCHIVE ----- */
-    function openRejectReasonModal(empName, dateStr) {
-      if (!requireAdminPin(() => openRejectReasonModal(empName, dateStr))) return;
-      pendingRejectTarget = { empName, dateStr };
+    function openRejectReasonModal(empName, dateStr, prefillReason = "") {
+      if (!requireAdminPin(() => openRejectReasonModal(empName, dateStr, prefillReason))) return;
+      pendingRejectTarget = [{ empName, dateStr }];
       const empEl = document.getElementById("rejectEmpInput");
       const dateEl = document.getElementById("rejectDateInput");
       const subEl = document.getElementById("rejectReasonTargetSub");
       const inpEl = document.getElementById("rejectReasonInput");
+      const confirmBtn = document.getElementById("btnConfirmRejectReason");
       if (empEl) empEl.value = empName;
       if (dateEl) dateEl.value = dateStr;
       if (subEl) subEl.innerHTML = `Nhân sự: <b>${escHtml(empName)}</b> • Ngày <b>${escHtml(formatHumanDate(dateStr))}</b>`;
+      if (inpEl) inpEl.value = String(prefillReason || "").trim();
+      if (confirmBtn) confirmBtn.textContent = "🚫 Xác Nhận Không Duyệt";
+      openModalById("rejectReasonModal");
+      setTimeout(() => inpEl?.focus(), 60);
+    }
+
+    function openRejectSelectedPendingDraftsModal() {
+      if (!requireAdminPin(() => openRejectSelectedPendingDraftsModal())) return;
+      const targets = [];
+      for (const item of draftChanges.values()) {
+        if (item.action === "SET" && item.status === "Approved") {
+          const cLv = leavesByKey.get(cellMapKey(item.empName, item.date));
+          if (cLv && cLv.status === "Pending") {
+            targets.push({ empName: cLv.name, dateStr: cLv.date });
+          }
+        }
+      }
+      if (targets.length === 0) {
+        showToast("Không có đơn chờ duyệt nào đang được chọn!", "info");
+        return;
+      }
+      if (targets.length === 1) {
+        openRejectReasonModal(targets[0].empName, targets[0].dateStr);
+        return;
+      }
+      pendingRejectTarget = targets;
+      const empEl = document.getElementById("rejectEmpInput");
+      const dateEl = document.getElementById("rejectDateInput");
+      const subEl = document.getElementById("rejectReasonTargetSub");
+      const inpEl = document.getElementById("rejectReasonInput");
+      const confirmBtn = document.getElementById("btnConfirmRejectReason");
+      if (empEl) empEl.value = "";
+      if (dateEl) dateEl.value = "";
+      const previewTxt = targets.slice(0, 3).map(t => `${t.empName} (${t.dateStr.slice(8, 10)}/${t.dateStr.slice(5, 7)})`).join(", ") + (targets.length > 3 ? ` +${targets.length - 3} đơn` : "");
+      if (subEl) subEl.innerHTML = `Đang chọn không duyệt <b>${targets.length} đơn chờ</b>: ${escHtml(previewTxt)}`;
       if (inpEl) inpEl.value = "";
+      if (confirmBtn) confirmBtn.textContent = `🚫 Không Duyệt ${targets.length} Đơn`;
       openModalById("rejectReasonModal");
       setTimeout(() => inpEl?.focus(), 60);
     }
 
     async function confirmRejectReasonModal() {
-      const empName = document.getElementById("rejectEmpInput")?.value || pendingRejectTarget?.empName;
-      const dateStr = document.getElementById("rejectDateInput")?.value || pendingRejectTarget?.dateStr;
       const rejectReason = (document.getElementById("rejectReasonInput")?.value || "").trim();
-      if (!empName || !dateStr) return;
+      let targets = Array.isArray(pendingRejectTarget)
+        ? pendingRejectTarget.slice()
+        : (pendingRejectTarget ? [pendingRejectTarget] : []);
 
-      const lv = leavesByKey.get(cellMapKey(empName, dateStr));
-      if (!lv) {
+      if (targets.length === 0) {
+        const empName = document.getElementById("rejectEmpInput")?.value || "";
+        const dateStr = document.getElementById("rejectDateInput")?.value || "";
+        if (empName && dateStr) targets = [{ empName, dateStr }];
+      }
+      if (targets.length === 0) {
         closeModalById("rejectReasonModal");
         return;
       }
 
-      const archivedItem = {
-        id: `${safeID(empName)}_${dateStr}_${Date.now()}`,
+      const validLeaves = [];
+      for (const t of targets) {
+        const lv = leavesByKey.get(cellMapKey(t.empName, t.dateStr));
+        if (lv) validLeaves.push(lv);
+      }
+      pendingRejectTarget = null;
+      closeModalById("rejectReasonModal");
+
+      if (validLeaves.length === 0) return;
+
+      const reasonText = rejectReason || "Không đủ điều kiện duyệt đơn";
+      const nowIso = new Date().toISOString();
+      const archivedItems = validLeaves.map((lv, idx) => ({
+        id: `${safeID(lv.name)}_${lv.date}_${Date.now()}_${idx}`,
         empName: lv.name,
         role: lv.role || "LIVESTEAM",
         group: lv.group || "",
@@ -8072,14 +8171,50 @@
         requestedAt: lv.requestedAt || "",
         swapRequestedAt: lv.swapRequestedAt || "",
         originalReason: String(lv.reason || lv.note || "").trim(),
-        rejectReason: rejectReason || "Không đủ điều kiện duyệt đơn",
-        rejectedAt: new Date().toISOString()
-      };
+        rejectReason: reasonText,
+        rejectedAt: nowIso
+      }));
 
-      closeModalById("rejectReasonModal");
-      await decideSinglePending(empName, dateStr, false);
+      if (validLeaves.length === 1) {
+        await decideSinglePending(validLeaves[0].name, validLeaves[0].date, false);
+      } else {
+        try {
+          isSavingBatch = true;
+          const affectedPairs = validLeaves.map(lv => ({ empName: lv.name, date: lv.date }));
+          const beforeSnapMap = captureLeafSnapshotsForPairs(affectedPairs);
+          const mutations = validLeaves.map(lv => ({
+            action: "DELETE",
+            date: lv.date,
+            deleteIds: [...new Set([...candidateLeaveDocIds(lv.name, lv.date), ...(lv.docIds || [])])]
+          }));
 
-      const nextArchive = [archivedItem, ...(Array.isArray(sysConfig.rejectedArchive) ? sysConfig.rejectedArchive : [])].slice(0, 120);
+          await window.PSOffCloudV2.commitLeaveMutations(window.db, window.fs, mutations);
+          for (const lv of validLeaves) {
+            draftChanges.delete(`${lv.name}__${lv.date}`);
+          }
+          if (offLeavesWindowMgr) {
+            leavesRawMap = offLeavesWindowMgr.applyLocalMutations(mutations);
+          } else {
+            for (const m of mutations) {
+              for (const id of (m.deleteIds || [])) leavesRawMap.delete(id);
+            }
+          }
+
+          rebuildLeavesIndex();
+          const afterSnapMap = captureLeafSnapshotsForPairs(affectedPairs);
+          commitCloudHistoryStep(`Không duyệt ${validLeaves.length} đơn chờ`, beforeSnapMap, afterSnapMap);
+          recordOffAuditLog("REJECT", `Không duyệt ${validLeaves.length} đơn chờ (${reasonText})`, { count: validLeaves.length, reason: reasonText });
+          renderAllViews();
+          showToast(`Đã không duyệt ${validLeaves.length} đơn chờ!`, "info");
+        } catch (err) {
+          showToast("Lỗi không duyệt hàng loạt: " + err.message, "error");
+          return;
+        } finally {
+          isSavingBatch = false;
+        }
+      }
+
+      const nextArchive = [...archivedItems, ...(Array.isArray(sysConfig.rejectedArchive) ? sysConfig.rejectedArchive : [])].slice(0, 120);
       sysConfig.rejectedArchive = nextArchive;
       try { localStorage.setItem("ps_off_pro_rejected_archive", JSON.stringify(nextArchive)); } catch (_) {}
       if (window.db && window.fs) {
@@ -8088,6 +8223,9 @@
           { rejectedArchive: nextArchive },
           { merge: true }
         ).catch(err => console.warn("[confirmRejectReasonModal]", err));
+      }
+      if (document.getElementById("rejectedArchiveModal")?.classList.contains("open")) {
+        renderRejectedArchiveList();
       }
     }
 
