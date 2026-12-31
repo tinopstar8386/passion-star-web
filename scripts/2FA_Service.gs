@@ -1078,10 +1078,23 @@ function normalizeDetectedDeviceName(raw) {
   if (!s) return "";
 
   const appleMap = {
+    "iphone19,2": "iPhone 18 Pro",
+    "iphone19,3": "iPhone 18 Pro Max",
+    "iphone19,4": "iPhone Duo",
+    "iphone19,5": "iPhone 18",
+    "iphone19,6": "iPhone 18 Pro",
+    "iphone19,7": "iPhone 18 Pro Max",
+    "iphone19,8": "iPhone 18",
+    "iphone18,1": "iPhone 17 Pro",
+    "iphone18,2": "iPhone 17 Pro Max",
+    "iphone18,3": "iPhone 17",
+    "iphone18,4": "iPhone Air",
+    "iphone18,5": "iPhone 17e",
     "iphone17,1": "iPhone 16 Pro",
     "iphone17,2": "iPhone 16 Pro Max",
     "iphone17,3": "iPhone 16",
     "iphone17,4": "iPhone 16 Plus",
+    "iphone17,5": "iPhone 16e",
     "iphone16,1": "iPhone 15 Pro",
     "iphone16,2": "iPhone 15 Pro Max",
     "iphone15,4": "iPhone 15",
@@ -1090,6 +1103,7 @@ function normalizeDetectedDeviceName(raw) {
     "iphone15,3": "iPhone 14 Pro Max",
     "iphone14,7": "iPhone 14",
     "iphone14,8": "iPhone 14 Plus",
+    "iphone14,6": "iPhone SE (3rd gen)",
     "iphone14,2": "iPhone 13 Pro",
     "iphone14,3": "iPhone 13 Pro Max",
     "iphone14,5": "iPhone 13",
@@ -1098,6 +1112,7 @@ function normalizeDetectedDeviceName(raw) {
     "iphone13,4": "iPhone 12 Pro Max",
     "iphone13,2": "iPhone 12",
     "iphone13,1": "iPhone 12 mini",
+    "iphone12,8": "iPhone SE (2nd gen)",
     "iphone12,3": "iPhone 11 Pro",
     "iphone12,5": "iPhone 11 Pro Max",
     "iphone12,1": "iPhone 11",
@@ -1106,8 +1121,38 @@ function normalizeDetectedDeviceName(raw) {
     "iphone11,2": "iPhone XS",
     "iphone11,8": "iPhone XR",
     "iphone10,6": "iPhone X",
-    "iphone10,3": "iPhone X"
+    "iphone10,3": "iPhone X",
+    "ipad16,1": "iPad mini (A17 Pro)",
+    "ipad16,2": "iPad mini (A17 Pro)",
+    "ipad16,3": "iPad Pro 11\" (M4)",
+    "ipad16,4": "iPad Pro 11\" (M4)",
+    "ipad16,5": "iPad Pro 13\" (M4)",
+    "ipad16,6": "iPad Pro 13\" (M4)",
+    "ipad14,8": "iPad Air 11\" (M2)",
+    "ipad14,9": "iPad Air 11\" (M2)",
+    "ipad14,10": "iPad Air 13\" (M2)",
+    "ipad14,11": "iPad Air 13\" (M2)",
+    "ipad14,1": "iPad mini 6",
+    "ipad14,2": "iPad mini 6",
+    "ipad13,18": "iPad (10th gen)",
+    "ipad13,19": "iPad (10th gen)"
   };
+
+  function resolveAppleIdGas(fam, maj, min) {
+    const key = String(fam || "").toLowerCase() + maj + "," + min;
+    if (appleMap[key]) return appleMap[key];
+    const majNum = Number(maj);
+    if (String(fam || "").toLowerCase() === "iphone" && isFinite(majNum) && majNum >= 19) {
+      return "iPhone " + (majNum - 1) + " (" + maj + "." + min + ")";
+    }
+    return fam + " (" + maj + "." + min + ")";
+  }
+
+  const appleMatch = s.match(/^(iPhone|iPad)\s*(\d{1,2})\s*,\s*(\d{1,2})$/i);
+  if (appleMatch) return resolveAppleIdGas(appleMatch[1], appleMatch[2], appleMatch[3]);
+  s = s.replace(/\b(iPhone|iPad)\s*(\d{1,2})\s*,\s*(\d{1,2})\b/gi, function (_, fam, maj, min) {
+    return resolveAppleIdGas(fam, maj, min);
+  });
 
   const compact = s.toLowerCase().replace(/\s+/g, "");
   if (appleMap[compact]) return appleMap[compact];
@@ -1147,7 +1192,7 @@ function extractLoginDeviceFromEmail(subject, plainBody) {
   // 1. Khớp theo dòng nhãn rõ ràng (Device type: ..., Thiết bị: ..., Device: ..., Máy: ...)
   const labelPatterns = [
     /(?:^|\n|\s)(?:device\s*type|loại\s*thiết\s*bị|tên\s*thiết\s*bị|device\s*name|thiết\s*bị|device|model|máy\s*đăng\s*nhập)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
-    /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:vào\s*tài\s*khoản\s*(?:của\s*bạn\s*)?)?(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:to\s*your\s*account\s*)?(?:on|from|via)|signed\s*in\s*(?:on|from|via)|login\s*detected\s*(?:on|from))\s+(?:thiết\s*bị\s+|a\s+new\s+device\s*[:\-]?\s*)?([^\n.,!?()]{2,65})/i
+    /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:vào\s*tài\s*khoản\s*(?:của\s*bạn\s*)?)?(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:to\s*your\s*account\s*)?(?:on|from|via)|signed\s*in\s*(?:on|from|via)|login\s*detected\s*(?:on|from))\s+(?:thiết\s*bị\s+|a\s+new\s+device\s*[:\-]?\s*)?((?:iPhone|iPad)\s*\d{1,2}\s*,\s*\d{1,2}|[^\n.,!?()]{2,65})/i
   ];
 
   for (let i = 0; i < labelPatterns.length; i++) {
@@ -1164,8 +1209,8 @@ function extractLoginDeviceFromEmail(subject, plainBody) {
   // 2. Dự phòng: nhận diện trực tiếp tên dòng máy phổ biến trong email (iPhone, Samsung, Redmi, Oppo, Vivo, MacBook, Chrome...)
   if (!rawDevice) {
     const modelPatterns = [
-      /\biPhone\s*(?:1[0-9]|[6-9]|XS\s*Max|XS|XR|X|SE)(?:\s*(?:Pro\s*Max|Pro|Plus|mini|Air))?\b/i,
-      /\biPhone\d{1,2},\d{1,2}\b/i,
+      /\b(?:iPhone|iPad)\s*\d{1,2}\s*,\s*\d{1,2}\b/i,
+      /\biPhone\s*(?:1[0-9]|2[0-9]|[6-9]|XS\s*Max|XS|XR|X|SE|Air|Duo)(?:\s*(?:Pro\s*Max|Pro|Plus|mini|Air|e))?\b/i,
       /\biPad(?:\s*(?:Pro|Air|mini)(?:\s*\d{1,2}(?:\.\d)?)?)?\b/i,
       /\b(?:Samsung\s+)?Galaxy\s+[A-Z][A-Za-z0-9]*(?:\s+(?:Ultra|Plus|Pro|FE|5G|4G|\+)){0,2}/i,
       /\bSM-[A-Z0-9]{4,8}\b/i,

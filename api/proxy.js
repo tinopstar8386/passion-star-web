@@ -268,10 +268,27 @@ async function callGas(action, payload) {
 }
 
 const APPLE_MODEL_MAP = {
+    // iPhone 18 lineup (2026 — Apple identifier iPhone19,x)
+    'iphone19,2': 'iPhone 18 Pro',
+    'iphone19,3': 'iPhone 18 Pro Max',
+    'iphone19,4': 'iPhone Duo',
+    'iphone19,5': 'iPhone 18',
+    'iphone19,6': 'iPhone 18 Pro',
+    'iphone19,7': 'iPhone 18 Pro Max',
+    'iphone19,8': 'iPhone 18',
+    // iPhone 17 lineup (2025 — Apple identifier iPhone18,x)
+    'iphone18,1': 'iPhone 17 Pro',
+    'iphone18,2': 'iPhone 17 Pro Max',
+    'iphone18,3': 'iPhone 17',
+    'iphone18,4': 'iPhone Air',
+    'iphone18,5': 'iPhone 17e',
+    // iPhone 16 lineup
     'iphone17,1': 'iPhone 16 Pro',
     'iphone17,2': 'iPhone 16 Pro Max',
     'iphone17,3': 'iPhone 16',
     'iphone17,4': 'iPhone 16 Plus',
+    'iphone17,5': 'iPhone 16e',
+    // iPhone 15 -> iPhone X
     'iphone16,1': 'iPhone 15 Pro',
     'iphone16,2': 'iPhone 15 Pro Max',
     'iphone15,4': 'iPhone 15',
@@ -280,6 +297,7 @@ const APPLE_MODEL_MAP = {
     'iphone15,3': 'iPhone 14 Pro Max',
     'iphone14,7': 'iPhone 14',
     'iphone14,8': 'iPhone 14 Plus',
+    'iphone14,6': 'iPhone SE (3rd gen)',
     'iphone14,2': 'iPhone 13 Pro',
     'iphone14,3': 'iPhone 13 Pro Max',
     'iphone14,5': 'iPhone 13',
@@ -288,6 +306,7 @@ const APPLE_MODEL_MAP = {
     'iphone13,4': 'iPhone 12 Pro Max',
     'iphone13,2': 'iPhone 12',
     'iphone13,1': 'iPhone 12 mini',
+    'iphone12,8': 'iPhone SE (2nd gen)',
     'iphone12,3': 'iPhone 11 Pro',
     'iphone12,5': 'iPhone 11 Pro Max',
     'iphone12,1': 'iPhone 11',
@@ -296,8 +315,35 @@ const APPLE_MODEL_MAP = {
     'iphone11,2': 'iPhone XS',
     'iphone11,8': 'iPhone XR',
     'iphone10,6': 'iPhone X',
-    'iphone10,3': 'iPhone X'
+    'iphone10,3': 'iPhone X',
+    // iPad phổ biến
+    'ipad16,1': 'iPad mini (A17 Pro)',
+    'ipad16,2': 'iPad mini (A17 Pro)',
+    'ipad16,3': 'iPad Pro 11" (M4)',
+    'ipad16,4': 'iPad Pro 11" (M4)',
+    'ipad16,5': 'iPad Pro 13" (M4)',
+    'ipad16,6': 'iPad Pro 13" (M4)',
+    'ipad14,8': 'iPad Air 11" (M2)',
+    'ipad14,9': 'iPad Air 11" (M2)',
+    'ipad14,10': 'iPad Air 13" (M2)',
+    'ipad14,11': 'iPad Air 13" (M2)',
+    'ipad14,1': 'iPad mini 6',
+    'ipad14,2': 'iPad mini 6',
+    'ipad13,18': 'iPad (10th gen)',
+    'ipad13,19': 'iPad (10th gen)'
 };
+
+function resolveAppleHardwareIdServer(family, major, minor) {
+    const famLow = String(family || '').toLowerCase();
+    const key = `${famLow}${major},${minor}`;
+    if (APPLE_MODEL_MAP[key]) return APPLE_MODEL_MAP[key];
+    const majNum = Number(major);
+    if (famLow === 'iphone' && Number.isFinite(majNum) && majNum >= 19) {
+        return `iPhone ${majNum - 1} (${major}.${minor})`;
+    }
+    const famProper = famLow === 'ipad' ? 'iPad' : famLow === 'iphone' ? 'iPhone' : family;
+    return `${famProper} (${major}.${minor})`;
+}
 
 function normalizeLoginDeviceName(raw) {
     let s = String(raw || '')
@@ -309,6 +355,12 @@ function normalizeLoginDeviceName(raw) {
     s = s.replace(/\s*\((?:iOS|Android|Windows|macOS|Mac OS X|Linux|Mobile|App|TikTok)[^)]*\)?\s*$/i, '').trim();
     s = s.replace(/^[\s:\-–—•·.,;()\[\]"'`]+|[\s:\-–—•·.,;()\[\]"'`]+$/g, '').trim();
     if (!s) return '';
+
+    const appleMatch = s.match(/^(iPhone|iPad)\s*(\d{1,2})\s*,\s*(\d{1,2})$/i);
+    if (appleMatch) return resolveAppleHardwareIdServer(appleMatch[1], appleMatch[2], appleMatch[3]);
+    s = s.replace(/\b(iPhone|iPad)\s*(\d{1,2})\s*,\s*(\d{1,2})\b/gi, (_, fam, maj, min) =>
+        resolveAppleHardwareIdServer(fam, maj, min)
+    );
 
     const compact = s.toLowerCase().replace(/\s+/g, '');
     if (APPLE_MODEL_MAP[compact]) return APPLE_MODEL_MAP[compact];
@@ -335,9 +387,9 @@ function extractLoginDeviceFromText(subject, body = '') {
 
     const patterns = [
         /(?:^|\n|\s)(?:device\s*type|loại\s*thiết\s*bị|tên\s*thiết\s*bị|device\s*name|thiết\s*bị|device|model)\s*[:：\-]\s*([^\n•|;]{2,80})/i,
-        /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:on|from|via)|signed\s*in\s*(?:on|from|via))\s+(?:thiết\s*bị\s+)?([^\n.,!?()]{2,65})/i,
-        /\biPhone\s*(?:1[0-9]|[6-9]|XS\s*Max|XS|XR|X|SE)(?:\s*(?:Pro\s*Max|Pro|Plus|mini|Air))?\b/i,
-        /\biPhone\d{1,2},\d{1,2}\b/i,
+        /(?:đăng\s*nhập\s*mới\s*(?:trên|từ|bằng)|đã\s*đăng\s*nhập\s*(?:trên|từ|bằng)|new\s*login\s*(?:on|from|via)|logged\s*in\s*(?:on|from|via)|signed\s*in\s*(?:on|from|via))\s+(?:thiết\s*bị\s+)?((?:iPhone|iPad)\s*\d{1,2}\s*,\s*\d{1,2}|[^\n.,!?()]{2,65})/i,
+        /\b(?:iPhone|iPad)\s*\d{1,2}\s*,\s*\d{1,2}\b/i,
+        /\biPhone\s*(?:1[0-9]|2[0-9]|[6-9]|XS\s*Max|XS|XR|X|SE|Air|Duo)(?:\s*(?:Pro\s*Max|Pro|Plus|mini|Air|e))?\b/i,
         /\biPad(?:\s*(?:Pro|Air|mini)(?:\s*\d{1,2}(?:\.\d)?)?)?\b/i,
         /\b(?:Samsung\s+)?Galaxy\s+[A-Z][A-Za-z0-9]*(?:\s+(?:Ultra|Plus|Pro|FE|5G|4G|\+)){0,2}/i,
         /\bSM-[A-Z0-9]{4,8}\b/i,
