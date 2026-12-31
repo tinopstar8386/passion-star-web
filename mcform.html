@@ -602,6 +602,18 @@
     .gm-table thead th.is-today-th {
       background-color: var(--bg-th-today) !important;
     }
+    .gm-table thead th.is-holiday-th {
+      background-color: rgba(168, 85, 247, 0.16) !important;
+      box-shadow: inset 0 -2px 0 #a855f7;
+    }
+    html[data-theme="dark"] .gm-table thead th.is-holiday-th {
+      background-color: rgba(147, 51, 234, 0.24) !important;
+      box-shadow: inset 0 -2px 0 #c084fc;
+    }
+    .cal-day.is-holiday-day {
+      border-color: rgba(168, 85, 247, 0.45);
+      background: rgba(168, 85, 247, 0.06);
+    }
     .gm-table th.gm-name-th, .gm-table td.gm-name-td {
       width: 168px !important;
       min-width: 168px !important;
@@ -1990,7 +2002,7 @@
     let offGroupsMap = {};
     let leavesRawMap = new Map();
     let leavesByKey = new Map();
-    let sysConfig = { quotas: {}, badges: { ...DEFAULT_BADGES }, portalLinkSalt: "", portalGroupSalts: {}, trafficGroups: window.PSRoster.getTrafficGroups() };
+    let sysConfig = { quotas: {}, badges: { ...DEFAULT_BADGES }, portalLinkSalt: "", portalGroupSalts: {}, trafficGroups: window.PSRoster.getTrafficGroups(), holidayDates: {} };
     let portalAccessAuthorized = false;
     let portalDenyReason = ""; // 'MISSING_LINK' | 'INVALID_SIG' | 'NOT_FOUND'
 
@@ -2086,12 +2098,27 @@
       return hasActivePortalLeaveOnDate(empName, prevD) || hasActivePortalLeaveOnDate(empName, nextD);
     }
 
+    function isHolidayDatePortal(dateStr) {
+      const k = String(dateStr || "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return false;
+      return Boolean(sysConfig?.holidayDates && sysConfig.holidayDates[k]);
+    }
+
+    function getHolidayLabelPortal(dateStr) {
+      const k = String(dateStr || "").trim();
+      if (!k || !sysConfig?.holidayDates) return "";
+      const v = sysConfig.holidayDates[k];
+      if (!v) return "";
+      return typeof v === "string" ? (v.trim() || "Ngày lễ") : "Ngày lễ";
+    }
+
     function isLiveUnderstaffedLeavePortal(empName, dateStr, lv = null) {
       const targetLv = lv || (empName && dateStr ? getLeaveAt(empName, dateStr) : null);
       if (!targetLv) return false;
       const dStr = dateStr || targetLv.date || "";
       const eName = empName || targetLv.name || "";
       if (!eName || !dStr || !/^\d{4}-\d{2}-\d{2}$/.test(dStr)) return false;
+      if (isHolidayDatePortal(dStr) || targetLv.offType === "SPECIAL") return false;
       const emps = getMonthEmployees(dStr.slice(0, 7));
       const emp = emps.find(e => normStr(e.name) === normStr(eName));
       if (!emp || getTrafficMemberSubRolePortal(emp) !== "IDOL") return false;
@@ -2108,8 +2135,9 @@
       const eName = empName || targetLv?.name || "";
       if (!dStr || !/^\d{4}-\d{2}-\d{2}$/.test(dStr)) return false;
       if (targetLv && targetLv.offType === "ANNUAL") return false;
-      if (targetLv && isLiveUnderstaffedLeavePortal(eName, dStr, targetLv)) return true;
       if (targetLv && targetLv.swapFrom && targetLv.swapFrom !== dStr) return true;
+      if (isHolidayDatePortal(dStr) || (targetLv && targetLv.offType === "SPECIAL")) return false;
+      if (targetLv && isLiveUnderstaffedLeavePortal(eName, dStr, targetLv)) return true;
       const [y, m, d] = dStr.split("-").map(Number);
       const dow = getDow(y, m, d);
       if (dow === 0 || dow === 6) return true;
@@ -2850,6 +2878,7 @@
         portalLinkSalt: String(cd.portalLinkSalt || ""),
         portalGroupSalts: (cd.portalGroupSalts && typeof cd.portalGroupSalts === "object") ? cd.portalGroupSalts : {},
         trafficGroups: Array.isArray(cd.trafficGroups) ? cd.trafficGroups : ["ORION", "ROYEN:ONE"],
+        holidayDates: (cd.holidayDates && typeof cd.holidayDates === "object") ? { ...cd.holidayDates } : {},
         auditLogs: Array.isArray(cd.auditLogs) ? cd.auditLogs.slice(0, 150) : [],
         rejectedArchive: Array.isArray(cd.rejectedArchive) ? cd.rejectedArchive.slice(0, 120) : []
       };
@@ -3187,8 +3216,14 @@
         }
       }
 
-      if (!isTraffic || groupIdols.length < MIN_WORKING_IDOLS_TRAFFIC) {
-        return { applicable: false, totalIdols: groupIdols.length, workingIdols: groupIdols.length };
+      if (!isTraffic || groupIdols.length < MIN_WORKING_IDOLS_TRAFFIC || isHolidayDatePortal(dateStr)) {
+        return {
+          applicable: false,
+          isHoliday: isHolidayDatePortal(dateStr),
+          holidayLabel: getHolidayLabelPortal(dateStr),
+          totalIdols: groupIdols.length,
+          workingIdols: groupIdols.length
+        };
       }
 
       const savedOffIdols = [];
@@ -3892,14 +3927,18 @@
         const dateStr = `${ym}-${pad2(d)}`;
         const color = dow === 0 ? "#e11d48" : dow === 6 ? "#d97706" : "var(--text-primary)";
         const todayCls = dateStr === today ? "is-today-th" : "";
+        const isHolDay = isHolidayDatePortal(dateStr);
+        const holDayLbl = isHolDay ? getHolidayLabelPortal(dateStr) : "";
         const idolEv = dayIdolEvalMap.get(dateStr);
         const headerWarnStyle = idolEv?.applicable && idolEv.isUnderFive ? "background:rgba(225,29,72,0.18);" : "";
-        const idolCountSub = isTrafficGrp
-          ? (idolEv?.applicable && idolEv.workingIdols < idolEv.totalIdols
-            ? `<div class="mono-num" style="height:11px;line-height:11px;font-size:0.52rem;font-weight:900;color:${idolEv.isUnderFive ? "#e11d48" : idolEv.isAtFloor ? "#d97706" : "#10b981"};margin-top:1px;" title="Số Idol đi làm ngày ${pad2(d)}/${pad2(curMonth)}: ${idolEv.workingIdols}/${idolEv.totalIdols} Idol (tối thiểu 5 Idol)">${idolEv.isUnderFive ? `🚨${idolEv.workingIdols}/${idolEv.totalIdols}` : `${idolEv.workingIdols}/${idolEv.totalIdols}`}</div>`
-            : `<div class="mono-num" style="height:11px;line-height:11px;font-size:0.5rem;font-weight:700;color:transparent;margin-top:1px;user-select:none;" aria-hidden="true">·</div>`)
-          : "";
-        th += `<th class="${todayCls}" style="${headerWarnStyle}">
+        const idolCountSub = isHolDay
+          ? `<div class="mono-num" style="height:11px;line-height:11px;font-size:0.54rem;font-weight:900;color:#9333ea;margin-top:1px;" title="🎉 ${escHtml(holDayLbl)} — Miễn cảnh báo <5 Idol & lý do">🎉</div>`
+          : isTrafficGrp
+            ? (idolEv?.applicable && idolEv.workingIdols < idolEv.totalIdols
+              ? `<div class="mono-num" style="height:11px;line-height:11px;font-size:0.52rem;font-weight:900;color:${idolEv.isUnderFive ? "#e11d48" : idolEv.isAtFloor ? "#d97706" : "#10b981"};margin-top:1px;" title="Số Idol đi làm ngày ${pad2(d)}/${pad2(curMonth)}: ${idolEv.workingIdols}/${idolEv.totalIdols} Idol (tối thiểu 5 Idol)">${idolEv.isUnderFive ? `🚨${idolEv.workingIdols}/${idolEv.totalIdols}` : `${idolEv.workingIdols}/${idolEv.totalIdols}`}</div>`
+              : `<div class="mono-num" style="height:11px;line-height:11px;font-size:0.5rem;font-weight:700;color:transparent;margin-top:1px;user-select:none;" aria-hidden="true">·</div>`)
+            : "";
+        th += `<th class="${todayCls} ${isHolDay ? "is-holiday-th" : ""}" style="${headerWarnStyle}" ${isHolDay ? `title="🎉 ${escHtml(holDayLbl)} (${pad2(d)}/${pad2(curMonth)}) — Miễn cảnh báo <5 Idol & lý do"` : ""}>
           <div class="mono-num" style="font-size:0.74rem;font-weight:800;color:${color};line-height:1.1;">${pad2(d)}</div>
           <div style="font-size:0.59rem;font-weight:700;color:${dow === 0 || dow === 6 ? color : "var(--text-muted)"};line-height:1.1;margin-top:1px;">${getDowVi(dow)}</div>
           ${idolCountSub}
@@ -4309,8 +4348,10 @@
         const dateStr = `${ym}-${pad2(d)}`;
         const color = dow === 0 ? "#e11d48" : dow === 6 ? "#d97706" : "var(--text-primary)";
         const todayCls = dateStr === today ? "is-today-th" : "";
-        th += `<th class="${todayCls}">
-          <div class="mono-num" style="font-size:0.74rem;font-weight:800;color:${color};line-height:1.1;">${pad2(d)}</div>
+        const isHolRef = isHolidayDatePortal(dateStr);
+        const holRefLbl = isHolRef ? getHolidayLabelPortal(dateStr) : "";
+        th += `<th class="${todayCls} ${isHolRef ? "is-holiday-th" : ""}" ${isHolRef ? `title="🎉 ${escHtml(holRefLbl)} (${pad2(d)}/${pad2(curMonth)}) — Miễn cảnh báo"` : ""}>
+          <div class="mono-num" style="font-size:0.74rem;font-weight:800;color:${color};line-height:1.1;">${pad2(d)}${isHolRef ? "🎉" : ""}</div>
           <div style="font-size:0.59rem;font-weight:700;color:${dow === 0 || dow === 6 ? color : "var(--text-muted)"};line-height:1.1;margin-top:1px;">${getDowVi(dow)}</div>
         </th>`;
       }
@@ -4584,9 +4625,12 @@
           else stateCls = "state-approved";
         }
 
+        const isHolCell = isHolidayDatePortal(dateStr);
+        const holCellLbl = isHolCell ? getHolidayLabelPortal(dateStr) : "";
         const cls = [
           "cal-day",
           dateStr === today ? "is-today" : "",
+          isHolCell ? "is-holiday-day" : "",
           stateCls,
           isUnderstaffedPersonal ? "sel-understaffed" : (isSelNew ? "selected-new" : ""),
           isSelCancel ? "selected-cancel" : "",
@@ -4609,6 +4653,8 @@
               ? `✅ Đạt sàn tối thiểu an toàn: ${idolDayEv.workingIdols}/${idolDayEv.totalIdols} Idol đi làm (bằng 5 vẫn hợp lệ, nghỉ thêm mới báo đỏ)`
               : `Số Idol đi làm: ${idolDayEv.workingIdols}/${idolDayEv.totalIdols} (Tối thiểu phải đủ 5 Idol)`;
           busyTag = `<span class="cd-team-busy ${busyCls}" title="${escHtml(busyTip)}">${isCompactPhone ? `${idolDayEv.workingIdols}/${idolDayEv.totalIdols}` : `${idolDayEv.workingIdols}/${idolDayEv.totalIdols} Idol`}</span>`;
+        } else if (isHolCell) {
+          busyTag = `<span class="cd-team-busy" style="background:rgba(168,85,247,0.16);color:#9333ea;border-color:rgba(168,85,247,0.38);" title="🎉 ${escHtml(holCellLbl)} — Miễn cảnh báo <5 Idol & lý do">${isCompactPhone ? "🎉" : `🎉 ${escHtml(holCellLbl.slice(0, 10))}`}</span>`;
         } else if (teammatesOff > 0) {
           busyTag = `<span class="cd-team-busy ${teammatesOff >= 2 ? "crowded" : ""}">${isCompactPhone ? `${teammatesOff}ng` : `${teammatesOff} ${isTeacherPersonal ? "GV" : "người"} nghỉ`}</span>`;
         } else if (inStreak) {
@@ -5199,6 +5245,10 @@
         streaks.forEach((run, idx) => {
           if (run.some(x => x.isNew)) {
             const newDatesInRun = run.filter(x => x.isNew).map(x => x.dateStr);
+            if (!swapOriginInfo && newDatesInRun.every(d => isHolidayDatePortal(d))) {
+              newDatesInRun.forEach(dStr => coveredByStreakKeys.add(selKey(empName, dStr)));
+              return;
+            }
             newDatesInRun.forEach(dStr => coveredByStreakKeys.add(selKey(empName, dStr)));
             const inheritInfo = inspectStreakRunInheritance(empName, run);
 
@@ -5358,6 +5408,7 @@
         entries.forEach((item, idx) => {
           const ik = selKey(item.empName, item.dateStr);
           if (coveredByStreakKeys.has(ik) || coveredByUnderstaffedKeys.has(ik)) return;
+          if (isHolidayDatePortal(item.dateStr)) return;
           const [y, m, d] = item.dateStr.split("-").map(Number);
           const dow = getDow(y, m, d);
           if (dow === 0 || dow === 6) {
